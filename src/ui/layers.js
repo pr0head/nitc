@@ -1,10 +1,10 @@
 // The layers toolbar item, a two-column panel (stacked on narrow screens):
 //   left  — base map + portal/field highlight
-//   right — overlay filters: a portal level range (unclaimed = level 0) and a
-//           type × faction matrix; applied live against loaded data via
-//           engine.setFilter, no refetch
+//   right — portal levels, type × faction filters and layer opacity, applied
+//           live against loaded data without a refetch
 import { FACTION, TRACK } from '../config.js';
 import { ARC_OPTS, TEXT_OPTS, TOP_COLOR, BOT_COLOR } from '../map/highlight.js';
+import { DEFAULT_LAYER_OPACITY } from '../state/prefs.js';
 import { addToolbarButton } from './toolbar.js';
 
 const LAYERS_ICON =
@@ -38,6 +38,7 @@ export function mountLayers(container, engine) {
   head(col2, 'Фильтры');
   levelRange(col2);
   matrix(col2);
+  opacityControls(col2);
 
   panel.append(col1, col2);
 
@@ -119,6 +120,44 @@ export function mountLayers(container, engine) {
     b.className = ('tb-mx-h ' + cls).trim(); b.textContent = text; b.title = title;
     b.addEventListener('click', on);
     return b;
+  }
+
+  function opacityControls(parent) {
+    const details = document.createElement('details'); details.className = 'tb-opacity';
+    const summary = document.createElement('summary'); summary.textContent = 'Непрозрачность слоёв';
+    details.append(summary);
+
+    const controls = [];
+    for (const [id, label] of [...MATRIX_ROWS, ['drawings', 'Рисунки']]) {
+      const row = document.createElement('label'); row.className = 'tb-opacity-row';
+      const name = document.createElement('span'); name.textContent = label;
+      const range = document.createElement('input'); range.type = 'range'; range.min = '0'; range.max = '100';
+      range.setAttribute('aria-label', `Непрозрачность: ${label}`);
+      const value = document.createElement('span'); value.className = 'tb-opacity-value';
+      value.setAttribute('aria-hidden', 'true');
+      const paint = () => {
+        value.textContent = `${range.value}%`;
+        range.setAttribute('aria-valuetext', value.textContent);
+      };
+      range.value = String(engine.prefs.layerOpacity[id]); paint();
+      range.addEventListener('input', () => { paint(); engine.setLayerOpacity(id, range.valueAsNumber); });
+      range.addEventListener('change', () => engine.prefs.save());
+      row.append(name, range, value); details.append(row);
+      controls.push([id, range, paint]);
+    }
+
+    const reset = document.createElement('button'); reset.type = 'button';
+    reset.className = 'tb-chip tb-opacity-reset'; reset.textContent = 'По умолчанию';
+    reset.addEventListener('click', () => {
+      for (const [id, range, paint] of controls) {
+        const percent = DEFAULT_LAYER_OPACITY[id];
+        range.value = String(percent); paint();
+        engine.setLayerOpacity(id, percent);
+      }
+      engine.prefs.save();
+    });
+    details.append(reset);
+    parent.append(details);
   }
 
   // ---- DOM helpers ----

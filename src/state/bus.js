@@ -9,6 +9,7 @@
 //   favoritesChanged                the starred list changed
 //   highlightChanged                highlight prefs changed (area labels)
 //   filtersChanged filters          layer filters changed (agent tracker)
+//   layerOpacityChanged {row, percent}  an overlay's opacity changed
 //   commEvents  events[]            COMM loaded events (adapted) — the tracker's data
 //   focusAgent  {id?, nick?}|null   show one agent's track (agent card); null = none
 //   agentFocus  agent|null          the tracker focused an agent (a phone's COMM folds)

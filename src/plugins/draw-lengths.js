@@ -14,6 +14,7 @@ import { prefs } from '../state/prefs.js';
 import { distanceM, midpoint, fmtLength } from '../map/geo.js';
 import { labelPx } from '../map/label.js';
 import { esc } from '../ui/esc.js';
+import { drawingInk } from './draw-color.js';
 
 const FONT = '-apple-system, system-ui, "Segoe UI", Roboto, Arial, sans-serif';
 const END_GAP = 12; // px kept free at each end of an edge (its vertices)
@@ -21,11 +22,13 @@ const PAD = 2;      // px between two labels
 
 const measure = document.createElement('canvas').getContext('2d');
 
-// shapes → unique edges [{a, b, m, color}], longest first
+// shapes → unique visible edges [{a, b, m, color, opacity}], longest first
 function edgesOf(model, defColor) {
   const seen = new Map();
   const key = (p) => p[0].toFixed(6) + ',' + p[1].toFixed(6);
   for (const s of model) {
+    const ink = drawingInk(s.color || defColor);
+    if (ink.opacity === 0) continue;
     const lls = s.latLngs.map((p) => [p.lat, p.lng]);
     const n = s.type === 'polygon' ? lls.length : lls.length - 1;
     for (let i = 0; i < n; i++) {
@@ -33,7 +36,7 @@ function edgesOf(model, defColor) {
       const ka = key(a), kb = key(b);
       if (ka === kb) continue;
       const k = ka < kb ? ka + '|' + kb : kb + '|' + ka;
-      if (!seen.has(k)) seen.set(k, { a, b, m: distanceM(a, b), color: s.color || defColor });
+      if (!seen.has(k)) seen.set(k, { a, b, m: distanceM(a, b), ...ink });
     }
   }
   return [...seen.values()].sort((x, y) => y.m - x.m);
@@ -72,7 +75,7 @@ export function createLengths({ map, pane, defColor }) {
       if (placed.some((p) => overlap(p, box))) continue;
       placed.push(box);
       L.marker(mid, {
-        interactive: false, keyboard: false, pane,
+        interactive: false, keyboard: false, pane, opacity: e.opacity,
         icon: L.divIcon({
           className: 'map-lbl', iconSize: null,
           html: `<span style="color:${esc(e.color)};font-size:${px}px;transform:translate(-50%,-50%) rotate(${ang.toFixed(3)}rad)">${text}</span>`,

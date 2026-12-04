@@ -6,11 +6,11 @@ import 'leaflet/dist/leaflet.css';
 import { MAP } from '../config.js';
 import { getMap } from '../api/intel.js';
 import { adaptMap } from '../adapter/model.js';
-import { makeGroups, render, fieldVisible, fcol, ll } from './render.js';
+import { makeGroups, render, setGroupOpacity, fieldVisible, fcol, ll } from './render.js';
 import { createHighlightLayer } from './overlay.js';
 import { styleFn, userMarkFn, userCandidates } from './highlight.js';
 import { ringArea, fmtArea } from './geo.js';
-import { prefs } from '../state/prefs.js';
+import { DEFAULT_LAYER_OPACITY, prefs } from '../state/prefs.js';
 import { bus, tools } from '../state/bus.js';
 
 // Base maps. Most are EPSG:3857; the Yandex scheme is requested in
@@ -94,7 +94,7 @@ export function createMap(el, { onStatus, onPortalClick, onUnauthorized, statusE
   groups.portals.on('click', (e) => { hit = e.originalEvent; });
   map.on('click', (e) => {
     if (e.originalEvent === hit || tools.drawMode) return; // drawing places free points
-    if (touch) {
+    if (touch && prefs.layerOpacity.portals > 0) {
       let near = null, best = NEAR_PX;
       groups.portals.eachLayer((m) => {
         const d = map.latLngToContainerPoint(m.getLatLng()).distanceTo(e.containerPoint);
@@ -105,6 +105,13 @@ export function createMap(el, { onStatus, onPortalClick, onUnauthorized, statusE
     bus.emit('mapTap', { lat: e.latlng.lat, lng: e.latlng.lng });
   });
   const highlight = createHighlightLayer().addTo(map); // single canvas, drawn above the portals
+  updateHighlightOpacity();
+
+  function updateHighlightOpacity() {
+    const { portals, fields } = prefs.layerOpacity;
+    // Field labels are normally opaque even when the fill is translucent.
+    highlight.setOpacity(portals / 100, Math.min(1, fields / DEFAULT_LAYER_OPACITY.fields));
+  }
 
   let gen = 0;          // generation guard — only the latest load may render
   let inflight = null;  // AbortController of the current request
@@ -117,7 +124,9 @@ export function createMap(el, { onStatus, onPortalClick, onUnauthorized, statusE
   function paint() {
     if (!lastData) return;
     const f = prefs.filters, h = prefs.highlight;
-    const marks = render(groups, lastData, { onPortalClick, selectedId, filters: f, style: styleFn(h), userMarks: userMarks(h) });
+    const marks = render(groups, lastData, {
+      onPortalClick, selectedId, filters: f, layerOpacity: prefs.layerOpacity, style: styleFn(h), userMarks: userMarks(h),
+    });
     // field label: area and/or the server's MU (null = not computed yet → "?",
     // never 0 and never our own estimate)
     const labels = [];
@@ -227,6 +236,15 @@ export function createMap(el, { onStatus, onPortalClick, onUnauthorized, statusE
     bus.emit('filtersChanged', prefs.filters); // the agent tracker
   }
 
+  // The slider previews on input; the panel saves the preference on change.
+  function setLayerOpacity(row, percent) {
+    if (prefs.layerOpacity[row] === percent) return;
+    prefs.layerOpacity[row] = percent;
+    if (groups[row]) setGroupOpacity(groups[row], row, percent / 100);
+    if (row === 'portals' || row === 'fields') updateHighlightOpacity();
+    bus.emit('layerOpacityChanged', { row, percent });
+  }
+
   // Merge a highlight patch, persist, re-render the overlay (no network).
   function setHighlight(patch) {
     Object.assign(prefs.highlight, patch);
@@ -253,5 +271,5 @@ export function createMap(el, { onStatus, onPortalClick, onUnauthorized, statusE
 
   function destroy() { clearInterval(timer); inflight?.abort(); map.remove(); }
 
-  return { map, baseMaps: BASE_MAPS, prefs, setBaseMap, setFilter, setHighlight, setSelected, getData, load, destroy };
+  return { map, baseMaps: BASE_MAPS, prefs, setBaseMap, setFilter, setLayerOpacity, setHighlight, setSelected, getData, load, destroy };
 }

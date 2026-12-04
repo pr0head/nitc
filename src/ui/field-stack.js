@@ -178,7 +178,15 @@ export function mountFieldStack(engine) {
     });
   }
 
+  bus.on('layerOpacityChanged', ({ row, percent }) => {
+    if (row !== 'fields' || percent > 0) return;
+    ++tok;
+    ctrl?.abort(); ctrl = null;
+    close();
+  });
+
   bus.on('mapTap', async (at) => {
+    if (prefs.layerOpacity.fields === 0) return;
     const my = ++tok;
     ctrl?.abort(); ctrl = null;
     const data = engine.getData();

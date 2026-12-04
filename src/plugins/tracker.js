@@ -40,8 +40,15 @@ const X_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stro
 
 export function mountTracker(container, engine) {
   const map = engine.map;
-  map.createPane('nitcTrack');
-  map.getPane('nitcTrack').style.zIndex = 630; // over portals, under the COMM highlight
+  const pane = map.createPane('nitcTrack');
+  pane.style.zIndex = 630; // over portals, under the COMM highlight
+  function updateOpacity() {
+    const opacity = engine.prefs.layerOpacity.agents / 100;
+    pane.style.opacity = opacity;
+    pane.style.visibility = opacity === 0 ? 'hidden' : '';
+  }
+  updateOpacity();
+  bus.on('layerOpacityChanged', ({ row }) => { if (row === 'agents') updateOpacity(); });
   const LINE = { pane: 'nitcTrack', renderer: L.svg({ pane: 'nitcTrack' }), interactive: false };
   const layer = L.layerGroup().addTo(map);
   const modal = createListModal('Трекер агента', 'trk-box');

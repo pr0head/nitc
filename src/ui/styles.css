@@ -313,6 +313,17 @@ body:has(.pd:not([hidden])) .toolbar { right: calc(10px + min(350px, 100vw - 20p
 .tb-mx-off .tb-mx-hint { display: block; }
 .tb-mx-off input { cursor: default; }
 
+.tb-opacity { min-width: 182px; margin-top: 7px; border-top: 1px solid var(--line); }
+.tb-opacity summary { padding: 10px 0; color: var(--muted); font-size: 12px; cursor: pointer; }
+.tb-opacity[open] summary, .tb-opacity summary:hover { color: var(--accent); }
+.tb-opacity-row {
+  display: grid; grid-template-columns: 56px minmax(0, 1fr) 32px; gap: 7px;
+  align-items: center; font-size: 12px;
+}
+.tb-opacity-row input { width: 100%; height: 28px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.tb-opacity-value { color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+.tb-opacity-reset { display: block; margin: 6px 0 0 auto; }
+
 @media (pointer: coarse) {
   .who__menu { height: 38px; }
   .menu-item { padding: 11px 10px; }
@@ -321,6 +332,7 @@ body:has(.pd:not([hidden])) .toolbar { right: calc(10px + min(350px, 100vw - 20p
   .tb-sel select, .tb-chip { min-height: 32px; }
   .tb-mx-h, .tb-mx-cell { min-height: 36px; }
   .tb-mx-cell input { width: 18px; height: 18px; }
+  .tb-opacity summary, .tb-opacity-row input, .tb-opacity-reset { min-height: 36px; }
 }
 @media (max-width: 560px) {
   .tb-layers { flex-direction: column; gap: 10px; }

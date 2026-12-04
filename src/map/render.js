@@ -53,10 +53,27 @@ const ring = (fd) => (fd.geo ||= geodesicPath(fd.v.map((p) => [p.lat, p.lng]), t
 const path = (l) => (l.geo ||= geodesicPath([[l.a.lat, l.a.lng], [l.b.lat, l.b.lng]]));
 const okField = (fd) => fd.v.length >= 3 && fd.v.every(ll);
 
+const dotStyle = (opacity, fill) => ({ opacity, fillOpacity: opacity * fill, interactive: opacity > 0 });
+
+function dot(latlng, { fillOpacity = 0.9, ...options }, opacity) {
+  return L.circleMarker(latlng, { ...options, dotFillOpacity: fillOpacity, ...dotStyle(opacity, fillOpacity) });
+}
+
+// Updates only the affected paths. Leaflet batches their redraw on the canvas.
+export function setGroupOpacity(group, row, opacity) {
+  if (row === 'portals') {
+    group.eachLayer((marker) => marker.setStyle(dotStyle(opacity, marker.options.dotFillOpacity)));
+  } else {
+    const style = row === 'fields' ? { fillOpacity: opacity } : { opacity };
+    group.eachLayer((path) => path.setStyle(style));
+  }
+}
+
 // style(p) → { top, bot, text } from the highlight rules, or null.
 // Returns the overlay marks (arcs/text) for portals that got a style, plus the
 // lower halves of two-colour own-data markers.
-export function render(groups, data, { onPortalClick, selectedId, filters: f, style, userMarks } = {}) {
+export function render(groups, data, { onPortalClick, selectedId, filters: f, layerOpacity, style, userMarks }) {
+  const fieldsAlpha = layerOpacity.fields / 100, linksAlpha = layerOpacity.links / 100, portalsAlpha = layerOpacity.portals / 100;
   groups.fields.clearLayers();
   groups.links.clearLayers();
   groups.portals.clearLayers();
@@ -64,20 +81,20 @@ export function render(groups, data, { onPortalClick, selectedId, filters: f, st
   for (const fd of data.fields) {
     if (!okField(fd) || !fieldVisible(fd, f)) continue;
     L.polygon(ring(fd), {
-      stroke: false, fillColor: fcol(fd.faction), fillOpacity: 0.15, interactive: false,
+      stroke: false, fillColor: fcol(fd.faction), fillOpacity: fieldsAlpha, interactive: false,
     }).addTo(groups.fields);
   }
 
   for (const fd of data.fields) {
     if (!okField(fd) || !linkVisible(fd, f)) continue;
     L.polygon(ring(fd), {
-      fill: false, color: fcol(fd.faction), weight: 1.2, opacity: 0.8, interactive: false,
+      fill: false, color: fcol(fd.faction), weight: 1.2, opacity: linksAlpha, interactive: false,
     }).addTo(groups.links);
   }
   for (const l of data.links) {
     if (!ll(l.a) || !ll(l.b) || !linkVisible(l, f)) continue;
     L.polyline(path(l), {
-      color: fcol(l.faction), weight: 1.3, opacity: 0.8, interactive: false,
+      color: fcol(l.faction), weight: 1.3, opacity: linksAlpha, interactive: false,
     }).addTo(groups.links);
   }
 
@@ -85,13 +102,12 @@ export function render(groups, data, { onPortalClick, selectedId, filters: f, st
   for (const p of data.corners || []) {
     if (!ll(p) || !cornerVisible(p, f)) continue;
     const sel = p.id === selectedId;
-    L.circleMarker([p.lat, p.lng], {
+    dot([p.lat, p.lng], {
       radius: CORNER_R,
       color: sel ? SEL_COL : '#000',
       weight: sel ? 2.5 : 1,
       fillColor: fcol(p.faction),
-      fillOpacity: 0.9,
-    }).on('click', () => onPortalClick?.({ id: p.id, name: '', lat: p.lat, lng: p.lng }))
+    }, portalsAlpha).on('click', () => onPortalClick?.({ id: p.id, name: '', lat: p.lat, lng: p.lng }))
       .addTo(groups.portals);
   }
 
@@ -102,9 +118,9 @@ export function render(groups, data, { onPortalClick, selectedId, filters: f, st
     if (!ll(u)) continue;
     const sel = u.id === selectedId;
     const color = sel ? SEL_COL : '#000', weight = sel ? 2.5 : 1;
-    L.circleMarker([u.lat, u.lng], {
+    dot([u.lat, u.lng], {
       radius: CORNER_R, color, weight, fillColor: u.top || u.bot, fillOpacity: 1,
-    }).on('click', () => onPortalClick?.({ id: u.id, name: u.name, lat: u.lat, lng: u.lng }))
+    }, portalsAlpha).on('click', () => onPortalClick?.({ id: u.id, name: u.name, lat: u.lat, lng: u.lng }))
       .addTo(groups.portals);
     if (u.top && u.bot) marks.push({ lat: u.lat, lng: u.lng, r: CORNER_R, half: u.bot, outline: color, weight });
   }
@@ -114,13 +130,13 @@ export function render(groups, data, { onPortalClick, selectedId, filters: f, st
     const st = style ? style(p) : null;
     const styled = !!(st && (st.top || st.bot || st.text));
     const sel = p.id != null && p.id === selectedId;
-    const m = L.circleMarker([p.lat, p.lng], {
+    const m = dot([p.lat, p.lng], {
       radius: PORTAL_R,
       color: sel ? SEL_COL : '#000',
       weight: sel ? 2.5 : 1.2,
       fillColor: fcol(p.faction),
       fillOpacity: styled ? 1 : 0.9, // a styled portal is drawn opaque
-    });
+    }, portalsAlpha);
     m.on('click', () => onPortalClick?.(p));
     m.addTo(groups.portals);
     if (styled) marks.push({ lat: p.lat, lng: p.lng, r: PORTAL_R, ...st });
