@@ -62,6 +62,7 @@ import { backOpen, backClosed } from '../ui/back.js';
 import { STAR } from '../ui/icons.js';
 import { createFavPicker } from './draw-favorites.js';
 import { createCrossCheck } from './draw-crosses.js';
+import { createDrawColor, drawingInk } from './draw-color.js';
 import { cleanNitc } from './draw-linkplan.js';
 import { createLengths } from './draw-lengths.js';
 import { createSnap, keyOf, LOOSE, planArcs } from './draw-snap.js';
@@ -97,15 +98,25 @@ const I = {
 
 export function mountDrawTools(container, engine, menu) {
   const map = engine.map;
-  // Own pane above the portals, so shapes and vertex handles stay on top after
-  // portals re-render, with its own renderer so map re-renders never restack
-  // the drawings under the field fills. The pane itself ignores the pointer:
-  // only interactive shapes/handles take clicks, the rest reach the portals.
+  // Separate panes above the portals let the finished plan fade as a whole,
+  // even where many shapes overlap. Tools and previews stay clear above it.
   const PANE = 'nitcDraw';
-  map.createPane(PANE);
-  map.getPane(PANE).style.zIndex = 640;
-  map.getPane(PANE).style.pointerEvents = 'none';
+  const SHAPES_PANE = 'nitcDrawShapes';
+  const toolsPane = map.createPane(PANE);
+  const shapesPane = map.createPane(SHAPES_PANE);
+  toolsPane.style.zIndex = 640;
+  shapesPane.style.zIndex = 639;
+  toolsPane.style.pointerEvents = shapesPane.style.pointerEvents = 'none';
   const OV = { pane: PANE, renderer: L.svg({ pane: PANE }) };
+  const SHAPE_OV = { pane: SHAPES_PANE, renderer: L.svg({ pane: SHAPES_PANE }) };
+
+  function updateOpacity() {
+    const opacity = prefs.layerOpacity.drawings / 100;
+    shapesPane.style.opacity = opacity;
+    shapesPane.style.visibility = opacity === 0 ? 'hidden' : '';
+  }
+  updateOpacity();
+  bus.on('layerOpacityChanged', ({ row }) => { if (row === 'drawings') updateOpacity(); });
 
   let active = false, tool = null, color = DEF_COLOR;
   let pts = [], temp = null;
@@ -176,7 +187,13 @@ export function mountDrawTools(container, engine, menu) {
     b.className = 'draw-btn'; b.title = title; b.innerHTML = icon;
     b.addEventListener('click', onClick); sec.append(b);
     if (key) toolBtns[key] = b;
+    return b;
   }
+
+  // Run before either picker handles Escape, so closing it keeps the vertices.
+  document.addEventListener('keydown', (e) => {
+    if (active && e.key === 'Escape' && !picker.isOpen && !colorPicker.isOpen) { cancelDraw(); nestBox?.close(); hint(); }
+  });
 
   // crossings with existing links, on top: a low screen scrolls the panel
   const secCross = section();
@@ -191,14 +208,17 @@ export function mountDrawTools(container, engine, menu) {
   const favBtn = secDraw.lastChild; favBtn.hidden = true; // only with line/triangle on
   toolBtn(secDraw, 'clone', I.clone, 'Клон: нажмите вершину — копия встанет на ближайший свободный портал за ней', () => toggleTool('clone'));
   toolBtn(secDraw, 'nest', I.nest, 'Матрёшка: нажмите вершину треугольника — самая глубокая стопка вложенных полей на экране', () => toggleTool('nest'));
-  const colorInp = document.createElement('input');
-  colorInp.type = 'color'; colorInp.className = 'draw-color'; colorInp.value = color; colorInp.title = 'Цвет';
-  colorInp.addEventListener('input', () => { color = colorInp.value; });
-  secDraw.append(colorInp);
+  const colorBtn = toolBtn(secDraw, null, '', 'Цвет рисунка', () => colorPicker.open(color));
+  const colorPicker = createDrawColor(colorBtn, (value) => {
+    color = value;
+    colorPicker.setSwatch(color);
+    if (pts.length) updateTemp();
+  });
+  colorPicker.setSwatch(color);
 
   const secEdit = section();
   // the ruler is a view switch, not a tool: it stays lit whatever the tool
-  const lengths = createLengths({ map, pane: PANE, defColor: DEF_COLOR });
+  const lengths = createLengths({ map, pane: SHAPES_PANE, defColor: DEF_COLOR });
   toolBtn(secEdit, null, I.ruler, 'Длины линков', () => rulerBtn.classList.toggle('on', lengths.toggle()));
   const rulerBtn = secEdit.lastChild; rulerBtn.classList.toggle('on', lengths.on);
   toolBtn(secEdit, 'edit', I.edit, 'Правка: перетаскивание вершин', () => toggleTool('edit'));
@@ -331,19 +351,17 @@ export function mountDrawTools(container, engine, menu) {
     const r = snap.place(pvAt, taken(), handleSize() / 2);
     if (r.err) return;
     const c = r.p ? [r.p.lat, r.p.lng] : [pvAt.lat, pvAt.lng];
-    L.circleMarker(c, { radius: r.p ? 11 : 7, color, weight: 2, dashArray: r.p ? null : '3,3', fill: false, interactive: false, ...OV }).addTo(preview);
+    const ink = drawingInk(color);
+    L.circleMarker(c, { radius: r.p ? 11 : 7, ...ink, weight: 2, dashArray: r.p ? null : '3,3', fill: false, interactive: false, ...OV }).addTo(preview);
     const ends = pts.length === 2 && tool === 'triangle' ? [pts[0], pts[1]] : pts.slice(-1);
     for (const e of ends) {
-      L.polyline(geodesicPath([[e.lat, e.lng], c]), { color, weight: 2, opacity: 0.7, dashArray: '4,6', interactive: false, ...OV }).addTo(preview);
+      L.polyline(geodesicPath([[e.lat, e.lng], c]), { ...ink, weight: 2, opacity: 0.7 * ink.opacity, dashArray: '4,6', interactive: false, ...OV }).addTo(preview);
     }
   }
   if (!touch.matches) {
     map.on('mousemove', (e) => { pvAt = e.latlng; if (!pvFrame) pvFrame = requestAnimationFrame(drawPreview); });
     map.on('mouseout movestart', () => { pvAt = null; preview.clearLayers(); });
   }
-
-  // Escape in the picker closes the picker only
-  document.addEventListener('keydown', (e) => { if (active && e.key === 'Escape' && !picker.isOpen) { cancelDraw(); nestBox?.close(); hint(); } });
 
   // ---- vertices from the favorites ----
   const picker = createFavPicker({
@@ -379,7 +397,7 @@ export function mountDrawTools(container, engine, menu) {
     temp?.remove();
     temp = L.layerGroup().addTo(map);
     if (pts.length > 1) {
-      L.polyline(geodesicPath(pts.map((p) => [p.lat, p.lng])), { color, weight: 2, dashArray: '4,4', interactive: false, ...OV }).addTo(temp);
+      L.polyline(geodesicPath(pts.map((p) => [p.lat, p.lng])), { ...drawingInk(color), weight: 2, dashArray: '4,4', interactive: false, ...OV }).addTo(temp);
     }
     pts.forEach((p, i) => L.marker(p, {
       interactive: false, keyboard: false, pane: PANE,
@@ -413,9 +431,10 @@ export function mountDrawTools(container, engine, menu) {
       // only the delete tool needs shapes to catch clicks — otherwise a shape
       // in this raised pane would swallow clicks meant for the portals under
       // it, exactly the ones new vertices snap to
-      const opts = { color: s.color || DEF_COLOR, weight: 2, interactive: active && tool === 'delete', ...OV };
+      const ink = drawingInk(s.color || DEF_COLOR);
+      const opts = { ...ink, weight: 2, interactive: active && tool === 'delete', ...SHAPE_OV };
       const geo = geodesicPath(lls, s.type === 'polygon');
-      const el = s.type === 'polygon' ? L.polygon(geo, { fillOpacity: 0.08, ...opts }) : L.polyline(geo, opts);
+      const el = s.type === 'polygon' ? L.polygon(geo, { fillOpacity: 0.08 * ink.opacity, ...opts }) : L.polyline(geo, opts);
       const del = (ev) => {
         if (active && tool === 'delete') { L.DomEvent.stop(ev); model.splice(idx, 1); save(); redraw(); }
       };
@@ -424,23 +443,23 @@ export function mountDrawTools(container, engine, menu) {
       for (const v of s.latLngs) {
         if (!loose.has(keyOf(v))) continue;
         L.marker([v.lat, v.lng], {
-          interactive: false, keyboard: false, pane: PANE,
+          interactive: false, keyboard: false, pane: SHAPES_PANE,
           icon: L.divIcon({ className: 'draw-vtx draw-vtx-loose', iconSize: [14, 14] }),
         }).addTo(layer);
       }
       // a 2 px line is hard to hit, unlike a triangle's fill: while deleting,
       // an invisible wide stroke over it takes the tap, as wide as a handle
       if (active && tool === 'delete' && s.type === 'polyline') {
-        L.polyline(geo, { ...OV, weight: handleSize(), opacity: 0, interactive: true }).on('click', del).addTo(layer);
+        L.polyline(geo, { ...SHAPE_OV, weight: handleSize(), opacity: 0, interactive: true }).on('click', del).addTo(layer);
       }
       // area label, toggled by the layers panel's field highlight. No size
       // threshold: drawn shapes are deliberate and few.
-      if (s.type === 'polygon' && lls.length >= 3 && prefs.highlight.fieldArea) {
+      if (s.type === 'polygon' && lls.length >= 3 && prefs.highlight.fieldArea && ink.opacity > 0) {
         const marker = L.marker(el.getBounds().getCenter(), {
-          interactive: false, keyboard: false, pane: PANE,
+          interactive: false, keyboard: false, pane: SHAPES_PANE, opacity: ink.opacity,
           icon: L.divIcon({
             className: 'map-lbl', iconSize: null,
-            html: `<span style="color:${esc(s.color || DEF_COLOR)}">${fmtArea(ringArea(lls))}</span>`,
+            html: `<span style="color:${esc(ink.color)}">${fmtArea(ringArea(lls))}</span>`,
           }),
         }).addTo(layer);
         areaLabels.push({ marker, lls });

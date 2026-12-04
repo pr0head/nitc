@@ -26,7 +26,10 @@ const PANE = 'nitcHighlight';
 const HighlightLayer = L.Layer.extend({
   options: { pane: PANE },
 
-  initialize() { this._marks = []; this._labels = []; },
+  initialize() {
+    this._marks = []; this._labels = [];
+    this._portalOpacity = this._fieldOpacity = 1;
+  },
 
   beforeAdd(map) {
     if (map.getPane(PANE)) return;
@@ -39,6 +42,12 @@ const HighlightLayer = L.Layer.extend({
   setData(marks, labels) {
     this._marks = marks || [];
     this._labels = labels || [];
+    this._redraw();
+  },
+
+  setOpacity(portals, fields) {
+    this._portalOpacity = portals;
+    this._fieldOpacity = fields;
     this._redraw();
   },
 
@@ -106,8 +115,15 @@ const HighlightLayer = L.Layer.extend({
     ctx.clearRect(0, 0, c.width, c.height);
     ctx.scale(c.width / (b.max.x - b.min.x), c.height / (b.max.y - b.min.y));
     ctx.translate(-b.min.x, -b.min.y); // now we can draw in map layer-point coords
-    this._drawMarks(ctx, b);
-    this._drawLabels(ctx);
+    if (this._portalOpacity > 0) {
+      ctx.globalAlpha = this._portalOpacity;
+      this._drawMarks(ctx, b);
+    }
+    if (this._fieldOpacity > 0) {
+      ctx.globalAlpha = this._fieldOpacity;
+      this._drawLabels(ctx);
+    }
+    ctx.globalAlpha = 1;
   },
 
   _drawMarks(ctx, b) {

@@ -8,12 +8,15 @@ const FILTER_ROWS = ['portals', 'links', 'fields', 'agents'];
 const OLD_ROWS = ['portals', 'links', 'fields']; // what the older shape had
 const both = () => ({ res: true, enl: true });
 
+export const DEFAULT_LAYER_OPACITY = Object.freeze({ portals: 100, links: 80, fields: 15, agents: 100, drawings: 100 });
+
 function defaults() {
   const show = {};
   for (const r of FILTER_ROWS) show[r] = both();
   return {
     baseMap: 'yandex',
     filters: { minLevel: 0, maxLevel: 8, show },
+    layerOpacity: { ...DEFAULT_LAYER_OPACITY },
     // Portal/field highlight overlay (IITC-style). Arc/text values are option
     // keys from map/highlight.js; unknown keys degrade to "no highlight".
     highlight: { top: 'none', bottom: 'none', text: 'none', fieldArea: false, fieldMu: false },
@@ -30,6 +33,10 @@ function load() {
     const s = JSON.parse(localStorage.getItem(KEY) || '{}');
     if (s.baseMap) d.baseMap = s.baseMap;
     if (s.filters) d.filters = loadFilters(s.filters, d.filters);
+    for (const row of Object.keys(d.layerOpacity)) {
+      const v = s.layerOpacity?.[row];
+      if (Number.isInteger(v) && v >= 0 && v <= 100) d.layerOpacity[row] = v;
+    }
     if (s.highlight) Object.assign(d.highlight, s.highlight); // migrate: prefs saved before highlight existed
     if (s.view && Array.isArray(s.view.center)) d.view = s.view;
     if (s.comm) Object.assign(d.comm, s.comm);
@@ -66,6 +73,7 @@ export const prefs = {
   get all() { return state; },
   get baseMap() { return state.baseMap; },
   get filters() { return state.filters; },
+  get layerOpacity() { return state.layerOpacity; },
   get highlight() { return state.highlight; },
   get view() { return state.view || null; }, // last {center:[lat,lng], zoom}
   get comm() { return state.comm; },

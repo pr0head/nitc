@@ -1,0 +1,101 @@
+import { createListModal } from '../ui/dialog.js';
+
+function readHex(value) {
+  const match = /^#?([0-9a-f]{6})([0-9a-f]{2})?$/i.exec(value.trim());
+  if (!match) return null;
+  return { rgb: '#' + match[1].toLowerCase(), alpha: match[2] ? parseInt(match[2], 16) : 255 };
+}
+
+function hexOf({ rgb, alpha }) {
+  return alpha === 255 ? rgb : rgb + alpha.toString(16).padStart(2, '0');
+}
+
+// Keep older imported CSS colours as-is. Hex alpha goes into Leaflet's
+// opacity so it fades the whole label (including its outline) as well.
+export function drawingInk(color) {
+  const hex = typeof color === 'string' && readHex(color);
+  return hex ? { color: hex.rgb, opacity: hex.alpha / 255 } : { color, opacity: 1 };
+}
+
+export function createDrawColor(button, onApply) {
+  const title = 'Цвет рисунка';
+  const modal = createListModal(title, 'draw-palette');
+  const swatch = document.createElement('span');
+  swatch.className = 'draw-swatch'; swatch.setAttribute('aria-hidden', 'true');
+  button.title = title; button.setAttribute('aria-label', title);
+  button.setAttribute('aria-haspopup', 'dialog');
+  button.append(swatch);
+  modal.list.innerHTML = `
+    <form class="draw-palette-form" novalidate>
+      <div class="draw-palette-values">
+        <span class="draw-swatch" aria-hidden="true"></span>
+        <label>Палитра<input type="color"></label>
+        <label>HEX<input type="text" class="draw-hex" spellcheck="false" autocomplete="off"
+          autocapitalize="off" aria-describedby="draw-hex-help"></label>
+      </div>
+      <p class="draw-hex-help" id="draw-hex-help">#RRGGBB или #RRGGBBAA</p>
+      <p class="draw-hex-error" role="status" hidden>Введите 6 или 8 шестнадцатеричных цифр.</p>
+      <label class="draw-alpha">
+        <span>Непрозрачность</span><span class="draw-alpha-value" aria-hidden="true"></span>
+        <input type="range" min="0" max="255">
+      </label>
+      <div class="dlg-btns">
+        <button type="button" class="dlg-cancel">Отмена</button>
+        <button type="submit" class="dlg-ok">Применить</button>
+      </div>
+    </form>`;
+
+  const form = modal.list.querySelector('form');
+  const preview = form.querySelector('.draw-swatch');
+  const palette = form.querySelector('input[type=color]');
+  const hex = form.querySelector('.draw-hex');
+  const slider = form.querySelector('input[type=range]');
+  const percent = form.querySelector('.draw-alpha-value');
+  const error = form.querySelector('.draw-hex-error');
+
+  function sync(value, updateHex = true) {
+    palette.value = value.rgb;
+    slider.value = String(value.alpha);
+    percent.textContent = `${Math.round(100 * value.alpha / 255)}%`;
+    slider.setAttribute('aria-valuetext', percent.textContent);
+    const text = hexOf(value);
+    preview.style.setProperty('--paint', text);
+    if (updateHex) hex.value = text;
+    error.hidden = true;
+    hex.removeAttribute('aria-invalid');
+  }
+
+  const fromControls = () => sync({ rgb: palette.value, alpha: slider.valueAsNumber });
+  palette.addEventListener('input', fromControls);
+  palette.addEventListener('change', fromControls);
+  slider.addEventListener('input', fromControls);
+  hex.addEventListener('input', () => {
+    const value = readHex(hex.value);
+    if (value) sync(value, false);
+  });
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const value = readHex(hex.value);
+    if (!value) {
+      error.hidden = false;
+      hex.setAttribute('aria-invalid', 'true');
+      hex.focus();
+      return;
+    }
+    onApply(hexOf(value));
+    modal.close();
+  });
+  form.querySelector('.dlg-cancel').addEventListener('click', modal.close);
+  new MutationObserver(() => { if (!modal.isOpen) button.focus({ preventScroll: true }); })
+    .observe(modal.el, { attributes: true, attributeFilter: ['hidden'] });
+
+  return {
+    setSwatch(value) { swatch.style.setProperty('--paint', value); },
+    open(value) {
+      sync(readHex(value));
+      modal.open();
+      palette.focus({ preventScroll: true });
+    },
+    get isOpen() { return modal.isOpen; },
+  };
+}

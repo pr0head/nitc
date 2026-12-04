@@ -9,15 +9,38 @@
 /* never past the screen (or an upright phone's portal sheet): the rest scrolls */
 .draw-panel { max-height: calc(100dvh - 72px - var(--safe-t) - var(--safe-b) - var(--sheet-h, 0px)); overflow-y: auto; }
 .draw-sec { display: flex; flex-direction: column; gap: 4px; }
-.draw-btn, .draw-color {
+.draw-btn {
   width: 30px; height: 30px; display: flex; align-items: center; justify-content: center;
   background: var(--panel); border: 1px solid var(--line); border-radius: 6px; color: var(--text); cursor: pointer;
 }
-.draw-color { padding: 0; }
 .draw-btn:hover { background: var(--hover); }
 .draw-btn.on { border-color: var(--accent); color: var(--accent); }
 /* export copied: a brief tick */
 .draw-btn.done { border-color: var(--accent); color: var(--accent); background: var(--accent-bg); }
+
+.draw-swatch {
+  position: relative; display: block; width: 20px; height: 20px; border-radius: 4px; overflow: hidden;
+  background: repeating-conic-gradient(#576160 0 25%, #252e2d 0 50%) 0 0 / 10px 10px;
+}
+.draw-swatch::after { content: ''; position: absolute; inset: 0; background: var(--paint); }
+.draw-palette .lm-list { padding: 12px; }
+.draw-palette-form { display: grid; gap: 10px; }
+.draw-palette-values { display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: 10px; align-items: end; }
+.draw-palette-values .draw-swatch { width: 42px; height: 38px; border: 1px solid var(--line); border-radius: 6px; }
+.draw-palette-values label { display: grid; gap: 4px; color: var(--muted); }
+.draw-palette-values input {
+  height: 38px; background: var(--input); border: 1px solid var(--line); border-radius: 6px; color: var(--text);
+}
+.draw-palette-values input[type=color] { width: 50px; padding: 4px; cursor: pointer; }
+.draw-hex { width: 100%; padding: 5px 8px; font: 16px ui-monospace, monospace; }
+.draw-hex[aria-invalid=true] { border-color: var(--danger); }
+.draw-hex-help, .draw-hex-error { margin: 0; font-size: 12px; }
+.draw-hex-help { color: var(--muted); }
+.draw-hex-error { color: var(--danger); }
+.draw-alpha { display: grid; grid-template-columns: 1fr auto; align-items: center; }
+.draw-alpha-value { color: var(--accent); font-variant-numeric: tabular-nums; }
+.draw-alpha input { grid-column: 1 / -1; width: 100%; height: 36px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.draw-palette .lm-close { width: 36px; height: 36px; }
 
 /* the handle is a transparent grab area (its size set in draw-tools.js), the
    dot is drawn in its middle */
@@ -56,7 +79,7 @@
 .draw-hint.err { border-color: var(--danger); color: var(--text); }
 
 @media (pointer: coarse) {
-  .draw-btn, .draw-color { width: 40px; height: 40px; }
+  .draw-btn { width: 40px; height: 40px; }
   .draw-handle::after { width: 14px; height: 14px; margin: -9px 0 0 -9px; }
 }
 
@@ -66,7 +89,7 @@
   .draw-panel { gap: 8px; }
   .draw-sec { display: grid; grid-template-columns: repeat(2, auto); }
   .draw-sec + .draw-sec { border-top: 1px solid var(--line); padding-top: 8px; }
-  .draw-panel .draw-btn, .draw-panel .draw-color { width: 36px; height: 36px; }
+  .draw-panel .draw-btn { width: 36px; height: 36px; }
 }
 
 /* vertices from the favorites (draw-favorites.js) */
