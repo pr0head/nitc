@@ -96,6 +96,12 @@
 
 .pd-coords { margin-top: 10px; color: var(--muted); font-size: 12px; }
 .pd-coords a { color: var(--accent); text-decoration: none; }
+.pd-netgress {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 36px; height: 36px; vertical-align: middle; border-radius: 6px;
+}
+.pd-netgress:hover, .pd-netgress:focus-visible { background: var(--hover); }
+.pd-netgress img { display: block; }
 .pd-copy {
   display: inline-flex; vertical-align: -2px; margin-left: 5px; padding: 0;
   background: none; border: 0; color: var(--dim); cursor: pointer;

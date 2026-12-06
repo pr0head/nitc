@@ -663,14 +663,17 @@ export function mountPortalCard(engine) {
       }).join('') + '</div>');
     } else parts.push('<div class="pd-muted">не установлены</div>');
 
-    // coords (+ copy) · share link (#p= deep link) · route there in Yandex Maps
+    // coords (+ copy) · share link · route · portal in Netgress
     if (ll(d)) {
       const lat = d.lat.toFixed(6), lng = d.lng.toFixed(6);
       const share = `${location.origin}${location.pathname}#p=${encodeURIComponent(d.id)},${lat},${lng}`;
       parts.push(`<div class="pd-coords">${lat}, ${lng}` +
         `<button type="button" class="pd-copy" data-copy="${lat},${lng}" title="Скопировать координаты">${COPY}</button>` +
         ` · <a class="pd-share" href="${esc(share)}">ссылка</a>` +
-        ` · <a class="pd-route" href="${esc(routeUrl(d))}" target="_blank" rel="noopener">маршрут</a></div>`);
+        ` · <a class="pd-route" href="${esc(routeUrl(d))}" target="_blank" rel="noopener">маршрут</a>` +
+        ` <a class="pd-netgress" href="https://netgress.ru/portal/${encodeURIComponent(d.id)}" target="_blank" rel="noopener"` +
+        ` aria-label="Открыть портал в Netgress" title="Открыть портал в Netgress">` +
+        `<img src="${import.meta.env.BASE_URL}netgress.png" width="20" height="20" alt=""></a></div>`);
     }
 
     // history last: it grows on demand and must not push the coords out of view
