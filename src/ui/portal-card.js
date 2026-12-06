@@ -572,6 +572,12 @@ export function mountPortalCard(engine) {
   // the key line follows the key set: re-render the open card when it loads
   let shown = null;
   bus.on('keysChanged', () => { if (shown && !panel.hidden && shown.id === cur?.id) render(shown); });
+  bus.on('highlightChanged', (h) => {
+    const photo = bodyEl.querySelector('.pd-photo-reward');
+    if (!photo || photo.hidden === (h.photo !== true)) return;
+    photo.hidden = h.photo !== true;
+    if (!panel.hidden && narrow.matches && sheet === 'low') setSheet('low');
+  });
 
   function render(d) {
     shown = d;
@@ -595,6 +601,9 @@ export function mountPortalCard(engine) {
     const mods = d.mods.filter(Boolean);
     const dash = '<span class="pd-dash">—</span>';
     const parts = [];
+    if (d.photoRewardAvailable) {
+      parts.push(`<div class="pd-photo-reward"${engine.prefs.highlight.photo === true ? '' : ' hidden'}>Необходимо обновить фото</div>`);
+    }
 
     // own keys to this portal: free ones can be spent on a link, the rest sit
     // in capsules (the breakdown in the tooltip). "—" only once the whole key

@@ -38,7 +38,7 @@ const HighlightLayer = L.Layer.extend({
     pane.style.pointerEvents = 'none';
   },
 
-  // marks: [{lat,lng,r,top,bot,text} | {lat,lng,r,half,outline,weight}] · labels: [{ring:[[lat,lng]×3],text,color}]
+  // marks: [{lat,lng,r,top,bot,text,photo} | {lat,lng,r,half,outline,weight}] · labels: [{ring:[[lat,lng]×3],text,color}]
   setData(marks, labels) {
     this._marks = marks || [];
     this._labels = labels || [];
@@ -135,6 +135,20 @@ const HighlightLayer = L.Layer.extend({
       ctx.lineWidth = 2.6;
       if (m.top) { ctx.strokeStyle = m.top; ctx.beginPath(); ctx.arc(p.x, p.y, r, Math.PI, 2 * Math.PI); ctx.stroke(); }
       if (m.bot) { ctx.strokeStyle = m.bot; ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI); ctx.stroke(); }
+      if (m.photo) {
+        const d = (m.r - 1.8) / Math.SQRT2;
+        ctx.beginPath();
+        ctx.moveTo(p.x - d, p.y + d);
+        ctx.lineTo(p.x + d, p.y - d);
+        ctx.moveTo(p.x - d, p.y - d);
+        ctx.lineTo(p.x + d, p.y + d);
+        ctx.lineWidth = 3.2;
+        ctx.strokeStyle = '#14191a';
+        ctx.stroke();
+        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = '#ff3939';
+        ctx.stroke();
+      }
       if (m.text) this._label(ctx, m.text, p.x, p.y, '#fff', 11);
     }
   },

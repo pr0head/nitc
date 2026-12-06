@@ -128,7 +128,7 @@ export function render(groups, data, { onPortalClick, selectedId, filters: f, la
   for (const p of data.portals) {
     if (!ll(p) || !portalVisible(p, f)) continue;
     const st = style ? style(p) : null;
-    const styled = !!(st && (st.top || st.bot || st.text));
+    const styled = !!(st && (st.top || st.bot || st.text || st.photo));
     const sel = p.id != null && p.id === selectedId;
     const m = dot([p.lat, p.lng], {
       radius: PORTAL_R,

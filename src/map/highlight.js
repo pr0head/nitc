@@ -53,11 +53,12 @@ function textFn(kind) {
 // rule is off (portals then render as plain dots, no overlay work at all).
 export function styleFn(h) {
   const tf = arcFn(h.top), bf = arcFn(h.bottom), tx = textFn(h.text);
-  if (!tf && !bf && !tx) return null;
+  if (!tf && !bf && !tx && !h.photo) return null;
   return (p) => ({
     top: tf && tf(p) ? TOP_COLOR : null,
     bot: bf && bf(p) ? BOT_COLOR : null,
     text: tx ? tx(p) : '',
+    photo: h.photo === true && p.photoRewardAvailable,
   });
 }
 

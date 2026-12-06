@@ -28,6 +28,9 @@ export function mountLayers(container, engine) {
   select(col1, 'Верх', ARC_OPTS, () => h.top, (v) => engine.setHighlight({ top: v }), TOP_COLOR);
   select(col1, 'Низ', ARC_OPTS, () => h.bottom, (v) => engine.setHighlight({ bottom: v }), BOT_COLOR);
   select(col1, 'Текст', TEXT_OPTS, () => h.text, (v) => engine.setHighlight({ text: v }));
+  chips(col1, 'Порталы', [
+    ['Обновить фото', () => h.photo, (v) => engine.setHighlight({ photo: v })],
+  ]);
   chips(col1, 'Поля', [
     ['Площадь', () => h.fieldArea, (v) => engine.setHighlight({ fieldArea: v })],
     ['MU', () => h.fieldMu, (v) => engine.setHighlight({ fieldMu: v })],
