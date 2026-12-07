@@ -574,8 +574,9 @@ export function mountPortalCard(engine) {
   bus.on('keysChanged', () => { if (shown && !panel.hidden && shown.id === cur?.id) render(shown); });
   bus.on('highlightChanged', (h) => {
     const photo = bodyEl.querySelector('.pd-photo-reward');
-    if (!photo || photo.hidden === (h.photo !== true)) return;
-    photo.hidden = h.photo !== true;
+    const hidden = h.top !== 'photo' && h.bottom !== 'photo';
+    if (!photo || photo.hidden === hidden) return;
+    photo.hidden = hidden;
     if (!panel.hidden && narrow.matches && sheet === 'low') setSheet('low');
   });
 
@@ -602,7 +603,8 @@ export function mountPortalCard(engine) {
     const dash = '<span class="pd-dash">—</span>';
     const parts = [];
     if (d.photoRewardAvailable) {
-      parts.push(`<div class="pd-photo-reward"${engine.prefs.highlight.photo === true ? '' : ' hidden'}>Необходимо обновить фото</div>`);
+      const h = engine.prefs.highlight;
+      parts.push(`<div class="pd-photo-reward"${h.top === 'photo' || h.bottom === 'photo' ? '' : ' hidden'}>Необходимо обновить фото</div>`);
     }
 
     // own keys to this portal: free ones can be spent on a link, the rest sit

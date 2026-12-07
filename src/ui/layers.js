@@ -3,7 +3,7 @@
 //   right — portal levels, type × faction filters and layer opacity, applied
 //           live against loaded data without a refetch
 import { FACTION, TRACK } from '../config.js';
-import { ARC_OPTS, TEXT_OPTS, TOP_COLOR, BOT_COLOR } from '../map/highlight.js';
+import { ARC_OPTS, TEXT_OPTS, TOP_COLOR, BOT_COLOR, PHOTO_COLOR } from '../map/highlight.js';
 import { DEFAULT_LAYER_OPACITY } from '../state/prefs.js';
 import { addToolbarButton } from './toolbar.js';
 
@@ -25,12 +25,9 @@ export function mountLayers(container, engine) {
   select(col1, 'Подложка', bases, () => engine.prefs.baseMap, (id) => engine.setBaseMap(id));
   const h = engine.prefs.highlight;
   sep(col1); head(col1, 'Подсветка');
-  select(col1, 'Верх', ARC_OPTS, () => h.top, (v) => engine.setHighlight({ top: v }), TOP_COLOR);
-  select(col1, 'Низ', ARC_OPTS, () => h.bottom, (v) => engine.setHighlight({ bottom: v }), BOT_COLOR);
+  select(col1, 'Верх', ARC_OPTS, () => h.top, (v) => engine.setHighlight({ top: v }), () => h.top === 'photo' ? PHOTO_COLOR : TOP_COLOR);
+  select(col1, 'Низ', ARC_OPTS, () => h.bottom, (v) => engine.setHighlight({ bottom: v }), () => h.bottom === 'photo' ? PHOTO_COLOR : BOT_COLOR);
   select(col1, 'Текст', TEXT_OPTS, () => h.text, (v) => engine.setHighlight({ text: v }));
-  chips(col1, 'Порталы', [
-    ['Обновить фото', () => h.photo, (v) => engine.setHighlight({ photo: v })],
-  ]);
   chips(col1, 'Поля', [
     ['Площадь', () => h.fieldArea, (v) => engine.setHighlight({ fieldArea: v })],
     ['MU', () => h.fieldMu, (v) => engine.setHighlight({ fieldMu: v })],
@@ -189,7 +186,9 @@ export function mountLayers(container, engine) {
   function select(parent, label, opts, get, set, swatch) {
     const row = document.createElement('label'); row.className = 'tb-sel';
     const lab = document.createElement('span'); lab.className = 'tb-sel-l';
-    if (swatch) { const s = document.createElement('span'); s.className = 'tb-sw'; s.style.marginRight = '5px'; s.style.background = swatch; lab.append(s); }
+    const sw = swatch ? document.createElement('span') : null;
+    const paint = () => { if (sw) sw.style.background = typeof swatch === 'function' ? swatch() : swatch; };
+    if (sw) { sw.className = 'tb-sw'; sw.style.marginRight = '5px'; lab.append(sw); paint(); }
     lab.append(document.createTextNode(label));
     const sel = document.createElement('select');
     const cur = get();
@@ -198,7 +197,7 @@ export function mountLayers(container, engine) {
       if (v === cur) o.selected = true;
       sel.append(o);
     }
-    sel.addEventListener('change', () => set(sel.value));
+    sel.addEventListener('change', () => { set(sel.value); paint(); });
     row.append(lab, sel); parent.append(row);
   }
 }

@@ -7,6 +7,7 @@ import { keys } from '../state/keys.js';
 
 export const TOP_COLOR = '#b061ff'; // purple: the top arc
 export const BOT_COLOR = '#ff9f40'; // orange: the bottom arc
+export const PHOTO_COLOR = '#b078a8'; // muted plum: photo updates
 
 // Per-resonator energy is not in bulk, so "weak" is judged on the portal's
 // total XM instead: at/below this fraction of max.
@@ -19,6 +20,7 @@ export const ARC_OPTS = [
   ['weak', 'Слабый портал'],
   ['favorite', 'Избранное'],
   ['keys', 'Есть ключ'],
+  ['photo', 'Обновить фото'],
 ];
 export const TEXT_OPTS = [
   ['none', 'Нет'],
@@ -35,6 +37,7 @@ function arcFn(kind) {
     // only portals of the groups whose eye is on (favorites window)
     case 'favorite': return (p) => favorites.highlighted(p.id);
     case 'keys': return (p) => keys.qty(p.id) > 0;
+    case 'photo': return (p) => p.photoRewardAvailable === true;
     default: return null;
   }
 }
@@ -53,12 +56,11 @@ function textFn(kind) {
 // rule is off (portals then render as plain dots, no overlay work at all).
 export function styleFn(h) {
   const tf = arcFn(h.top), bf = arcFn(h.bottom), tx = textFn(h.text);
-  if (!tf && !bf && !tx && !h.photo) return null;
+  if (!tf && !bf && !tx) return null;
   return (p) => ({
-    top: tf && tf(p) ? TOP_COLOR : null,
-    bot: bf && bf(p) ? BOT_COLOR : null,
+    top: tf && tf(p) ? (h.top === 'photo' ? PHOTO_COLOR : TOP_COLOR) : null,
+    bot: bf && bf(p) ? (h.bottom === 'photo' ? PHOTO_COLOR : BOT_COLOR) : null,
     text: tx ? tx(p) : '',
-    photo: h.photo === true && p.photoRewardAvailable,
   });
 }
 
