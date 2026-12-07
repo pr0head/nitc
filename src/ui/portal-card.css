@@ -28,7 +28,7 @@
 .pd-body { padding: 9px 11px; }
 .pd-photo-reward {
   margin-bottom: 8px; padding: 5px 8px; border-radius: 6px;
-  background: #ff9f4020; color: #ffbd80; font-size: 12px; font-weight: 600;
+  background: var(--input); color: var(--text); font-size: 12px; font-weight: 600;
 }
 /* photo thumbnail beside the stats; a tap opens it full size */
 .pd-top { display: flex; gap: 10px; align-items: flex-start; margin: 2px 0; }

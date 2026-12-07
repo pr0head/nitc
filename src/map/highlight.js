@@ -7,7 +7,6 @@ import { keys } from '../state/keys.js';
 
 export const TOP_COLOR = '#b061ff'; // purple: the top arc
 export const BOT_COLOR = '#ff9f40'; // orange: the bottom arc
-export const PHOTO_COLOR = '#b078a8'; // muted plum: photo updates
 
 // Per-resonator energy is not in bulk, so "weak" is judged on the portal's
 // total XM instead: at/below this fraction of max.
@@ -58,8 +57,8 @@ export function styleFn(h) {
   const tf = arcFn(h.top), bf = arcFn(h.bottom), tx = textFn(h.text);
   if (!tf && !bf && !tx) return null;
   return (p) => ({
-    top: tf && tf(p) ? (h.top === 'photo' ? PHOTO_COLOR : TOP_COLOR) : null,
-    bot: bf && bf(p) ? (h.bottom === 'photo' ? PHOTO_COLOR : BOT_COLOR) : null,
+    top: tf && tf(p) ? TOP_COLOR : null,
+    bot: bf && bf(p) ? BOT_COLOR : null,
     text: tx ? tx(p) : '',
   });
 }

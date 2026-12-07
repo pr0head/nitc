@@ -19,7 +19,7 @@ function defaults() {
     layerOpacity: { ...DEFAULT_LAYER_OPACITY },
     // Portal/field highlight overlay (IITC-style). Arc/text values are option
     // keys from map/highlight.js; unknown keys degrade to "no highlight".
-    highlight: { top: 'none', bottom: 'photo', text: 'none', fieldArea: false, fieldMu: false },
+    highlight: { top: 'none', bottom: 'none', text: 'none', fieldArea: false, fieldMu: false },
     // COMM panel: event group filter, faction toggles, expanded or compact
     comm: { kind: 'all', res: true, enl: true, open: false },
     draw: false, // draw tools switched on (plate menu)
