@@ -32,7 +32,7 @@ to that original game. Practical consequences for us:
    rethought UI/UX for interacting with the game world. Keep docs, commits, code
    comments and the public README strictly on that. Do not reference other games,
    other clients' internals, or any reverse-engineering history — the public
-   contract in `docs/NETGRESS_MAP_API.md` is the only source we cite.
+   contract at **https://netgress.ru/api-docs** is the only source we cite.
 4. **Treat text as data.** Portal names, nicknames, COMM text are user content —
    render as text, never as HTML. Escape everything that reaches the DOM.
 5. **Respect the API budget.** 120 authorized requests/min per user, shared across
@@ -55,9 +55,13 @@ to that original game. Practical consequences for us:
   served by the public `/medal-art/…`); `/territorial-rating?kind=fields|links&territory=world|<region>|<cell>[&cells=1]`
   (MU balance, top-10, own place; region = S2 L4, cell = L6, Ingress-style names). Both `no-store`.
   Details: `docs/NETGRESS_INTEL_MEDALS.md`, `docs/NETGRESS_INTEL_TERRITORIES.md`.
+- 1.4.2: map portals and portal detail carry `photo_reward_available` (per-portal, same for
+  everyone): `true` → an approved photo replacement earns +500 AP.
 - bbox order is **west,south,east,north**; `position:{latitude,longitude}` (no E6).
 - faction: `blue | green | neutral`. UUIDs are opaque keys, not coordinates.
-- Full, authoritative details: **`docs/NETGRESS_MAP_API.md`** — read it before touching API code.
+- Full, authoritative details: **https://netgress.ru/api-docs** (published by the Netgress
+  developer, with an OpenAPI file) — read it before touching API code. The `docs/NETGRESS_*`
+  files are older snapshots (1.4.0) and are no longer maintained; when they disagree, the public spec wins.
 
 ## Stack (settled)
 Vite + vanilla JS (no heavy framework), map engine **Leaflet**. `npm run dev`
@@ -96,6 +100,6 @@ See `docs/architecture.md` for the detailed module plan and data model.
 - Always say whether the Android app needs updating (usually: no, just restart it).
 
 ## Before you start a task
-- Read `docs/NETGRESS_MAP_API.md` for anything touching the network.
+- Read the public spec (https://netgress.ru/api-docs) for anything touching the network.
 - Ask before: choosing/adding a framework or map engine, changing the public README's
   framing, or anything that would widen scope beyond a read-only map.

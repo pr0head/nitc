@@ -8,6 +8,6 @@ Quick reminders:
 - Game model = classic Ingress (pre-Prime): mechanics are 100% faithful to the
   original. A gap or difference from that original is a likely bug, not a feature.
 - Secrets (tokens, passwords, `login.json`) are gitignored — never commit or log them.
-- Cite only the official contract `docs/NETGRESS_MAP_API.md`; keep the focus on our
+- Cite only the official contract at https://netgress.ru/api-docs; keep the focus on our
   own modern map and UI/UX.
 - Respect the API budget: debounce, abort stale requests, ETag/304, honor `Retry-After`.
