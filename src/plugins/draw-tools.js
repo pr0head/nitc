@@ -579,18 +579,16 @@ export function mountDrawTools(container, engine, menu) {
         for (const { s, si } of moved) shapeLayers[si]?.setLatLngs(geodesicPath(s.latLngs.map((q) => [q.lat, q.lng]), s.type === 'polygon'));
         crosses.update(model);
       });
-      // the drop lands on the nearest portal none of the moved shapes uses
-      // otherwise (zoomed out: on a dot within reach, or stays free); with
-      // none on screen the vertices go back where they were
+      // the drop lands on a portal within reach none of the moved shapes
+      // uses otherwise; with none there the vertices stay free where dropped
       const from = { lat: v0.lat, lng: v0.lng };
       h.on('dragend', (ev) => {
         const at = ev.target.getLatLng();
         const taken = new Set();
         for (const { s, vi } of moved) s.latLngs.forEach((q, i) => { if (i !== vi) taken.add(keyOf(q)); });
-        const r = snap.place(at, taken, hs / 2);
+        const r = snap.drop(at, taken, hs / 2);
         loose.delete(keyOf(from));
-        if (r.err) { set(from); flash(r.err); }
-        else if (r.free) { set(at); loose.add(keyOf(at)); flash(LOOSE, false); }
+        if (r.free) { set(at); loose.add(keyOf(at)); flash(r.msg, false); }
         else set(r.p);
         save(); redraw(); // redraw, not just save: the area label is a separate marker
       });
@@ -624,7 +622,7 @@ export function mountDrawTools(container, engine, menu) {
     const latLngs = s.latLngs.map((v) => ({ lat: v.lat, lng: v.lng }));
     const np = r.p || map.containerPointToLatLng(toward);
     latLngs[vi] = { lat: np.lat, lng: np.lng };
-    if (r.free) { loose.add(keyOf(np)); flash(LOOSE, false); }
+    if (r.free) { loose.add(keyOf(np)); flash(r.msg, false); }
     model.push({ type: s.type, color: s.color || color, latLngs });
     save(); redraw(); // clone stays on: the next nesting is one more tap
   }

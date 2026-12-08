@@ -9,19 +9,24 @@
 // reach, and is otherwise left free, where it was put. A free vertex snaps to
 // the nearest portal close by once the map has the portals in full (zoom in).
 //
+// A dragged vertex is let go where the agent means it: it takes a portal only
+// within reach of the drop, else it stays free there — whatever the zoom, so
+// a shape can be moved to where there are no portals (yet) on screen.
+//
 // Clone takes the free portal nearest (in metres, whatever the zoom) to the
 // clicked vertex such that the copy covers that vertex — a nested field over
 // the same base — none of its new edges crosses the plan, and the copy is not
-// a shape the plan already has.
+// a shape the plan already has. With no such portal on screen the copy's
+// vertex stays free, out past the clicked one.
 import { portalVisible, cornerVisible, ll } from '../map/render.js';
 import { greatArc, arcsCross, distanceM } from '../map/geo.js';
 import { coordKey, fieldTest, pointSetKey as setOf } from '../game/link-rules.js';
 
 export const NO_PORTALS = 'Нет порталов для привязки — приблизьте карту или сместитесь туда, где они есть';
 export const NO_FREE = 'Свободных порталов на экране нет';
-export const NO_CLONE = 'Нет свободного портала за этой вершиной без пересечений с планом';
 export const CLONE_HAVE = 'Следующее поле за этой вершиной уже есть в плане';
 export const LOOSE = 'Вершина не привязана — приблизьте карту, она встанет на портал';
+export const LOOSE_FAR = 'Вершина не привязана — рядом нет портала';
 const AUTO_PX = 30; // a free vertex this close to a portal takes it on zoom-in
 
 export const keyOf = coordKey;
@@ -83,6 +88,14 @@ export function createSnap({ map, engine }) {
     return { free: true };
   }
 
+  // where a dragged vertex dropped at latlng goes: { p } a portal within
+  // reach (px), else { free: true } — never back where it came from
+  function drop(latlng, taken, reach) {
+    const r = nearest(latlng, taken), R = Math.max(reach, AUTO_PX);
+    if (r.p && map.latLngToContainerPoint(latlng).distanceTo(map.latLngToContainerPoint([r.p.lat, r.p.lng])) <= R) return r;
+    return { free: true, msg: full() ? LOOSE_FAR : LOOSE };
+  }
+
   // a free vertex v (not one of `taken`), now that the portals may be known:
   // → the portal close by to take, or null
   function settle(v, taken) {
@@ -97,11 +110,12 @@ export function createSnap({ map, engine }) {
   // With the portals not all known, a portal that fits is taken only if it
   // is a dot within reach of `toward` (the screen point out past the vertex):
   // an unlinked portal nearer may be missing. Otherwise { free: true } — the
-  // copy's vertex stays at `toward`, to be settled on zoom-in.
+  // copy's vertex stays at `toward`, to be settled on zoom-in. With them all
+  // known and none that fits, it stays free at `toward` too.
   function cloneTarget(model, s, vi, toward, reach) {
     const all = full();
     const ts = targets();
-    if (!ts.length) return all ? { err: NO_PORTALS } : { free: true };
+    if (!ts.length) return { free: true, msg: all ? LOOSE_FAR : LOOSE };
     const apex = s.latLngs[vi];
     const kept = s.latLngs.filter((_, i) => i !== vi);
     const taken = new Set(s.latLngs.map(keyOf));
@@ -120,9 +134,9 @@ export function createSnap({ map, engine }) {
       .map((t) => ({ ...t, d: distanceM([apex.lat, apex.lng], [t.p.lat, t.p.lng]) }))
       .sort((x, y) => x.d - y.d)
       .find(fits);
-    if (all) return best ? { p: best.p } : { err: dup ? CLONE_HAVE : NO_CLONE };
-    return best && best.pt.distanceTo(toward) <= reach ? { p: best.p } : { free: true };
+    if (all) return best ? { p: best.p } : dup ? { err: CLONE_HAVE } : { free: true, msg: LOOSE_FAR };
+    return best && best.pt.distanceTo(toward) <= reach ? { p: best.p } : { free: true, msg: LOOSE };
   }
 
-  return { targets, nearest, place, settle, cloneTarget, full };
+  return { targets, nearest, place, drop, settle, cloneTarget, full };
 }
