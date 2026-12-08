@@ -7,7 +7,8 @@ import java.util.regex.Pattern;
 
 final class PortalLink {
     private static final Pattern PATH = Pattern.compile(
-        "/portal/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})/?");
+        "/portal/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/?",
+        Pattern.CASE_INSENSITIVE);
 
     static String portalId(String value) {
         if (value == null) return null;

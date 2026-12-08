@@ -10,6 +10,9 @@ public class PortalLinkChecks {
         }
         expect(ID, "https://netgress.ru:443/portal/" + ID);
         expect(ID, "HTTPS://NETGRESS.RU/portal/" + ID);
+        expect(ID, URL.replace("/portal/", "/PORTAL/"));
+        String mixedId = "FDA12dA4-96C6-4cA6-aB2b-47e61877BfEa";
+        expect(mixedId, "https://netgress.ru/PoRtAl/" + mixedId);
         expect(ID, URL.replace("/fda", "/%66da"));
         for (String url : new String[]{
             null, "", "not a url", URL + "/extra", URL.replace("/portal/", "/agent/"),
