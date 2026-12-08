@@ -135,6 +135,11 @@ Android-оболочка — в `android/` (см. [docs/architecture.md](docs/ar
 
 Инструкции для AI-агентов и участников — в [AGENTS.md](AGENTS.md) / [CLAUDE.md](CLAUDE.md).
 
+## Лицензия
+
+NITC распространяется под [GPL-3.0](LICENSE); картинки медалей — под своей
+лицензией (см. «Благодарности»).
+
 ## Благодарности
 
 Картинки медалей — Vector Badges Set by DabelCODY из

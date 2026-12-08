@@ -3,6 +3,7 @@
   "version": "0.24.0",
   "private": true,
   "description": "Modern read-only intel map for Netgress.",
+  "license": "GPL-3.0-or-later",
   "type": "module",
   "scripts": {
     "dev": "vite",
