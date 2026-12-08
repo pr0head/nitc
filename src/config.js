@@ -10,7 +10,7 @@
 //     stripped) so we can develop without waiting on the whitelist.
 const UPSTREAM = 'https://api.netgress.ru';
 export const API_BASE =
-  import.meta.env.VITE_API_BASE || (import.meta.env.DEV ? '/api' : UPSTREAM);
+  import.meta.env?.VITE_API_BASE || (import.meta.env?.DEV ? '/api' : UPSTREAM);
 
 // Classic-Ingress factions. API gives blue|green|neutral; we normalize to these.
 export const FACTION = {
@@ -53,7 +53,7 @@ export const GAME = {
   stackLinkAmp: [1, 0.25, 0.125, 0.125],  // link amp
   ap: { resonator: 75, link: 187, field: 750 }, // AP for destroying each
   apMake: { link: 313, field: 1250 },          // AP for creating each
-  outLinks: 8,            // outgoing links per portal, before SoftBank mods
+  outLinks: 8,           // outgoing links per portal, before SoftBank mods
   modsPerAgent: 2,        // mods one agent may deploy on a portal
   // range mods for link planning, where no portal card is at hand (classic
   // values; a spec seen on a card replaces its type+rarity, state/mods.js)

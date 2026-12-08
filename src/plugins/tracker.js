@@ -16,6 +16,7 @@
 //           the agent card); a chip on the map names them
 //           (opens their card) and clears it
 import L from 'leaflet';
+import { createMapPane } from '../map/panes.js';
 import './tracker.css';
 import { MAP, TRACK } from '../config.js';
 import { tracks, ago } from '../state/tracks.js';
@@ -40,16 +41,18 @@ const X_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stro
 
 export function mountTracker(container, engine) {
   const map = engine.map;
-  const pane = map.createPane('nitcTrack');
-  pane.style.zIndex = 630; // over portals, under the COMM highlight
+  const pane = createMapPane(map, 'nitcTrack', 630, { upright: true, interactive: true });
+  const geo = createMapPane(map, 'nitcTrackGeo', 630); // over portals, under the COMM highlight
   function updateOpacity() {
     const opacity = engine.prefs.layerOpacity.agents / 100;
-    pane.style.opacity = opacity;
-    pane.style.visibility = opacity === 0 ? 'hidden' : '';
+    for (const layer of [pane, geo]) {
+      layer.style.opacity = opacity;
+      layer.style.visibility = opacity === 0 ? 'hidden' : '';
+    }
   }
   updateOpacity();
   bus.on('layerOpacityChanged', ({ row }) => { if (row === 'agents') updateOpacity(); });
-  const LINE = { pane: 'nitcTrack', renderer: L.svg({ pane: 'nitcTrack' }), interactive: false };
+  const LINE = { pane: 'nitcTrackGeo', renderer: L.svg({ pane: 'nitcTrackGeo' }), interactive: false };
   const layer = L.layerGroup().addTo(map);
   const modal = createListModal('Трекер агента', 'trk-box');
   if (!coarsePointer) modal.el.classList.add('trk-lm');

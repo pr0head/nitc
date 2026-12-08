@@ -22,6 +22,7 @@
 // zoom makes room. The menu lists them all by name: a hover marks the portal,
 // a click opens its card.
 import L from 'leaflet';
+import { createMapPane } from '../map/panes.js';
 import { promptBox } from './dialog.js';
 import { bus } from '../state/bus.js';
 import { GAME } from '../config.js';
@@ -46,9 +47,9 @@ const LIST_MAX = 12;    // rows in the menu's "in range" list
 
 // getData: the loaded viewport (its portals)
 export function createPin(map, getData) {
-  map.createPane('nitcPin');
-  map.getPane('nitcPin').style.zIndex = 655;
-  map.getPane('nitcPin').style.pointerEvents = 'none';
+  createMapPane(map, 'nitcPin', 655, { upright: true });
+  createMapPane(map, 'nitcPinGeo', 655);
+  const ov = { pane: 'nitcPinGeo', renderer: L.svg({ pane: 'nitcPinGeo' }), interactive: false };
   let marker = null, timer = null, menu = null, copiedT = null;
   const written = new Set(); // every #ll= address this pin has stood for
   const reach = L.layerGroup().addTo(map); // lines to the portals in range
@@ -108,7 +109,7 @@ export function createPin(map, getData) {
       near.sort((a, b) => a.m - b.m);
       for (const { p } of near) {
         L.polyline([at, [p.lat, p.lng]], {
-          pane: 'nitcPin', color: REACH, weight: 2, opacity: 0.9, dashArray: '5,5', interactive: false,
+          ...ov, color: REACH, weight: 2, opacity: 0.9, dashArray: '5,5',
         }).addTo(reach);
       }
     }
@@ -142,16 +143,16 @@ export function createPin(map, getData) {
     }
   }
   bus.on('mapData', () => { drawReach(); fillList(); });
-  map.on('zoomend', placeMarks);
+  map.on('zoomend rotate', placeMarks);
 
   function spotOn(p) {
     spot.clearLayers();
     if (!p || !marker) return;
     L.polyline([marker.getLatLng(), [p.lat, p.lng]], {
-      pane: 'nitcPin', color: REACH, weight: 4, opacity: 1, interactive: false,
+      ...ov, color: REACH, weight: 4, opacity: 1,
     }).addTo(spot);
     L.circleMarker([p.lat, p.lng], {
-      pane: 'nitcPin', radius: 13, color: REACH, weight: 3, fill: false, interactive: false,
+      ...ov, radius: 13, color: REACH, weight: 3, fill: false,
     }).addTo(spot);
   }
 

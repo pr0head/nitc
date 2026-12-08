@@ -18,6 +18,7 @@
 //   { active: id|null, plans: [{id, name, created, updated, view, shapes}] }
 // shapes is the IITC DrawTools array, view is {lat,lng,zoom}.
 import { bus } from '../state/bus.js';
+import { normalizeArea } from './area-session.js';
 import { createListModal, confirmBox, promptBox } from '../ui/dialog.js';
 import { esc } from '../ui/esc.js';
 import { PENCIL, TRASH } from '../ui/icons.js';
@@ -108,9 +109,11 @@ function create(name) {
   bus.emit('drawLoad', p.shapes);
   changed();
 }
-function adopt(shapes) {
+function adopt(shapes, prefix = 'Импорт', contour = null) {
   leaveCurrent();
-  const p = newPlan(defaultName('Импорт'), shapes);
+  const p = newPlan(defaultName(prefix), shapes);
+  const area = normalizeArea(contour);
+  if (area) p.area = area;
   store.plans.push(p);
   store.active = p.id;
   bus.emit('drawLoad', p.shapes);

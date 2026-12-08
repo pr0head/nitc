@@ -28,14 +28,15 @@
 // have no level.
 import L from 'leaflet';
 import { GAME } from '../config.js';
+import { linkRangeM as rangeOf, pairKey } from '../game/link-rules.js';
 import { distanceM, geodesicPath, midpoint } from '../map/geo.js';
 import { keyOf } from './draw-snap.js';
 import { rangeMods } from '../state/mods.js';
 import { orderSteps } from './draw-linkorder.js';
+import { reusableAreaEdges } from './area-rules.js';
 import { esc } from '../ui/esc.js';
 import { me } from '../state/me.js';
 
-const rangeOf = (mean) => GAME.linkRangeBaseM * mean ** 4;
 const RANGE8 = rangeOf(8);
 const plural = (n, one, few, many) => {
   const d = n % 10, h = n % 100;
@@ -43,7 +44,6 @@ const plural = (n, one, few, many) => {
 };
 const fmtLen = (m) => (m >= 1000 ? (m / 1000).toFixed(m >= 100000 ? 0 : 1) + ' км' : Math.round(m) + ' м');
 const fmtNum = (n) => n.toLocaleString('ru-RU');
-
 // the fewest level-8 agents whose resonators make a portal of this mean level
 const AGENTS = (() => {
   const out = [];
@@ -55,7 +55,6 @@ const AGENTS = (() => {
   return out;
 })();
 const agentsFor = (mean) => AGENTS.findIndex((m) => m >= mean - 1e-9) + 1;
-
 // the fewest of the known range mods (strongest first) that boost range by b,
 // at most n of them; among as few, the cheapest: SoftBank (worth more than its
 // range) last, then the lower rarity, then the smaller boost → [mods] or null
@@ -80,7 +79,6 @@ function ampsFor(b, n, mods) {
   })(0);
   return best;
 }
-
 // what a link of len metres takes from its portal: the level and agents for
 // it without mods (or P8 and a boost past that), and the ways with fewer
 // agents and range mods (state/mods.js). Each agent deploys up to 2 mods, 4
@@ -95,6 +93,7 @@ function need(len) {
     return amps && { agents: k, amps };
   };
   const out = mean <= 8 ? { mean, agents: agentsFor(mean) } : { boost: len / RANGE8, agents: 8, amps: mods.length ? way(8)?.amps : null };
+
   // the two fewest-agent ways with mods
   out.alts = [];
   for (let k = 1; k < out.agents && out.alts.length < (mods.length ? 2 : 1); k++) {
@@ -106,8 +105,10 @@ function need(len) {
 }
 
 const RAR = { common: 'Common', rare: 'Rare', very_rare: 'VR' };
+
 // mods as text: "2× Rare Link Amp + VR Link Amp"
 function ampsText(amps) {
+
   // the rarity only where one name comes in several
   const all = rangeMods();
   const groups = [];
@@ -122,7 +123,6 @@ function ampsText(amps) {
   }).join(' + ');
 }
 const wayText = (w) => `${plural(w.agents, 'агент', 'агента', 'агентов')} + ` + (w.amps ? ampsText(w.amps) : `усиление ×${w.boost.toFixed(1)}`);
-
 // does the portal reach len: true, false, 'maybe' (its mean level is between
 // two levels), or null (no level known)
 function reach(p, len) {
@@ -130,11 +130,9 @@ function reach(p, len) {
   if (len <= rangeOf(p.level)) return true;
   return len > rangeOf(Math.min(8, p.level + 1)) ? false : 'maybe';
 }
-
 // portals seen in any load, by spot: a plan vertex off screen keeps its name
 // and level (the last ones seen)
 const known = new Map();
-
 // model: the draw tools' shapes; data: the loaded map → the plan, built
 export function linkPlan(model, data) {
   for (const p of data.corners || []) if (Number.isFinite(p.lat) && !known.get(keyOf(p))?.name) known.set(keyOf(p), p);
@@ -147,6 +145,7 @@ export function linkPlan(model, data) {
       const p = known.get(k);
       portals.set(k, {
         key: k, lat: +v.lat, lng: +v.lng, id: p?.id, name: p?.name || '', faction: p?.faction,
+
         // a level counts once all 8 resonators stand: an incomplete portal can't link
         level: p?.level && p.resoCount === 8 ? p.level : 0, onPortal: !!p,
         resos: p?.resoCount ?? null, // null: a link end seen from afar, count unknown
@@ -157,17 +156,19 @@ export function linkPlan(model, data) {
   };
   const edges = new Map();
   const fields = new Map(); // by its corners → {ps, edges}
+  const existing = model.some((s)=>s.nitc?.live) ? reusableAreaEdges(data,me.agent?.faction) : new Set();
   for (const s of model) {
     const v = s.latLngs, n = v.length;
     const m = s.type === 'polygon' ? n : n - 1;
     for (let i = 0; i < m; i++) {
       const a = portal(v[i]), b = portal(v[(i + 1) % n]);
       if (a === b) continue;
-      const id = a.key < b.key ? a.key + '|' + b.key : b.key + '|' + a.key;
+      const id = pairKey(a.key, b.key);
+      if (s.nitc?.live?.[i] && existing.has(id)) continue;
       const d = s.nitc?.dir?.[i];
       let e = edges.get(id);
       if (!e) {
-        e = { id, a, b, len: distanceM([a.lat, a.lng], [b.lat, b.lng]), sides: [], pin: null, step: null };
+        e = { id, a, b, len: distanceM([a.lat, a.lng], [b.lat, b.lng]), sides: [], pin: null, step: null, seq: null };
         edges.set(id, e);
         a.deg++; b.deg++;
       }
@@ -175,18 +176,19 @@ export function linkPlan(model, data) {
       if (e.pin == null && (d === 0 || d === 1)) e.pin = d === 1 ? a : b; // the first shape that says wins
       const st = s.nitc?.step?.[i];
       if (e.step == null && Number.isInteger(st) && st > 0) e.step = st;
+      const seq = s.nitc?.seq?.[i];
+      if (e.seq == null && Number.isInteger(seq) && seq > 0) e.seq = seq;
     }
     if (s.type === 'polygon' && n === 3) {
       const ps = v.map(portal);
       const ks = ps.map((p) => p.key);
       const id = ks.slice().sort().join('|');
       if (new Set(ks).size === 3 && !fields.has(id)) {
-        const eid = (x, y) => (x.key < y.key ? x.key + '|' + y.key : y.key + '|' + x.key);
+        const eid = (x, y) => pairKey(x.key, y.key);
         fields.set(id, { ps, edges: [eid(ps[0], ps[1]), eid(ps[1], ps[2]), eid(ps[2], ps[0])] });
       }
     }
   }
-
   // directions: toward the busier end; reach and the outgoing limit correct it
   const links = [...edges.values()];
   for (const e of links) {
@@ -224,6 +226,8 @@ export function linkPlan(model, data) {
   }
   const r = {
     portals: list, links,
+    capture: (model.find((s) => Array.isArray(s.nitc?.capture))?.nitc.capture || [])
+      .filter((p) => p && typeof p.name === 'string'),
     fieldList: [...fields.values()],
     fields: fields.size,
     keys: links.length,
@@ -233,10 +237,9 @@ export function linkPlan(model, data) {
     short: list.filter((p) => p.reach === false).length,
     loose: list.filter((p) => !p.onPortal).length,
   };
-  r.order = orderSteps(r);
+  r.order = orderSteps(r,data);
   return r;
 }
-
 // ---- pinning ----
 // throw link e from its other end, pinned so: written on every shape with that side
 export function flipLink(e) {
@@ -248,11 +251,13 @@ export function flipLink(e) {
     s.nitc = { ...s.nitc, dir };
   }
 }
+
 // every link back to the automatic choice: of direction (dir) or order (step)
 export function unpinAll(model, field = 'dir') {
   for (const s of model) {
     if (!s.nitc) continue;
     delete s.nitc[field];
+    if (field === 'step') delete s.nitc.seq;
     if (!Object.keys(s.nitc).length) delete s.nitc;
   }
 }
@@ -263,17 +268,22 @@ export function moveStep(r, i, d) {
   const j = i + d;
   if (j < 0 || j >= st.length) return;
   [st[i], st[j]] = [st[j], st[i]];
+  let nThrow = 0;
   st.forEach((s, k) => {
     for (const e of s.links) {
+      nThrow++;
       for (const { s: sh, i: side } of e.sides) {
         const n = sh.type === 'polygon' ? sh.latLngs.length : sh.latLngs.length - 1;
         const step = Array.from({ length: n }, (_, x) => sh.nitc?.step?.[x] ?? null);
         step[side] = k + 1;
-        sh.nitc = { ...sh.nitc, step };
+        const seq = Array.from({ length: n }, (_, x) => sh.nitc?.seq?.[x] ?? null);
+        seq[side] = nThrow;
+        sh.nitc = { ...sh.nitc, step, seq };
       }
     }
   });
 }
+
 // an imported shape's nitc field, checked: → the field to keep, or undefined
 export function cleanNitc(it) {
   const n = it.type === 'polygon' ? it.latLngs.length : it.latLngs.length - 1;
@@ -284,9 +294,10 @@ export function cleanNitc(it) {
   };
   take('dir', (x) => x === 0 || x === 1);
   take('step', (x) => Number.isInteger(x) && x > 0);
+  take('seq', (x) => Number.isInteger(x) && x > 0);
+  take('live', (x) => x === true);
   return Object.keys(out).length ? out : undefined;
 }
-
 // ---- the panel tab ----
 // cross: what the crossings check found ({links, self, partial}) — the plan
 // can't be built as drawn while something crosses it; a tap goes to the sky tab
@@ -297,6 +308,9 @@ export function planHtml(r, focusKey, unfocus, cross, view = 'portals', done = n
   parts.push(`<div class="dx-sum lp-sum"><b>${plural(r.portals.length, 'портал', 'портала', 'порталов')}</b> · ` +
     `<b>${plural(r.links.length, 'линк', 'линка', 'линков')}</b> · <b>${plural(r.fields, 'поле', 'поля', 'полей')}</b><br>` +
     `За постройку ≈ ${fmtNum(r.ap)} AP. Ключей всего: ${r.keys}.</div>`);
+  if (r.capture?.length) parts.push('<details class="dx-why"><summary>Подготовка: захватить ' +
+    r.capture.length + '</summary><ol>' + r.capture.map((p) => '<li>' + esc(p.name || 'Портал') + '</li>').join('') +
+    '</ol><p>Перед первым линком проверь, что порталы захвачены и чужие связи исчезли.</p></details>');
   const warn = [];
   const go = (t) => `<button type="button" class="lp-go" data-go="cross">${esc(t)} →</button>`;
   if (cross?.links) warn.push(go(`План пересекают ${plural(cross.links, 'линк', 'линка', 'линков')} — сначала их нужно убрать (вкладка «Небо»)`));
@@ -328,10 +342,8 @@ export function planHtml(r, focusKey, unfocus, cross, view = 'portals', done = n
     'развёрнутый закрепляется (стрелка в красной обводке), остальные подстраиваются. Уровни взяты с карты; точная дальность с модами — в карточке портала.</div>');
   return parts.join('');
 }
-
 // a step's number, a tick once its links are done
 const stepNo = (st, done) => (st.links.every((e) => done.has(e.id)) ? '<b class="lp-n ok">✓</b>' : `<b class="lp-n">${st.n}</b>`);
-
 // the order: a row per step, with ↑↓ to move it
 function stepsHtml(r, focusKey, done) {
   const { steps, manual } = r.order;
@@ -354,6 +366,7 @@ function stepsHtml(r, focusKey, done) {
       if (need) meta.push(`<span class="lp-bad">${esc(need)} до шага ${first}</span>`);
       else if (h === 'mine') meta.push('<span class="lp-ok">наш</span>');
       else meta.push('<span class="lp-maybe">чей — не известно, загрузите карту у портала</span>');
+
       // the base link can be thrown from here instead: then this portal is a step
       const turn = r.links.filter((e) => e.to === p && canTurn(e));
       parts.push(`<div class="lm-item lp-step lp-idle${p.key === focusKey ? ' on' : ''}${need ? ' bad' : ''}">` +
@@ -370,6 +383,7 @@ function stepsHtml(r, focusKey, done) {
     if (st.fields.length) meta.push(`+${plural(st.fields.length, 'поле', 'поля', 'полей')}`);
     if (i) meta.push(`${fmtLen(st.dist)} от шага ${i}`);
     const prep = notReady(p, true);
+
     // a step's own portal is visited anyway: a reminder, not an error
     let badTxt = prep ? `<span class="lp-alt">${esc(prep)}</span>` : '';
     badTxt += st.bad ? `<span class="lp-alt lp-bad">под полем шага ${st.bad.by} — отсюда уже не кинуть</span>` : '';
@@ -395,6 +409,7 @@ function row(p, focusKey, unfocus, links) {
   meta.push(`<span class="${p.out > GAME.outLinks ? 'lp-bad' : ''}">исх ${p.out}/${GAME.outLinks}</span>`);
   if (p.need) {
     const n = p.need;
+
     // the sure level is the next whole one; the exact mean in the tooltip
     const what = n.mean == null
       ? (n.unreachable ? 'дальности P8 со всеми модами не хватает' : `P8 · 8 агентов L8 + ${n.amps ? ampsText(n.amps) : `усиление ×${n.boost.toFixed(1)}`}`)
@@ -412,11 +427,9 @@ function row(p, focusKey, unfocus, links) {
     `<span class="lm-meta lp-meta">${meta.join(' · ')}${alt}${on ? `<span class="lp-alt">${unfocus}</span>` : ''}</span></button>` +
     (on ? linksOf(p, links) : '') + '</div>';
 }
-
 // the picked portal's links, each with a button to turn it; a name goes to
 // that portal
 const nameOf = (p) => p.name || `${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}`;
-
 // whose a portal is, for the agent: 'mine' | 'neu' | 'enemy', or null (not
 // known: the portal not loaded, or the agent's faction not yet)
 export function holdOf(p) {
@@ -447,7 +460,6 @@ function linksOf(p, links) {
       `<button type="button" class="lp-flip" data-e="${esc(e.id)}" title="Развернуть линк">⇄</button></div>`;
   }).join('') + (p.id ? '<button type="button" class="lp-card">Карточка портала</button>' : '') + '</div>';
 }
-
 // the step numbers by their portals
 export function planNumbers(r, map, into, pane) {
   for (const st of r.order.steps) {
@@ -457,7 +469,6 @@ export function planNumbers(r, map, into, pane) {
     }).addTo(into);
   }
 }
-
 // an arrow on every link just past the portal it is thrown from (clear of the
 // vertex handle), pointing the way it goes: standing at a portal, its own
 // links show what to throw from there; an anchor's incoming links leave it
@@ -488,6 +499,7 @@ export function planArrows(r, map, into, pane, onFlip) {
         walked += sl;
       }
     } else {
+
       // midway: the way the curve runs at its middle
       const m = map.latLngToContainerPoint(at);
       const k = pts.findIndex((q) => q.distanceTo(a) >= m.distanceTo(a));
@@ -497,6 +509,7 @@ export function planArrows(r, map, into, pane, onFlip) {
     const stroke = e.pin ? 'stroke="#ff2d2d" stroke-width="2.5"' : 'stroke="#000" stroke-width="1.5"';
     L.marker(at, {
       interactive: !!onFlip, keyboard: false, pane, bubblingMouseEvents: false,
+
       // a finger-sized target around the small arrow
       icon: L.divIcon({ className: 'lp-arrow', iconSize: [32, 32],
         html: `<svg width="16" height="16" viewBox="0 0 16 16" style="transform:rotate(${deg}deg)"><path d="M3 2l11 6-11 6z" fill="#ffe14a" ${stroke} stroke-linejoin="round"/></svg>` }),

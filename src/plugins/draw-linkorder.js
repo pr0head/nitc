@@ -21,59 +21,35 @@
 // their portal's step, or are walked in after the numbered ones. Whatever the
 // order, it is checked: a step whose portal is under a field closed earlier
 // is marked, with the step that closed it.
-//
-// Only the plan's own fields count: a portal under a field already on the map
-// is a crossing matter (the sky tab) — the links out of it cross its edges.
-import { distanceM } from '../map/geo.js';
 
-const rad = (d) => (d * Math.PI) / 180;
-const vec = (p) => {
-  const a = rad(p.lat), l = rad(p.lng);
-  return [Math.cos(a) * Math.cos(l), Math.cos(a) * Math.sin(l), Math.sin(a)];
-};
-const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-// p strictly inside the spherical triangle t (its vertices and edges are not)
-function inside(t, p) {
-  if (t.includes(p)) return false;
-  const [A, B, C] = t.map(vec), P = vec(p);
-  const s1 = dot(cross(A, B), P), s2 = dot(cross(B, C), P), s3 = dot(cross(C, A), P);
-  const eps = 1e-12;
-  return (s1 > eps && s2 > eps && s3 > eps) || (s1 < -eps && s2 < -eps && s3 < -eps);
-}
+import { distanceM } from '../map/geo.js';
+import { linkWorld } from './link-world.js';
+import { closedFields } from '../game/link-rules.js';
+
 const far = (a, b) => distanceM([a.lat, a.lng], [b.lat, b.lng]);
-// a field's size for "the largest one wins" (planar, enough to compare)
-const area = (f) => {
-  const [a, b, c] = f.ps;
-  return Math.abs((b.lng - a.lng) * (c.lat - a.lat) - (c.lng - a.lng) * (b.lat - a.lat));
-};
-// which side of link e the field's third corner is on
-const sideOf = (e, f) => {
-  const c = f.ps.find((p) => p !== e.from && p !== e.to);
-  return Math.sign(dot(cross(vec(e.from), vec(e.to)), vec(c)));
-};
+
 // throw links in turn over the done set (changed): → {made, lost} fields
 function throwLinks(links, done, fields) {
   const made = [], lost = [];
   for (const e of links) {
+    if (done.has(e.id)) continue;
     done.add(e.id);
     const fresh = fields.filter((f) => f.edges.includes(e.id) && !made.includes(f) && !lost.includes(f) &&
       f.edges.every((id) => done.has(id)) && !f.gone);
-    for (const sd of [1, -1]) {
-      const on = fresh.filter((f) => sideOf(e, f) === sd).sort((x, y) => area(y) - area(x));
-      if (on.length) { made.push(on[0]); lost.push(...on.slice(1)); }
-    }
+    const closing = closedFields(e, fresh);
+    made.push(...closing.made);
+    lost.push(...closing.lost);
   }
   return { made, lost };
 }
-
-// r: the plan from linkPlan (links with from/to/step, fields with ps/edges) →
-// { steps: [{n, portal, links, fields, dist, bad}], manual }
-export function orderSteps(r) {
-  const fields = r.fieldList;
-  for (const f of fields) f.over = r.portals.filter((p) => inside(f.ps, p));
+// r: the plan from linkPlan (portals, directed links and fields); data: the
+// loaded map, used to identify existing links and fields over plan portals.
+// Returns { steps, manual, lost }. Each step lists its portal, links,
+// distance, fields made or lost, and any block from an enclosing field.
+export function orderSteps(r, data) {
+  const { fields, initial, covered } = linkWorld(r,data);
+  const sortLinks = (x,y) => (x.seq ?? Infinity) - (y.seq ?? Infinity) || y.len - x.len;
   const under = new Map(r.portals.map((p) => [p, fields.filter((f) => f.over.includes(p))]));
-
   // the numbered links as steps (by number, then portal), the rest by portal
   const manual = r.links.some((e) => e.step != null);
   const steps = [];
@@ -90,22 +66,24 @@ export function orderSteps(r) {
     if (!loose.has(e.from)) loose.set(e.from, { portal: e.from, links: [] });
     loose.get(e.from).links.push(e);
   }
-
-  // the walk over what is left, from the state the numbered steps leave
-  const done = new Set(steps.flatMap((s) => s.links.map((e) => e.id)));
+  for (const s of steps) s.links.sort(sortLinks);
+  const done = new Set([...initial,...steps.flatMap((s) => s.links.map((e) => e.id))]);
   const closed = (f) => f.edges.every((id) => done.has(id));
   const open = (e) => fields.filter((f) => f.edges.includes(e.id) && !closed(f)).length;
   let rest = [...loose.values()];
+  for (const s of rest) s.links.sort(sortLinks);
   let last = steps.at(-1)?.portal || null;
   while (rest.length) {
     const left = new Set(rest.map((s) => s.portal));
-    const free = rest.filter((s) => !under.get(s.portal).some(closed));
+    const free = rest.filter((s) => !covered.has(s.portal.key) && !under.get(s.portal).some(closed));
     const safe = free.filter((s) => {
       const ids = new Set(s.links.map((e) => e.id));
+
       // a field these links close, over a portal still to come
       return !fields.some((f) => !closed(f) && f.edges.every((id) => done.has(id) || ids.has(id)) &&
         f.over.some((p) => left.has(p) && p !== s.portal));
     });
+
     // fields this step would lose
     const loses = (s) => throwLinks(s.links, new Set(done), fields).lost.length;
     const whole = safe.filter((s) => !loses(s));
@@ -124,23 +102,102 @@ export function orderSteps(r) {
     rest = rest.filter((s) => s !== pick);
     last = pick.portal;
   }
-
   // the check, and what each step makes and loses
   done.clear();
+  for (const id of initial) done.add(id);
   const at = new Map(); // field → the step that made it
   const lostAll = [];
   steps.forEach((s, i) => {
     s.n = i + 1;
-    s.links.sort((x, y) => y.len - x.len);
+    s.links.sort(sortLinks);
     s.dist = i ? far(steps[i - 1].portal, s.portal) : 0;
     const f = under.get(s.portal).find((x) => at.has(x));
-    s.bad = f ? { by: at.get(f) } : null;
+    const pending = s.links.some((e) => !done.has(e.id));
+    s.bad = pending && covered.has(s.portal.key) ? { by: null } : pending && f ? { by: at.get(f) } : null;
     const { made, lost } = throwLinks(s.links, done, fields);
     for (const x of lost) x.gone = true;
-    s.fields = made; s.lost = lost;
-    lostAll.push(...lost);
+    s.fields = made; s.lost = lost.filter((x) => !x.implicit);
+    lostAll.push(...s.lost);
     for (const x of made) at.set(x, s.n);
   });
   for (const f of fields) delete f.gone;
   return { steps, manual, lost: lostAll.length };
+}
+
+export function shorterOrder(plan, data, start, via = []) {
+  const original = plan.order.steps;
+  if (!original.length || original.some((s) => s.bad) || plan.order.lost) return null;
+  const { fields, initial, covered } = linkWorld(plan, data);
+  const completed = new Map();
+  for (const f of fields) for (const id of f.edges) {
+    if (!completed.has(id)) completed.set(id, []);
+    completed.get(id).push(f);
+  }
+  function simulate(steps) {
+    const done = new Set(initial), closed = new Set(), formed = new Set(), blocked = new Set(covered);
+    for (const step of steps) for (const e of step.links) {
+      if (done.has(e.id)) continue;
+      if (blocked.has(e.from.key)) return { blocked: e.from };
+      done.add(e.id);
+      const ready = (completed.get(e.id) || []).filter((f) =>
+        !closed.has(f) && f.edges.every((id) => done.has(id)));
+      ready.forEach((f) => closed.add(f));
+      for (const field of closedFields(e, ready).made) {
+        formed.add(field);
+        field.over.forEach((p) => blocked.add(p.key));
+      }
+    }
+    return { formed };
+  }
+  const baseline = simulate(original).formed;
+  if (!baseline) return null;
+  const merge = (steps) => {
+    const grouped = [];
+    for (const { portal, links } of steps) {
+      const last = grouped.at(-1);
+      if (last?.portal.key === portal.key) last.links.push(...links);
+      else grouped.push({ portal, links: links.slice() });
+    }
+    return grouped;
+  };
+  const measure = (steps) => {
+    let walk = 0, last = start;
+    for (const p of [...via, ...steps.map((s) => s.portal)]) {
+      if (last) walk += far(last, p);
+      last = p;
+    }
+    return walk;
+  };
+  let best = merge(original), length = measure(best), budget = 480;
+  const before = { walk: measure(original), stops: original.length };
+  for (let pass = 0; pass < 3 && budget > 0; pass++) {
+    const src = best;
+    for (let gap = 1; gap < src.length && budget > 0; gap++) {
+      for (let i = 0; i < src.length && budget > 0; i++) for (const j of [i - gap, i + gap]) {
+        if (budget <= 0 || j < 0 || j >= src.length) continue;
+        budget--;
+        const moved = src.slice();
+        moved.splice(j, 0, ...moved.splice(i, 1));
+        const grouped = merge(moved), walk = measure(grouped);
+        if (walk > length || (length - walk < 0.01 && grouped.length >= best.length)) continue;
+        const { formed } = simulate(grouped);
+        if (!formed || formed.size !== baseline.size || [...baseline].some((f) => !formed.has(f))) continue;
+        best = grouped;
+        length = walk;
+      }
+    }
+    if (src === best) break;
+  }
+  const lastVisit = new Map();
+  best.forEach((s, i) => {
+    const earlier = lastVisit.get(s.portal.key);
+    if (earlier != null) {
+      const moved = best.slice();
+      moved.splice(earlier + 1, 0, ...moved.splice(i, 1));
+      s.detour = simulate(moved).blocked?.name || '';
+      s.repeat = true;
+    }
+    lastVisit.set(s.portal.key, i);
+  });
+  return { steps: best, before, walk: length };
 }

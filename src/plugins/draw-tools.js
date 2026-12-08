@@ -54,6 +54,7 @@ import './draw-tools.css';
 import { bus, tools } from '../state/bus.js';
 import { prefs } from '../state/prefs.js';
 import { plans } from './plans.js';
+import { createMapPane } from '../map/panes.js';
 import { ringArea, fmtArea, geodesicPath } from '../map/geo.js';
 import { labelPx, screenArea } from '../map/label.js';
 import { confirmBox, promptBox, alertBox } from '../ui/dialog.js';
@@ -66,6 +67,7 @@ import { createDrawColor, drawingInk } from './draw-color.js';
 import { cleanNitc } from './draw-linkplan.js';
 import { createLengths } from './draw-lengths.js';
 import { createSnap, keyOf, LOOSE, planArcs } from './draw-snap.js';
+import { loadAreaDraft, normalizeArea } from './area-session.js';
 import { nestChains, createNestBox } from './draw-nest.js';
 
 // a vertex handle's grab area around its dot: a finger needs far more room
@@ -102,18 +104,21 @@ export function mountDrawTools(container, engine, menu) {
   // even where many shapes overlap. Tools and previews stay clear above it.
   const PANE = 'nitcDraw';
   const SHAPES_PANE = 'nitcDrawShapes';
-  const toolsPane = map.createPane(PANE);
-  const shapesPane = map.createPane(SHAPES_PANE);
-  toolsPane.style.zIndex = 640;
-  shapesPane.style.zIndex = 639;
-  toolsPane.style.pointerEvents = shapesPane.style.pointerEvents = 'none';
-  const OV = { pane: PANE, renderer: L.svg({ pane: PANE }) };
-  const SHAPE_OV = { pane: SHAPES_PANE, renderer: L.svg({ pane: SHAPES_PANE }) };
+  createMapPane(map, PANE, 640, { upright: true });
+  const shapesPane = createMapPane(map, SHAPES_PANE, 639, { upright: true });
+  function vectors(name, zIndex) {
+    createMapPane(map, name, zIndex);
+    return { pane: name, renderer: L.svg({ pane: name }) };
+  }
+  const OV = vectors('nitcDrawGeo', 640);
+  const SHAPE_OV = vectors('nitcDrawShapesGeo', 639);
 
   function updateOpacity() {
     const opacity = prefs.layerOpacity.drawings / 100;
-    shapesPane.style.opacity = opacity;
-    shapesPane.style.visibility = opacity === 0 ? 'hidden' : '';
+    for (const pane of [shapesPane, map.getPane(SHAPE_OV.pane)]) {
+      pane.style.opacity = opacity;
+      pane.style.visibility = opacity === 0 ? 'hidden' : '';
+    }
   }
   updateOpacity();
   bus.on('layerOpacityChanged', ({ row }) => { if (row === 'drawings') updateOpacity(); });
@@ -192,18 +197,25 @@ export function mountDrawTools(container, engine, menu) {
 
   // Run before either picker handles Escape, so closing it keeps the vertices.
   document.addEventListener('keydown', (e) => {
-    if (active && e.key === 'Escape' && !picker.isOpen && !colorPicker.isOpen) { cancelDraw(); nestBox?.close(); hint(); }
+    if (active && e.key === 'Escape' && !picker.isOpen && !colorPicker.isOpen) { if (tool === 'area') setTool(null); else { cancelDraw(); nestBox?.close(); hint(); } }
   });
 
   // crossings with existing links, on top: a low screen scrolls the panel
   const secCross = section();
   toolBtn(secCross, null, '', '', () => {});
   const crossBtn = secCross.lastChild; crossBtn.classList.add('draw-xbtn');
-  const crosses = createCrossCheck({ map, engine, ov: OV, btn: crossBtn, container, anchor: panel, save: () => save() });
+  const crosses = createCrossCheck({ map, engine, ov: OV, markerPane: PANE, btn: crossBtn, container, anchor: panel,
+    save: () => save(), onArea: (action) => {
+      const area = action === 'restore' ? loadAreaDraft()
+        : action === 'create' ? null : normalizeArea(plans.active()?.area);
+      if (area || action === 'create') setTool('area', { area, fromRoute: true, recalculate: action === 'recalculate' });
+    },
+  });
 
   const secDraw = section();
   toolBtn(secDraw, 'line', I.line, 'Линия (2 точки) — повторный клик отменяет', () => toggleTool('line'));
   toolBtn(secDraw, 'triangle', I.tri, 'Треугольник (3 точки) — повторный клик отменяет', () => toggleTool('triangle'));
+  toolBtn(secDraw, 'area', '<b>⬠</b>', 'План по произвольной области', () => toggleTool('area'));
   toolBtn(secDraw, null, STAR(16), 'Вершины из избранного', () => picker.open());
   const favBtn = secDraw.lastChild; favBtn.hidden = true; // only with line/triangle on
   toolBtn(secDraw, 'clone', I.clone, 'Клон: нажмите вершину — копия встанет на ближайший свободный портал за ней', () => toggleTool('clone'));
@@ -215,6 +227,38 @@ export function mountDrawTools(container, engine, menu) {
     if (pts.length) updateTemp();
   });
   colorPicker.setSwatch(color);
+
+  let area = null, areaLoad = null, areaRequest = null;
+
+  function openArea(options) {
+    if (area) { area.show(options); return; }
+    const request = areaRequest = { options, taps: [] };
+    if (!areaLoad) {
+      areaLoad = import('./draw-area.js').catch((err) => {
+        areaLoad = null;
+        throw err;
+      });
+    }
+    // Не открываем редактор, если за время загрузки уже закрыли или сменили инструмент.
+    areaLoad.then(({ createAreaTool }) => {
+      if (areaRequest !== request) return;
+      area = createAreaTool({
+        map, engine, container, ov: OV, markerPane: PANE, getColor: () => color,
+        apply: (shapes, title, area, replacement) => {
+          plans.adopt(shapes, title, area);
+          if (replacement) crosses.continuePlan(); else crosses.openPlan();
+        },
+        close: () => setTool(null),
+      });
+      areaRequest = null;
+      area.show(request.options);
+      for (const at of request.taps) area.tap(at);
+    }, () => {
+      if (areaRequest !== request) return;
+      setTool(null);
+      flash('Не удалось загрузить планировщик. Обновите страницу или повторите попытку.');
+    });
+  }
 
   const secEdit = section();
   // the ruler is a view switch, not a tool: it stays lit whatever the tool
@@ -253,20 +297,26 @@ export function mountDrawTools(container, engine, menu) {
   bus.on('toolActivated', (n) => { if (n !== 'draw' && active) deactivate(); });
   // pressing the lit-up tool again turns it off (and drops an unfinished shape)
   function toggleTool(t) { setTool(tool === t ? null : t); }
-  function setTool(t) {
+  const closeArea = () => setTool(null);
+  function setTool(t, options) {
     cancelDraw();
+    if (tool === 'area' && t !== 'area') backClosed(closeArea);
+    areaRequest = null;
+    area?.hide();
     tool = t;
+    crosses.areaEditor(t === 'area');
+    if (t === 'area') {
+      lastPt = null; openArea(options); backOpen(closeArea);
+    }
     Object.values(toolBtns).forEach((b) => b.classList.remove('on'));
     if (t && toolBtns[t]) toolBtns[t].classList.add('on');
     favBtn.hidden = !DRAW.includes(t);
     clearPreview(); hint(); nestBox?.close();
-    map.getContainer().style.cursor = DRAW.includes(t) || t === 'delete' ? 'crosshair' : '';
+    map.getContainer().style.cursor = DRAW.includes(t) || t === 'area' || t === 'delete' ? 'crosshair' : '';
     if (t === 'edit' || t === 'clone' || t === 'nest') { editLayer.addTo(map); renderHandles(); }
     else { editLayer.clearLayers(); map.removeLayer(editLayer); }
     redraw(); // shapes only take clicks while deleting
-    // only drawing tools capture portal clicks as vertices; in edit/delete (or
-    // none) a portal click still opens its card
-    tools.drawMode = active && DRAW.includes(t);
+    tools.drawMode = active && (DRAW.includes(t) || t === 'area');
   }
 
   // ---- drawing ----
@@ -278,7 +328,7 @@ export function mountDrawTools(container, engine, menu) {
   let lastPt = null, lastAt = 0;
   function isDup(latlng) {
     if (!lastPt || performance.now() - lastAt > DUP_MS) return false;
-    return map.latLngToLayerPoint(lastPt).distanceTo(map.latLngToLayerPoint(latlng)) < DUP_PX;
+    return map.latLngToContainerPoint(lastPt).distanceTo(map.latLngToContainerPoint(latlng)) < DUP_PX;
   }
   const snap = createSnap({ map, engine });
   const taken = () => new Set(pts.map(keyOf));
@@ -314,7 +364,7 @@ export function mountDrawTools(container, engine, menu) {
     if (isDup(latlng)) return; // the other copy of a tap already handled
     lastPt = latlng; lastAt = performance.now();
     const hit = vertexAt(latlng);
-    if (hit >= 0) { // a tap on a vertex takes it back
+    if (hit >= 0) {
       pts.splice(hit, 1); ptIds.splice(hit, 1);
       if (pts.length) updateTemp(); else cancelDraw();
       hint(); return;
@@ -327,7 +377,13 @@ export function mountDrawTools(container, engine, menu) {
     if (pts.length >= (tool === 'line' ? 2 : 3)) finalize(); else updateTemp(true);
     if (r.free) flash(LOOSE, false); else hint();
   }
-  map.on('click', (e) => onTap(e.latlng));
+  map.on('click', (e) => {
+    const at = e.originalEvent ? map.mouseEventToLatLng(e.originalEvent) : e.latlng;
+    if (active && tool === 'area') {
+      if (area) area.tap(at);
+      else areaRequest?.taps.push(at);
+    } else onTap(at);
+  });
   bus.on('portalClick', (p) => { if (p) onTap(L.latLng(p.lat, p.lng)); });
 
   // ---- preview (a mouse only: a finger is not over the map between taps) ----
@@ -359,7 +415,7 @@ export function mountDrawTools(container, engine, menu) {
     }
   }
   if (!touch.matches) {
-    map.on('mousemove', (e) => { pvAt = e.latlng; if (!pvFrame) pvFrame = requestAnimationFrame(drawPreview); });
+    map.on('mousemove', (e) => { pvAt = e.originalEvent ? map.mouseEventToLatLng(e.originalEvent) : e.latlng; if (!pvFrame) pvFrame = requestAnimationFrame(drawPreview); });
     map.on('mouseout movestart', () => { pvAt = null; preview.clearLayers(); });
   }
 
@@ -577,7 +633,7 @@ export function mountDrawTools(container, engine, menu) {
   // the two other vertices are the base; the stacks come from draw-nest.js
   // and a box in the hint's place offers them, previewed on the map
   nestBox = createNestBox({
-    map, pane: PANE, container,
+    map, pane: OV.pane, container,
     place: (box) => {
       hintEl.hidden = true; clearTimeout(flashT);
       box.style.left = panel.offsetLeft + panel.offsetWidth + 8 + 'px';

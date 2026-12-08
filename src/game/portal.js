@@ -2,6 +2,7 @@
 // rules, base values in GAME). What each mod does is read from the server's
 // mod spec — never from a static table of our own.
 import { GAME } from '../config.js';
+import { linkRangeM, pairKey } from './link-rules.js';
 
 const deployed = (d) => d.resonators.filter(Boolean);
 const mods = (d) => d.mods.filter(Boolean);
@@ -46,7 +47,7 @@ export function linkAmpMult(d) {
 // an incomplete portal, hence `full`.
 export function linkRange(d) {
   const meanL = d.resonators.reduce((s, r) => s + (r ? r.level : 0), 0) / 8;
-  const m = GAME.linkRangeBaseM * meanL ** 4 * linkAmpMult(d);
+  const m = linkRangeM(meanL) * linkAmpMult(d);
   return { m, meanL, full: deployed(d).length === 8 };
 }
 
@@ -65,14 +66,13 @@ export const resoPct = (r) => (r && r.xm.max ? Math.max(0, Math.min(100, (r.xm.c
 // can still lack one (LOD threshold, truncation). Those count as `extra`: their
 // direction is unknown, so they are neither in nor out.
 export function graph(id, data) {
-  const key = (a, b) => (a < b ? a + '|' + b : b + '|' + a);
   const seen = new Set();
   let inc = 0, out = 0, extra = 0, fields = 0;
   for (const l of data.links) {
     const a = l.a?.id, b = l.b?.id; // a = source
     if (a !== id && b !== id) continue;
     if (b === id) inc++; else out++;
-    seen.add(key(a, b));
+    seen.add(pairKey(a, b));
   }
   for (const f of data.fields) {
     const ids = f.v.map((v) => v.id);
@@ -81,7 +81,7 @@ export function graph(id, data) {
     for (let i = 0; i < 3; i++) {
       const a = ids[i], b = ids[(i + 1) % 3];
       if (a !== id && b !== id) continue;
-      const k = key(a, b);
+      const k = pairKey(a, b);
       if (seen.has(k)) continue;
       seen.add(k);
       extra++;

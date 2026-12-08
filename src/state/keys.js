@@ -7,12 +7,13 @@
 // walk is capped.
 import { getKeys } from '../api/intel.js';
 import { bus } from './bus.js';
+import { preflightCooldown } from '../api/retry-after.js';
 
 const MAX_PAGES = 40; // 40 × 128 = 5120 portals with keys
 const REFRESH_MS = 5 * 60 * 1000;
 
 let byId = new Map(); // portal id → { id, name, lat, lng, qty, free, inCaps }
-let state = 'idle';   // idle | loading | ready | error
+let state = 'idle';   // idle | loading | ready | partial | error
 let loadedAt = 0;
 let running = null;
 
@@ -20,10 +21,22 @@ const num = (v) => (typeof v === 'number' ? v : Number(v)) || 0;
 
 async function walk() {
   const next = new Map();
+  const visited = new Set();
   let cursor = '';
   for (let page = 0; page < MAX_PAGES; page++) {
-    const r = await getKeys(cursor);
-    for (const k of r?.items || []) {
+    if (!preflightCooldown.canStart() || visited.has(cursor))
+      return page ? { index: next, complete: false } : null;
+    visited.add(cursor);
+    let r;
+    try {
+      r = await getKeys(cursor);
+      if (!Array.isArray(r?.items)) throw new Error('incomplete_inventory');
+    } catch (error) {
+      preflightCooldown.note(error);
+      if (page) return { index: next, complete: false };
+      throw error;
+    }
+    for (const k of r.items) {
       next.set(k.portal_id, {
         id: k.portal_id, name: k.name || '',
         lat: num(k.position?.latitude), lng: num(k.position?.longitude),
@@ -31,28 +44,37 @@ async function walk() {
       });
     }
     cursor = r?.next_cursor || '';
-    if (!cursor) return next;
+    if (!cursor) return { index: next, complete: true };
   }
-  return next; // capped: the set is incomplete, but what we have is real
+  return { index: next, complete: false };
 }
 
 export const keys = {
   get state() { return state; },
   get ready() { return state === 'ready'; },
   get loadedAt() { return loadedAt; },
+  snapshot(maxAge) {
+    if (!loadedAt || Date.now() - loadedAt >= maxAge) return null;
+    const index = byId, at = loadedAt, complete = state === 'ready';
+    return { at, complete, free: (id) => index.get(id)?.free ?? (complete ? 0 : null) };
+  },
   get(id) { return byId.get(id) || null; },
   qty(id) { return byId.get(id)?.qty || 0; },
   get size() { return byId.size; },
   list() { return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name, 'ru')); },
-  // one walk at a time; a failed walk keeps the last full set
-  reload() {
+  // One walk at a time; refresh keeps showing the last set until new pages arrive.
+  reload({ maxAge = 0 } = {}) {
+    if (loadedAt && Date.now() - loadedAt < maxAge) return Promise.resolve();
     if (running) return running;
-    if (!loadedAt) state = 'loading'; // a refresh keeps showing the last set
+    if (!preflightCooldown.canStart()) return Promise.resolve();
+    if (!loadedAt) state = 'loading';
     bus.emit('keysChanged');
-    running = walk().then((m) => {
-      byId = m; state = 'ready'; loadedAt = Date.now();
-    }).catch(() => {
-      state = loadedAt ? 'ready' : 'error';
+    running = walk().then((result) => {
+      if (!result) { if (!loadedAt) state = 'idle'; return; }
+      byId = result.index; state = result.complete ? 'ready' : 'partial'; loadedAt = Date.now();
+    }).catch((error) => {
+      preflightCooldown.note(error);
+      if (!loadedAt) state = 'error';
     }).finally(() => {
       running = null;
       bus.emit('keysChanged');

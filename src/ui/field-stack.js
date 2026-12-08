@@ -17,6 +17,7 @@
 // /map request over that field fills it in ("at least N" meanwhile). Where the
 // server cut the field list, the count stays "at least".
 import L from 'leaflet';
+import { createMapPane } from '../map/panes.js';
 import './field-stack.css';
 import { getMap, getPortal } from '../api/intel.js';
 import { adaptMap } from '../adapter/model.js';
@@ -46,9 +47,7 @@ const within = (b, box) => !!box &&
 
 export function mountFieldStack(engine) {
   const { map } = engine;
-  map.createPane(PANE);
-  map.getPane(PANE).style.zIndex = 644; // over portals, under the COMM highlight
-  map.getPane(PANE).style.pointerEvents = 'none';
+  createMapPane(map, PANE, 644); // over portals, under the COMM highlight
   const OV = { pane: PANE, renderer: L.svg({ pane: PANE }), interactive: false };
   const hl = L.layerGroup().addTo(map);
 

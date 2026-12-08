@@ -23,6 +23,7 @@
 // data — so it shows at any zoom, under any filter, and even when the link or
 // field no longer exists (dashed: "where it was").
 import L from 'leaflet';
+import { createMapPane } from '../map/panes.js';
 import './comm.css';
 import { MAP, FACTION } from '../config.js';
 import { getActivity } from '../api/intel.js';
@@ -322,9 +323,7 @@ export function mountComm(container, engine, menu) {
   });
 
   // ---- event highlight on the map ----
-  map.createPane('nitcComm');
-  map.getPane('nitcComm').style.zIndex = 645;
-  map.getPane('nitcComm').style.pointerEvents = 'none';
+  createMapPane(map, 'nitcComm', 645);
   const OV = { pane: 'nitcComm', renderer: L.svg({ pane: 'nitcComm' }), interactive: false };
   const hl = L.layerGroup().addTo(map);
   let shown = null;
