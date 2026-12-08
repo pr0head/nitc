@@ -147,6 +147,13 @@ Android-оболочка — в `android/` (см. [docs/architecture.md](docs/ar
 
 Инструкции для AI-агентов и участников — в [AGENTS.md](AGENTS.md) / [CLAUDE.md](CLAUDE.md).
 
+## Участники
+
+- [@avissian](https://github.com/avissian) — прозрачность рисунков и слоёв карты (#3),
+  ссылка на портал в Netgress (#7).
+- [@madKULOLO](https://github.com/madKULOLO) — планирование полей по области,
+  проверка маршрута и поворот карты (#5).
+
 ## Лицензия
 
 NITC распространяется под [GPL-3.0](LICENSE); картинки медалей — под своей
