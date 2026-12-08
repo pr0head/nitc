@@ -4,6 +4,7 @@
 import L from 'leaflet';
 import './leaflet-global.js';
 import 'leaflet-rotate';
+import './gestures.js';
 import 'leaflet/dist/leaflet.css';
 import { MAP } from '../config.js';
 import { getMap } from '../api/intel.js';
