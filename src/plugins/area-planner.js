@@ -1,3 +1,5 @@
+// Подбор вложенных слоёв или полей внутри нарисованной области. Источники: контур,
+// снимок порталов, линков и полей, запас ключей и общие правила бросков Netgress.
 import { denseFields, deepFields } from './area-fields.js';
 import { arcsCross, distanceM, geodesicPath, greatArc } from '../map/geo.js';
 import { BASE_LINK_RANGE_M, BASE_OUTGOING_LIMIT, coordKey as key, linkKey as pair } from '../game/link-rules.js';
@@ -76,6 +78,8 @@ function spread(points, max, check) {
   }
   return picked;
 }
+// Захват моделируем на копии снимка: в расчёте исчезают чужие связи и поля
+// выбранных порталов, а в маршрут добавляется список целей для подготовки.
 export function areaScenario(ring, data, faction, capture) {
   if (ring.length < 3 || !ring.every(finite)) return { data, targets: [], starts: [], enemies: [] };
   const contour = ring.map(mercator);
@@ -102,6 +106,8 @@ export function areaScenario(ring, data, faction, capture) {
   };
 }
 
+// Сначала проверяем замкнутый контур, затем строим кандидатов внутри него. Границу
+// проверяем в проекции карты, а пересечения игровых линков — на сфере.
 export function planArea(ring, data, { available = () => 0, mode = 'layers', rules = { outLinks: BASE_OUTGOING_LIMIT, linkRangeBaseM: BASE_LINK_RANGE_M }, deep = false,
   baseline, progress, deepBudget = 6000 } = {}) {
   const fail = (error) => ({ error, candidates: [], total: 0 });
@@ -129,6 +135,8 @@ export function planArea(ring, data, { available = () => 0, mode = 'layers', rul
   }
   for (const l of data.links || []) add(l.a, l.b);
   for (const f of data.fields || []) if (f.v?.length === 3) f.v.forEach((v, i) => add(v, f.v[(i + 1) % 3]));
+  // Свои готовые стороны можно использовать без броска. Новые стороны не должны
+  // пересекать ни один загруженный линк или сторону существующего поля.
   const existing = (a, b) => reusable.has(pair(a, b)) && edgeInside(a, b, r);
   const memo = new Map();
   const liveArcs = [...live.values()];
@@ -143,6 +151,8 @@ export function planArea(ring, data, { available = () => 0, mode = 'layers', rul
   }
 
   const rank = (a, b) => b.chain.length - a.chain.length || b.keyStock - a.keyStock || a.walk - b.walk;
+  // Углублённый поиск берёт всё больше порталов из того же снимка. При исчерпании
+  // времени возвращаем варианты из уже завершённых проходов.
   if (deep && baseline) {
     const result = { deep: true, total: all.length, used: baseline.used, limited: true, candidates: [], extras: [] };
     const limits = [...DEEP_STEPS.filter((n) => n > baseline.used && n < all.length), all.length];

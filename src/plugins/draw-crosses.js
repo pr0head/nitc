@@ -44,7 +44,7 @@ import { bus } from '../state/bus.js';
 import { me } from '../state/me.js';
 import { FACTION, MAP, factionByApi } from '../config.js';
 import { cachedPortal, getInventory, getPortal } from '../api/intel.js';
-import { coordKey } from '../game/link-rules.js';
+import { coordKey, pairKey } from '../game/link-rules.js';
 import { collectPortalDetails, pendingPortalIds, DETAIL_LIMIT, KEY_MAX_AGE, PORTAL_MAX_AGE, PRECHECK_FRESHNESS } from './preflight-check.js';
 import { keys } from '../state/keys.js';
 import { routeCheck } from './route-check.js';
@@ -78,10 +78,9 @@ const fmtAge = (s) => (s < 90 ? `${s} с` : `${Math.round(s / 60)} мин`);
 
 const vkey = (v) => v.id ?? `${v.lat},${v.lng}`;
 
-const at = coordKey;
 // an edge by where its ends are, either way round: a plan edge snapped onto
 // portals and the link between them get the same one
-const spot = (a, b) => { const ka = at(a), kb = at(b); return ka < kb ? ka + '|' + kb : kb + '|' + ka; };
+const spot = (a, b) => pairKey(coordKey(a), coordKey(b));
 
 // existing links of a load as arcs, deduplicated by their two portals
 const linksOf = new WeakMap();
@@ -92,8 +91,7 @@ function mapLinks(data) {
   out = [];
   const add = (a, b, faction) => {
     if (!a || !b || !Number.isFinite(a.lat) || !Number.isFinite(b.lat)) return;
-    const ka = vkey(a), kb = vkey(b);
-    const key = ka < kb ? ka + '|' + kb : kb + '|' + ka;
+    const key = pairKey(vkey(a), vkey(b));
     if (seen.has(key)) return;
     seen.add(key);
     out.push({ key, spot: spot(a, b), a, b, faction, arc: greatArc([a.lat, a.lng], [b.lat, b.lng]) });
@@ -115,7 +113,7 @@ function planArcs(model) {
       const a = v[i], b = v[(i + 1) % n];
       const ka = `${a.lat},${a.lng}`, kb = `${b.lat},${b.lng}`;
       if (ka === kb) continue;
-      const key = ka < kb ? ka + '|' + kb : kb + '|' + ka;
+      const key = pairKey(ka, kb);
       if (seen.has(key)) continue;
       seen.add(key);
       out.push({ spot: spot(a, b), arc: greatArc([a.lat, a.lng], [b.lat, b.lng]) });
@@ -465,93 +463,94 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
     });
   }
 
-  let check=null, retryTimer, expiryTimer;
-  const signature=() => lp ? [plans.active()?.id, me.agent?.faction,
-    ...lp.order.steps.map((st)=>st.links.map((e)=>e.id+'>'+e.from.key).join(','))].join(';') : '';
-  const label=(p)=>p.name || p.key;
-  const names={portal:'резонаторы', slots:'слоты', range:'дальность', keys:'ключи'};
+  let check = null, retryTimer, expiryTimer;
+  const signature = () => lp ? [plans.active()?.id, me.agent?.faction,
+    ...lp.order.steps.map((st) => st.links.map((e) => e.id + '>' + e.from.key).join(','))].join(';') : '';
+  const label = (p) => p.name || p.key;
+  const names = { portal: 'резонаторы', slots: 'слоты', range: 'дальность', keys: 'ключи' };
+
   async function checkPlan() {
     if (!lp || !preflightCooldown.canStart()) return;
     check?.controller.abort();
-    const controller=new AbortController();
-    const token={signature:signature(),controller,busy:true,details:new Map(),at:0,inventory:null};
-    check=token;
+    const controller = new AbortController();
+    const token = { signature: signature(), controller, busy: true, details: new Map(), at: 0, inventory: null };
+    check = token;
     paint();
-    const done=doneLinks(), ids=pendingPortalIds(lp,done);
-    const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(20000)]);
-    const inventory=lp.links.some((edge)=>!done.has(edge.id)) ? keys.reload({ maxAge:KEY_MAX_AGE }) : Promise.resolve();
-    const [details]=await Promise.all([
-      collectPortalDetails(ids,{
-        peek:(id)=>cachedPortal(id,PORTAL_MAX_AGE),
-        read:async(id,signal)=>{
-          const data=await getPortal(id,signal,{ probe:false });
-          return data ? { data, at:Date.now() } : null;
+    const done = doneLinks(), ids = pendingPortalIds(lp, done);
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(20000)]);
+    const inventory = lp.links.some((edge) => !done.has(edge.id)) ? keys.reload({ maxAge: KEY_MAX_AGE }) : Promise.resolve();
+    const [details] = await Promise.all([
+      collectPortalDetails(ids, {
+        peek: (id) => cachedPortal(id, PORTAL_MAX_AGE),
+        read: async (id, signal) => {
+          const data = await getPortal(id, signal, { probe: false });
+          return data ? { data, at: Date.now() } : null;
         },
-        cooldown:preflightCooldown,signal,
+        cooldown: preflightCooldown, signal,
       }),
-      Promise.race([inventory,new Promise((resolve)=>signal.addEventListener('abort',resolve,{once:true}))]),
+      Promise.race([inventory, new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }))]),
     ]);
-    if(check!==token||controller.signal.aborted) return;
-    token.details=details;
-    token.inventory=keys.snapshot(KEY_MAX_AGE);
-    token.busy=false;
-    token.at=Date.now();
-    if(isOpen()&&tab==='plan') paint();
-
+    if (check !== token || controller.signal.aborted) return;
+    token.details = details;
+    token.inventory = keys.snapshot(KEY_MAX_AGE);
+    token.busy = false;
+    token.at = Date.now();
+    if (isOpen() && tab === 'plan') paint();
   }
+
   function prepHtml() {
-    const current=check?.signature===signature()?check:null;
-    const wait=preflightCooldown.remaining();
+    const current = check?.signature === signature() ? check : null;
+    const wait = preflightCooldown.remaining();
     if (wait) {
       clearTimeout(retryTimer);
-      retryTimer=setTimeout(()=>{if(isOpen()&&tab==='plan') paint();},Math.min(wait+10,2147483647));
+      retryTimer = setTimeout(() => { if (isOpen() && tab === 'plan') paint(); }, Math.min(wait + 10, 2147483647));
     }
-    const cooldown=wait ? '<p role="status">Лимит запросов. Повторите проверку позже.</p>' : '';
-    const button='<button class="lp-unpin lp-preflight" type="button"'+(current?.busy||wait?' disabled':'')+'>'+
-      (current?.busy?'Проверяю…':current?.at?'Повторить проверку':'Проверить перед выходом')+'</button>';
-    if(!current?.at) return '<div class="lp-check">'+button+cooldown+'</div>';
-    const brief=(x)=>{
-      const p=label(x.p);
-      switch(x.code) {
-        case 'slots': return 'Свободно '+x.have+' из '+x.need+' нужных исходящих';
-        case 'range': return p+': нужно '+fmtLen(x.need)+', доступно '+fmtLen(x.have);
-        case 'keys': return p+': нужно '+x.need+' ключей, свободно '+x.have;
-        case 'faction': return p+': Портал не своей фракции';
+    const cooldown = wait ? '<p role="status">Лимит запросов. Повторите проверку позже.</p>' : '';
+    const button = '<button class="lp-unpin lp-preflight" type="button"' + (current?.busy || wait ? ' disabled' : '') + '>' +
+      (current?.busy ? 'Проверяю…' : current?.at ? 'Повторить проверку' : 'Проверить перед выходом') + '</button>';
+    if (!current?.at) return '<div class="lp-check">' + button + cooldown + '</div>';
+    const brief = (x) => {
+      const p = label(x.p);
+      switch (x.code) {
+        case 'slots': return 'Свободно ' + x.have + ' из ' + x.need + ' нужных исходящих';
+        case 'range': return p + ': нужно ' + fmtLen(x.need) + ', доступно ' + fmtLen(x.have);
+        case 'keys': return p + ': нужно ' + x.need + ' ключей, свободно ' + x.have;
+        case 'faction': return p + ': Портал не своей фракции';
         default: return 'Нет восьми резонаторов';
       }
     };
-    const now=Date.now(), recent=now-current.at<PRECHECK_FRESHNESS;
+    const now = Date.now(), recent = now - current.at < PRECHECK_FRESHNESS;
     clearTimeout(expiryTimer);
-    if(recent) {
-      const expires=Math.min(current.at+PRECHECK_FRESHNESS,
-        ...[...current.details.values()].map(({at})=>at+PORTAL_MAX_AGE).filter((at)=>at>now),
-        ...((current.inventory?.at+KEY_MAX_AGE)>now ? [current.inventory.at+KEY_MAX_AGE] : []));
-      expiryTimer=setTimeout(()=>{if(check===current&&isOpen()&&tab==='plan')paint();},expires-now+10);
+    if (recent) {
+      const expires = Math.min(current.at + PRECHECK_FRESHNESS,
+        ...[...current.details.values()].map(({ at }) => at + PORTAL_MAX_AGE).filter((at) => at > now),
+        ...(current.inventory?.at + KEY_MAX_AGE > now ? [current.inventory.at + KEY_MAX_AGE] : []));
+      expiryTimer = setTimeout(() => { if (check === current && isOpen() && tab === 'plan') paint(); }, expires - now + 10);
     }
-    const done=doneLinks(), ids=pendingPortalIds(lp,done);
-    const detailsMap=new Map();
-    if(recent) for(const [id,{ data,at }] of current.details) {
-      if(now-at>=PORTAL_MAX_AGE) continue;
-      detailsMap.set(id,{ planning:data.planning, faction:data.faction==null?null:factionByApi(data.faction).id });
+    const done = doneLinks(), ids = pendingPortalIds(lp, done);
+    const detailsMap = new Map();
+    if (recent) for (const [id, { data, at }] of current.details) {
+      if (now - at >= PORTAL_MAX_AGE) continue;
+      detailsMap.set(id, { planning: data.planning, faction: data.faction == null ? null : factionByApi(data.faction).id });
     }
-    const inventory=recent&&current.inventory&&now-current.inventory.at<KEY_MAX_AGE ? current.inventory : null;
-    const reports=routeCheck(lp,done,detailsMap,(id)=>inventory?.free(id)??null,me.agent?.faction);
-    const problem=reports.filter((r)=>r.problems.length).length, unknown=reports.filter((r)=>r.unknown.length).length;
-    const text=reports.length ? 'Шагов с препятствиями: '+problem+' · не всё проверено: '+unknown : 'Все линки отмечены выполненными.';
-    const rows=reports.filter((r)=>r.problems.length||r.unknown.length).map((r)=>{
-      const unknowns=[...new Set(r.unknown.map((x)=>names[x.code]))];
-      return '<li><b>Шаг '+r.n+' · '+esc(label(r.p))+'</b>: '+esc([...r.problems.map(brief),
-        ...(unknowns.length?['нет данных: '+unknowns.join(', ')]:[])].join('; '))+'</li>';
+    const inventory = recent && current.inventory && now - current.inventory.at < KEY_MAX_AGE ? current.inventory : null;
+    const reports = routeCheck(lp, done, detailsMap, (id) => inventory?.free(id) ?? null, me.agent?.faction);
+    const problem = reports.filter((r) => r.problems.length).length, unknown = reports.filter((r) => r.unknown.length).length;
+    const text = reports.length ? 'Шагов с препятствиями: ' + problem + ' · не всё проверено: ' + unknown : 'Все линки отмечены выполненными.';
+    const rows = reports.filter((r) => r.problems.length || r.unknown.length).map((r) => {
+      const unknowns = [...new Set(r.unknown.map((x) => names[x.code]))];
+      return '<li><b>Шаг ' + r.n + ' · ' + esc(label(r.p)) + '</b>: ' + esc([...r.problems.map(brief),
+        ...(unknowns.length ? ['нет данных: ' + unknowns.join(', ')] : [])].join('; ')) + '</li>';
     });
-    const details=rows.length?'<details open><summary>Что сверить по шагам</summary><ul>'+rows.join('')+'</ul></details>':'';
-    const checked=ids.filter((id)=>detailsMap.has(id)).length;
-    const manual=reports.length&&(unknown||checked<ids.length||!inventory?.complete)
-      ? '<p>Частичная проверка. Детали порталов: '+checked+' из '+ids.length+
-        ' (до '+DETAIL_LIMIT+' новых за раз). '+(!inventory?'Нет свежих данных по ключам. ':!inventory.complete?'Список ключей неполный. ':'')+
+    const details = rows.length ? '<details open><summary>Что сверить по шагам</summary><ul>' + rows.join('') + '</ul></details>' : '';
+    const checked = ids.filter((id) => detailsMap.has(id)).length;
+    const manual = reports.length && (unknown || checked < ids.length || !inventory?.complete)
+      ? '<p>Частичная проверка. Детали порталов: ' + checked + ' из ' + ids.length +
+        ' (до ' + DETAIL_LIMIT + ' новых за раз). ' + (!inventory ? 'Нет свежих данных по ключам. ' : !inventory.complete ? 'Список ключей неполный. ' : '') +
         'Остальное проверьте в игре вручную.</p>' : '';
-    return '<div class="lp-check">'+button+cooldown+'<p role="status">'+esc(text)+
-      ' Проверка '+new Date(current.at).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})+
-      (recent?'. Это снимок, не допуск игры.':'. Снимок устарел, обнови проверку.')+'</p>'+manual+details+'</div>';
+    return '<div class="lp-check">' + button + cooldown + '<p role="status">' + esc(text) +
+      ' Проверка ' + new Date(current.at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }) +
+      (recent ? '. Это снимок, не допуск игры.' : '. Снимок устарел, обнови проверку.') + '</p>' + manual + details + '</div>';
   }
 
   function paint() {

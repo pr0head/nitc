@@ -1,7 +1,8 @@
+import { GAME } from '../config.js';
 import { greatArc } from '../map/geo.js';
 
-export const BASE_LINK_RANGE_M = 160;
-export const BASE_OUTGOING_LIMIT = 8;
+export const BASE_LINK_RANGE_M = GAME.linkRangeBaseM;
+export const BASE_OUTGOING_LIMIT = GAME.outLinks;
 export const linkRangeM = (level, base = BASE_LINK_RANGE_M) => base * level ** 4;
 export const possibleLinkRangeM = (portal, base = BASE_LINK_RANGE_M) =>
   portal.resoCount === 8 && portal.level ? linkRangeM(Math.min(portal.level + 1, 8), base) : Infinity;

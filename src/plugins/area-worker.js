@@ -1,9 +1,19 @@
+// Воркер планировщика области. Получает контур, снимок карты, запас ключей
+// и параметры правил от интерфейса. Передаёт их в planArea и возвращает
+// прогресс и итог, чтобы расчёт не блокировал карту.
 import { planArea } from './area-planner.js';
 
-self.onmessage = ({data:{ring,data,stock,mode,rules,deep,baseline}}) => {
+self.onmessage = ({ data: { ring, data, stock, mode, rules, deep, baseline } }) => {
   try {
-    self.postMessage(planArea(ring,data,{available:(p)=>stock.get(p.id) ?? 0,mode,rules,deep,baseline,
-      progress:(value)=>self.postMessage({progress:value})}));
+    const plan = planArea(ring, data, {
+      available: (portal) => stock.get(portal.id) ?? 0,
+      mode,
+      rules,
+      deep,
+      baseline,
+      progress: (value) => self.postMessage({ progress: value }),
+    });
+    self.postMessage(plan);
   } catch {
     self.postMessage(null);
   }

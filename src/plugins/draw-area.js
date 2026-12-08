@@ -1,3 +1,5 @@
+// Редактор контура и предпросмотр плана на карте Leaflet. Воркер получает снимок карты,
+// запасы ключей и правила бросков; перед сохранением заново проверяем маршрут.
 import L from 'leaflet';
 import { pinAreaPlan, sameAreaFields } from './area-plan-save.js';
 import { areaCovered, loadAreaDraft, normalizeArea, saveAreaDraft } from './area-session.js';
@@ -102,6 +104,8 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
       button.setAttribute('aria-pressed', String(options.length > 0 && value === mode));
     }
   }
+  // Пока вершин две, показываем линию; с третьей рисуем замкнутую границу,
+  // не добавляя копию первой вершины в данные контура.
   function paint() {
     preview.clearLayers();
     if (ring.length > 1) {
@@ -134,6 +138,7 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
       .map((p) => new Option(p.name || 'Портал', String(p.id))));
     if (starts.some((p) => String(p.id) === previous)) startChoice.value = previous;
   }
+  // После правки контура прежний результат нельзя применить даже до нового расчёта.
   function changed() { clearResult(); refreshStarts(); paint(); showMessage(); }
   function removeVertex(i) {
     if (i < 0 || i >= ring.length) return;
@@ -156,6 +161,7 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
       el.setAttribute('aria-label',m.options.title);
       el.setAttribute('aria-pressed','false');
       m.on('click', () => selectVertex(i));
+      // Пока тянут вершину, обновляем только контур. Список старта нужен после отпускания.
       m.on('dragstart', () => { clearResult(); selectVertex(i); paint(); });
       m.on('drag', () => { ring[i] = point(m.getLatLng()); paint(); });
       m.on('dragend', () => { ring[i] = point(m.getLatLng()); changed(); });
@@ -289,6 +295,8 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
   const contour = () => normalizeArea({
     ring, mode, capture: capture.value === 'capture', start: startChoice.value || rememberedStart,
   });
+  // Для пересчёта из маршрута дожидаемся нового снимка. Номер ревизии отсекает
+  // ответ, если за время загрузки контур изменили или инструмент закрыли.
   async function calculate(nextMode, refresh = false) {
     clearResult();
     mode = nextMode;
@@ -350,6 +358,8 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
     total = scenario.starts.length;
     const allowed = areaRestrictions(data, GAME.outLinks);
     const seen = new Set();
+    // Несколько бросков подряд из одного портала образуют одну остановку.
+    // В каждой стороне сохраняем и номер остановки, и общий порядок броска.
     function draft(fields, depth) {
       const sources = new Map(), stops = new Map();
       for (const f of fields) f.sides.forEach(({step,dir}, i) => {
@@ -506,6 +516,8 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
       const current = engine.getData();
       const { shapes: draft, plan, prep, originalPlan = plan } = options[selected].candidate;
       const shapes = pinAreaPlan(draft, plan.order.steps, prep);
+      // Снимок мог смениться после предпросмотра; сохранять можно только тот же набор
+      // полей с теми же целями захвата и порталами, если порядок всё ещё допустим.
       const fresh = current === raw ? scenario : areaScenario(ring,current,faction,capture.value === 'capture');
       const sameTargets = fresh.targets.length === prep.length && prep.every((p) =>
         fresh.targets.some((q) => p.id === q.id && p.lat === q.lat && p.lng === q.lng));

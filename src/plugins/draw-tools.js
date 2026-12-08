@@ -67,7 +67,6 @@ import { createDrawColor, drawingInk } from './draw-color.js';
 import { cleanNitc } from './draw-linkplan.js';
 import { createLengths } from './draw-lengths.js';
 import { createSnap, keyOf, LOOSE, planArcs } from './draw-snap.js';
-import { createAreaTool } from './draw-area.js';
 import { loadAreaDraft, normalizeArea } from './area-session.js';
 import { nestChains, createNestBox } from './draw-nest.js';
 
@@ -229,14 +228,37 @@ export function mountDrawTools(container, engine, menu) {
   });
   colorPicker.setSwatch(color);
 
-  const area = createAreaTool({
-    map, engine, container, ov: OV, markerPane: PANE, getColor: () => color,
-    apply: (shapes, title, area, replacement) => {
-      plans.adopt(shapes, title, area);
-      if (replacement) crosses.continuePlan(); else crosses.openPlan();
-    },
-    close: () => setTool(null),
-  });
+  let area = null, areaLoad = null, areaRequest = null;
+
+  function openArea(options) {
+    if (area) { area.show(options); return; }
+    const request = areaRequest = { options, taps: [] };
+    if (!areaLoad) {
+      areaLoad = import('./draw-area.js').catch((err) => {
+        areaLoad = null;
+        throw err;
+      });
+    }
+    // Не открываем редактор, если за время загрузки уже закрыли или сменили инструмент.
+    areaLoad.then(({ createAreaTool }) => {
+      if (areaRequest !== request) return;
+      area = createAreaTool({
+        map, engine, container, ov: OV, markerPane: PANE, getColor: () => color,
+        apply: (shapes, title, area, replacement) => {
+          plans.adopt(shapes, title, area);
+          if (replacement) crosses.continuePlan(); else crosses.openPlan();
+        },
+        close: () => setTool(null),
+      });
+      areaRequest = null;
+      area.show(request.options);
+      for (const at of request.taps) area.tap(at);
+    }, () => {
+      if (areaRequest !== request) return;
+      setTool(null);
+      flash('Не удалось загрузить планировщик. Обновите страницу или повторите попытку.');
+    });
+  }
 
   const secEdit = section();
   // the ruler is a view switch, not a tool: it stays lit whatever the tool
@@ -279,11 +301,12 @@ export function mountDrawTools(container, engine, menu) {
   function setTool(t, options) {
     cancelDraw();
     if (tool === 'area' && t !== 'area') backClosed(closeArea);
-    area.hide();
+    areaRequest = null;
+    area?.hide();
     tool = t;
     crosses.areaEditor(t === 'area');
     if (t === 'area') {
-      lastPt = null; area.show(options); backOpen(closeArea);
+      lastPt = null; openArea(options); backOpen(closeArea);
     }
     Object.values(toolBtns).forEach((b) => b.classList.remove('on'));
     if (t && toolBtns[t]) toolBtns[t].classList.add('on');
@@ -356,8 +379,10 @@ export function mountDrawTools(container, engine, menu) {
   }
   map.on('click', (e) => {
     const at = e.originalEvent ? map.mouseEventToLatLng(e.originalEvent) : e.latlng;
-    if (active && tool === 'area') area.tap(at);
-    else onTap(at);
+    if (active && tool === 'area') {
+      if (area) area.tap(at);
+      else areaRequest?.taps.push(at);
+    } else onTap(at);
   });
   bus.on('portalClick', (p) => { if (p) onTap(L.latLng(p.lat, p.lng)); });
 

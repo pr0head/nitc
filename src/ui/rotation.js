@@ -1,3 +1,5 @@
+// Общий блок навигации Leaflet: геопозиция, масштаб и компас. Угол хранит карта;
+// стрелка компаса обновляется по событию rotate, а не только при вводе с кнопки.
 import L from 'leaflet';
 import { mountLocate } from './locate.js';
 
@@ -42,6 +44,7 @@ export function mountNavigation(engine, locateOptions) {
     e.stopPropagation();
     map.setBearing(map.getBearing() + (e.key === 'ArrowLeft' ? -15 : 15));
   });
+  // Отличаем обычный клик (сброс на север) от перетаскивания компаса.
   let drag = null;
   let suppressClick = false;
   north.addEventListener('pointerdown', (e) => {

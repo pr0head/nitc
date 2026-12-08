@@ -106,7 +106,8 @@
 ## Статус
 
 Карта доступна на [GitHub Pages](https://pr0head.github.io/nitc/) и
-[GitVerse Pages](https://pr0head.gitverse.site/nitc/).
+[GitVerse Pages](https://pr0head.gitverse.site/nitc/). Если сайт не загрузился,
+страница сама переходит на другое зеркало.
 Контракт API — версия 1.2.0 от 26.10.2026 (`/v1`, `schema: 1`).
 
 Отложенные идеи и то, что ждёт расширения API, —

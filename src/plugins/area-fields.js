@@ -1,3 +1,5 @@
+// Поиск плотных полей на снимке карты и подбор порядка бросков. Учитываем готовые
+// стороны, исходящие линки и покрытие полями; дальность и ключи влияют на ранжирование.
 // Searches candidate triangles and schedules throws against a map snapshot.
 import { arcsCross, distanceM, greatArc } from '../map/geo.js';
 import {
@@ -49,6 +51,8 @@ function reverseSchedule(graph, portals, data, available, rules, required, score
   if (fields.length <= score || [...required].some((id) => !fields.some((f) => fieldId(f.ids.map((i) => portals[i])) === id))) return [];
   const pending = new Set(edges.filter((e) => !e.live && e.fields.length));
   if (pending.size > 100) return [];
+  // Идём от финального покрытия к исходному: убирая последний бросок,
+  // раскрываем замкнутые им поля и освобождаем попавшие под них порталы.
   const active = new Set(fields), cover = portals.map(() => 0);
   const outgoing = portals.map(() => 0), incoming = portals.map(() => 0);
   const live = (data.fields || []).filter((f) => f.v?.length === 3 && f.v.every(validPoint));
@@ -73,11 +77,14 @@ function reverseSchedule(graph, portals, data, available, rules, required, score
     const options = [];
     for (const e of pending) {
       const closing = e.fields.filter((f) => active.has(f));
+      // Бросок замыкает не больше одного поля с каждой стороны линка.
       if (closing.length > 2 || (closing.length === 2 && bank.get(closing[0]).get(e) === bank.get(closing[1]).get(e))) continue;
       for (const [from, to] of [[e.i, e.j], [e.j, e.i]]) {
         if (blocked[from] || cover[from] || outgoing[from] >= rules.outLinks) continue;
         const walk = last == null ? 0 : meters(portals[from], portals[last]);
         const penalty = Math.max(0, incoming[to] + 1 - stock[to]);
+        // Дальность, запас ключей и путь задают предпочтение между направлениями;
+        // запрет броска из-под поля и лимит исходящих проверены выше.
         const quality = [Number(e.length > capacity[from]), -closing.length, ...(style === 0 ?
           [outgoing[from], penalty, walk] : [penalty, walk, outgoing[from]])];
         options.push({ e, closing, from, to, quality });
@@ -93,6 +100,7 @@ function reverseSchedule(graph, portals, data, available, rules, required, score
       }
       outgoing[from]++; incoming[to]++; reversed.push(o);
       if (removeLast(from)) return true;
+      // При откате возвращаем счётчики и покрытие в состояние до пробного шага.
       reversed.pop(); outgoing[from]--; incoming[to]--;
       for (const f of closing) {
         active.add(f);
@@ -245,6 +253,8 @@ export function denseFields(portals, data, allowed, available, rules, seed = [],
       && (p.lng - a.lng) * (p.lng - b.lng) + (p.lat - a.lat) * (p.lat - b.lat) < 0);
     if (!through) edges.push({ i, j, id: key(i, j), mandatory, live, length: distance(i, j), arc: greatArc(ll(a), ll(b)) });
   }
+  // Разные приоритеты дают разные непересекающиеся графы; готовые стороны и
+  // стороны обязательных полей пробуем добавить первыми при любом приоритете.
   const weights = [
     (e) => e.length,
     (e) => e.length / (1 + Math.min(4, available(portals[e.i]) + available(portals[e.j])) * .18),
@@ -261,6 +271,8 @@ export function denseFields(portals, data, allowed, available, rules, seed = [],
     const signature = graph.map((e) => e.id).sort().join(';');
     if (tested.has(signature)) continue;
     tested.add(signature);
+    // Сначала считаем броски вперёд. Обратный поиск нужен только если он
+    // находит больше полей; на широком наборе оставляем быстрый прямой проход.
     let best = 0;
     for (let style = 0; style < (sparse ? 1 : 3); style++) {
       const fields = schedule(graph, portals, data, stock, distance, style, rules, required);
@@ -383,6 +395,8 @@ function deepGraph(edges, portals, check) {
   return graph;
 }
 
+// На больших наборах не храним матрицу всех пар: строим граф по соседям,
+// проверяем пересечения и периодически проверяем доступное время.
 export function deepFields(portals, data, allowed, available, rules, existing, check) {
   if (portals.length < 3) return [];
   const n = portals.length;

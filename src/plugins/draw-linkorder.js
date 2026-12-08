@@ -42,7 +42,11 @@ function throwLinks(links, done, fields) {
   }
   return { made, lost };
 }
-export function orderSteps(r,data) {
+// r: the plan from linkPlan (portals, directed links and fields); data: the
+// loaded map, used to identify existing links and fields over plan portals.
+// Returns { steps, manual, lost }. Each step lists its portal, links,
+// distance, fields made or lost, and any block from an enclosing field.
+export function orderSteps(r, data) {
   const { fields, initial, covered } = linkWorld(r,data);
   const sortLinks = (x,y) => (x.seq ?? Infinity) - (y.seq ?? Infinity) || y.len - x.len;
   const under = new Map(r.portals.map((p) => [p, fields.filter((f) => f.over.includes(p))]));

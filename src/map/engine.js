@@ -79,6 +79,8 @@ export function createMap(el, { onStatus, onPortalClick, onUnauthorized, statusE
   });
   // only the tile providers' credits, without Leaflet's own prefix (as IITC)
   map.attributionControl.setPrefix('');
+  // Bottom-right, bottom to top: attribution, map status, navigation.
+  // Leaflet inserts each later bottom control above the earlier ones.
   if (statusEl) {
     const status = L.control({ position: 'bottomright' });
     status.onAdd = () => { L.DomEvent.disableClickPropagation(statusEl); return statusEl; };

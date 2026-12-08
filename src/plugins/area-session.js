@@ -1,3 +1,5 @@
+// Хранение черновика области в браузере и кнопки работы с ним. В localStorage
+// остаются только вершины и параметры поиска; полноту карты проверяем по bbox и LOD.
 const KEY = 'nitc.area.draft';
 
 export function normalizeArea(value) {
@@ -31,6 +33,8 @@ export function areaButtons(area, draft) {
     : button('create','Задать область') + (draft ? button('restore','Последний контур') : '');
 }
 
+// Не считаем область загруженной, если API проредил или обрезал данные:
+// иначе при расчёте можно пропустить мешающий линк или покрывающее поле.
 export function areaCovered(ring, data) {
   const b = data?.bbox;
   return !!(b && ring.every((p) => p.lat >= b.s && p.lat <= b.n && p.lng >= b.w && p.lng <= b.e)

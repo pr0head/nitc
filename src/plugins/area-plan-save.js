@@ -1,6 +1,10 @@
+// Перенос рассчитанного порядка бросков в копию фигур плана. Источники — черновик,
+// стороны линков, остановки маршрута и выбранные цели захвата.
 export function pinAreaPlan(draft, steps, capture = []) {
   const shapes = structuredClone(draft);
   const copies = new Map(draft.map((shape,i) => [shape,shapes[i]]));
+  // Одна сторона может входить в несколько фигур: записываем один и тот же
+  // номер броска во все её копии, направление считаем от вершины каждой фигуры.
   let seq = 0;
   steps.forEach(({links}, stop) => links.forEach((edge) => {
     seq++;
@@ -18,6 +22,7 @@ export function pinAreaPlan(draft, steps, capture = []) {
   return shapes;
 }
 
+// При сравнении маршрутов порядок замыкания и обход вершин не важны.
 const fieldKey = ({ps}) => ps.map((p) => p.key).sort().join('|');
 const fieldKeys = (plan) => new Set(plan.order.steps.flatMap((s) => (s.fields || []).map(fieldKey)));
 
