@@ -351,7 +351,6 @@ body:has(.pd:not([hidden])) .toolbar { right: calc(10px + min(350px, 100vw - 20p
 .menu-phone { display: none !important; }
 @media (max-width: 560px), (max-height: 500px) {
   .menu-phone { display: flex !important; }
-  .leaflet-control-zoom { display: none; }
   .mstat:not(.mstat--warn) { display: none; }
   body .pd, body .comm.comm--open { background: var(--panel); }
 }
@@ -360,15 +359,6 @@ body:has(.pd:not([hidden])) .toolbar { right: calc(10px + min(350px, 100vw - 20p
 @media (max-width: 560px) {
   body:has(.pd:not([hidden])) .leaflet-bottom.leaflet-right { bottom: calc(min(var(--sheet-h, 0px), 45vh) + 10px); }
 }
-
-/* "my location" button (Leaflet bar, above zoom) */
-.nitc-locate { display: flex !important; align-items: center; justify-content: center; color: #333; }
-.nitc-locate.on { color: #c98a00; }
-/* following: amber, also while hovered or focused (Leaflet's own a:hover/a:focus
-   would turn it light after the tap) */
-.leaflet-bar a.nitc-locate.follow,
-.leaflet-bar a.nitc-locate.follow:hover,
-.leaflet-bar a.nitc-locate.follow:focus { background: #ffb300; color: #1a1200; }
 
 /* "my location" marker: amber, apart from either faction's portals; a pulse
    draws the eye on a phone, the arrow shows where the device points */
@@ -470,3 +460,14 @@ body:has(.pd:not([hidden])) .toolbar { right: calc(10px + min(350px, 100vw - 20p
 /* a label bent along a curve: an SVG at the marker, drawn past its 0×0 box */
 .map-lbl svg { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; }
 .map-lbl text { stroke: rgba(0, 0, 0, 0.85); stroke-width: 3.5px; stroke-linejoin: round; paint-order: stroke fill; }
+
+.nitc-nav { display: flex; padding: 2px; gap: 1px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); box-shadow: 0 4px 16px #0006; }
+.nitc-nav button { display: grid; place-items: center; width: 30px; height: 32px; border: 0; border-radius: 8px; padding: 0; color: var(--text); background: transparent; cursor: pointer; font-size: 21px; line-height: 1; }
+.nitc-nav button:disabled { opacity: .35; cursor: default; }
+.nitc-nav button:not(:disabled):hover, .nitc-nav button:focus-visible { background: var(--hover); color: var(--accent); }
+.nitc-nav .nitc-compass { cursor: grab; touch-action: none; }
+.nitc-nav .nitc-compass:active { cursor: grabbing; }
+.nitc-compass svg { pointer-events: none; }
+.nitc-nav .nitc-locate.on { color: #ffb300; }
+.nitc-nav .nitc-locate.follow { background: #ffb300; color: #1a1200; }
+@media (pointer: coarse), (max-width: 560px) { .nitc-nav button { width: 38px; height: 38px; } }

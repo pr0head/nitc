@@ -2,6 +2,8 @@
 // generation-guarded, ETag-cached via the client), and render. One load wins:
 // a newer request supersedes an older in-flight one.
 import L from 'leaflet';
+import './leaflet-global.js';
+import 'leaflet-rotate';
 import 'leaflet/dist/leaflet.css';
 import { MAP } from '../config.js';
 import { getMap } from '../api/intel.js';
@@ -65,6 +67,8 @@ export function createMap(el, { onStatus, onPortalClick, onUnauthorized, statusE
     zoom: view ? view.zoom : MAP.zoom,
     crs: crsOf(prefs.baseMap),
     zoomControl: false, attributionControl: true, worldCopyJump: true,
+    rotate: true, bearing: 0, touchRotate: true, shiftKeyRotate: true,
+    pitchDrag: false, touchPitch: false, rotateControl: false,
     preferCanvas: true,
     // a margin beyond the viewport, seen while a drag is under way (the canvas
     // redraws on every moveend anyway). Kept small: the canvas is (1+2·padding)²
@@ -75,15 +79,12 @@ export function createMap(el, { onStatus, onPortalClick, onUnauthorized, statusE
   });
   // only the tile providers' credits, without Leaflet's own prefix (as IITC)
   map.attributionControl.setPrefix('');
-  // bottom-right stack, bottom to top: attribution, map status, zoom (Leaflet
-  // puts each later bottom control above the earlier ones). Top-left is the
-  // identity plate.
   if (statusEl) {
     const status = L.control({ position: 'bottomright' });
     status.onAdd = () => { L.DomEvent.disableClickPropagation(statusEl); return statusEl; };
     status.addTo(map);
   }
-  L.control.zoom({ position: 'bottomright' }).addTo(map);
+  map.on('rotate', scheduleLoad);
 
   let tiles = BASE_MAPS[prefs.baseMap].build().addTo(map);
   const groups = makeGroups(map);
@@ -172,6 +173,7 @@ export function createMap(el, { onStatus, onPortalClick, onUnauthorized, statusE
   }
 
   async function load() {
+    clearTimeout(debounce);
     const my = ++gen;
     inflight?.abort();
     inflight = new AbortController();
@@ -194,6 +196,7 @@ export function createMap(el, { onStatus, onPortalClick, onUnauthorized, statusE
         lod: data.lod,
         zoom,
       });
+      return data;
     } catch (e) {
       if (e?.name === 'AbortError' || my !== gen) return;
       if (e?.code === 'unauthorized') { onUnauthorized?.(); return; }

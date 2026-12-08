@@ -1,3 +1,5 @@
+import { BASE_LINK_RANGE_M, BASE_OUTGOING_LIMIT } from './game/link-rules.js';
+
 // Single source of runtime constants. Keep game-rule numbers here, not scattered.
 
 // API base. The JS talks to the game API directly from the browser — the only
@@ -43,7 +45,7 @@ export const TRACK = {
 // from the server's mod spec; these are only the base values and stacking.
 export const GAME = {
   actionRadiusM: 40,      // hack/deploy/link range around a portal
-  linkRangeBaseM: 160,    // max link range = base × (mean resonator level)^4 × link amps
+  linkRangeBaseM: BASE_LINK_RANGE_M,    // max link range = base × (mean resonator level)^4 × link amps
   baseHacks: 4,           // hacks before burnout, before multi-hacks
   baseCooldownS: 300,     // hack cooldown, before heat sinks
   shieldCapPct: 95,       // mitigation never exceeds this
@@ -53,7 +55,7 @@ export const GAME = {
   stackLinkAmp: [1, 0.25, 0.125, 0.125],  // link amp
   ap: { resonator: 75, link: 187, field: 750 }, // AP for destroying each
   apMake: { link: 313, field: 1250 },          // AP for creating each
-  outLinks: 8,            // outgoing links per portal, before SoftBank mods
+  outLinks: BASE_OUTGOING_LIMIT,            // outgoing links per portal, before SoftBank mods
   modsPerAgent: 2,        // mods one agent may deploy on a portal
   // range mods for link planning, where no portal card is at hand (classic
   // values; a spec seen on a card replaces its type+rarity, state/mods.js)

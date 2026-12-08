@@ -1,11 +1,5 @@
-// "Where am I": the device position as an amber marker (pulsing, with a
-// heading arrow when the device has a compass), the action radius around it,
-// a faint GPS accuracy circle, and a button (bottom-right, above zoom) that
-// centres on it and then follows it. Dragging the map, or pressing the button
-// again, stops following. When asked (first visit), one centring at startup
-// unless the user moves the map first.
-// The position stays in the page: it is never sent anywhere.
 import L from 'leaflet';
+import { createMapPane } from '../map/panes.js';
 import { MAP, GAME } from '../config.js';
 import { alertBox } from './dialog.js';
 
@@ -18,18 +12,18 @@ const FOLLOW_PAD = -0.15;              // follow: re-centre once outside the inn
 const COMPASS_STALE_MS = 3000;         // no compass reading for this long: use GPS course
 
 let lastFix = null;
+
 // the last known device position as [lat, lng], or null (e.g. for the route
 // button, to tell a walk from a drive)
 export const myPosition = () => lastFix;
 
-export function mountLocate(engine, { centerOnStart = true } = {}) {
+export function mountLocate(engine, bar, { centerOnStart = true } = {}) {
   const map = engine.map;
   if (!('geolocation' in navigator)) return;
 
-  map.createPane('nitcMe');
-  map.getPane('nitcMe').style.zIndex = 630; // above portals, under the overlays
-  map.getPane('nitcMe').style.pointerEvents = 'none';
-  const ov = { pane: 'nitcMe', renderer: L.svg({ pane: 'nitcMe' }), interactive: false };
+  createMapPane(map, 'nitcMe', 630, { upright: true });
+  createMapPane(map, 'nitcMeGeo', 630);
+  const ov = { pane: 'nitcMeGeo', renderer: L.svg({ pane: 'nitcMeGeo' }), interactive: false };
   const acc = L.circle([0, 0], { radius: 0, stroke: false, fillColor: COLOR, fillOpacity: 0.07, ...ov });
   const range = L.circle([0, 0], {
     radius: GAME.actionRadiusM, color: COLOR, weight: 1.5, opacity: 0.85, dashArray: '5 4',
@@ -44,35 +38,34 @@ export function mountLocate(engine, { centerOnStart = true } = {}) {
   });
 
   let pos = null;              // last fix: [lat, lng]
+
   // centre on the next fix: 'start' keeps the zoom, 'button' zooms in
   let pending = centerOnStart ? 'start' : null;
   let follow = false;
   map.on('dragstart', () => { pending = null; setFollow(false); }); // the user took over
   map.on('zoomend', showRange);
 
-  const ctl = L.control({ position: 'bottomright' });
-  let btn;
-  ctl.onAdd = () => {
-    const bar = L.DomUtil.create('div', 'leaflet-bar');
-    btn = L.DomUtil.create('a', 'nitc-locate', bar);
-    btn.href = '#'; btn.role = 'button'; btn.title = 'Моё местоположение'; btn.innerHTML = ICON;
-    L.DomEvent.disableClickPropagation(bar);
-    L.DomEvent.on(btn, 'click', (e) => {
-      L.DomEvent.preventDefault(e);
-      askCompass(); // iOS lets a page read the compass only after a tap
-      if (follow) return setFollow(false);
-      setFollow(true);
-      if (pos) map.setView(pos, Math.max(map.getZoom(), BUTTON_ZOOM));
-      else { pending = 'button'; watch(); }
-    });
-    return bar;
-  };
-  ctl.addTo(map);
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'nitc-locate';
+  btn.title = 'Моё местоположение';
+  btn.setAttribute('aria-label', btn.title);
+  btn.setAttribute('aria-pressed', 'false');
+  btn.innerHTML = ICON;
+  btn.addEventListener('click', () => {
+    askCompass();
+    if (follow) { pending = null; return setFollow(false); }
+    setFollow(true);
+    if (pos) map.setView(pos, Math.max(map.getZoom(), BUTTON_ZOOM));
+    else { pending = 'button'; watch(); }
+  });
+  bar.append(btn);
 
   function setFollow(on) {
     follow = on;
     btn.classList.toggle('follow', on);
-    btn.title = on ? 'Следую за вами — нажмите, чтобы перестать' : 'Моё местоположение';
+    btn.setAttribute('aria-pressed', String(on));
+    btn.setAttribute('aria-label', btn.title = on ? 'Следую за вами — нажмите, чтобы перестать' : 'Моё местоположение');
   }
 
   function showRange() {
@@ -89,12 +82,13 @@ export function mountLocate(engine, { centerOnStart = true } = {}) {
     if (!map.hasLayer(me)) { acc.addTo(map); me.addTo(map); drawHeading(); }
     showRange();
     btn.classList.add('on');
+
     // no compass: the GPS course (reported while moving) still points the way
     if (Date.now() - compassAt > COMPASS_STALE_MS) setHeading(p.coords.speed > 0.5 ? p.coords.heading : null);
-    if (pending) { map.setView(pos, pending === 'button' ? BUTTON_ZOOM : map.getZoom()); pending = null; }
+    if (pending) { map.setView(pos, pending === 'button' ? Math.max(map.getZoom(), BUTTON_ZOOM) : map.getZoom()); pending = null; }
     else if (follow && !map.getBounds().pad(FOLLOW_PAD).contains(pos)) map.panTo(pos);
   }
-  // silent at startup; after a button press say why nothing happened
+
   function onError(e) {
     const asked = pending === 'button';
     pending = null;
@@ -118,13 +112,16 @@ export function mountLocate(engine, { centerOnStart = true } = {}) {
     heading = h;
     drawHeading();
   }
+
   // the compass may answer before the first fix puts the marker on the map
   function drawHeading() {
     const rot = me.getElement()?.querySelector('.nitc-me__rot');
     if (!rot) return;
     rot.hidden = heading == null;
-    if (heading != null) rot.style.transform = `rotate(${heading}deg)`;
+    if (heading != null) rot.style.transform = `rotate(${heading + map.getBearing()}deg)`;
   }
+
+  map.on('rotate', drawHeading);
   // the screen's own turn (landscape) adds to where the device points
   const screenAngle = () => screen.orientation?.angle ?? window.orientation ?? 0;
   function onOrientation(e) {
@@ -152,6 +149,7 @@ export function mountLocate(engine, { centerOnStart = true } = {}) {
   let watchId = null;
   function watch() {
     if (watchId == null) watchId = navigator.geolocation.watchPosition(onFix, onError, OPTS);
+
     // on iOS this listens to nothing until a tap grants the compass
     compass(true);
   }
@@ -160,6 +158,7 @@ export function mountLocate(engine, { centerOnStart = true } = {}) {
     watchId = null;
     compass(false);
   }
+
   // no GPS or compass work in a hidden tab
   document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); else if (pos) watch(); });
 

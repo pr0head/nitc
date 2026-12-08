@@ -83,7 +83,7 @@ export function createLengths({ map, pane, defColor }) {
       }).addTo(layer);
     }
   }
-  map.on('moveend', () => { if (shown) layout(); });
+  map.on('moveend rotate', () => { if (shown) layout(); });
 
   return {
     update(m) { model = m; layout(); },

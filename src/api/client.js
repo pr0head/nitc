@@ -4,6 +4,7 @@
 import { API_BASE } from '../config.js';
 import { session } from '../state/session.js';
 import { bus } from '../state/bus.js';
+import { retryAfterSeconds } from './retry-after.js';
 
 // Raised for every non-2xx (and network) failure, carrying a stable `code`
 // callers can branch on without parsing messages.
@@ -48,7 +49,7 @@ function mapError(status, body) {
   return 'request_failed';
 }
 
-async function request(method, path, { body, signal, auth = true, etag = false } = {}) {
+async function request(method, path, { body, signal, auth = true, etag = false, probe = true } = {}) {
   const url = API_BASE + path;
   const headers = {};
   if (auth && session.token) headers.Authorization = 'Bearer ' + session.token;
@@ -66,8 +67,8 @@ async function request(method, path, { body, signal, auth = true, etag = false }
       signal,
     });
   } catch (e) {
-    if (e?.name === 'AbortError') throw e; // let callers ignore stale aborts
-    const code = await whyFailed();
+    if (signal?.aborted || e?.name === 'AbortError' || e?.name === 'TimeoutError') throw e; // let callers ignore stale aborts
+    const code = probe ? await whyFailed() : 'network';
     throw new ApiError(code, code === 'network' ? 'Сеть недоступна' : 'Сервер отклонил запрос');
   }
 
@@ -84,7 +85,7 @@ async function request(method, path, { body, signal, auth = true, etag = false }
     if (code === 'legal_required') bus.emit('legalRequired', errOf(data)?.message);
     throw new ApiError(code, errOf(data)?.message, {
       status: res.status,
-      retryAfter: Number(res.headers.get('Retry-After')) || 0,
+      retryAfter: retryAfterSeconds(res.headers.get('Retry-After')),
     });
   }
 

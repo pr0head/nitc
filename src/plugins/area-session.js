@@ -1,0 +1,39 @@
+const KEY = 'nitc.area.draft';
+
+export function normalizeArea(value) {
+  const ring = value?.ring;
+  if (!Array.isArray(ring) || ring.length < 3 || ring.length > 40 || !ring.every((p) =>
+    Number.isFinite(p?.lat) && Math.abs(p.lat) < 80 && Number.isFinite(p?.lng) && Math.abs(p.lng) <= 180)) return null;
+  if (new Set(ring.map((p) => p.lat + ',' + p.lng)).size < 3) return null;
+  return {
+    ring: ring.map(({ lat, lng }) => ({ lat, lng })),
+    mode: value.mode === 'fields' ? 'fields' : 'layers',
+    capture: value.capture === true,
+    start: typeof value.start === 'string' ? value.start : '',
+  };
+}
+
+export function loadAreaDraft() {
+  try { return normalizeArea(JSON.parse(localStorage.getItem(KEY))); } catch { return null; }
+}
+
+export function saveAreaDraft(value) {
+  const area = normalizeArea(value);
+  if (!area) return false;
+  try { localStorage.setItem(KEY, JSON.stringify(area)); return true; } catch { return false; }
+}
+
+export function areaButtons(area, draft) {
+  const button = (action, label) => '<button type="button" class="lr-area-' + action +
+    '" data-area-action="' + action + '">' + label + '</button>';
+  return area
+    ? button('fit','Вся область') + button('edit','Изменить область') + button('recalculate','Пересчитать область')
+    : button('create','Задать область') + (draft ? button('restore','Последний контур') : '');
+}
+
+export function areaCovered(ring, data) {
+  const b = data?.bbox;
+  return !!(b && ring.every((p) => p.lat >= b.s && p.lat <= b.n && p.lng >= b.w && p.lng <= b.e)
+    && !data.portalsOmitted && data.lod?.has_portals !== false && !data.truncated?.portals
+    && !data.truncated?.links && !data.truncated?.fields && !data.lod?.min_link_length_m);
+}

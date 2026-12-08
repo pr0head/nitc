@@ -26,9 +26,11 @@
 // other faction.
 import L from 'leaflet';
 import { bus } from '../state/bus.js';
-import { MAP } from '../config.js';
+import { GAME, MAP } from '../config.js';
+import { remainingRoute } from './route-rest.js';
 import { plans } from './plans.js';
-import { keyOf } from './draw-snap.js';
+import { areaButtons, loadAreaDraft, normalizeArea } from './area-session.js';
+import { linkKey } from '../game/link-rules.js';
 import { distanceM, geodesicPath } from '../map/geo.js';
 import { myPosition } from '../ui/locate.js';
 import { backOpen, backClosed } from '../ui/back.js';
@@ -46,11 +48,11 @@ const plural = (n, one, few, many) => {
 };
 const fmtLen = (m) => (m >= 1000 ? (m / 1000).toFixed(m >= 100000 ? 0 : 1) + ' км' : Math.round(m) + ' м');
 const nameOf = (p) => p.name || `${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}`;
-const linkId = (a, b) => { const ka = keyOf(a), kb = keyOf(b); return ka < kb ? ka + '|' + kb : kb + '|' + ka; };
 
 function loadDone() {
   try { return JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch { return {}; }
 }
+
 // the done links of the plan on screen (for the steps list), and their reset
 export const doneLinks = () => new Set(loadDone()[plans.active()?.id] || []);
 export function resetDone() {
@@ -59,16 +61,16 @@ export function resetDone() {
   try { localStorage.setItem(KEY, JSON.stringify(all)); } catch {}
   bus.emit('linkRunReset');
 }
-
-// { map, engine, ov, container, onOpenSky } → { start(plan, i), stop, update(plan, blocked), active }
-// blocked: ids of plan links a map link crosses
-export function createRun({ map, engine, ov, container, onOpenSky, onFlip }) {
+export function createRun({ map, engine, ov, container, onOpenSky, onFlip, onArea }) {
   const layer = L.layerGroup();
   let on = false, lp = null, idx = 0, blocked = new Set();
   let folded = false;
   try { folded = localStorage.getItem('nitc.lp.fold') === '1'; } catch {}
   let done = new Set(), planId = null;
-  let reloading = false;
+  let reloading = false, panelOpen = false, editingArea = false;
+  let remainder = null, version = 0, working = false, report = '';
+  const fingerprint = (plan) => plan?.order.steps.map((step) =>
+    step.links.map((link) => `${link.id}>${link.from.key}`).join(',')).join(';');
   let startedAt = 0; // COMM counts from here (see 'commEvents')
 
   const bar = document.createElement('div');
@@ -86,17 +88,17 @@ export function createRun({ map, engine, ov, container, onOpenSky, onFlip }) {
   function adopt() {
     const id = plans.active()?.id || null;
     if (id === planId) return;
+    clearRemainder();
     planId = id;
     done = new Set(loadDone()[id] || []);
   }
-  const steps = () => lp?.order.steps || [];
+  const steps = () => remainder?.steps.length ? remainder.steps : lp?.order.steps || [];
   const stepDone = (st) => st.links.every((e) => done.has(e.id));
   const nextOpen = (from) => {
     const s = steps();
     for (let k = 0; k < s.length; k++) { const i = (from + k) % s.length; if (!stepDone(s[i])) return i; }
     return -1;
   };
-
   // links seen on the map are done
   function fromMap() {
     if (!lp) return false;
@@ -105,15 +107,17 @@ export function createRun({ map, engine, ov, container, onOpenSky, onFlip }) {
     let got = false;
     const see = (a, b) => {
       if (!a || !b || !Number.isFinite(a.lat) || !Number.isFinite(b.lat)) return;
-      const id = linkId(a, b);
+      const id = linkKey(a, b);
       if (ids.has(id) && !done.has(id)) { done.add(id); got = true; }
     };
     for (const l of d.links) see(l.a, l.b);
     for (const f of d.fields) if (f.v.length === 3) { see(f.v[0], f.v[1]); see(f.v[1], f.v[2]); see(f.v[2], f.v[0]); }
     return got;
   }
+
   // progress reset (here or from the steps list): back to the first step
   bus.on('linkRunReset', () => {
+    clearRemainder();
     done = new Set(); planId = plans.active()?.id || null;
     if (on) go(0);
   });
@@ -128,14 +132,13 @@ export function createRun({ map, engine, ov, container, onOpenSky, onFlip }) {
     for (const ev of evs) {
       if (ev.time < startedAt) continue;
       if ((ev.kind !== 'link_create' && ev.kind !== 'link_destroy') || ev.portals.length < 2) continue;
-      const id = linkId(ev.portals[0], ev.portals[1]);
+      const id = linkKey(ev.portals[0], ev.portals[1]);
       if (!ids.has(id)) continue;
       if (ev.kind === 'link_create' && !done.has(id)) { done.add(id); got = true; }
       if (ev.kind === 'link_destroy' && done.has(id)) { done.delete(id); got = true; }
     }
     if (got) progressed();
   });
-
   // something got done: move on once the step is, then show
   function progressed() {
     keep();
@@ -147,6 +150,71 @@ export function createRun({ map, engine, ov, container, onOpenSky, onFlip }) {
     paint();
   }
 
+  function clearRemainder() {
+    remainder = null;
+    working = false;
+    report = '';
+    version++;
+  }
+
+  async function recalculate() {
+    if (!lp || working) return;
+    if (lp.links.length > 180) {
+      report = 'Для пересчёта выберите план до 180 линков.';
+      paint();
+      return;
+    }
+    const token = ++version;
+    const before = engine.getData();
+    working = true;
+    report = '';
+    paint();
+    try { await engine.load(); } catch {}
+    if (!on || token !== version) return;
+    working = false;
+    const data = engine.getData();
+    if (data === before) {
+      report = 'Не удалось обновить карту. Маршрут не изменён.';
+      paint();
+      return;
+    }
+    if (fromMap()) keep();
+    const next = remainingRoute(lp, done, data, GAME.outLinks, blocked);
+    if (!next.steps.length && !next.deferred.length) {
+      clearRemainder();
+      paint();
+      return;
+    }
+    remainder = next;
+    report = next.steps.length
+      ? `Остановок: ${next.steps.length} · отложено линков: ${next.deferred.length}. Прогресс сохранён.`
+      : 'На этом снимке нет подтверждённого продолжения. Прогресс сохранён.';
+    if (next.steps.length) go(0); else paint();
+  }
+
+  function remainderHtml(finished) {
+    if (finished) return '';
+    const deferred=remainder?.deferred.filter(({e})=>!done.has(e.id)) || [];
+    const scan='<div class="lr-replan"><button type="button" class="lr-recalc"'+(working?' disabled':'')+'>'+
+      (working?'Обновляю карту…':'Пересчитать остаток')+'</button>'+
+      (remainder?'<button type="button" class="lr-original">Исходный порядок</button>':'')+
+      (deferred.some(({reason})=>reason==='snapshot')?'<button type="button" class="lr-fit">Показать весь остаток</button>':'')+'</div>';
+    const reasons={snapshot:'нет полного снимка этого участка',crossed:'пересекает действующий линк',
+      covered:'исходный портал накрыт полем',unsafe:'не прошёл проверку порядка, поля или слотов'};
+    const rows=deferred.slice(0,30).map(({e,reason})=>'<li>'+esc(nameOf(e.from)+' → '+nameOf(e.to)+': '+reasons[reason])+'</li>');
+    const waiting=remainder?.steps.length && nextOpen(0)<0 && deferred.length;
+    return scan+(waiting?'<p class="lr-deferred" role="status">'+'В пересчитанном маршруте больше нет доступных шагов. Остались отложенные линки.'+'</p>':'')+(report?'<p class="lr-deferred" role="status">'+esc(report)+'</p>':'')+
+      (rows.length?'<details class="lr-deferred"><summary>Отложенные линки: '+deferred.length+'</summary><ul>'+rows.join('')+
+        (deferred.length>rows.length?'<li>…</li>':'')+'</ul></details>':'');
+  }
+
+  const planArea = () => normalizeArea(plans.active()?.area);
+
+  function areaHtml() {
+    const area = planArea();
+    return '<div class="lr-area" role="group" aria-label="Область плана">' +
+      areaButtons(area, !area && loadAreaDraft()) + '</div>';
+  }
   function paint() {
     if (!on) return;
     const s = steps();
@@ -175,17 +243,21 @@ export function createRun({ map, engine, ov, container, onOpenSky, onFlip }) {
     const warn = [];
     const crossed = st.links.filter((e) => blocked.has(e.id) && !done.has(e.id));
     if (crossed.length) warn.push(`<button type="button" class="lr-sky">${esc(crossed.length === 1 ? `Линк на ${nameOf(crossed[0].to)} пересекает линк на карте` : `${plural(crossed.length, 'линк', 'линка', 'линков')} шага пересекают линки на карте`)} — сначала убрать →</button>`);
+
     // the portal and the targets of links still to throw, not ready for them
     const prep = notReady(p, true);
     if (prep && !stepDone(st)) warn.push(esc(`${nameOf(p)}: ${prep}`));
     for (const e of st.links.filter((x) => !done.has(x.id))) {
       const t = notReady(e.to, false);
       if (!t || warn.some((w) => w.startsWith(esc(nameOf(e.to)) + ':'))) continue;
+
       // a base link onto a portal not ours: thrown from there, once it is taken
       warn.push(esc(`${nameOf(e.to)}: ${t}`) + (canTurn(e)
         ? ` <button type="button" class="lr-turn" data-e="${esc(e.id)}" title="Развернуть линк: тот портал станет шагом">Кинуть оттуда</button>` : ''));
     }
-    if (st.bad) warn.push(esc(`Портал под полем шага ${st.bad.by} — отсюда не кинуть`));
+    if (remainder && !remainder.steps.length && !finished) warn.push(esc('Шаг из исходного плана. Пересчёт не подтвердил, что сейчас его можно выполнить.'));
+    if (st.bad && st.bad.by == null) warn.push('Исходный портал уже под существующим полем.');
+    else if (st.bad) warn.push(esc(`Портал под полем шага ${st.bad.by} — отсюда не кинуть`));
     const ahead = s.slice(idx + 1).filter((x) => x.links.some((e) => blocked.has(e.id) && !done.has(e.id))).length;
     if (ahead) warn.push(esc(`Дальше: ${plural(ahead, 'шаг', 'шага', 'шагов')} с пересечениями`));
 
@@ -196,18 +268,17 @@ export function createRun({ map, engine, ov, container, onOpenSky, onFlip }) {
       (folded && warn.length && !finished ? '<b class="lr-dot" title="Есть предупреждения"></b>' : '') +
       `<button type="button" class="lr-fold" title="${folded ? 'Развернуть' : 'Свернуть'}">${folded ? '▴' : '▾'}</button>` +
       '<button type="button" class="lr-x" title="Закончить">×</button></div>' +
-      (folded ? '' :
+      areaHtml() + (folded ? '' :
       (finished ? `<div class="lr-fin">Шаг ${st.n}/${s.length} · ${esc(nameOf(p))}<button type="button" class="lr-reset">Сбросить прогресс</button></div>` : '') +
       `<div class="lr-links">${rows}</div><div class="lr-meta">${meta.join(' · ')}</div>` +
       (warn.length && !finished ? `<ul class="lr-warn">${warn.map((w) => `<li>${w}</li>`).join('')}</ul>` : '') +
-      '<div class="lr-nav"><button type="button" class="lr-prev" title="Предыдущий шаг"' + (idx ? '' : ' disabled') + '>‹</button>' +
+      remainderHtml(finished) + '<div class="lr-nav"><button type="button" class="lr-prev" title="Предыдущий шаг"' + (idx ? '' : ' disabled') + '>‹</button>' +
       `<button type="button" class="lr-reload" title="Загрузить карту и COMM сейчас"${reloading ? ' disabled' : ''}>${reloading ? 'Обновляется…' : '↻ Обновить'}</button>` +
       '<button type="button" class="lr-next" title="Следующий шаг"' + (idx < s.length - 1 ? '' : ' disabled') + '>›</button></div>');
     bar.classList.toggle('folded', folded);
     place();
     paintMap(st);
   }
-
   // the rest of the layout keeps clear of the plate on an upright phone (the
   // panel's sheet sets the same while it is up: only what the plate set is
   // taken back)
@@ -221,6 +292,9 @@ export function createRun({ map, engine, ov, container, onOpenSky, onFlip }) {
 
   function paintMap(st) {
     layer.clearLayers();
+    const area = planArea();
+    if (area && !editingArea) L.polygon(area.ring, { ...ov, color:'#ffc16e', weight:2,
+      dashArray:'5 5', fillOpacity:0.04, interactive:false, className:'lr-area-outline', }).addTo(layer);
     const line = (e, o) => L.polyline(geodesicPath([[e.from.lat, e.from.lng], [e.to.lat, e.to.lng]]), { interactive: false, ...ov, ...o }).addTo(layer);
     for (const e of lp.links) if (done.has(e.id)) line(e, { color: DONE, weight: 3, opacity: 0.9 });
     for (const e of st.links) if (!done.has(e.id)) line(e, { color: RING, weight: 4, opacity: 0.95, dashArray: '10,7' });
@@ -228,7 +302,12 @@ export function createRun({ map, engine, ov, container, onOpenSky, onFlip }) {
     if (nx && nx !== st) L.circleMarker([nx.portal.lat, nx.portal.lng], { radius: 12, color: RING, weight: 2, dashArray: '4,4', fill: false, interactive: false, ...ov }).addTo(layer);
     L.circleMarker([st.portal.lat, st.portal.lng], { radius: 16, color: RING, weight: 4, fill: false, interactive: false, className: 'dx-pulse', ...ov }).addTo(layer);
   }
-
+  function fitArea() {
+    const area = planArea();
+    if (!area) return false;
+    map.fitBounds(L.latLngBounds(area.ring), { padding: [40,40], maxZoom: 17, animate: false });
+    return true;
+  }
   // to step i, the map on its portal at a zoom with every portal shown
   function go(i) {
     idx = i; paint();
@@ -241,11 +320,23 @@ export function createRun({ map, engine, ov, container, onOpenSky, onFlip }) {
     if (t.closest('.lr-x')) { stop(); return; }
     const turn = t.closest('.lr-turn');
     if (turn) { const l = lp?.links.find((x) => x.id === turn.dataset.e); if (l) onFlip?.(l); return; }
+
     // the fold button, or anywhere on a folded plate's head: fold/unfold
     if (t.closest('.lr-fold') || (folded && t.closest('.lr-head'))) {
       folded = !folded;
       try { localStorage.setItem('nitc.lp.fold', folded ? '1' : '0'); } catch {}
       paint(); return;
+    }
+    if (t.closest('.lr-recalc')) { recalculate(); return; }
+    const action = t.closest('[data-area-action]')?.dataset.areaAction;
+    if (action) { if (action === 'fit') fitArea(); else onArea?.(action); return; }
+    if (t.closest('.lr-original')) {
+      clearRemainder(); const n=nextOpen(0); go(n>=0?n:0); return;
+    }
+    if (t.closest('.lr-fit')) {
+      const area=lp.links.filter((e)=>!done.has(e.id)).flatMap((e)=>[[e.from.lat,e.from.lng],[e.to.lat,e.to.lng]]);
+      if(area.length) map.fitBounds(area,{padding:[40,40],maxZoom:17});
+      return;
     }
     if (t.closest('.lr-sky')) { onOpenSky?.(); return; }
     if (t.closest('.lr-prev')) { go(Math.max(0, idx - 1)); return; }
@@ -260,34 +351,40 @@ export function createRun({ map, engine, ov, container, onOpenSky, onFlip }) {
   });
 
   function start(plan, i) {
+    clearRemainder();
     lp = plan; adopt();
     if (!on) { on = true; startedAt = Date.now(); layer.addTo(map); backOpen(stop); }
-    bar.hidden = false;
+    updateVisibility();
     fromMap(); keep();
     const n = i != null ? i : nextOpen(0);
-    go(n >= 0 ? n : 0);
+    if (i == null && fitArea()) { idx = Math.max(0,n); paint(); }
+    else go(Math.max(0,n));
   }
   function stop() {
     if (!on) return;
+    clearRemainder();
     on = false; bar.hidden = true; backClosed(stop);
     layer.clearLayers(); map.removeLayer(layer);
     place();
   }
+
   // a recount (a map load, an edit): the plan anew, its progress, the plate
   function update(plan, blockedIds) {
     if (!on) return;
+    if (fingerprint(lp)!==fingerprint(plan)) clearRemainder();
     lp = plan; blocked = blockedIds || new Set();
     reloading = false; // a recount follows each map load
     adopt();
     if (fromMap()) { progressed(); return; }
     paint();
   }
-  // an upright phone has one bottom sheet at a time: the panel's hides the plate
-  function sheet(panelOpen) {
-    if (!on) return;
-    bar.hidden = narrow.matches && panelOpen;
-    if (bar.hidden) owns = false; else place();
-  }
 
-  return { start, stop, update, sheet, active: () => on };
+  function updateVisibility() {
+    bar.hidden = !on || editingArea || (narrow.matches && panelOpen);
+    if (bar.hidden && panelOpen) owns = false; else place();
+  }
+  function sheet(open) { panelOpen = open; updateVisibility(); }
+  function areaEditor(open) { editingArea = open; updateVisibility(); if (on) paint(); }
+
+  return { start, stop, update, sheet, areaEditor, active: () => on };
 }

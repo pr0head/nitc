@@ -1,6 +1,7 @@
 // Read-only intel endpoints. bbox order is west,south,east,north. These return
 // raw API JSON; the adapter turns it into the internal model.
 import { api } from './client.js';
+import { session } from '../state/session.js';
 
 const bboxStr = (b) => `${b.w},${b.s},${b.e},${b.n}`;
 
@@ -10,9 +11,34 @@ export function getMap(bbox, zoom, signal) {
   return api.get(`/v1/intel/map?bbox=${bboxStr(bbox)}&zoom=${z}`, { signal, etag: true });
 }
 
+const PORTAL_CACHE_MAX = 512;
+const portalCache = new Map();
+let cacheToken = null;
+
+function usePortalCache() {
+  if (cacheToken !== session.token) {
+    portalCache.clear();
+    cacheToken = session.token;
+  }
+}
+
+export function cachedPortal(id, maxAge) {
+  usePortalCache();
+  const entry = portalCache.get(id);
+  return entry && Date.now() - entry.at < maxAge ? entry : null;
+}
+
 // GET /v1/intel/portals/{uuid}
-export function getPortal(id, signal) {
-  return api.get(`/v1/intel/portals/${encodeURIComponent(id)}`, { signal, etag: true });
+export async function getPortal(id, signal, { probe = true } = {}) {
+  usePortalCache();
+  const token = session.token;
+  const data = await api.get(`/v1/intel/portals/${encodeURIComponent(id)}`, { signal, etag: true, probe });
+  if (data && token === session.token) {
+    portalCache.delete(id);
+    portalCache.set(id, { data, at: Date.now() });
+    if (portalCache.size > PORTAL_CACHE_MAX) portalCache.delete(portalCache.keys().next().value);
+  }
+  return data;
 }
 
 // GET /v1/intel/activity?bbox=…[&cursor|&after]
