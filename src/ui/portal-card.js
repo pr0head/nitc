@@ -28,6 +28,7 @@ import { favorites } from '../state/favorites.js';
 import { bus, tools } from '../state/bus.js';
 import { coarsePointer } from './toolbar.js';
 import { esc } from './esc.js';
+import { photoRewardNotice } from './photo-reward.js';
 import { STAR } from './icons.js';
 import { agentLink } from './agent-card.js';
 import { GROUP, KIND_LABEL, MU_SIGN, fmtTime } from './events.js';
@@ -134,14 +135,18 @@ export function mountPortalCard(engine) {
   const tipEl = document.createElement('div');
   tipEl.className = 'pd-tip'; tipEl.hidden = true;
   document.body.append(tipEl);
-  // takes an already-measured rect; CSS centres the box, nothing is measured here
+  // Keep the tip on screen; a long explanation may need to sit below its target.
   function showTip(r, text, wrap) {
     if (!text) { hideTip(); return; }
     tipEl.textContent = text;
     tipEl.classList.toggle('pd-tip-wrap', !!wrap);
-    tipEl.style.left = Math.min(Math.max(r.left + r.width / 2, 115), innerWidth - 115) + 'px';
-    tipEl.style.top = (r.top - 6) + 'px';
     tipEl.hidden = false;
+    const { width, height } = tipEl.getBoundingClientRect();
+    const left = Math.max(width / 2 + 8, Math.min(r.left + r.width / 2, innerWidth - width / 2 - 8));
+    const above = r.top - 6 - height;
+    const top = Math.max(8, Math.min(above >= 8 ? above : r.bottom + 6, innerHeight - height - 8));
+    tipEl.style.left = left + 'px';
+    tipEl.style.top = (top + height) + 'px';
   }
   function hideTip() { tipEl.hidden = true; }
 
@@ -192,8 +197,8 @@ export function mountPortalCard(engine) {
     if (!groupsEl.hidden && !groupsEl.contains(e.target) && e.target !== groupsBtn) setGroupsOpen(false);
   });
 
-  // ---- body interactions: agent links, share; tips on resonator/mod slots ----
-  const TIPPED = '.pd-rchip, .pd-slabel[data-tip]';
+  // ---- body interactions: agent links, share; tips on slots and photo notice ----
+  const TIPPED = '.pd-rchip, .pd-slabel[data-tip], .pd-photo-reward[data-tip]';
   let tapped = null;
   bodyEl.addEventListener('click', (e) => {
     const ag = e.target.closest('.ag-link');
@@ -205,7 +210,7 @@ export function mountPortalCard(engine) {
     if (e.target.closest('.pd-thumb') && shown?.photoUrl) { openPhoto(shown.photoUrl); return; }
     const hb = e.target.closest('.pd-hbtn');
     if (hb) { loadHist(hb.dataset.h === 'more'); return; }
-    if (coarsePointer) {
+    if (coarsePointer || e.target.closest('.pd-photo-reward')) {
       // on touch a tap toggles what hover does with a mouse
       const t = e.target.closest(TIPPED);
       if (t) {
@@ -213,7 +218,7 @@ export function mountPortalCard(engine) {
         tapped = t;
         const r = t.getBoundingClientRect();
         showReso(t.dataset.slot);
-        showTip(r, t.dataset.tip, t.classList.contains('pd-slabel'));
+        showTip(r, t.dataset.tip, !t.classList.contains('pd-rchip'));
         return;
       }
     }
@@ -242,7 +247,7 @@ export function mountPortalCard(engine) {
       // measure first, then draw the map, then the tip
       const r = t.getBoundingClientRect();
       showReso(t.dataset.slot);
-      showTip(r, t.dataset.tip, t.classList.contains('pd-slabel'));
+      showTip(r, t.dataset.tip, !t.classList.contains('pd-rchip'));
     });
     bodyEl.addEventListener('mouseout', (e) => {
       const t = e.target.closest(TIPPED);
@@ -252,6 +257,13 @@ export function mountPortalCard(engine) {
       hideTip(); clearReso();
     });
   }
+  bodyEl.addEventListener('focusin', (e) => {
+    const photo = e.target.closest('.pd-photo-reward');
+    if (photo) showTip(photo.getBoundingClientRect(), photo.dataset.tip, true);
+  });
+  bodyEl.addEventListener('focusout', (e) => {
+    if (e.target.closest('.pd-photo-reward')) { tapped = null; hideTip(); }
+  });
   panel.querySelector('.pd-close').addEventListener('click', close);
 
   // ---- upright phones: a bottom sheet, low (the figures) or high (everything) ----
@@ -594,7 +606,7 @@ export function mountPortalCard(engine) {
     const resos = d.resonators.filter(Boolean);
     const mods = d.mods.filter(Boolean);
     const dash = '<span class="pd-dash">—</span>';
-    const parts = [];
+    const parts = [photoRewardNotice(d)];
 
     // own keys to this portal: free ones can be spent on a link, the rest sit
     // in capsules (the breakdown in the tooltip). "—" only once the whole key
@@ -680,7 +692,7 @@ export function mountPortalCard(engine) {
     // history last: it grows on demand and must not push the coords out of view
     parts.push(`<div class="pd-hist">${histHtml()}</div>`);
 
-    tapped = null; clearReso(); // the chips are rebuilt below
+    tapped = null; hideTip(); clearReso(); // the chips are rebuilt below
     bodyEl.innerHTML = parts.join('');
     bodyEl.querySelector('.pd-thumb img')?.addEventListener('error', (e) => e.target.parentElement.remove());
     if (narrow.matches && sheet === 'low') setSheet('low'); // the figures are in: fit them
