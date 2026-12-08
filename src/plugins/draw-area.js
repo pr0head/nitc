@@ -51,7 +51,9 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
   const box = document.createElement('div');
   box.className = 'draw-area-box';
   box.hidden = true;
-  box.innerHTML = '<strong>План по области</strong><p class="draw-area-msg" role="status"></p>' +
+  box.innerHTML = '<div class="draw-area-header"><strong>План по области</strong>' +
+    '<button type="button" data-do="toggle" aria-expanded="true" aria-controls="draw-area-content">Свернуть</button></div>' +
+    '<div id="draw-area-content"><p class="draw-area-msg" role="status"></p>' +
     '<div class="draw-area-actions"><button type="button" data-do="undo">Убрать точку</button>' +
     '<button type="button" data-do="delete-vertex" disabled>Удалить вершину</button>' +
     '<button type="button" data-do="layers">Вложенные слои</button>' +
@@ -63,10 +65,17 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
     '<option value="capture">Захватить для плана</option></select></label>' +
     '<label>Откуда начинаешь <select data-start><option value="">Не задано</option></select></label></div>' +
     '<div class="draw-area-deep" hidden><button type="button" data-do="deep">Глубокий поиск</button>' +
-    '<p role="status"></p></div><div class="draw-area-results"></div>';
+    '<p role="status"></p></div><div class="draw-area-results"></div></div>';
   container.append(box);
   L.DomEvent.disableClickPropagation(box);
   L.DomEvent.disableScrollPropagation(box);
+  const content = box.querySelector('#draw-area-content');
+  const toggle = box.querySelector('[data-do="toggle"]');
+  function setCollapsed(collapsed) {
+    content.hidden = collapsed;
+    toggle.textContent = collapsed ? 'Развернуть' : 'Свернуть';
+    toggle.setAttribute('aria-expanded', String(!collapsed));
+  }
   const msg = box.querySelector('.draw-area-msg');
   const capture = box.querySelector('[data-capture]'), startChoice = box.querySelector('[data-start]');
   const results = box.querySelector('.draw-area-results');
@@ -77,11 +86,13 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
   const highlight = L.layerGroup();
   const arrows = L.layerGroup();
   const handles = L.layerGroup();
+  const startMarker = L.layerGroup();
   let raw = null, scenario = null, latest = null, faction = null;
   let vertex = -1, worker = null, revision = 0, loading = false;
   let request = null, deepJob = null, deepDone = false;
   let replacement = false, rememberedStart = '';
   let focusedLinks = [];
+  let startOptions = [];
   function showArrows() {
     arrows.clearLayers();
     if (focusedLinks.length) planArrows({ links: focusedLinks }, map, arrows, markerPane);
@@ -110,6 +121,7 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
     preview.clearLayers();
     if (ring.length > 1) {
       const shape = ring.length > 2 ? L.polygon : L.polyline;
+      preview.addLayer(shape(ring, { ...ov, color: '#20262b', weight: 5, fill: false, interactive: false }));
       preview.addLayer(shape(ring, { ...ov, color: '#ffc16e', weight: 2, dashArray: '5 5', fillOpacity: 0.1, interactive: false }));
     }
     for (const shape of drawn || []) {
@@ -137,6 +149,18 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
       .sort((a,b) => (a.name || '').localeCompare(b.name || '', 'ru'))
       .map((p) => new Option(p.name || 'Портал', String(p.id))));
     if (starts.some((p) => String(p.id) === previous)) startChoice.value = previous;
+    startOptions = starts;
+    paintStart();
+  }
+  function paintStart() {
+    startMarker.clearLayers();
+    const start = options[selected]?.candidate.plan.order.steps[0]?.portal
+      ?? startOptions.find((p) => startChoice.value && String(p.id) === startChoice.value);
+    if (!start) return;
+    startMarker.addLayer(L.marker([start.lat, start.lng], {
+      pane: markerPane, interactive: false, keyboard: false,
+      icon: L.divIcon({ className: 'draw-area-start', html: '▶', iconSize: [24, 24], iconAnchor: [12, 12] }),
+    }));
   }
   // После правки контура прежний результат нельзя применить даже до нового расчёта.
   function changed() { clearResult(); refreshStarts(); paint(); showMessage(); }
@@ -240,6 +264,7 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
     deepDone = false;
     stopDeep();
     options = [];
+    paintStart();
     drawn = null;
     results.replaceChildren();
     highlight.clearLayers();
@@ -259,6 +284,7 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
         '</button></li>').join('') + '</ol><p>Снести и развернуть свои резонаторы. Расчёт предполагает, что эти захваты завершены до первого линка.</p></details>' : '';
     const { needs, missing } = refreshed;
     drawn = shapes;
+    paintStart();
     const stockText = (k) => keys.ready || k.free || k.inCaps ? k.free + ' свободно, ' + k.inCaps + ' в капсулах' : 'остаток неизвестен';
     const flags = [
       plan.overLimit ? 'часть порталов превышает лимит исходящих' : '',
@@ -474,9 +500,11 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
     showArrows();
     finish(latest,scenario.data);
   });
+  startChoice.addEventListener('change', paintStart);
   box.addEventListener('click', (e) => {
     const btn = e.target.closest('button');
     if (!btn) return;
+    if (btn.dataset.do === 'toggle') { setCollapsed(!content.hidden); return; }
     if (btn.dataset.prep != null) {
       const target = options[selected]?.candidate.prep[Number(btn.dataset.prep)];
       if (!target) return;
@@ -534,11 +562,12 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
     show({ area = loadAreaDraft(), fromRoute = false, recalculate = false } = {}) {
       box.hidden = false;
       replacement = fromRoute;
+      setCollapsed(false);
       ring = area?.ring.map(point) || [];
       mode = area?.mode || 'layers';
       rememberedStart = area?.start || '';
       capture.value = area?.capture ? 'capture' : 'keep';
-      preview.addTo(map); highlight.addTo(map); arrows.addTo(map); handles.addTo(map);
+      preview.addTo(map); highlight.addTo(map); arrows.addTo(map); handles.addTo(map); startMarker.addTo(map);
       if (ring.length && !ring.every((p) => map.getBounds().contains(p))) {
         map.fitBounds(L.latLngBounds(ring), { padding: [40,40], maxZoom: 17, animate: false });
       }
@@ -548,6 +577,7 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
     },
     hide() {
       box.hidden = true;
+      startMarker.clearLayers(); startMarker.remove();
       ring = []; vertex = -1; replacement = false;
       rememberedStart = startChoice.value = ''; capture.value = 'keep';
       handles.clearLayers(); handles.remove(); clearResult();
