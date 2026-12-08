@@ -105,10 +105,8 @@
 
 ## Статус
 
-Основные возможности готовы; карта опубликована на двух зеркалах —
-GitHub Pages (https://pr0head.github.io/nitc/) и GitVerse Pages
-(https://pr0head.gitverse.site/nitc/), их origin разрешены сервером Netgress.
-Если сайт не загрузился, страница сама переходит на другое зеркало.
+Карта доступна на [GitHub Pages](https://pr0head.github.io/nitc/) и
+[GitVerse Pages](https://pr0head.gitverse.site/nitc/).
 Контракт API — версия 1.2.0 от 26.10.2026 (`/v1`, `schema: 1`).
 
 Отложенные идеи и то, что ждёт расширения API, —

@@ -605,7 +605,7 @@ export function mountPortalCard(engine) {
         `свободных ${k.free}, в капсулах ${k.inCaps}`]
       : keys.ready ? [dash, 'ключей нет']
       : keys.state === 'loading' ? ['<span class="pd-muted">…</span>', 'ключи загружаются']
-      : keys.state === 'partial' ? ['<span class="pd-muted">?</span>', 'загружена часть инвентаря: проверь ключи в игре']
+      : keys.state === 'partial' ? [dash, 'показаны не все ключи']
       : ['<span class="pd-muted">?</span>', 'ключи не загрузились'];
 
     // stats: 8 figures in two columns of 4 (the grid fills column-first); the
