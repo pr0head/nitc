@@ -25,6 +25,7 @@ import { adaptPortalDetail, adaptEvent } from '../adapter/model.js';
 import * as G from '../game/portal.js';
 import { favorites } from '../state/favorites.js';
 import { bus, tools } from '../state/bus.js';
+import { focusResolvedPortal } from './deep-link.js';
 import { coarsePointer } from './toolbar.js';
 import { esc } from './esc.js';
 import { STAR } from './icons.js';
@@ -454,6 +455,7 @@ export function mountPortalCard(engine) {
     panel.hidden = true; tapped = null; hideTip(); clearSel();
     unsheet();
     inflight?.abort();
+    ++reqId;
     cur = null; paintFav();
     engine.setSelected(null);
   }
@@ -479,7 +481,10 @@ export function mountPortalCard(engine) {
       const d = adaptPortalDetail(await getPortal(p.id, inflight.signal));
       learnMods(d); // range mods for the link plan
       if (my !== reqId) return; // superseded by a newer click
+      const moved = focusResolvedPortal(map, p, d);
+      if (moved) selectPortal(d);
       render(d);
+      if (moved && narrow.matches) keepInView(d);
     } catch (e) {
       if (e?.name === 'AbortError' || my !== reqId) return;
       bodyEl.innerHTML = (e?.code === 'portal_not_found' || e?.code === 'not_found')

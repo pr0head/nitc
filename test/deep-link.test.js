@@ -1,0 +1,114 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { bus } from '../src/state/bus.js';
+import { openDeepLink, focusResolvedPortal } from '../src/ui/deep-link.js';
+
+const id = 'fda12da4-96c6-4ca6-ab2b-47e61877bfea';
+const opened = [];
+bus.on('openPortal', (event) => opened.push(event));
+
+function setup(t, hash, zoom = 12) {
+  opened.length = 0;
+  const moves = [], pins = [], replaced = [];
+  for (const [key, value] of Object.entries({
+    location: { hash, pathname: '/nitc/', search: '?test=1' },
+    history: { state: null, replaceState(...args) { replaced.push(args); } },
+  })) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { configurable: true, value });
+    t.after(() => {
+      if (previous) Object.defineProperty(globalThis, key, previous);
+      else delete globalThis[key];
+    });
+  }
+  const engine = {
+    map: {
+      getZoom: () => zoom,
+      setView(...args) { moves.push(args); },
+      panBy() { assert.fail('Deep-link routing must not pan the map itself'); },
+    },
+  };
+  const pin = { show(...args) { pins.push(args); } };
+  return { engine, pin, moves, pins, replaced };
+}
+
+test('starts a GUID-only link without guessing coordinates before the card loads', (t) => {
+  const c = setup(t, `#p=${id}`);
+  assert.equal(openDeepLink(c.engine, c.pin), true);
+  assert.deepEqual(opened, [{ portal: { id } }]);
+  assert.deepEqual(c.moves, []);
+  assert.deepEqual(c.pins, []);
+  assert.deepEqual(c.replaced, [[null, '', '/nitc/?test=1']]);
+});
+
+test('moves to the portal coordinates returned by the GUID-only card request', (t) => {
+  const c = setup(t, `#p=${id}`);
+  openDeepLink(c.engine, c.pin);
+  const requested = opened[0].portal;
+  const detail = { id, name: 'Fetched portal', lat: 55.75, lng: 37.62 };
+  assert.equal(focusResolvedPortal(c.engine.map, requested, detail), true);
+  assert.deepEqual(c.moves, [[[55.75, 37.62], 17]]);
+  assert.deepEqual(c.pins, []);
+});
+
+test('keeps a closer zoom when resolving a portal by GUID', (t) => {
+  const c = setup(t, `#p=${id}`, 19);
+  assert.equal(focusResolvedPortal(c.engine.map, { id }, { id, lat: 55.75, lng: 37.62 }), true);
+  assert.deepEqual(c.moves, [[[55.75, 37.62], 19]]);
+});
+
+test('does not move again when the initial portal already had coordinates', (t) => {
+  const c = setup(t, '');
+  const requested = { id, lat: 55.75, lng: 37.62 };
+  assert.equal(focusResolvedPortal(c.engine.map, requested, { ...requested, lat: 55.76 }), false);
+  assert.deepEqual(c.moves, []);
+});
+
+test('does not move to missing or invalid coordinates in a fetched card', (t) => {
+  const c = setup(t, '');
+  for (const detail of [
+    null, {}, { lat: null, lng: 37 }, { lat: 55, lng: undefined },
+    { lat: NaN, lng: 37 }, { lat: 55, lng: Infinity }, { lat: '55', lng: 37 },
+    { lat: 91, lng: 37 }, { lat: -91, lng: 37 }, { lat: 55, lng: 181 }, { lat: 55, lng: -181 },
+  ]) {
+    assert.equal(focusResolvedPortal(c.engine.map, { id }, detail), false);
+  }
+  assert.deepEqual(c.moves, []);
+});
+
+test('handles successive ID-only links, including a repeat of the same portal', (t) => {
+  const c = setup(t, `#p=${id}`);
+  for (const target of [id, '00000000-0000-4000-8000-000000000001', id]) {
+    location.hash = `#p=${target}`;
+    assert.equal(openDeepLink(c.engine, c.pin), true);
+  }
+  assert.deepEqual(opened.map((event) => event.portal.id), [id, '00000000-0000-4000-8000-000000000001', id]);
+  assert.deepEqual(c.moves, []);
+});
+
+test('preserves the existing portal link with coordinates and map navigation', (t) => {
+  const c = setup(t, `#p=${id},55.75,37.62`, 19);
+  assert.equal(openDeepLink(c.engine, c.pin), true);
+  assert.deepEqual(c.moves, [[[55.75, 37.62], 19]]);
+  assert.deepEqual(opened, [{ portal: { id, lat: 55.75, lng: 37.62, name: '' } }]);
+});
+
+test('preserves coordinate pins and their zoom limit', (t) => {
+  const c = setup(t, '#ll=55.75,37.62&z=99');
+  assert.equal(openDeepLink(c.engine, c.pin), true);
+  assert.deepEqual(c.moves, [[[55.75, 37.62], 21]]);
+  assert.deepEqual(c.pins, [[55.75, 37.62]]);
+  assert.deepEqual(c.replaced, []);
+  assert.deepEqual(opened, []);
+});
+
+test('ignores malformed links without moving the map or opening a card', (t) => {
+  const c = setup(t, '');
+  for (const hash of ['', '#p=', '#p=%', '#p=id,55', '#p=id,55,NaN', '#p=id,55,37bad', '#ll=99,37']) {
+    location.hash = hash;
+    assert.equal(openDeepLink(c.engine, c.pin), false, hash);
+  }
+  assert.deepEqual(c.moves, []);
+  assert.deepEqual(c.pins, []);
+  assert.deepEqual(opened, []);
+});
