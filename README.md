@@ -1,7 +1,7 @@
 # NITC
 
 **Современная интел-карта для игры Netgress.** Отдельный веб-клиент на базе
-официального read-only [Map API](docs/NETGRESS_MAP_API.md): порталы, направленные
+официального read-only [Map API](https://netgress.ru/api-docs): порталы, направленные
 линки, поля, карточки порталов и журнал действий COMM — на полноценной карте со
 слоями, фильтрами и переработанным UI/UX.
 
@@ -108,12 +108,8 @@ GitHub Pages (https://pr0head.github.io/nitc/) и GitVerse Pages
 
 ## Документация
 
-- [docs/NETGRESS_MAP_API.md](docs/NETGRESS_MAP_API.md) — официальный контракт API
-  (машиночитаемый — [docs/netgress-map-api.openapi.json](docs/netgress-map-api.openapi.json));
-  подробно: рейтинг агентов — [docs/NETGRESS_INTEL_RATING.md](docs/NETGRESS_INTEL_RATING.md),
-  медали — [docs/NETGRESS_INTEL_MEDALS.md](docs/NETGRESS_INTEL_MEDALS.md),
-  рейтинг территорий — [docs/NETGRESS_INTEL_TERRITORIES.md](docs/NETGRESS_INTEL_TERRITORIES.md),
-  расстояние до резонаторов — [docs/NETGRESS_RESONATOR_DISTANCE.md](docs/NETGRESS_RESONATOR_DISTANCE.md).
+- [Netgress Map API](https://netgress.ru/api-docs) — официальный контракт API (с OpenAPI-спецификацией
+  и подробностями о рейтингах, медалях, территориях и расстоянии до резонаторов).
 - [docs/architecture.md](docs/architecture.md) — архитектура клиента.
 - [docs/future-ideas.md](docs/future-ideas.md) — отложенные идеи фич, в т.ч. ожидающие расширения API.
 

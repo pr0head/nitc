@@ -50,18 +50,17 @@ to that original game. Practical consequences for us:
   `GET /v1/intel/me`, `/agents/{id}`, `/agents?nickname=` (profiles), `/me/keys?cursor=` (own keys,
   128/page), `/me/inventory`, `/score` (world MU), `/rating?kind=links|fields&cursor=` (world
   agent rating, 25/page, one snapshot per cursor chain; `410` → start over; details in
-  `docs/NETGRESS_INTEL_RATING.md`). Profiles/rating/keys/inventory are `no-store` (no ETag).
+  the public spec). Profiles/rating/keys/inventory are `no-store` (no ETag).
 - Since 1.4.0: `/me/medals`, `/agents/{id}/medals` (tier dates, progress, PNG `artwork_urls`/`image_url`
   served by the public `/medal-art/…`); `/territorial-rating?kind=fields|links&territory=world|<region>|<cell>[&cells=1]`
   (MU balance, top-10, own place; region = S2 L4, cell = L6, Ingress-style names). Both `no-store`.
-  Details: `docs/NETGRESS_INTEL_MEDALS.md`, `docs/NETGRESS_INTEL_TERRITORIES.md`.
 - 1.4.2: map portals and portal detail carry `photo_reward_available` (per-portal, same for
   everyone): `true` → an approved photo replacement earns +500 AP.
 - bbox order is **west,south,east,north**; `position:{latitude,longitude}` (no E6).
 - faction: `blue | green | neutral`. UUIDs are opaque keys, not coordinates.
 - Full, authoritative details: **https://netgress.ru/api-docs** (published by the Netgress
-  developer, with an OpenAPI file) — read it before touching API code. The `docs/NETGRESS_*`
-  files are older snapshots (1.4.0) and are no longer maintained; when they disagree, the public spec wins.
+  developer, with an OpenAPI file) — read it before touching API code.
+  We keep no local copy of the spec.
 
 ## Stack (settled)
 Vite + vanilla JS (no heavy framework), map engine **Leaflet**. `npm run dev`
