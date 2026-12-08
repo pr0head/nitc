@@ -7,7 +7,7 @@
 //   closePortal                     close the card (another bottom sheet opens)
 //   openAgent   {id?, nick?}        open an agent card (nickname click)
 //   favoritesChanged                the starred list changed
-//   highlightChanged                highlight prefs changed (area labels, portal card)
+//   highlightChanged                highlight prefs changed (area labels)
 //   filtersChanged filters          layer filters changed (agent tracker)
 //   layerOpacityChanged {row, percent}  an overlay's opacity changed
 //   commEvents  events[]            COMM loaded events (adapted) — the tracker's data

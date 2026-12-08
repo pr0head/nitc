@@ -27,8 +27,9 @@
 
 .pd-body { padding: 9px 11px; }
 .pd-photo-reward {
-  margin-bottom: 8px; padding: 5px 8px; border-radius: 6px;
-  background: var(--input); color: var(--text); font-size: 12px; font-weight: 600;
+  display: block; width: 100%; min-height: 36px; margin-bottom: 8px; padding: 5px 8px;
+  border: 0; border-radius: 6px; background: var(--input); color: var(--text);
+  font: 600 12px var(--font); text-align: left; cursor: help;
 }
 /* photo thumbnail beside the stats; a tap opens it full size */
 .pd-top { display: flex; gap: 10px; align-items: flex-start; margin: 2px 0; }
@@ -112,9 +113,10 @@
   position: fixed; z-index: 1300; pointer-events: none; background: var(--panel);
   border: 1px solid var(--line); border-radius: 6px; padding: 4px 7px; color: var(--text);
   font-size: 12px; white-space: nowrap; box-shadow: 0 4px 14px #000a;
-  transform: translate(-50%, -100%); max-width: 220px; overflow: hidden; text-overflow: ellipsis;
+  transform: translate(-50%, -100%); box-sizing: border-box; width: max-content;
+  max-width: min(220px, calc(100vw - 16px)); overflow: hidden; text-overflow: ellipsis;
 }
-.pd-tip.pd-tip-wrap { white-space: pre-line; max-width: 300px; overflow: visible; text-overflow: clip; text-align: center; line-height: 1.4; }
+.pd-tip.pd-tip-wrap { white-space: pre-line; max-width: min(300px, calc(100vw - 16px)); overflow: visible; text-overflow: clip; text-align: center; line-height: 1.4; }
 .pd-tip[hidden] { display: none !important; }
 
 @media (pointer: coarse) {
