@@ -562,7 +562,6 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
     show({ area = loadAreaDraft(), fromRoute = false, recalculate = false } = {}) {
       box.hidden = false;
       replacement = fromRoute;
-      setCollapsed(false);
       ring = area?.ring.map(point) || [];
       mode = area?.mode || 'layers';
       rememberedStart = area?.start || '';
@@ -582,6 +581,7 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
       rememberedStart = startChoice.value = ''; capture.value = 'keep';
       handles.clearLayers(); handles.remove(); clearResult();
       preview.clearLayers(); preview.remove(); highlight.remove(); arrows.remove();
+      setCollapsed(false);
     },
     tap(p) {
       if (ring.length >= 40) { showMessage('Максимум 40 вершин. Уберите последнюю точку или рассчитайте план.'); return; }
