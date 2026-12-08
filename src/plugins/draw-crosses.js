@@ -204,9 +204,8 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
     if (localStorage.getItem('nitc.dx.pview') === 'steps') pview = 'steps';
   } catch {}
 
-  function compute() {
+  function compute(data = engine.getData()) {
     layer.clearLayers();
-    const data = engine.getData();
     const plan = planArcs(model);
     const links = mapLinks(data);
 
@@ -246,7 +245,7 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
     offer = makeOffer(data);
     lp = (tab === 'plan' || run.active()) && !empty ? linkPlan(model, data) : null;
     if (run.active()) {
-      if (lp) run.update(lp, new Set(lp.links.filter((e) => crossed.has(spot(e.a, e.b))).map((e) => e.id)));
+      if (lp) run.update(lp, new Set(lp.links.filter((e) => crossed.has(spot(e.a, e.b))).map((e) => e.id)), data);
       else run.stop();
     }
     if (pfocus && !lp?.portals.some((p) => p.key === pfocus)) pfocus = null;
@@ -394,12 +393,13 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
     const b = e.target.closest('button[data-tab]');
     if (b) setTab(b.dataset.tab);
   });
-  function setTab(t) {
+  function setTab(t, update = true) {
     if (t === tab) return;
     tab = t; markTab();
     try { localStorage.setItem('nitc.dx.tab', tab); } catch {}
     focus = null; pfocus = null;
-    compute(); paintRings(); body.scrollTop = 0;
+    if (update) { compute(); paintRings(); }
+    body.scrollTop = 0;
   }
 
   // beside the draw panel; an upright phone's sheet sizes itself in CSS
@@ -415,10 +415,10 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
   }
   addEventListener('resize', () => { if (isOpen()) place(); });
 
-  function open() {
+  function open(data) {
+    compute(data);
     if (empty) return;
     if (narrow.matches) bus.emit('closePortal');
-    compute();
 
     // a virus count only matters with own portals to flip; asked once per opening
     if (offer.some((p) => p.own)) loadInv();
@@ -728,8 +728,8 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
       on = false; close(); run.stop(); check?.controller.abort(); check = null;
       layer.clearLayers(); rings.clearLayers(); map.removeLayer(layer); map.removeLayer(rings);
     },
-    openPlan() { pview = 'steps'; setTab('plan'); compute(); open(); body.scrollTop = 0; },
-    continuePlan() { setTab('plan'); compute(); close(); if (lp) run.start(lp); },
+    openPlan(data) { pview = 'steps'; setTab('plan', false); open(data); body.scrollTop = 0; },
+    continuePlan(data) { setTab('plan', false); compute(data); close(); if (lp) run.start(lp, undefined, data); },
     areaEditor(open) { if (open) close(); run.areaEditor(open); },
     update,
   };

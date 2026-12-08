@@ -8,6 +8,8 @@ import './gestures.js';
 import 'leaflet/dist/leaflet.css';
 import { MAP } from '../config.js';
 import { getMap } from '../api/intel.js';
+import { preflightCooldown } from '../api/retry-after.js';
+import { session } from '../state/session.js';
 import { adaptMap } from '../adapter/model.js';
 import { makeGroups, render, setGroupOpacity, fieldVisible, fcol, ll } from './render.js';
 import { createHighlightLayer } from './overlay.js';
@@ -121,6 +123,7 @@ export function createMap(el, { onStatus, onPortalClick, onUnauthorized, statusE
   let inflight = null;  // AbortController of the current request
   let debounce = null;
   let selectedId = null;
+  let lastSnapshot = null;
   let lastData = null;  // last adapted /map response — filters re-render this, no refetch
 
   // Render markers, then feed the overlay the arcs/text of the portals that got
@@ -181,14 +184,17 @@ export function createMap(el, { onStatus, onPortalClick, onUnauthorized, statusE
     inflight?.abort();
     inflight = new AbortController();
     const zoom = map.getZoom();
+    const token = session.token, at = Date.now();
     onStatus?.({ loading: true, zoom });
     try {
       const bbox = bboxOf();
       const raw = await getMap(bbox, zoom, inflight.signal);
-      if (my !== gen) return; // superseded
+      if (my !== gen || session.token !== token) return; // superseded
       const data = adaptMap(raw);
       data.bbox = bbox; // the area it covers: the field stack checks it is whole
+      data.observedAt = at;
       lastData = data;
+      lastSnapshot = { data, at, token };
       paint();
       bus.emit('mapData', data); // the draw tools' crossings
       onStatus?.({
@@ -201,7 +207,8 @@ export function createMap(el, { onStatus, onPortalClick, onUnauthorized, statusE
       });
       return data;
     } catch (e) {
-      if (e?.name === 'AbortError' || my !== gen) return;
+      if (e?.name === 'AbortError' || my !== gen || (e?.code !== 'unauthorized' && session.token !== token)) return;
+      preflightCooldown.note(e);
       if (e?.code === 'unauthorized') { onUnauthorized?.(); return; }
       onStatus?.({ loading: false, error: e?.code || 'request_failed', retryAfter: e?.retryAfter || 0, zoom });
     }
@@ -275,7 +282,12 @@ export function createMap(el, { onStatus, onPortalClick, onUnauthorized, statusE
   let timer = setInterval(() => { if (!document.hidden) load(); }, MAP.refreshMs);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) scheduleLoad(); });
 
+  function getSnapshot() {
+    if (lastSnapshot?.token !== session.token) return null;
+    return lastSnapshot ? { data: lastSnapshot.data, at: lastSnapshot.at } : null;
+  }
+
   function destroy() { clearInterval(timer); inflight?.abort(); map.remove(); }
 
-  return { map, baseMaps: BASE_MAPS, prefs, setBaseMap, setFilter, setLayerOpacity, setHighlight, setSelected, getData, load, destroy };
+  return { map, baseMaps: BASE_MAPS, prefs, setBaseMap, setFilter, setLayerOpacity, setHighlight, setSelected, getData, getSnapshot, load, destroy };
 }

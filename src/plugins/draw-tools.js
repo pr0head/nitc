@@ -244,9 +244,9 @@ export function mountDrawTools(container, engine, menu) {
       if (areaRequest !== request) return;
       area = createAreaTool({
         map, engine, container, ov: OV, markerPane: PANE, getColor: () => color,
-        apply: (shapes, title, area, replacement) => {
+        apply: (shapes, title, area, replacement, snapshot) => {
           plans.adopt(shapes, title, area);
-          if (replacement) crosses.continuePlan(); else crosses.openPlan();
+          if (replacement) crosses.continuePlan(snapshot); else crosses.openPlan(snapshot);
         },
         close: () => setTool(null),
       });

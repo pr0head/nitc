@@ -85,11 +85,13 @@ export function createRun({ map, engine, ov, container, onOpenSky, onFlip, onAre
     try { localStorage.setItem(KEY, JSON.stringify(all)); } catch {}
     bus.emit('linkRunProgress'); // the steps list ticks along
   }
+  let progressFrom = 0;
   function adopt() {
     const id = plans.active()?.id || null;
     if (id === planId) return;
     clearRemainder();
     planId = id;
+    progressFrom = 0;
     done = new Set(loadDone()[id] || []);
   }
   const steps = () => remainder?.steps.length ? remainder.steps : lp?.order.steps || [];
@@ -100,10 +102,9 @@ export function createRun({ map, engine, ov, container, onOpenSky, onFlip, onAre
     return -1;
   };
   // links seen on the map are done
-  function fromMap() {
-    if (!lp) return false;
+  function fromMap(d = engine.getData()) {
+    if (!lp || (d.observedAt ?? 0) < progressFrom) return false;
     const ids = new Set(lp.links.map((e) => e.id));
-    const d = engine.getData();
     let got = false;
     const see = (a, b) => {
       if (!a || !b || !Number.isFinite(a.lat) || !Number.isFinite(b.lat)) return;
@@ -350,12 +351,13 @@ export function createRun({ map, engine, ov, container, onOpenSky, onFlip, onAre
     if (t.closest('.lr-reset')) { resetDone(); return; }
   });
 
-  function start(plan, i) {
+  function start(plan, i, data) {
     clearRemainder();
     lp = plan; adopt();
+    if (data) progressFrom = data.observedAt ?? 0;
     if (!on) { on = true; startedAt = Date.now(); layer.addTo(map); backOpen(stop); }
     updateVisibility();
-    fromMap(); keep();
+    fromMap(data); keep();
     const n = i != null ? i : nextOpen(0);
     if (i == null && fitArea()) { idx = Math.max(0,n); paint(); }
     else go(Math.max(0,n));
@@ -369,13 +371,13 @@ export function createRun({ map, engine, ov, container, onOpenSky, onFlip, onAre
   }
 
   // a recount (a map load, an edit): the plan anew, its progress, the plate
-  function update(plan, blockedIds) {
+  function update(plan, blockedIds, data) {
     if (!on) return;
     if (fingerprint(lp)!==fingerprint(plan)) clearRemainder();
     lp = plan; blocked = blockedIds || new Set();
     reloading = false; // a recount follows each map load
     adopt();
-    if (fromMap()) { progressed(); return; }
+    if (fromMap(data)) { progressed(); return; }
     paint();
   }
 

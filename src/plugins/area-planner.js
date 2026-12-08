@@ -106,22 +106,28 @@ export function areaScenario(ring, data, faction, capture) {
   };
 }
 
-// Сначала проверяем замкнутый контур, затем строим кандидатов внутри него. Границу
-// проверяем в проекции карты, а пересечения игровых линков — на сфере.
-export function planArea(ring, data, { available = () => 0, mode = 'layers', rules = { outLinks: BASE_OUTGOING_LIMIT, linkRangeBaseM: BASE_LINK_RANGE_M }, deep = false,
-  baseline, progress, deepBudget = 6000 } = {}) {
-  const fail = (error) => ({ error, candidates: [], total: 0 });
-  if (ring.length < 3 || !ring.every(finite)) return fail('vertices');
-  if (ring.some((p) => dist(ring[0], p) > MAX_RANGE_M || Math.abs(p.lng - ring[0].lng) > 180)) return fail('extent');
+export function validateAreaRing(ring) {
+  if (ring.length < 3 || !ring.every(finite)) return 'vertices';
+  if (ring.some((p) => dist(ring[0], p) > MAX_RANGE_M || Math.abs(p.lng - ring[0].lng) > 180)) return 'extent';
   const r = ring.map(mercator);
-  if (new Set(ring.map(key)).size !== ring.length) return fail('ring');
+  if (new Set(ring.map(key)).size !== ring.length) return 'ring';
   const sides = r.map((a, i) => [a, r[(i + 1) % r.length]]);
   for (let i = 0; i < sides.length; i++) for (let j = i + 2; j < sides.length; j++) {
     if (i === 0 && j === sides.length - 1) continue;
     const [a, b] = sides[i], [c, d] = sides[j];
-    if (proper(a, b, c, d) || between(a, c, d) || between(b, c, d) || between(c, a, b) || between(d, a, b)) return fail('ring');
+    if (proper(a, b, c, d) || between(a, c, d) || between(b, c, d) || between(c, a, b) || between(d, a, b)) return 'ring';
   }
-  if (Math.abs(sides.reduce((s, [a, b]) => s + turn(r[0], a, b), 0)) <= EPS) return fail('ring');
+  if (Math.abs(sides.reduce((s, [a, b]) => s + turn(r[0], a, b), 0)) <= EPS) return 'ring';
+  return null;
+}
+
+// Сначала проверяем замкнутый контур, затем строим кандидатов внутри него. Границу
+// проверяем в проекции карты, а пересечения игровых линков — на сфере.
+export function planArea(ring, data, { available = () => 0, mode = 'layers', rules = { outLinks: BASE_OUTGOING_LIMIT, linkRangeBaseM: BASE_LINK_RANGE_M }, deep = false,
+  baseline, progress, deepBudget = 6000 } = {}) {
+  const error = validateAreaRing(ring);
+  if (error) return { error, candidates: [], total: 0 };
+  const r = ring.map(mercator);
   const all = [...new Map((data.portals || []).filter(finite)
     .filter((p) => inside(mercator(p), r)).map((p) => [key(p), p])).values()];
   const ordered = all.slice().sort((a, b) => available(b) - available(a) || key(a).localeCompare(key(b)));
