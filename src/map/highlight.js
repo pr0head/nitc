@@ -1,7 +1,7 @@
 // Highlight rules (IITC-style). Each rule is a predicate over an adapted
 // portal from the bulk /map response — no per-portal fetch. Only data the map
 // endpoint already carries is usable here: level, resonator_count, current/max
-// XM — plus the local favorites list and the own keys set.
+// XM, photo_reward_available — plus the local favorites list and the own keys set.
 import { favorites } from '../state/favorites.js';
 import { keys } from '../state/keys.js';
 
@@ -36,7 +36,7 @@ function arcFn(kind) {
     // only portals of the groups whose eye is on (favorites window)
     case 'favorite': return (p) => favorites.highlighted(p.id);
     case 'keys': return (p) => keys.qty(p.id) > 0;
-    case 'photo': return (p) => p.photoRewardAvailable === true;
+    case 'photo': return (p) => p.photoRewardAvailable;
     default: return null;
   }
 }
