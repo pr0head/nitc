@@ -1,3 +1,8 @@
+// Classic link and field rules shared by the planners: link range (base·L⁴,
+// reachable only from a portal with all 8 resonators), the outgoing-link limit,
+// "under a field" tests on the sphere and which fields a throw closes. Base
+// numbers come from GAME; coordinate and pair keys live here so every module
+// matches portals with the same precision.
 import { GAME } from '../config.js';
 import { greatArc } from '../map/geo.js';
 
