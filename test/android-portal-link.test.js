@@ -10,7 +10,7 @@ import { promisify } from 'node:util';
 const run = promisify(execFile);
 const javaTool = (name) => process.env.JAVA_HOME ? join(process.env.JAVA_HOME, 'bin', name) : name;
 
-test('native URL parser accepts only valid HTTPS Netgress portal links', async (t) => {
+test('native parser routes Netgress and public mirror links to map fragments', async (t) => {
   const classes = await mkdtemp(join(tmpdir(), 'nitc-portal-links-'));
   t.after(() => rm(classes, { recursive: true, force: true }));
   await run(javaTool('javac'), [

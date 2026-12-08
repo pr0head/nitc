@@ -3,17 +3,34 @@ package io.github.pr0head.nitc;
 public class PortalLinkChecks {
     private static final String ID = "fda12da4-96c6-4ca6-ab2b-47e61877bfea";
     private static final String URL = "https://netgress.ru/portal/" + ID;
+    private static final String TARGET = "p=" + ID;
 
     public static void main(String[] args) {
         for (String suffix : new String[]{"", "/", "?from=chat", "#photo", "/?from=chat#photo"}) {
-            expect(ID, URL + suffix);
+            expect(TARGET, URL + suffix);
         }
-        expect(ID, "https://netgress.ru:443/portal/" + ID);
-        expect(ID, "HTTPS://NETGRESS.RU/portal/" + ID);
-        expect(ID, URL.replace("/portal/", "/PORTAL/"));
+        expect(TARGET, "https://netgress.ru:443/portal/" + ID);
+        expect(TARGET, "HTTPS://NETGRESS.RU/portal/" + ID);
+        expect(TARGET, URL.replace("/portal/", "/PORTAL/"));
         String mixedId = "FDA12dA4-96C6-4cA6-aB2b-47e61877BfEa";
-        expect(mixedId, "https://netgress.ru/PoRtAl/" + mixedId);
-        expect(ID, URL.replace("/fda", "/%66da"));
+        expect("p=" + mixedId, "https://netgress.ru/PoRtAl/" + mixedId);
+        expect(TARGET, URL.replace("/fda", "/%66da"));
+        for (String host : new String[]{"pr0head.github.io", "pr0head.gitverse.site"}) {
+            String root = "https://" + host;
+            expect(TARGET, root + "/nitc/#" + TARGET);
+            expect(TARGET, root + "/nitc#" + TARGET);
+            expect(TARGET, root + "/nitc/index.html?mirror=1#" + TARGET);
+            String coordinates = TARGET + ",55.75,37.62";
+            expect(coordinates, root + "/nitc/#" + coordinates);
+            expect("ll=55.75,37.62&z=17", root + "/nitc/#ll=55.75,37.62&z=17");
+            String encoded = TARGET.replace("fda", "%66da");
+            expect(encoded, root + "/nitc/#" + encoded);
+            expect(null, root + "/other/#" + TARGET);
+            expect(null, root + "/nitc-extra/#" + TARGET);
+            expect(null, "https://" + host + ".example/nitc/#" + TARGET);
+            expect(null, "https://user@" + host + "/nitc/#" + TARGET);
+            expect(null, "http://" + host + "/nitc/#" + TARGET);
+        }
         for (String url : new String[]{
             null, "", "not a url", URL + "/extra", URL.replace("/portal/", "/agent/"),
             URL.replace(ID, "invalid"), URL.replace(ID, "../" + ID), URL.replace(ID, ""),
@@ -29,9 +46,9 @@ public class PortalLinkChecks {
     }
 
     private static void expect(String expected, String url) {
-        String actual = PortalLink.portalId(url);
+        String actual = PortalLink.fragment(url);
         if (expected == null ? actual != null : !expected.equals(actual)) {
-            throw new AssertionError("Unexpected portal ID for " + url + ": " + actual);
+            throw new AssertionError("Unexpected map fragment for " + url + ": " + actual);
         }
     }
 }
