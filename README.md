@@ -150,7 +150,8 @@ Android-оболочка — в `android/` (см. [docs/architecture.md](docs/ar
 ## Участники
 
 - [@avissian](https://github.com/avissian) — прозрачность рисунков и слоёв карты (#3),
-  ссылка на портал в Netgress (#7).
+  ссылка на портал в Netgress (#7),
+  подсветка порталов, где нужно обновить фото (#6).
 - [@madKULOLO](https://github.com/madKULOLO) — планирование полей по области,
   проверка маршрута и поворот карты (#5).
 
