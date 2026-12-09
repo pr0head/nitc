@@ -5,10 +5,7 @@ import { pinAreaPlan, sameAreaFields } from './area-plan-save.js';
 import { areaCovered, loadAreaDraft, normalizeArea, saveAreaDraft } from './area-session.js';
 import { areaScenario, validateAreaRing } from './area-planner.js';
 import { createAreaSnapshotLoader } from './area-snapshot.js';
-import { getMap } from '../api/intel.js';
 import { preflightCooldown } from '../api/retry-after.js';
-import { adaptMap } from '../adapter/model.js';
-import { session } from '../state/session.js';
 import { captureOrder } from './capture-order.js';
 import { shorterOrder } from './draw-linkorder.js';
 import { areaRestrictions } from './area-rules.js';
@@ -84,19 +81,13 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
   const handles = L.layerGroup();
   let raw = null, scenario = null, latest = null, faction = null;
   let vertex = -1, worker = null, revision = 0, loading = false;
-  let pending = null, checking = false, calculatedFor = null;
+  let pending = null, checking = false;
   const snapshots = createAreaSnapshotLoader({
     readViewport: () => engine.getSnapshot(),
-    async fetchDetail(bbox, zoom, signal) {
-      const json = await getMap(bbox, zoom, signal, { etag: false, probe: false });
-      if (![json?.portals, json?.links, json?.fields].every(Array.isArray)) return null;
-      return adaptMap(json);
-    },
-    account: () => session.token,
+    fetchDetail: (bbox, zoom, signal) => engine.loadDetail(bbox, zoom, signal),
     cooldown: preflightCooldown,
   });
-  const resultCurrent = () => snapshots.peek(ring) === raw && session.token === calculatedFor &&
-    me.agent?.faction === faction;
+  const resultCurrent = () => snapshots.peek(ring) === raw && me.agent?.faction === faction;
   let request = null, deepJob = null, deepDone = false;
   let replacement = false, rememberedStart = '';
   let focusedLinks = [];
@@ -255,7 +246,6 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
     pending?.abort();
     pending = null;
     checking = false;
-    calculatedFor = null;
     loading = false;
     worker?.terminate();
     worker = latest = scenario = raw = faction = request = null;
@@ -344,7 +334,6 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
       if (response.status !== 'ready') { showMessage(snapshotError(response)); return; }
       data = response.data;
     }
-    calculatedFor = session.token;
     raw = data;
     faction = me.agent?.faction;
     refreshStarts(data);
@@ -543,8 +532,6 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
     if (checking) return;
     const choice = options[selected];
     const stamp = revision;
-    const token = calculatedFor;
-    if (session.token !== token) { clearResult(); paint(); return; }
     let current = snapshots.peek(ring);
     if (!current) {
       const controller = pending = new AbortController();
@@ -555,7 +542,6 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
       if (stamp !== revision || box.hidden || pending !== controller) return;
       pending = null;
       checking = false;
-      if (session.token !== token) { clearResult(); paint(); return; }
       if (choice !== options[selected] || response.status !== 'ready') {
         results.querySelector('[data-do="apply"]').disabled = false;
         showMessage(snapshotError(response) || 'План изменился. Проверь выбранный вариант и сохрани снова.');

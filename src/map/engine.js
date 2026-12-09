@@ -9,7 +9,6 @@ import 'leaflet/dist/leaflet.css';
 import { MAP } from '../config.js';
 import { getMap } from '../api/intel.js';
 import { preflightCooldown } from '../api/retry-after.js';
-import { session } from '../state/session.js';
 import { adaptMap } from '../adapter/model.js';
 import { makeGroups, render, setGroupOpacity, fieldVisible, fcol, ll } from './render.js';
 import { createHighlightLayer } from './overlay.js';
@@ -123,7 +122,6 @@ export function createMap(el, { onStatus, onPortalClick, onUnauthorized, statusE
   let inflight = null;  // AbortController of the current request
   let debounce = null;
   let selectedId = null;
-  let lastSnapshot = null;
   let lastData = null;  // last adapted /map response — filters re-render this, no refetch
 
   // Render markers, then feed the overlay the arcs/text of the portals that got
@@ -178,23 +176,36 @@ export function createMap(el, { onStatus, onPortalClick, onUnauthorized, statusE
     return { w: b.getWest(), s: b.getSouth(), e: b.getEast(), n: b.getNorth() };
   }
 
+  async function readMapData(bbox, zoom, signal, detail = false) {
+    signal?.throwIfAborted();
+    const observedAt = Date.now();
+    const raw = await getMap(bbox, zoom, signal, detail ? { etag: false, probe: false } : undefined);
+    signal?.throwIfAborted();
+    if (detail && ![raw?.portals, raw?.links, raw?.fields].every(Array.isArray)) return null;
+    return { ...adaptMap(raw), bbox, observedAt };
+  }
+
+  async function loadDetail(bbox, zoom, signal) {
+    try {
+      return await readMapData(bbox, zoom, signal, true);
+    } catch (e) {
+      if (!signal?.aborted && e?.code === 'unauthorized') onUnauthorized?.();
+      throw e;
+    }
+  }
+
   async function load() {
     clearTimeout(debounce);
     const my = ++gen;
     inflight?.abort();
     inflight = new AbortController();
     const zoom = map.getZoom();
-    const token = session.token, at = Date.now();
     onStatus?.({ loading: true, zoom });
     try {
       const bbox = bboxOf();
-      const raw = await getMap(bbox, zoom, inflight.signal);
-      if (my !== gen || session.token !== token) return; // superseded
-      const data = adaptMap(raw);
-      data.bbox = bbox; // the area it covers: the field stack checks it is whole
-      data.observedAt = at;
+      const data = await readMapData(bbox, zoom, inflight.signal);
+      if (my !== gen) return; // superseded
       lastData = data;
-      lastSnapshot = { data, at, token };
       paint();
       bus.emit('mapData', data); // the draw tools' crossings
       onStatus?.({
@@ -207,7 +218,7 @@ export function createMap(el, { onStatus, onPortalClick, onUnauthorized, statusE
       });
       return data;
     } catch (e) {
-      if (e?.name === 'AbortError' || my !== gen || (e?.code !== 'unauthorized' && session.token !== token)) return;
+      if (e?.name === 'AbortError' || my !== gen) return;
       preflightCooldown.note(e);
       if (e?.code === 'unauthorized') { onUnauthorized?.(); return; }
       onStatus?.({ loading: false, error: e?.code || 'request_failed', retryAfter: e?.retryAfter || 0, zoom });
@@ -283,11 +294,10 @@ export function createMap(el, { onStatus, onPortalClick, onUnauthorized, statusE
   document.addEventListener('visibilitychange', () => { if (!document.hidden) scheduleLoad(); });
 
   function getSnapshot() {
-    if (lastSnapshot?.token !== session.token) return null;
-    return lastSnapshot ? { data: lastSnapshot.data, at: lastSnapshot.at } : null;
+    return lastData ? { data: lastData, at: lastData.observedAt } : null;
   }
 
   function destroy() { clearInterval(timer); inflight?.abort(); map.remove(); }
 
-  return { map, baseMaps: BASE_MAPS, prefs, setBaseMap, setFilter, setLayerOpacity, setHighlight, setSelected, getData, getSnapshot, load, destroy };
+  return { map, baseMaps: BASE_MAPS, prefs, setBaseMap, setFilter, setLayerOpacity, setHighlight, setSelected, getData, getSnapshot, load, loadDetail, destroy };
 }

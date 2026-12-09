@@ -34,7 +34,6 @@ async function whyFailed() {
 
 // path-keyed ETag cache for GETs: { etag, data }. 304 → return cached data.
 const etagCache = new Map();
-let cacheOwner = null;
 
 // the error object: {error: {code, message}}, or flat {code, message}
 const errOf = (body) => (body?.error?.code ? body.error : body?.code ? body : null);
@@ -53,14 +52,9 @@ function mapError(status, body) {
 async function request(method, path, { body, signal, auth = true, etag = false, probe = true } = {}) {
   const url = API_BASE + path;
   const headers = {};
-  const token = auth ? session.token : null;
-  if (token) headers.Authorization = 'Bearer ' + token;
+  if (auth && session.token) headers.Authorization = 'Bearer ' + session.token;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
 
-  if (etag && cacheOwner !== token) {
-    etagCache.clear();
-    cacheOwner = token;
-  }
   const cached = etag && etagCache.get(path);
   if (cached) headers['If-None-Match'] = cached.etag;
 
@@ -78,15 +72,13 @@ async function request(method, path, { body, signal, auth = true, etag = false, 
     throw new ApiError(code, code === 'network' ? 'Сеть недоступна' : 'Сервер отклонил запрос');
   }
 
-  if (auth && session.token !== token) throw new DOMException('Session changed', 'AbortError');
   if (res.status === 304 && cached) return cached.data;
   if (res.status === 204) return null;
 
   const data = await res.json().catch(() => null);
-  if (auth && session.token !== token) throw new DOMException('Session changed', 'AbortError');
 
   if (!res.ok) {
-    if (res.status === 401 && auth && session.token === token) session.clear();
+    if (res.status === 401) session.clear(); // token dead — force re-login
     const code = mapError(res.status, data);
     // the account has not accepted the game's terms: nothing works until it
     // does, in the game app — the map explains it once (app.js)
@@ -97,7 +89,7 @@ async function request(method, path, { body, signal, auth = true, etag = false, 
     });
   }
 
-  if (etag && cacheOwner === token && (!auth || session.token === token)) {
+  if (etag) {
     const tag = res.headers.get('ETag');
     if (tag) etagCache.set(path, { etag: tag, data });
   }

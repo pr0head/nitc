@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCooldown } from '../src/api/retry-after.js';
 import { planArea } from '../src/plugins/area-planner.js';
-import { createAreaSnapshotLoader } from '../src/plugins/area-snapshot.js';
+import { createAreaSnapshotLoader, isCompleteAreaSnapshot } from '../src/plugins/area-snapshot.js';
 
 const bbox = { w: 37.55, s: 55.74, e: 37.653, n: 55.76 };
 const ring = [{ lng: bbox.w, lat: bbox.s }, { lng: bbox.e, lat: bbox.s },
@@ -20,16 +20,20 @@ const detail = {
 };
 
 function fixture(response = detail) {
-  let now = 100, user = 'fixture-user', viewport = null, fetch = async () => response;
+  let now = 100, viewport = null, fetch = async () => response;
   const calls = [];
   const loader = createAreaSnapshotLoader({
     readViewport: () => viewport,
-    account: () => user,
     now: () => now,
     cooldown: createCooldown(() => now),
-    fetchDetail(b, z, signal) { calls.push({ bbox: b, zoom: z, signal }); return fetch(); },
+    async fetchDetail(b, z, signal) {
+      calls.push({ bbox: b, zoom: z, signal });
+      const observedAt = now;
+      const data = await fetch();
+      return data ? { ...data, bbox: b, observedAt } : null;
+    },
   });
-  return { ...loader, calls, setTime: (t) => { now = t; }, setToken: (t) => { user = t; },
+  return { ...loader, calls, setTime: (t) => { now = t; },
     setViewport: (v) => { viewport = v; }, fetch: (f) => { fetch = f; } };
 }
 
@@ -91,7 +95,7 @@ test('retry-after blocks repeat requests but never retries on its own', async ()
   assert.equal(x.calls.length, 2);
 });
 
-test('an aborted or previous-session response cannot populate the local snapshot', async () => {
+test('an aborted request cannot populate the local snapshot or start another fetch', async () => {
   const x = fixture();
   let resolve;
   x.fetch(() => new Promise((done) => { resolve = done; }));
@@ -101,13 +105,16 @@ test('an aborted or previous-session response cannot populate the local snapshot
   resolve(detail);
   assert.equal((await aborted).status, 'cancelled');
   assert.equal(x.peek(ring), null);
-  const old = x.load(ring);
-  x.setToken('next-user');
-  resolve(detail);
-  assert.equal((await old).status, 'cancelled');
-  assert.equal(x.peek(ring), null);
+  assert.deepEqual(await x.load(ring, { signal: c.signal }), { status: 'cancelled' });
+  assert.equal(x.calls.length, 1);
   x.fetch(async () => detail);
-  await x.load(ring);
-  x.setToken('another-user');
-  assert.equal(x.peek(ring), null);
+  assert.equal((await x.load(ring)).status, 'ready');
+});
+
+test('route coverage rejects a viewport refresh that hides short links or clips the contour', () => {
+  const full = { ...detail, bbox };
+  assert.equal(isCompleteAreaSnapshot(ring, full), true);
+  assert.equal(isCompleteAreaSnapshot(ring, { ...full, lod: { has_portals: true, min_link_length_m: 200 } }), false);
+  assert.equal(isCompleteAreaSnapshot(ring, { ...full, bbox: { ...bbox, e: 37.59 } }), false);
+  assert.equal(isCompleteAreaSnapshot(ring, { ...full, truncated: { fields: true } }), false);
 });

@@ -204,7 +204,7 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
     if (localStorage.getItem('nitc.dx.pview') === 'steps') pview = 'steps';
   } catch {}
 
-  function compute(data = engine.getData()) {
+  function compute(data = engine.getData(), fromViewport = false) {
     layer.clearLayers();
     const plan = planArcs(model);
     const links = mapLinks(data);
@@ -238,14 +238,16 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
     const minLen = data.lod?.min_link_length_m || 0;
     if (minLen > 0) why.push(`линки короче ${fmtLen(minLen)} на этом масштабе не загружены`);
     if (data.truncated?.links) why.push('сервер обрезал ответ: в области слишком много линков');
-    const b = map.getBounds();
-    if (model.some((s) => s.latLngs.some((v) => !b.contains([v.lat, v.lng])))) why.push('план выходит за край экрана — проверена только видимая часть');
+    const b = data.bbox;
+    if (!b || model.some((s) => s.latLngs.some((v) => v.lat < b.s || v.lat > b.n || v.lng < b.w || v.lng > b.e))) {
+      why.push('план выходит за границы загруженного снимка');
+    }
     empty = !plan.length;
 
     offer = makeOffer(data);
     lp = (tab === 'plan' || run.active()) && !empty ? linkPlan(model, data) : null;
     if (run.active()) {
-      if (lp) run.update(lp, new Set(lp.links.filter((e) => crossed.has(spot(e.a, e.b))).map((e) => e.id)), data);
+      if (lp) run.update(lp, new Set(lp.links.filter((e) => crossed.has(spot(e.a, e.b))).map((e) => e.id)), data, fromViewport);
       else run.stop();
     }
     if (pfocus && !lp?.portals.some((p) => p.key === pfocus)) pfocus = null;
@@ -711,7 +713,7 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
     if (!on || raf) return;
     raf = requestAnimationFrame(() => { raf = 0; if (on) compute(); });
   }
-  bus.on('mapData', () => { loadedAt = Date.now(); reloading = false; if (on) compute(); });
+  bus.on('mapData', () => { loadedAt = Date.now(); reloading = false; if (on) compute(engine.getData(), true); });
 
   // the age line keeps up while the sky tab is open
   setInterval(() => { if (isOpen() && tab === 'cross' && !reloading) paint(); }, 15000);
