@@ -89,6 +89,10 @@ See `docs/architecture.md` for the detailed module plan and data model.
 - Never commit `dist/` — it is a build artifact (see `.gitignore`).
 - Design every UI for phones in **both orientations**: portrait (~360px wide) and
   landscape (~360px tall). Touch targets ≥ ~36px; no rows that only fit a desktop.
+- `CHANGELOG.md` is kept by the maintainer, not by PR authors: after merging an
+  outside PR (or when preparing a release), add the entry under «Не выпущено» with
+  «Спасибо @author, #N» and the author in README «Участники». A PR without a
+  changelog entry is not a review finding; one that brings its own may be kept or reworded.
 
 ## Release announcements (players' chat, in Russian)
 - Only what players get: each new feature in a line or two, what it does for them.
