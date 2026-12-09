@@ -1,13 +1,15 @@
 // Общий блок навигации Leaflet: геопозиция, масштаб и компас. Угол хранит карта;
 // стрелка компаса обновляется по событию rotate, а не только при вводе с кнопки.
 import L from 'leaflet';
+import { prefs } from '../state/prefs.js';
 import { mountLocate } from './locate.js';
 
 const ring = '<svg width="23" height="23" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" opacity=".35"/><g class="nitc-needle"><path d="M12 3.5l4 9-4-1.6-4 1.6Z" fill="#ff655e"/><path d="M12 20.5l-4-9 4 1.6 4-1.6Z" fill="currentColor"/></g></svg>';
 
 const lockBadge = '<svg class="nitc-compass-lock" width="12" height="12" viewBox="0 0 16 16" hidden aria-hidden="true"><rect x="4" y="7" width="8" height="6" rx="1" fill="currentColor"/><path d="M6 7V5a2 2 0 1 1 4 0v2" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>';
 const HOLD_MS = 500;
-const MOVE_PX = 4;
+const MOVE_MOUSE_PX = 4;
+const MOVE_TOUCH_PX = 10;
 
 export function mountNavigation(engine, locateOptions) {
   const { map } = engine;
@@ -59,8 +61,8 @@ export function mountNavigation(engine, locateOptions) {
     north.classList.toggle('is-locked', locked);
     badge.toggleAttribute('hidden', !locked);
   }
-  function toggleLock() {
-    locked = !locked;
+  function setLocked(value) {
+    locked = value;
     if (locked) {
       touchWasEnabled = Boolean(map.touchRotate?.enabled());
       shiftWasEnabled = Boolean(map.shiftKeyRotate?.enabled());
@@ -78,9 +80,14 @@ export function mountNavigation(engine, locateOptions) {
       }
     }
     showLockState();
+  }
+  function toggleLock() {
+    setLocked(!locked);
+    prefs.set({ rotationLocked: locked });
     status.textContent = locked ? 'Поворот заблокирован' : 'Поворот разрешён';
   }
-  showLockState();
+  if (prefs.rotationLocked) map.setBearing(0);
+  setLocked(prefs.rotationLocked);
 
   north.addEventListener('keydown', (e) => {
     if (e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return;
@@ -105,7 +112,10 @@ export function mountNavigation(engine, locateOptions) {
   north.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || !e.isPrimary || press) return;
     suppressClick = false;
-    press = { id: e.pointerId, bearing: map.getBearing(), x: e.clientX, y: e.clientY };
+    press = {
+      id: e.pointerId, bearing: map.getBearing(), x: e.clientX, y: e.clientY,
+      threshold: e.pointerType === 'touch' ? MOVE_TOUCH_PX : MOVE_MOUSE_PX,
+    };
     north.setPointerCapture(e.pointerId);
     press.timer = setTimeout(() => {
       press.held = true;
@@ -117,7 +127,7 @@ export function mountNavigation(engine, locateOptions) {
     if (!press || press.id !== e.pointerId || press.held) return;
     const dx = e.clientX - press.x;
     const dy = e.clientY - press.y;
-    if (!suppressClick && Math.hypot(dx, dy) < MOVE_PX) return;
+    if (!suppressClick && Math.hypot(dx, dy) < press.threshold) return;
     stopHold();
     suppressClick = true;
     if (!locked) map.setBearing(press.bearing + dx * 1.5);

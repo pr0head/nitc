@@ -13,6 +13,7 @@ const label=moduleBody('src/map/label.js');
 const overlay=moduleBody('src/map/overlay.js');
 const gestures=moduleBody('src/map/gestures.js');
 const navigation=moduleBody('src/ui/rotation.js');
+const preferences=moduleBody('src/state/prefs.js');
 const uiCss=fromRoot('src/ui/styles.css').split('\n').filter((line)=>line.startsWith('.nitc-nav') || line.includes('{ .nitc-nav button')).join('\n');
 const html=`<!doctype html><meta charset="utf-8"><style>${css}
 ${uiCss}
@@ -25,6 +26,11 @@ ${label}
 ${overlay}
 ${gestures}
 const mountLocate=(engine,bar)=>bar.append(document.createElement('button'));
+const loadPreferences = () => {
+${preferences}
+  return prefs;
+};
+let prefs;
 ${navigation}
 const frameQueue=new Map();
 let frameId=0;
@@ -73,12 +79,14 @@ try {
   let el=document.getElementById('touch-map');
   const assert=(ok, why)=>{if(!ok) throw Error(why);};
   const difference=(a,b)=>Math.abs((a-b+540)%360-180);
-  function tryGesture(run){
+  function tryGesture(run, { resetPrefs = true, bearing = 0 } = {}){
+    if (resetPrefs) localStorage.removeItem('nitc.prefs');
+    prefs = loadPreferences();
     const fresh=el.cloneNode(false);
     el.replaceWith(fresh);
     el=fresh;
     const map=L.map(el,{center:[55.75,37.62],zoom:14,touchZoom:true,touchRotate:true,
-      rotate:true,shiftKeyRotate:true,pitchDrag:false,touchPitch:false,
+      rotate:true,bearing,shiftKeyRotate:true,pitchDrag:false,touchPitch:false,
       zoomControl:false,attributionControl:false,rotateControl:false,zoomAnimation:true});
     mountNavigation({map});
     const nav=el.querySelector('.nitc-nav'), compass=el.querySelector('.nitc-compass');
@@ -92,7 +100,7 @@ try {
       .reduce((total,prop)=>total+parseFloat(navStyle[prop]),0);
     assert(nav.querySelectorAll('button').length===4 && originalWidth===expectedWidth,'compass added to toolbar width');
     assert(nav.getBoundingClientRect().right<=box.right && nav.getBoundingClientRect().left>=box.left,'map controls outside 320 px');
-    assert(badge.hasAttribute('hidden') && badge.getBoundingClientRect().width===0,'unlocked badge is visible');
+    if (resetPrefs) assert(badge.hasAttribute('hidden') && badge.getBoundingClientRect().width===0,'unlocked badge is visible');
     const locked=()=>!badge.hasAttribute('hidden');
     const key=(value,repeat=false,code='')=>compass.dispatchEvent(
       new KeyboardEvent('keydown',{key:value,code,repeat,bubbles:true,cancelable:true}));
@@ -199,12 +207,13 @@ try {
     };
     window.clearTimeout=(id)=>{if(id===pressId) callback=null;else realClear(id);};
     compass.setPointerCapture=()=>{};
-    const pointer=(type,x=0,y=0)=>compass.dispatchEvent(new PointerEvent(type,{
-      pointerType:'touch',pointerId:5,isPrimary:true,button:0,clientX:x,clientY:y,
+    const pointer=(type,x=0,y=0,input='touch')=>compass.dispatchEvent(new PointerEvent(type,{
+      pointerType:input,pointerId:5,isPrimary:true,button:0,clientX:x,clientY:y,
       bubbles:true,cancelable:true}));
     const click=()=>compass.dispatchEvent(new MouseEvent('click',{bubbles:true,detail:1}));
-    const hold=()=>{
+    const hold=(jitter=0)=>{
       pointer('pointerdown');
+      if (jitter) pointer('pointermove',jitter);
       assert(typeof callback==='function','long press did not start');
       callback();
       pointer('pointerup');
@@ -217,7 +226,7 @@ try {
       click();
       assert(close(0) && !locked() && !callback,'short tap did not reset or left a timer');
       map.setBearing(50);
-      hold();
+      hold(8);
       checkBadge();
       assert(close(50) && !callback,'long press reset north on release');
       hold();
@@ -227,6 +236,11 @@ try {
       pointer('pointerup',12);
       click();
       assert(!locked() && close(68) && !callback,'compass drag reset north or toggled lock');
+      pointer('pointerdown',0,0,'mouse');
+      pointer('pointermove',5,0,'mouse');
+      pointer('pointerup',5,0,'mouse');
+      click();
+      assert(close(75.5) && !locked() && !callback,'mouse drag no longer uses a 4 px dead zone');
       pointer('pointerdown');
       pointer('pointercancel');
       assert(!callback && !locked(),'cancelled hold toggled lock');
@@ -246,7 +260,25 @@ try {
       window.clearTimeout=realClear;
     }
   });
-  document.getElementById('result').textContent='ROTATION_PASS 11 bearings across pan/zoom; touch jitter, angle wrap, long press, badge, drag, zoom, keyboard and wheel';
+  tryGesture(({map,close,toggle,locked})=>{
+    map.setBearing(48);
+    toggle();
+    assert(close(48) && locked(),'locking during play must preserve the bearing');
+    assert(JSON.parse(localStorage.getItem('nitc.prefs')).rotationLocked === true,'lock was not persisted');
+  });
+  tryGesture(({map,close,locked,send,toggle})=>{
+    assert(close(0) && locked(),'restored lock did not face north');
+    send('touchstart',0);
+    send('touchmove',30,130);
+    assert(close(0) && map.getZoom()>14,'restored lock allowed rotation or blocked zoom');
+    send('touchcancel');
+    toggle();
+    assert(JSON.parse(localStorage.getItem('nitc.prefs')).rotationLocked === false,'unlock was not persisted');
+  }, { resetPrefs: false, bearing: 48 });
+  tryGesture(({locked})=>{
+    assert(!locked(),'unlock did not survive reloading prefs');
+  }, { resetPrefs: false });
+  document.getElementById('result').textContent='ROTATION_PASS 11 bearings across pan/zoom; touch jitter, angle wrap, long press, badge, drag, zoom, keyboard, wheel and lock persistence';
 } catch(e) { document.getElementById('result').textContent='ROTATION_FAIL '+e.stack; }
 </script>`;
 const scratch=mkdtempSync(join(tmpdir(),'nitc-rotation-'));

@@ -8,10 +8,12 @@
 // when the fingers lift. A turn mid-gesture still redraws the canvases (the
 // turned view uncovers their corners), but only a real turn, and at most
 // every GAP ms.
+// This relies on leaflet-rotate 0.6.2 internals (_startP1/_startP2,
+// _startBearing, _rotating). Recheck pinch zoom, turn and lock when upgrading.
 import L from 'leaflet';
 
 const TURN = 4;  // degrees turned since the last draw before a mid-gesture redraw
-const TURN_START = 6;
+const TURN_START = 6; // degrees of finger twist before pinch rotation starts
 const GAP = 250; // ms between mid-gesture redraws of one layer
 
 export const pinching = (map) => map?.touchGestures?._gesture === 'pinch';
