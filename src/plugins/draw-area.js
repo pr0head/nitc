@@ -53,7 +53,7 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
   box.hidden = true;
   box.innerHTML = '<div class="draw-area-header"><strong>План по области</strong>' +
     '<button type="button" data-do="toggle" aria-expanded="true" aria-controls="draw-area-content">Свернуть</button></div>' +
-    '<div id="draw-area-content"><p class="draw-area-msg" role="status"></p>' +
+    '<div id="draw-area-content" class="draw-area-content"><p class="draw-area-msg" role="status"></p>' +
     '<div class="draw-area-actions"><button type="button" data-do="undo">Убрать точку</button>' +
     '<button type="button" data-do="delete-vertex" disabled>Удалить вершину</button>' +
     '<button type="button" data-do="layers">Вложенные слои</button>' +
@@ -69,7 +69,7 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
   container.append(box);
   L.DomEvent.disableClickPropagation(box);
   L.DomEvent.disableScrollPropagation(box);
-  const content = box.querySelector('#draw-area-content');
+  const content = box.querySelector('.draw-area-content');
   const toggle = box.querySelector('[data-do="toggle"]');
   function setCollapsed(collapsed) {
     content.hidden = collapsed;
@@ -92,7 +92,6 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
   let request = null, deepJob = null, deepDone = false;
   let replacement = false, rememberedStart = '';
   let focusedLinks = [];
-  let startOptions = [];
   function showArrows() {
     arrows.clearLayers();
     if (focusedLinks.length) planArrows({ links: focusedLinks }, map, arrows, markerPane);
@@ -121,7 +120,7 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
     preview.clearLayers();
     if (ring.length > 1) {
       const shape = ring.length > 2 ? L.polygon : L.polyline;
-      preview.addLayer(shape(ring, { ...ov, color: '#20262b', weight: 5, fill: false, interactive: false }));
+      preview.addLayer(shape(ring, { ...ov, className: 'draw-area-outline', weight: 5, fill: false, interactive: false }));
       preview.addLayer(shape(ring, { ...ov, color: '#ffc16e', weight: 2, dashArray: '5 5', fillOpacity: 0.1, interactive: false }));
     }
     for (const shape of drawn || []) {
@@ -139,8 +138,10 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
     });
     showMessage();
   }
-  function selectedStart() {
-    return scenario?.starts.find((p) => String(p.id) === startChoice.value);
+  function selectedStart(starts = scenario?.starts) {
+    if (!startChoice.value) return null;
+    const portals = starts ?? areaScenario(ring, engine.getData(), me.agent?.faction, false).starts;
+    return portals.find((p) => String(p.id) === startChoice.value);
   }
   function refreshStarts(data = engine.getData()) {
     const previous = startChoice.value || rememberedStart;
@@ -149,17 +150,16 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
       .sort((a,b) => (a.name || '').localeCompare(b.name || '', 'ru'))
       .map((p) => new Option(p.name || 'Портал', String(p.id))));
     if (starts.some((p) => String(p.id) === previous)) startChoice.value = previous;
-    startOptions = starts;
-    paintStart();
+    paintStart(starts);
   }
-  function paintStart() {
+  function paintStart(starts) {
     startMarker.clearLayers();
-    const start = options[selected]?.candidate.plan.order.steps[0]?.portal
-      ?? startOptions.find((p) => startChoice.value && String(p.id) === startChoice.value);
+    const candidate = options[selected]?.candidate;
+    const start = selectedStart(starts) ?? candidate?.prep[0] ?? candidate?.plan.order.steps[0]?.portal;
     if (!start) return;
     startMarker.addLayer(L.marker([start.lat, start.lng], {
       pane: markerPane, interactive: false, keyboard: false,
-      icon: L.divIcon({ className: 'draw-area-start', html: '▶', iconSize: [24, 24], iconAnchor: [12, 12] }),
+      icon: L.divIcon({ className: 'draw-area-start', html: '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path fill="currentColor" d="M4 1.5 10 6 4 10.5Z"/></svg>', iconSize: [24, 24], iconAnchor: [12, 12] }),
     }));
   }
   // После правки контура прежний результат нельзя применить даже до нового расчёта.
@@ -492,7 +492,10 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
     rememberedStart = startChoice.value;
     deepDone = false;
     stopDeep();
-    if (!latest || !scenario) return;
+    if (!latest || !scenario) {
+      paintStart();
+      return;
+    }
     if (engine.getData() !== raw || me.agent?.faction !== faction) { calculate(mode,replacement); return; }
     options = [];
     highlight.clearLayers();
@@ -500,7 +503,6 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
     showArrows();
     finish(latest,scenario.data);
   });
-  startChoice.addEventListener('change', paintStart);
   box.addEventListener('click', (e) => {
     const btn = e.target.closest('button');
     if (!btn) return;
