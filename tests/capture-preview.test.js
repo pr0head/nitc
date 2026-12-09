@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { capturePreview, linkBlockText } from '../src/plugins/capture-preview.js';
+import { capturePreview, hasCaptureTargets, linkBlockText } from '../src/plugins/capture-preview.js';
 import { orderSteps } from '../src/plugins/draw-linkorder.js';
 
 const portal = (id, lat, lng, faction = 'res') => ({ id, key: id, name: id, lat, lng, faction });
@@ -44,6 +44,20 @@ test('already-owned capture targets do not remove real geometry', () => {
   const preview = capturePreview(plan, controlled, 'enl');
   assert.equal(preview.targets[0].status, 'owned');
   assert.equal(preview.order, null);
+});
+
+test('capture reminders require known pending targets while plan caveats also include unknowns', () => {
+  const cases = [
+    [capturePreview({ ...plan, capture: [] }, snapshot, 'enl'), false, false],
+    [capturePreview(plan, snapshot, 'res'), false, false],
+    [capturePreview(plan, { ...snapshot, portals: [b, c, d, e] }, 'enl'), false, true],
+    [capturePreview(plan, snapshot, undefined), false, true],
+    [capturePreview(plan, snapshot, 'enl'), true, true],
+  ];
+  for (const [preparation, reminder, caveat] of cases) {
+    assert.equal(hasCaptureTargets(preparation, 'pending'), reminder);
+    assert.equal(hasCaptureTargets(preparation, 'pending', 'unknown'), caveat);
+  }
 });
 
 test('names existing fields without a null step number', () => {

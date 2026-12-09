@@ -33,7 +33,7 @@ import { distanceM, geodesicPath, midpoint } from '../map/geo.js';
 import { keyOf } from './draw-snap.js';
 import { rangeMods } from '../state/mods.js';
 import { orderSteps } from './draw-linkorder.js';
-import { capturePreview, linkBlockText } from './capture-preview.js';
+import { capturePreview, hasCaptureTargets, linkBlockText } from './capture-preview.js';
 import { reusableAreaEdges } from './area-rules.js';
 import { esc } from '../ui/esc.js';
 import { me } from '../state/me.js';
@@ -317,7 +317,7 @@ function preparationHtml({ targets, order }) {
   const rows = targets.map((p) => '<li>' + esc(p.name || 'Портал') + ': ' + status[p.status] + '</li>').join('');
   const summary = order
     ? 'После захватов (симуляция): полей по плану ' + order.steps.flatMap((s) => s.fields).filter((f) => !f.implicit).length +
-      ', заблокированных шагов ' + order.steps.filter((s) => s.bad).length + ', потерянных полей ' + order.lost + '.'
+      ', заблокированных шагов ' + order.steps.filter((s) => s.bad).length + ', потерянных полей ' + order.lost + '. Пересечения проверяются по текущей карте.'
     : pending || unknown ? 'Для проверки плана после захватов нужен полный снимок области.' : 'Все цели захвата сейчас у своей фракции.';
   return '<details class="dx-why"' + (pending || unknown ? ' open' : '') + '><summary>Подготовка: осталось захватить ' +
     pending + (unknown ? ', не проверено ' + unknown : '') + '</summary><ol>' + rows + '</ol><p>' + summary + '</p></details>';
@@ -337,7 +337,9 @@ export function planHtml(r, focusKey, unfocus, cross, view = 'portals', done = n
   if (r.overLimit) warn.push(esc(`${plural(r.overLimit, 'портал', 'портала', 'порталов')} с исходящими сверх ${GAME.outLinks} — нужен SoftBank Ultra Link`));
   if (r.short) warn.push(esc(`${plural(r.short, 'портал', 'портала', 'порталов')} не добивают по уровню на карте — нужно поднять уровень или поставить Link Amp`));
   const bad = r.order.steps.filter((x) => x.bad).length;
-  if (r.preparation) warn.push('Проверка ниже относится к текущей карте, до оставшихся захватов.');
+  if (hasCaptureTargets(r.preparation, 'pending', 'unknown')) {
+    warn.push('Проверка ниже относится к текущей карте, до оставшихся захватов.');
+  }
   if (bad) warn.push(esc(`${plural(bad, 'шаг', 'шага', 'шагов')} в этом порядке не сделать: портал уже под полем — разверните линк или переставьте шаги`));
   if (r.order.lost) warn.push(esc(`${plural(r.order.lost, 'поле', 'поля', 'полей')} в этом порядке не образуется: линк делает только одно поле с каждой стороны — переставьте шаги`));
   if (r.loose) warn.push(esc(`${plural(r.loose, 'вершина', 'вершины', 'вершин')} без данных о портале — приблизьте карту к ним`));

@@ -37,7 +37,7 @@ import { backOpen, backClosed } from '../ui/back.js';
 import { narrow } from '../ui/phone.js';
 import { esc } from '../ui/esc.js';
 import { notReady, canTurn } from './draw-linkplan.js';
-import { linkBlockText } from './capture-preview.js';
+import { hasCaptureTargets, linkBlockText } from './capture-preview.js';
 
 const KEY = 'nitc.lp.done';
 const RING = '#ff8c1a';
@@ -257,12 +257,15 @@ export function createRun({ map, engine, ov, container, onOpenSky, onFlip, onAre
         ? ` <button type="button" class="lr-turn" data-e="${esc(e.id)}" title="Развернуть линк: тот портал станет шагом">Кинуть оттуда</button>` : ''));
     }
     if (remainder && !remainder.steps.length && !finished) warn.push(esc('Шаг из исходного плана. Пересчёт не подтвердил, что сейчас его можно выполнить.'));
-    if (!finished && lp.preparation?.targets.some((target) => target.status !== 'owned')) {
+    if (!finished && hasCaptureTargets(lp.preparation, 'pending')) {
       warn.push('Сначала проверь цели захвата. После подготовки нажми «Пересчитать остаток»: сделанные броски сохранятся.');
     }
     if (st.bad) warn.push(esc(linkBlockText(st.bad)));
-    if (st.lost?.length) warn.push(esc('На текущей карте в этом шаге потеряется полей: ' + st.lost.length +
-      '. Пересчитай остаток после подготовки.'));
+    if (st.lost?.length) {
+      const lost = plural(st.lost.length, 'поле', 'поля', 'полей');
+      warn.push(esc(`${lost} на этом шаге не образуется.` +
+        (lp.preparation ? ' Пересчитайте остаток после подготовки.' : '')));
+    }
     const ahead = s.slice(idx + 1).filter((x) => x.links.some((e) => blocked.has(e.id) && !done.has(e.id))).length;
     if (ahead) warn.push(esc(`Дальше: ${plural(ahead, 'шаг', 'шага', 'шагов')} с пересечениями`));
 

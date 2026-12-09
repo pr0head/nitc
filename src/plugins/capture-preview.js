@@ -29,6 +29,10 @@ export function capturePreview(plan, data, faction) {
   return result;
 }
 
+export function hasCaptureTargets(preparation, ...statuses) {
+  return preparation?.targets.some((target) => statuses.includes(target.status)) ?? false;
+}
+
 export function linkBlockText(block) {
   if (!block) return '';
   return block.by == null ? 'Портал уже под полем' : 'Под полем шага ' + block.by + ': отсюда не кинуть';
