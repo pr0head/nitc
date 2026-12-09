@@ -25,10 +25,10 @@ const ERRORS = {
 };
 
 const COVERAGE_MESSAGES = {
-  unloaded: 'Карта ещё не загрузилась. Нажми «Пересчитать».',
-  bounds: 'Часть контура вне загруженной карты. Нажми «Пересчитать», чтобы показать и загрузить всю область.',
-  detail: 'На этом масштабе карта отдаёт не все порталы или линки. Если весь контур не помещается при приближении, разбей его на меньшие участки.',
-  truncated: 'В ответе карты не поместились все порталы, линки или поля. Для расчёта обведи меньший участок.',
+  unloaded: 'Карта ещё не загрузилась. Нажмите «Пересчитать».',
+  bounds: 'Часть контура вне загруженной карты. Нажмите «Пересчитать», чтобы показать и загрузить всю область.',
+  detail: 'На этом масштабе карта отдаёт не все порталы или линки. Если весь контур не помещается при приближении, разбейте его на меньшие участки.',
+  truncated: 'В ответе карты не поместились все порталы, линки или поля. Для расчёта обведите меньший участок.',
 };
 
 function shapesFor({ base: [a,b], chain }, color, pinned = false, reverse = false) {
@@ -87,7 +87,7 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
   let raw = null, scenario = null, latest = null, faction = null;
   let vertex = -1, worker = null, revision = 0, loading = false;
   let request = null, deepJob = null, deepDone = false;
-  let replacement = false, rememberedStart = '', draftChanged = false;
+  let replacement = false, rememberedStart = '';
   let focusedLinks = [];
   function showArrows() {
     arrows.clearLayers();
@@ -146,7 +146,13 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
     if (starts.some((p) => String(p.id) === previous)) startChoice.value = previous;
   }
   // После правки контура прежний результат нельзя применить даже до нового расчёта.
-  function changed() { draftChanged = true; clearResult(); refreshStarts(); paint(); showMessage(); }
+  function changed() {
+    clearResult();
+    refreshStarts();
+    saveAreaDraft(contour());
+    paint();
+    showMessage();
+  }
   function removeVertex(i) {
     if (i < 0 || i >= ring.length) return;
     ring.splice(i, 1);
@@ -306,8 +312,10 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
   // ответ, если за время загрузки контур изменили или инструмент закрыли.
   async function calculate(nextMode, refresh = false) {
     clearResult();
-    if (mode !== nextMode) draftChanged = true;
-    mode = nextMode;
+    if (mode !== nextMode) {
+      mode = nextMode;
+      saveAreaDraft(contour());
+    }
     if (refresh) {
       const current = revision;
       loading = true;
@@ -363,6 +371,7 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
   }
   function finish(result,data,refining = null) {
     if (result.error) { paint(); showMessage(ERRORS[result.error]); return; }
+    if (!refining) saveAreaDraft(contour());
     total = scenario.starts.length;
     const allowed = areaRestrictions(data, GAME.outLinks);
     const seen = new Set();
@@ -470,12 +479,12 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
     }
   }
   capture.addEventListener('change', () => {
-    draftChanged = true;
+    saveAreaDraft(contour());
     if (latest || worker || loading) calculate(mode,replacement);
   });
   startChoice.addEventListener('change', () => {
     rememberedStart = startChoice.value;
-    draftChanged = true;
+    saveAreaDraft(contour());
     deepDone = false;
     stopDeep();
     if (!latest || !scenario) return;
@@ -548,7 +557,6 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
     show({ area = loadAreaDraft(), fromRoute = false, recalculate = false } = {}) {
       box.hidden = false;
       replacement = fromRoute;
-      draftChanged = false;
       ring = area?.ring.map(point) || [];
       mode = area?.mode || 'layers';
       rememberedStart = area?.start || '';
@@ -562,7 +570,6 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
       if (recalculate && ring.length >= 3) calculate(mode,true);
     },
     hide() {
-      if (!box.hidden && draftChanged) saveAreaDraft(contour());
       box.hidden = true;
       ring = []; vertex = -1; replacement = false;
       rememberedStart = startChoice.value = ''; capture.value = 'keep';
