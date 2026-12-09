@@ -305,14 +305,14 @@
 
 .draw-area-box { position: absolute; z-index: 991; left: 54px; top: 62px; width: min(390px, calc(100vw - 70px)); box-sizing: border-box; max-height: min(70dvh, calc(100dvh - 74px - var(--safe-t) - var(--safe-b))); display: flex; flex-direction: column; padding: 12px; color: var(--text); background: var(--panel-bg); border: 1px solid var(--line); border-radius: 10px; }
 .draw-area-box[hidden] { display: none; }
-.draw-area-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.draw-area-header { display: flex; flex-shrink: 0; align-items: center; justify-content: space-between; gap: 8px; }
+.draw-area-msg, .draw-area-deep-status { flex-shrink: 0; }
+.draw-area-box .draw-area-deep-status { margin-top: 0; font-size: 12px; color: var(--muted); }
 .draw-area-content { min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; }
 :root { --draw-area-outline: #20262b; }
 .draw-area-outline { stroke: var(--draw-area-outline); }
-.draw-area-start {
-  display: grid; place-items: center; border-radius: 50%; box-sizing: border-box;
-  background: var(--draw-area-outline); border: 2px solid #ffc16e; color: #fff;
-  box-shadow: 0 0 0 2px var(--draw-area-outline);
+.draw-area-start path {
+  fill: #ffc16e; stroke: var(--draw-area-outline); stroke-width: 2px; stroke-linejoin: round;
 }
 @media (pointer: coarse) { .draw-area-box .draw-area-header button { min-height: 36px; } }
 .draw-area-box p { margin: 8px 0; }

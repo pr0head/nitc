@@ -53,7 +53,8 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
   box.hidden = true;
   box.innerHTML = '<div class="draw-area-header"><strong>План по области</strong>' +
     '<button type="button" data-do="toggle" aria-expanded="true" aria-controls="draw-area-content">Свернуть</button></div>' +
-    '<div id="draw-area-content" class="draw-area-content"><p class="draw-area-msg" role="status"></p>' +
+    '<p class="draw-area-msg" role="status"></p><p class="draw-area-deep-status" role="status" hidden></p>' +
+    '<div id="draw-area-content" class="draw-area-content">' +
     '<div class="draw-area-actions"><button type="button" data-do="undo">Убрать точку</button>' +
     '<button type="button" data-do="delete-vertex" disabled>Удалить вершину</button>' +
     '<button type="button" data-do="layers">Вложенные слои</button>' +
@@ -65,7 +66,7 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
     '<option value="capture">Захватить для плана</option></select></label>' +
     '<label>Откуда начинаешь <select data-start><option value="">Не задано</option></select></label></div>' +
     '<div class="draw-area-deep" hidden><button type="button" data-do="deep">Глубокий поиск</button>' +
-    '<p role="status"></p></div><div class="draw-area-results"></div></div>';
+    '<p>Дольше проверяет варианты на том же снимке карты.</p></div><div class="draw-area-results"></div></div>';
   container.append(box);
   L.DomEvent.disableClickPropagation(box);
   L.DomEvent.disableScrollPropagation(box);
@@ -81,7 +82,8 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
   const results = box.querySelector('.draw-area-results');
   const deepRow = box.querySelector('.draw-area-deep');
   const deepButton = deepRow.querySelector('button');
-  const deepStatus = deepRow.querySelector('p');
+  const deepHint = deepRow.querySelector('p');
+  const deepStatus = box.querySelector('.draw-area-deep-status');
   const preview = L.layerGroup();
   const highlight = L.layerGroup();
   const arrows = L.layerGroup();
@@ -143,9 +145,8 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
     const portals = starts ?? areaScenario(ring, engine.getData(), me.agent?.faction, false).starts;
     return portals.find((p) => String(p.id) === startChoice.value);
   }
-  function refreshStarts(data = engine.getData()) {
+  function refreshStarts(starts = areaScenario(ring, engine.getData(), me.agent?.faction, false).starts) {
     const previous = startChoice.value || rememberedStart;
-    const { starts } = areaScenario(ring,data,me.agent?.faction,false);
     startChoice.replaceChildren(new Option('Не задано',''), ...starts.filter((p) => p.id != null)
       .sort((a,b) => (a.name || '').localeCompare(b.name || '', 'ru'))
       .map((p) => new Option(p.name || 'Портал', String(p.id))));
@@ -159,7 +160,10 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
     if (!start) return;
     startMarker.addLayer(L.marker([start.lat, start.lng], {
       pane: markerPane, interactive: false, keyboard: false,
-      icon: L.divIcon({ className: 'draw-area-start', html: '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path fill="currentColor" d="M4 1.5 10 6 4 10.5Z"/></svg>', iconSize: [24, 24], iconAnchor: [12, 12] }),
+      icon: L.divIcon({
+        className: 'draw-area-start', iconSize: [14, 14], iconAnchor: [7, 29],
+        html: '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 3H12L7 12Z"/></svg>',
+      }),
     }));
   }
   // После правки контура прежний результат нельзя применить даже до нового расчёта.
@@ -202,7 +206,9 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
     deepRow.hidden = !latest || !!latest.error || (!deepDone && latest.used >= latest.total);
     deepButton.textContent = deepJob ? 'Отменить поиск' : 'Глубокий поиск';
     deepButton.disabled = deepDone;
-    deepStatus.textContent = status || 'Дольше проверяет варианты на том же снимке карты.';
+    deepHint.hidden = !!status;
+    deepStatus.hidden = deepRow.hidden || !status;
+    deepStatus.textContent = status;
   }
   function stopDeep(status = '') {
     deepJob?.terminate();
@@ -264,7 +270,7 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
     deepDone = false;
     stopDeep();
     options = [];
-    paintStart();
+    startMarker.clearLayers();
     drawn = null;
     results.replaceChildren();
     highlight.clearLayers();
@@ -352,8 +358,8 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
       showMessage('Карта не загрузила всю область с порталами и линками. Приблизьте её или обведите меньший участок целиком на экране.');
       return;
     }
-    refreshStarts(data);
     scenario = areaScenario(ring, data, faction, capture.value === 'capture');
+    refreshStarts(scenario.starts);
     const stock = new Map(data.portals.map((p)=>[p.id,STOCK(p.id)]));
     const { portals, links, fields } = scenario.data;
     const job = new Worker(new URL('./area-worker.js', import.meta.url), { type:'module' });
