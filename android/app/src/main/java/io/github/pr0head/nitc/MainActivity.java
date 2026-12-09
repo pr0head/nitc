@@ -30,7 +30,7 @@ import java.util.List;
 import java.util.Locale;
 
 // The map in a full-screen WebView. Pages of the map (on either mirror) stay
-// inside; any other link (Yandex Maps, GitHub, ...) opens in the system browser.
+// inside; Android chooses the app or browser for any other link.
 // The page's "my location" request is granted only after the Android location
 // permission.
 // The map is published on two mirrors; some networks reach only one of them,
@@ -54,6 +54,8 @@ public class MainActivity extends Activity {
     private long deadline;
     private String geoOrigin;
     private GeolocationPermissions.Callback geoCallback;
+    private String portalFragment;
+    private boolean mirrorFailed;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -85,7 +87,9 @@ public class MainActivity extends Activity {
                 Uri u = req.getUrl();
                 if (isOurs(u)) return false;
                 try {
-                    startActivity(new Intent(Intent.ACTION_VIEW, u));
+                    // Only incoming intents use openPortalLink; taps follow Android's defaults.
+                    startActivity(new Intent(Intent.ACTION_VIEW, u)
+                        .addCategory(Intent.CATEGORY_BROWSABLE));
                 } catch (ActivityNotFoundException ignored) {
                     // nothing can open it — stay on the map
                 }
@@ -117,8 +121,37 @@ public class MainActivity extends Activity {
         }
 
         prefs = getSharedPreferences("mirrors", MODE_PRIVATE);
-        if (state != null) web.restoreState(state);
-        else startOnMirror();
+        portalFragment = state == null ? null : state.getString("portalFragment");
+        mirrorFailed = state != null && state.getBoolean("mirrorFailed");
+        if (portalFragment == null && Intent.ACTION_VIEW.equals(getIntent().getAction())) {
+            portalFragment = PortalLink.fragment(getIntent().getDataString());
+        }
+        if (state == null || web.restoreState(state) == null) startOnMirror();
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (Intent.ACTION_VIEW.equals(intent.getAction())) openPortalLink(intent.getDataString());
+    }
+
+    private boolean openPortalLink(String value) {
+        String fragment = PortalLink.fragment(value);
+        if (fragment == null) return false;
+        portalFragment = fragment;
+        if (attempt >= 0) {
+            openMirror(attempt);
+        } else {
+            Uri current = web.getUrl() == null ? null : Uri.parse(web.getUrl());
+            if (!mirrorFailed && current != null && isOurs(current)) {
+                web.loadUrl(current.buildUpon().encodedFragment(fragment).build().toString());
+                portalFragment = null;
+            } else {
+                startOnMirror();
+            }
+        }
+        return true;
     }
 
     // Mirror order: the one that last worked on this country's networks, else
@@ -133,9 +166,10 @@ public class MainActivity extends Activity {
 
     private void openMirror(int i) {
         attempt = i;
+        mirrorFailed = false;
         deadline = System.currentTimeMillis() + BOOT_WAIT_MS;
         ui.removeCallbacks(bootCheck);
-        web.loadUrl("https://" + tries.get(i) + PATH);
+        web.loadUrl("https://" + tries.get(i) + PATH + (portalFragment == null ? "" : "#" + portalFragment));
         ui.postDelayed(bootCheck, BOOT_POLL_MS);
     }
 
@@ -143,7 +177,7 @@ public class MainActivity extends Activity {
     private void nextMirror() {
         ui.removeCallbacks(bootCheck);
         if (attempt + 1 < tries.size()) openMirror(attempt + 1);
-        else attempt = -1;
+        else { attempt = -1; mirrorFailed = true; }
     }
 
     private final Runnable bootCheck = new Runnable() {
@@ -164,6 +198,7 @@ public class MainActivity extends Activity {
         prefs.edit().putString("good_" + country, tries.get(attempt)).apply();
         if (attempt > 0) web.clearHistory(); // "back" must not return to the dead mirror
         attempt = -1;
+        portalFragment = null;
     }
 
     // ISO country of the mobile network (roaming shows where we are), else of
@@ -222,6 +257,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
+        out.putString("portalFragment", portalFragment);
+        out.putBoolean("mirrorFailed", mirrorFailed);
         web.saveState(out);
     }
 

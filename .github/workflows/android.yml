@@ -31,6 +31,14 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Check portal link handling
+        run: |
+          javac -version
+          java -version
+          node --test test/android-portal-link.test.js
       - uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: '9.8.2'
