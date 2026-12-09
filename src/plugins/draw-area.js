@@ -2,7 +2,7 @@
 // запасы ключей и правила бросков; перед сохранением заново проверяем маршрут.
 import L from 'leaflet';
 import { pinAreaPlan, sameAreaFields } from './area-plan-save.js';
-import { areaCovered, areaCoverageIssue, loadAreaDraft, normalizeArea, saveAreaDraft } from './area-session.js';
+import { areaCovered, areaCoverageIssue, clearAreaDraft, loadAreaDraft, normalizeArea, saveAreaDraft } from './area-session.js';
 import { areaScenario } from './area-planner.js';
 import { captureOrder } from './capture-order.js';
 import { shorterOrder } from './draw-linkorder.js';
@@ -566,7 +566,11 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
     else if (btn.dataset.do === 'layers' || btn.dataset.do === 'fields') calculate(btn.dataset.do,replacement);
     else if (btn.dataset.do === 'recalculate') calculate(mode,true);
     else if (btn.dataset.do === 'deep') searchDeep();
-    else if (btn.dataset.do === 'reset') { ring = []; vertex = -1; rememberedStart = startChoice.value = ''; changed(); paintHandles(); }
+    else if (btn.dataset.do === 'reset') {
+      clearAreaDraft({ fromSavedPlan });
+      ring = []; vertex = -1; rememberedStart = startChoice.value = '';
+      changed(); paintHandles();
+    }
     else if (btn.dataset.do === 'close') close();
     else if (btn.dataset.do === 'undo') removeVertex(ring.length - 1);
     else if (btn.dataset.do === 'delete-vertex') removeVertex(vertex);
@@ -600,7 +604,7 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
       rememberedStart = area?.start || '';
       capture.value = area?.capture ? 'capture' : 'keep';
       preview.addTo(map); highlight.addTo(map); arrows.addTo(map); handles.addTo(map); startMarker.addTo(map);
-      if (ring.length && !ring.every((p) => map.getBounds().contains(p))) {
+      if (fromRoute && ring.length && !ring.every((p) => map.getBounds().contains(p))) {
         map.fitBounds(L.latLngBounds(ring), { padding: [40,40], maxZoom: 17, animate: false });
       }
       refreshStarts(); paint(); paintHandles();

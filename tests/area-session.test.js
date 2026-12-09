@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { areaButtons, areaCovered, areaCoverageIssue, loadAreaDraft, normalizeArea, saveAreaDraft } from '../src/plugins/area-session.js';
+import { areaButtons, areaCovered, areaCoverageIssue, clearAreaDraft, loadAreaDraft, normalizeArea, saveAreaDraft } from '../src/plugins/area-session.js';
 
 const ring = [{ lat: 47, lng: 39 }, { lat: 47.03, lng: 39 }, { lat: 47, lng: 39.03 }];
 const area = { ring, mode: 'fields', capture: true, start: '2' };
@@ -32,6 +32,25 @@ test('editing or recalculating a saved plan leaves the independent draft untouch
     assert.deepEqual(loadAreaDraft(), area);
     assert.equal(saveAreaDraft(savedPlan), true);
     assert.deepEqual(loadAreaDraft(), savedPlan);
+  } finally {
+    delete globalThis.localStorage;
+  }
+});
+
+test('explicit reset clears the draft but not a stored plan or a draft behind saved-plan editing', () => {
+  const values = new Map([['nitc.plans', 'saved plans']]);
+  globalThis.localStorage = {
+    getItem: (key) => values.get(key),
+    setItem: (key, value) => values.set(key, value),
+    removeItem: (key) => values.delete(key),
+  };
+  try {
+    assert.equal(saveAreaDraft(area), true);
+    assert.equal(clearAreaDraft({ fromSavedPlan: true }), false);
+    assert.deepEqual(loadAreaDraft(), area);
+    assert.equal(clearAreaDraft(), true);
+    assert.equal(loadAreaDraft(), null);
+    assert.equal(values.get('nitc.plans'), 'saved plans');
   } finally {
     delete globalThis.localStorage;
   }

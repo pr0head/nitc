@@ -19,6 +19,11 @@ export function loadAreaDraft() {
   try { return normalizeArea(JSON.parse(localStorage.getItem(KEY))); } catch { return null; }
 }
 
+export function clearAreaDraft({ fromSavedPlan = false } = {}) {
+  if (fromSavedPlan) return false;
+  try { localStorage.removeItem(KEY); return true; } catch { return false; }
+}
+
 export function saveAreaDraft(value, { fromSavedPlan = false } = {}) {
   if (fromSavedPlan) return false;
   const area = normalizeArea(value);
