@@ -1,0 +1,48 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { areaButtons, areaCovered, loadAreaDraft, normalizeArea, saveAreaDraft } from '../src/plugins/area-session.js';
+
+const ring = [{ lat: 47, lng: 39 }, { lat: 47.03, lng: 39 }, { lat: 47, lng: 39.03 }];
+const area = { ring, mode: 'fields', capture: true, start: '2' };
+
+test('a saved contour retains its mode and choices without sharing vertex references', () => {
+  const values = new Map();
+  globalThis.localStorage = { getItem: (key) => values.get(key), setItem: (key, value) => values.set(key, value) };
+  assert.equal(saveAreaDraft(area), true);
+  const loaded = loadAreaDraft();
+  assert.deepEqual(loaded, area);
+  loaded.ring[0].lat = 46;
+  assert.deepEqual(loadAreaDraft(), area);
+  assert.equal(saveAreaDraft({ ring: [ring[0], ring[1], ring[0]] }), false);
+  assert.deepEqual(loadAreaDraft(), area);
+  values.set('nitc.area.draft', '{');
+  assert.equal(loadAreaDraft(), null);
+  delete globalThis.localStorage;
+});
+
+test('rejects invalid contours and ignores untrusted settings instead of restoring them', () => {
+  assert.equal(normalizeArea({ ring: [...ring, { lat: 90, lng: 39 }] }), null);
+  assert.equal(normalizeArea({ ring: Array(41).fill(ring[0]) }), null);
+  assert.deepEqual(normalizeArea({ ring, mode: 'unknown', capture: 'true', start: 5 }),
+    { ring, mode: 'layers', capture: false, start: '' });
+});
+
+test('rejects incomplete or truncated map snapshots even when the bounds cover the contour', () => {
+  const bbox = { s: 46.9, n: 47.1, w: 38.9, e: 39.1 };
+  assert.equal(areaCovered(ring, { bbox }), true);
+  assert.equal(areaCovered(ring, {}), false);
+  assert.equal(areaCovered(ring, { bbox: { ...bbox, n: 47.01 } }), false);
+  for (const type of ['portals','links','fields']) {
+    assert.equal(areaCovered(ring, { bbox, truncated: { [type]: true } }), false);
+  }
+  assert.equal(areaCovered(ring, { bbox, portalsOmitted: true }), false);
+  assert.equal(areaCovered(ring, { bbox, lod: { has_portals: false } }), false);
+  assert.equal(areaCovered(ring, { bbox, lod: { min_link_length_m: 10 } }), false);
+});
+
+test('saved plans show area actions while legacy plans offer only safe recovery', () => {
+  const actions = (html) => Array.from(html.matchAll(/data-area-action="([^"]+)"/g), (match) => match[1]);
+  assert.deepEqual(actions(areaButtons(area, null)), ['fit', 'edit', 'recalculate']);
+  assert.deepEqual(actions(areaButtons(null, area)), ['create', 'restore']);
+  assert.deepEqual(actions(areaButtons(null, null)), ['create']);
+});

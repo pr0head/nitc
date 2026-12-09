@@ -23,12 +23,13 @@
 // data — so it shows at any zoom, under any filter, and even when the link or
 // field no longer exists (dashed: "where it was").
 import L from 'leaflet';
+import { createMapPane } from '../map/panes.js';
 import './comm.css';
 import { MAP, FACTION } from '../config.js';
 import { getActivity } from '../api/intel.js';
 import { adaptEvent } from '../adapter/model.js';
 import { fcol } from '../map/render.js';
-import { geodesicPath } from '../map/geo.js';
+import { geodesicPath, distanceM, fmtLength } from '../map/geo.js';
 import { prefs } from '../state/prefs.js';
 import { bus } from '../state/bus.js';
 import { coarsePointer } from './toolbar.js';
@@ -204,12 +205,21 @@ export function mountComm(container, engine, menu) {
   function mu(ev, sign) {
     return `<span class="comm-mu">${sign}${ev.mu == null ? '?' : ev.mu.toLocaleString('ru-RU')} MU</span>`;
   }
-  // a link names both ends (source → target); a field names its first portal
-  // in the row (all three are in the tooltip) and carries its MU
+  // a link's length, from its ends' coordinates (great circle), or ''
+  function linkLen(ev) {
+    const [a, b] = ev.portals;
+    return a && b && okLL(a) && okLL(b) ? fmtLength(distanceM([a.lat, a.lng], [b.lat, b.lng])) : '';
+  }
+  // a link names both ends (source → target) and its length; a field names its
+  // first portal in the row (all three are in the tooltip) and carries its MU
   function message(ev) {
     const g = GROUP[ev.kind];
     let s = `${esc(KIND_LABEL[ev.kind] || ev.kind)} ${portalLink(ev, 0)}`;
-    if (g === 'link') s += ` → ${portalLink(ev, 1)}`;
+    if (g === 'link') {
+      s += ` → ${portalLink(ev, 1)}`;
+      const len = linkLen(ev);
+      if (len) s += ` <span class="comm-dim">${esc(len)}</span>`;
+    }
     if (MU_SIGN[ev.kind]) s += ` ${mu(ev, MU_SIGN[ev.kind])}`;
     return s;
   }
@@ -217,7 +227,8 @@ export function mountComm(container, engine, menu) {
   function plain(ev) {
     const g = GROUP[ev.kind];
     const names = ev.portals.map((p) => p.name || 'портал').join(g === 'field' ? ', ' : ' → ');
-    const m = MU_SIGN[ev.kind] ? ` ${MU_SIGN[ev.kind]}${ev.mu == null ? '?' : ev.mu} MU` : '';
+    const len = g === 'link' ? linkLen(ev) : '';
+    const m = (len ? ' ' + len : '') + (MU_SIGN[ev.kind] ? ` ${MU_SIGN[ev.kind]}${ev.mu == null ? '?' : ev.mu} MU` : '');
     return `${fmtTime(ev.time)} ${ev.nick}: ${KIND_LABEL[ev.kind] || ev.kind} ${names}${m}`;
   }
 
@@ -322,9 +333,7 @@ export function mountComm(container, engine, menu) {
   });
 
   // ---- event highlight on the map ----
-  map.createPane('nitcComm');
-  map.getPane('nitcComm').style.zIndex = 645;
-  map.getPane('nitcComm').style.pointerEvents = 'none';
+  createMapPane(map, 'nitcComm', 645);
   const OV = { pane: 'nitcComm', renderer: L.svg({ pane: 'nitcComm' }), interactive: false };
   const hl = L.layerGroup().addTo(map);
   let shown = null;

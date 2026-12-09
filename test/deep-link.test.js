@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { bus } from '../src/state/bus.js';
-import { openDeepLink, focusResolvedPortal } from '../src/ui/deep-link.js';
+import { openDeepLink, focusResolvedPortal, portalHash } from '../src/ui/deep-link.js';
 
 const id = 'fda12da4-96c6-4ca6-ab2b-47e61877bfea';
 const opened = [];
@@ -39,6 +39,25 @@ test('starts a GUID-only link without guessing coordinates before the card loads
   assert.deepEqual(c.moves, []);
   assert.deepEqual(c.pins, []);
   assert.deepEqual(c.replaced, [[null, '', '/nitc/?test=1']]);
+});
+
+test('shared portal hashes contain only the ID, without coordinates', (t) => {
+  const hash = portalHash(id);
+  assert.equal(hash, `#p=${id}`);
+  const c = setup(t, hash);
+  assert.equal(openDeepLink(c.engine, c.pin), true);
+  assert.deepEqual(opened, [{ portal: { id } }]);
+  assert.deepEqual(c.moves, []);
+});
+
+test('shared portal hashes URL-encode the ID and round-trip without extra parameters', (t) => {
+  const target = 'portal/+,#&%?';
+  const hash = portalHash(target);
+  assert.equal(hash, '#p=portal%2F%2B%2C%23%26%25%3F');
+  const c = setup(t, hash);
+  assert.equal(openDeepLink(c.engine, c.pin), true);
+  assert.deepEqual(opened, [{ portal: { id: target } }]);
+  assert.deepEqual(c.moves, []);
 });
 
 test('moves to the portal coordinates returned by the GUID-only card request', (t) => {
@@ -97,6 +116,15 @@ test('preserves coordinate pins and their zoom limit', (t) => {
   const c = setup(t, '#ll=55.75,37.62&z=99');
   assert.equal(openDeepLink(c.engine, c.pin), true);
   assert.deepEqual(c.moves, [[[55.75, 37.62], 21]]);
+  assert.deepEqual(c.pins, [[55.75, 37.62]]);
+  assert.deepEqual(c.replaced, []);
+  assert.deepEqual(opened, []);
+});
+
+test('coordinate pins keep the current zoom when z is omitted', (t) => {
+  const c = setup(t, '#ll=55.75,37.62', 16);
+  assert.equal(openDeepLink(c.engine, c.pin), true);
+  assert.deepEqual(c.moves, [[[55.75, 37.62], 16]]);
   assert.deepEqual(c.pins, [[55.75, 37.62]]);
   assert.deepEqual(c.replaced, []);
   assert.deepEqual(opened, []);

@@ -302,3 +302,64 @@
   border-radius: 6px; color: var(--text); font: 600 12px var(--font); cursor: pointer;
 }
 .lp-idle .lm-row { flex: 1 0 100%; }
+
+.draw-area-box { position: absolute; z-index: 991; left: 54px; top: 62px; width: min(390px, calc(100vw - 70px)); max-height: min(70dvh, calc(100dvh - 74px)); overflow: auto; padding: 12px; color: var(--text); background: var(--panel-bg); border: 1px solid var(--line); border-radius: 10px; }
+.draw-area-box[hidden] { display: none; }
+.draw-area-box p { margin: 8px 0; }
+.draw-area-box details { margin: 8px 0; }
+.draw-area-box ol, .draw-area-box ul { margin: 6px 0; padding-left: 22px; }
+.draw-area-actions { display: flex; flex-wrap: wrap; gap: 5px; margin: 6px 0; }
+.draw-area-box button { padding: 5px 7px; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 5px; cursor: pointer; }
+.draw-area-box button:disabled { opacity: .5; cursor: default; }
+.draw-area-box button[aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
+.draw-area-warn { color: #ffc16e; }
+.draw-area-box .draw-area-open { border-color: var(--accent); color: var(--accent); min-height: 36px; }
+.draw-area-steps > li { margin-bottom: 5px; }
+.draw-area-steps ul { padding-left: 12px; list-style: none; }
+.draw-area-box .draw-area-portal { padding: 2px 3px; border: 0; background: none; text-align: left; text-decoration: underline; text-underline-offset: 3px; }
+.draw-area-portal.on, .draw-area-portal:hover { color: var(--accent); }
+@media (pointer: coarse) { .draw-area-box .draw-area-portal { min-height: 32px; } }
+.draw-area-box .draw-area-choice { display: grid; width: 100%; gap: 2px; text-align: left; }
+.draw-area-choice span { font-size: 11px; }
+.lp-check { margin-bottom: 8px; padding: 6px; border: 1px solid var(--line); border-radius: 6px; }
+.lp-check p { margin: 4px 0; }
+.lp-check ul, .lr-deferred ul { padding-left: 18px; margin: 4px 0; }
+.lr-replan { display: flex; flex-wrap: wrap; gap: 5px; padding: 4px; }
+.lr-replan button { background: var(--input); color: var(--text); border: 1px solid var(--line); border-radius: 6px; min-height: 30px; }
+.lr-replan button:disabled { opacity: .6; }
+.lr-area { display: flex; flex-wrap: wrap; gap: 5px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+.draw-area-deep:not([hidden]){display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0}
+.draw-area-deep button{background:var(--input);color:var(--text);border:1px solid var(--line);border-radius:6px;min-height:32px}
+.draw-area-deep p{flex:1;min-width:120px;margin:0;font-size:12px;opacity:.85}
+
+.lr-area[hidden] { display: none; }
+.lr-area button { background: var(--input); color: var(--text); border: 1px solid var(--line); border-radius: 6px; min-height: 32px; }
+.lr-area .lr-area-recalculate { color: var(--accent); }
+.lr-deferred { padding: 4px; }
+.draw-area-handle { background: none; border: 0; cursor: grab; touch-action: none; user-select: none; }
+.draw-area-handle::after { content: ''; position: absolute; inset: 0; margin: auto; width: 9px; height: 9px; box-sizing: border-box; border: 2px solid #ffc16e; border-radius: 50%; background: var(--panel); }
+.draw-area-handle.on::after, .draw-area-handle:focus-visible::after { background: #ffc16e; box-shadow: 0 0 0 3px #ffc16e55; }
+.draw-area-handle:active { cursor: grabbing; }
+@media (pointer: coarse) { .draw-area-handle::after { width: 12px; height: 12px; } }
+
+.draw-area-settings {
+  display: grid;
+  gap: 6px;
+  margin-block: 8px;
+}
+.draw-area-settings label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  align-items: center;
+  gap: 8px;
+  font-size: .85rem;
+}
+.draw-area-settings select {
+  min-width: 0;
+  min-height: 36px;
+  color: inherit;
+  background: var(--panel, #19232d);
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  font: inherit;
+}

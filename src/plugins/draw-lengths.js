@@ -11,6 +11,7 @@
 // back: the layout is redone on every move.
 import L from 'leaflet';
 import { prefs } from '../state/prefs.js';
+import { coordKey, pairKey } from '../game/link-rules.js';
 import { distanceM, midpoint, fmtLength } from '../map/geo.js';
 import { labelPx } from '../map/label.js';
 import { esc } from '../ui/esc.js';
@@ -25,7 +26,6 @@ const measure = document.createElement('canvas').getContext('2d');
 // shapes → unique visible edges [{a, b, m, color, opacity}], longest first
 function edgesOf(model, defColor) {
   const seen = new Map();
-  const key = (p) => p[0].toFixed(6) + ',' + p[1].toFixed(6);
   for (const s of model) {
     const ink = drawingInk(s.color || defColor);
     if (ink.opacity === 0) continue;
@@ -33,9 +33,9 @@ function edgesOf(model, defColor) {
     const n = s.type === 'polygon' ? lls.length : lls.length - 1;
     for (let i = 0; i < n; i++) {
       const a = lls[i], b = lls[(i + 1) % lls.length];
-      const ka = key(a), kb = key(b);
+      const ka = coordKey(s.latLngs[i]), kb = coordKey(s.latLngs[(i + 1) % lls.length]);
       if (ka === kb) continue;
-      const k = ka < kb ? ka + '|' + kb : kb + '|' + ka;
+      const k = pairKey(ka, kb);
       if (!seen.has(k)) seen.set(k, { a, b, m: distanceM(a, b), ...ink });
     }
   }
@@ -83,7 +83,7 @@ export function createLengths({ map, pane, defColor }) {
       }).addTo(layer);
     }
   }
-  map.on('moveend', () => { if (shown) layout(); });
+  map.on('moveend rotate', () => { if (shown) layout(); });
 
   return {
     update(m) { model = m; layout(); },

@@ -1,7 +1,14 @@
 import { bus } from '../state/bus.js';
 
-// #p=<id> lets the card loader resolve the location; coordinate links move immediately.
-// Portal links are consumed, while #ll= stays in sync with the point's pin.
+export function portalHash(id) {
+  return `#p=${encodeURIComponent(id)}`;
+}
+
+// #p=<id> opens a portal after the card loader resolves its coordinates.
+// The older #p=<id>,<lat>,<lng> format moves the map immediately.
+// #ll=<lat>,<lng>[&z=<zoom>] centres on a point and drops a pin; without z
+// the current zoom is kept. Portal links are consumed, so reload does not
+// reopen the card. A point stays in the address, kept in step by its pin.
 export function openDeepLink(engine, pin) {
   const h = location.hash;
   const p = /[#&]p=([^,&]+)(?:,(-?[\d.]+),(-?[\d.]+))?(?=&|$)/.exec(h);

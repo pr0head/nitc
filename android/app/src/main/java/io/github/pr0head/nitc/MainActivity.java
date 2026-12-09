@@ -54,8 +54,6 @@ public class MainActivity extends Activity {
     private long deadline;
     private String geoOrigin;
     private GeolocationPermissions.Callback geoCallback;
-    private String portalFragment;
-    private boolean mirrorFailed;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -86,7 +84,6 @@ public class MainActivity extends Activity {
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
                 Uri u = req.getUrl();
                 if (isOurs(u)) return false;
-                if (req.isForMainFrame() && openPortalLink(u.toString())) return true;
                 try {
                     startActivity(new Intent(Intent.ACTION_VIEW, u));
                 } catch (ActivityNotFoundException ignored) {
@@ -120,37 +117,8 @@ public class MainActivity extends Activity {
         }
 
         prefs = getSharedPreferences("mirrors", MODE_PRIVATE);
-        portalFragment = state == null ? null : state.getString("portalFragment");
-        mirrorFailed = state != null && state.getBoolean("mirrorFailed");
-        if (portalFragment == null && Intent.ACTION_VIEW.equals(getIntent().getAction())) {
-            portalFragment = PortalLink.fragment(getIntent().getDataString());
-        }
-        if (state == null || web.restoreState(state) == null) startOnMirror();
-    }
-
-    @Override
-    protected void onNewIntent(Intent intent) {
-        super.onNewIntent(intent);
-        setIntent(intent);
-        if (Intent.ACTION_VIEW.equals(intent.getAction())) openPortalLink(intent.getDataString());
-    }
-
-    private boolean openPortalLink(String value) {
-        String fragment = PortalLink.fragment(value);
-        if (fragment == null) return false;
-        portalFragment = fragment;
-        if (attempt >= 0) {
-            openMirror(attempt);
-        } else {
-            Uri current = web.getUrl() == null ? null : Uri.parse(web.getUrl());
-            if (!mirrorFailed && current != null && isOurs(current)) {
-                web.loadUrl(current.buildUpon().encodedFragment(fragment).build().toString());
-                portalFragment = null;
-            } else {
-                startOnMirror();
-            }
-        }
-        return true;
+        if (state != null) web.restoreState(state);
+        else startOnMirror();
     }
 
     // Mirror order: the one that last worked on this country's networks, else
@@ -165,10 +133,9 @@ public class MainActivity extends Activity {
 
     private void openMirror(int i) {
         attempt = i;
-        mirrorFailed = false;
         deadline = System.currentTimeMillis() + BOOT_WAIT_MS;
         ui.removeCallbacks(bootCheck);
-        web.loadUrl("https://" + tries.get(i) + PATH + (portalFragment == null ? "" : "#" + portalFragment));
+        web.loadUrl("https://" + tries.get(i) + PATH);
         ui.postDelayed(bootCheck, BOOT_POLL_MS);
     }
 
@@ -176,7 +143,7 @@ public class MainActivity extends Activity {
     private void nextMirror() {
         ui.removeCallbacks(bootCheck);
         if (attempt + 1 < tries.size()) openMirror(attempt + 1);
-        else { attempt = -1; mirrorFailed = true; }
+        else attempt = -1;
     }
 
     private final Runnable bootCheck = new Runnable() {
@@ -197,7 +164,6 @@ public class MainActivity extends Activity {
         prefs.edit().putString("good_" + country, tries.get(attempt)).apply();
         if (attempt > 0) web.clearHistory(); // "back" must not return to the dead mirror
         attempt = -1;
-        portalFragment = null;
     }
 
     // ISO country of the mobile network (roaming shows where we are), else of
@@ -256,8 +222,6 @@ public class MainActivity extends Activity {
     @Override
     protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
-        out.putString("portalFragment", portalFragment);
-        out.putBoolean("mirrorFailed", mirrorFailed);
         web.saveState(out);
     }
 

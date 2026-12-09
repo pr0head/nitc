@@ -12,29 +12,15 @@
 // The base of a tapped field is the side of it the most fields share. Of all
 // the fields under the finger, the deepest such stack wins.
 import { ringArea } from './geo.js';
+import { coordKey, fieldBank, fieldTest, validPoint } from '../game/link-rules.js';
 
-const rad = (d) => (d * Math.PI) / 180;
-const vec = (p) => {
-  const a = rad(p.lat), l = rad(p.lng);
-  return [Math.cos(a) * Math.cos(l), Math.cos(a) * Math.sin(l), Math.sin(a)];
-};
-const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const ok = (fd) => fd.v.length === 3 && fd.v.every((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng));
+const ok = (fd) => fd.v.length === 3 && fd.v.every(validPoint);
 // a portal's key: its ID, or (a vertex without one) its position
-const keyOf = (p) => p.id ?? `${p.lat.toFixed(6)},${p.lng.toFixed(6)}`;
-
-// is P inside the spherical triangle ABC (the edges count as inside)
-function inside(P, [A, B, C]) {
-  const s = Math.sign(dot(cross(A, B), C));
-  if (!s) return false; // degenerate
-  return dot(cross(A, B), P) * s >= 0 && dot(cross(B, C), P) * s >= 0 && dot(cross(C, A), P) * s >= 0;
-}
+const keyOf = (p) => p.id ?? coordKey(p);
 
 // the fields that cover a point (the original layer count)
 export function fieldsAt(fields, pt) {
-  const P = vec(pt);
-  return fields.filter((fd) => ok(fd) && inside(P, fd.v.map(vec)));
+  return fields.filter((fd) => ok(fd) && fieldTest(fd.v, { includeBoundary: true })(pt));
 }
 
 // the three sides of a field as stack keys: the base's portals in a fixed
@@ -43,7 +29,7 @@ function sides(fd) {
   return [[0, 1, 2], [1, 2, 0], [2, 0, 1]].map(([i, j, k]) => {
     let a = fd.v[i], b = fd.v[j];
     if (keyOf(a) > keyOf(b)) [a, b] = [b, a];
-    const side = Math.sign(dot(cross(vec(a), vec(b)), vec(fd.v[k])));
+    const side = fieldBank(a, b, fd.v[k]);
     return { key: `${fd.faction}|${keyOf(a)}|${keyOf(b)}|${side}`, a, b };
   });
 }

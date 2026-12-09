@@ -25,7 +25,7 @@ import { keys } from '../state/keys.js';
 import { me as meState } from '../state/me.js';
 import { createMapStatus } from './map-status.js';
 import { mountComm } from './comm.js';
-import { mountLocate } from './locate.js';
+import { mountNavigation } from './rotation.js';
 import { createPin } from './pin.js';
 import { openDeepLink } from './deep-link.js';
 import { mountScore } from './score.js';
@@ -110,7 +110,7 @@ export function showApp(root) {
   // unavailable or refused, the default centre from config.
   const pin = createPin(engine.map, engine.getData);
   const linked = openDeepLink(engine, pin);
-  mountLocate(engine, { centerOnStart: firstVisit && !linked });
+  mountNavigation(engine, { centerOnStart: firstVisit && !linked });
   // a link pasted into the open tab changes only the hash: no reload. Back to
   // an address the pin itself wrote is not a new link.
   addEventListener('hashchange', () => {

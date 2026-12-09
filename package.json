@@ -1,17 +1,19 @@
 {
   "name": "nitc",
-  "version": "0.24.0",
+  "version": "0.26.1",
   "private": true,
   "description": "Modern read-only intel map for Netgress.",
   "license": "GPL-3.0-or-later",
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "test": "node --test",
     "build": "vite build",
     "preview": "vite preview"
   },
   "dependencies": {
-    "leaflet": "^1.9.4"
+    "leaflet": "^1.9.4",
+    "leaflet-rotate": "0.6.2"
   },
   "devDependencies": {
     "vite": "^5.4.11"

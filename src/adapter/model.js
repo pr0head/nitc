@@ -19,6 +19,7 @@ export function adaptPortal(p) {
     lng: c?.lng,
     faction: factionByApi(p.faction).id,
     level: p.level | 0,
+    photoRewardAvailable: p.photo_reward_available === true,
     resoCount: p.resonator_count | 0,
     xm: { cur: p.current_xm | 0, max: p.max_xm | 0 },
   };

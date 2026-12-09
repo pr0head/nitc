@@ -9,6 +9,8 @@
 // overlay pans and zoom-animates in lockstep with the vector canvas.
 import L from 'leaflet';
 import { labelPx, screenArea } from './label.js';
+import { createMapPane, paddedLayerBounds } from './panes.js';
+import { pinching, redrawOnTurn } from './gestures.js';
 
 const PAD = 0.1; // draw a little beyond the viewport so pans need fewer redraws
 // the real device pixel ratio (fractional on scaled desktops, 3 on most
@@ -32,10 +34,7 @@ const HighlightLayer = L.Layer.extend({
   },
 
   beforeAdd(map) {
-    if (map.getPane(PANE)) return;
-    const pane = map.createPane(PANE);
-    pane.style.zIndex = 450;
-    pane.style.pointerEvents = 'none';
+    createMapPane(map, PANE, 450);
   },
 
   // marks: [{lat,lng,r,top,bot,text} | {lat,lng,r,half,outline,weight}] · labels: [{ring:[[lat,lng]×3],text,color}]
@@ -61,7 +60,10 @@ const HighlightLayer = L.Layer.extend({
     this._update();
   },
 
-  onRemove() { L.DomUtil.remove(this._canvas); this._dprWatch?.(); },
+  onRemove() {
+    L.DomUtil.remove(this._canvas); this._dprWatch?.();
+    cancelAnimationFrame(this._frame); this._frame = 0;
+  },
 
   // a DPR change without a resize (another monitor) only shows up here
   _watchDpr() {
@@ -74,6 +76,7 @@ const HighlightLayer = L.Layer.extend({
 
   getEvents() {
     const e = { viewreset: this._reset, zoom: this._onZoom, moveend: this._update, zoomend: this._update };
+    e.rotate = this._onRotate;
     if (this._map._zoomAnimated) e.zoomanim = this._onAnimZoom;
     return e;
   },
@@ -83,27 +86,35 @@ const HighlightLayer = L.Layer.extend({
 
   _updateTransform(center, zoom) {
     const scale = this._map.getZoomScale(zoom, this._zoom);
-    const off = this._map.getSize().multiplyBy(0.5 + PAD).multiplyBy(-scale)
-      .add(this._map.project(this._center, zoom))
-      .subtract(this._map._getNewPixelOrigin(center, zoom));
+    const off = this._origin.multiplyBy(scale).subtract(this._map._getNewPixelOrigin(center, zoom));
     L.DomUtil.setTransform(this._canvas, off, scale);
   },
 
-  _reset() { this._update(); this._updateTransform(this._center, this._zoom); },
+  _reset() { this._update(); },
+
+  // the labels stay upright, so a turn redraws: once per frame (a compass drag
+  // turns the map on every pointer move), and mid-pinch only on a real turn
+  _onRotate() {
+    if (pinching(this._map)) { redrawOnTurn(this, () => this._update()); return; }
+    if (this._frame) return;
+    this._frame = requestAnimationFrame(() => { this._frame = 0; if (this._map) this._update(); });
+  },
 
   _update() {
     if (this._map._animatingZoom && this._bounds) return;
-    const size = this._map.getSize();
-    const min = this._map.containerPointToLayerPoint(size.multiplyBy(-PAD)).round();
-    this._bounds = new L.Bounds(min, min.add(size.multiplyBy(1 + PAD * 2)).round());
-    this._center = this._map.getCenter();
+    this._bounds = paddedLayerBounds(this._map, PAD);
     this._zoom = this._map.getZoom();
+    this._origin = this._map.getPixelOrigin().add(this._bounds.min);
+    this._drawnBearing = this._map.getBearing?.() ?? 0;
 
     const s = this._bounds.getSize(), c = this._canvas;
     L.DomUtil.setPosition(c, this._bounds.min);
     const r = dpr();
     if (r !== this._dpr) { this._dpr = r; this._watchDpr(); }
-    c.width = Math.round(r * s.x); c.height = Math.round(r * s.y);
+    // resizing reallocates the bitmap; _redraw clears an unchanged one anyway
+    const w = Math.round(r * s.x), h = Math.round(r * s.y);
+    if (c.width !== w) c.width = w;
+    if (c.height !== h) c.height = h;
     c.style.width = s.x + 'px'; c.style.height = s.y + 'px';
     this._redraw();
   },
@@ -164,15 +175,17 @@ const HighlightLayer = L.Layer.extend({
   // blurred glow) so it stays legible over any base map and its own field
   _label(ctx, text, x, y, color, size) {
     ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(-(this._map.getBearing?.() ?? 0) * Math.PI / 180);
     ctx.font = `700 ${size}px ${FONT}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineJoin = 'round';
     ctx.lineWidth = 3.5;
     ctx.strokeStyle = 'rgba(0,0,0,0.85)';
-    ctx.strokeText(text, x, y);
+    ctx.strokeText(text, 0, 0);
     ctx.fillStyle = color;
-    ctx.fillText(text, x, y);
+    ctx.fillText(text, 0, 0);
     ctx.restore();
   },
 });
