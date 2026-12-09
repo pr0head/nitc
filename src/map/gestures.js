@@ -11,6 +11,7 @@
 import L from 'leaflet';
 
 const TURN = 4;  // degrees turned since the last draw before a mid-gesture redraw
+const TURN_START = 6;
 const GAP = 250; // ms between mid-gesture redraws of one layer
 
 export const pinching = (map) => map?.touchGestures?._gesture === 'pinch';
@@ -30,6 +31,45 @@ export function redrawOnTurn(layer, run) {
     run();
   }, wait);
 }
+
+const touchGestures = L.Map.TouchGestures.prototype;
+const touchMove = touchGestures._onTouchMove;
+const pinchTurns = new WeakSet();
+const touchStart = touchGestures._onTouchStart;
+touchGestures._onTouchStart = function (event) {
+  const started = !this._gesture;
+  touchStart.call(this, event);
+  if (started && this._gesture) pinchTurns.delete(this);
+};
+
+touchGestures._onTouchMove = function (event) {
+  if (this._gesture !== 'pinch' || !this._rotating || event.touches?.length !== 2) {
+    return touchMove.call(this, event);
+  }
+  if (!this.rotate) {
+    this._rotating = false;
+    return touchMove.call(this, event);
+  }
+  if (pinchTurns.has(this)) return touchMove.call(this, event);
+
+  const [a, b] = event.touches;
+  const start = this._startP1.subtract(this._startP2);
+  const initial = Math.atan2(start.y, start.x);
+  const current = Math.atan2(a.clientY - b.clientY, a.clientX - b.clientX);
+  const delta = ((current - initial) * 180 / Math.PI + 540) % 360 - 180;
+  if (Math.abs(delta) >= TURN_START) {
+    this._startBearing -= Math.sign(delta) * TURN_START;
+    pinchTurns.add(this);
+    return touchMove.call(this, event);
+  }
+
+  this._rotating = false;
+  try {
+    return touchMove.call(this, event);
+  } finally {
+    this._rotating = true;
+  }
+};
 
 const map = L.Map.prototype;
 const animateNoDelay = map._animateZoomNoDelay;
