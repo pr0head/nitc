@@ -30,7 +30,8 @@ import { GAME, MAP } from '../config.js';
 import { remainingRoute } from './route-rest.js';
 import { plans } from './plans.js';
 import { areaButtons, loadAreaDraft, normalizeArea } from './area-session.js';
-import { isCompleteAreaSnapshot } from './area-snapshot.js';
+import { createAreaSnapshotLoader, isCompleteAreaSnapshot } from './area-snapshot.js';
+import { preflightCooldown } from '../api/retry-after.js';
 import { linkKey } from '../game/link-rules.js';
 import { distanceM, geodesicPath } from '../map/geo.js';
 import { myPosition } from '../ui/locate.js';
@@ -62,7 +63,7 @@ export function resetDone() {
   try { localStorage.setItem(KEY, JSON.stringify(all)); } catch {}
   bus.emit('linkRunReset');
 }
-export function createRun({ map, engine, ov, container, onOpenSky, onFlip, onArea }) {
+export function createRun({ map, engine, ov, container, onOpenSky, onFlip, onArea, onSnapshot }) {
   const layer = L.layerGroup();
   let on = false, lp = null, idx = 0, blocked = new Set();
   let folded = false;
@@ -70,6 +71,12 @@ export function createRun({ map, engine, ov, container, onOpenSky, onFlip, onAre
   let done = new Set(), planId = null;
   let reloading = false, panelOpen = false, editingArea = false, partialViewport = false;
   let remainder = null, version = 0, working = false, report = '';
+  let detailRequest = null;
+  const snapshots = createAreaSnapshotLoader({
+    readViewport: () => engine.getSnapshot(),
+    fetchDetail: (bbox, zoom, signal) => engine.loadDetail(bbox, zoom, signal),
+    cooldown: preflightCooldown,
+  });
   const fingerprint = (plan) => plan?.order.steps.map((step) =>
     step.links.map((link) => `${link.id}>${link.from.key}`).join(',')).join(';');
   let startedAt = 0; // COMM counts from here (see 'commEvents')
@@ -86,13 +93,14 @@ export function createRun({ map, engine, ov, container, onOpenSky, onFlip, onAre
     try { localStorage.setItem(KEY, JSON.stringify(all)); } catch {}
     bus.emit('linkRunProgress'); // the steps list ticks along
   }
-  let progressFrom = 0;
+  let progressFrom = 0, progressData = null;
   function adopt() {
     const id = plans.active()?.id || null;
     if (id === planId) return;
     clearRemainder();
     planId = id;
     progressFrom = 0;
+    progressData = null;
     done = new Set(loadDone()[id] || []);
   }
   const steps = () => remainder?.steps.length ? remainder.steps : lp?.order.steps || [];
@@ -104,7 +112,9 @@ export function createRun({ map, engine, ov, container, onOpenSky, onFlip, onAre
   };
   // links seen on the map are done
   function fromMap(d = engine.getData()) {
-    if (!lp || (d.observedAt ?? 0) < progressFrom) return false;
+    if (!lp || d === progressData || (d.observedAt ?? 0) < progressFrom) return false;
+    progressData = d;
+    progressFrom = d.observedAt ?? 0;
     const ids = new Set(lp.links.map((e) => e.id));
     let got = false;
     const see = (a, b) => {
@@ -153,6 +163,8 @@ export function createRun({ map, engine, ov, container, onOpenSky, onFlip, onAre
   }
 
   function clearRemainder() {
+    detailRequest?.abort();
+    detailRequest = null;
     remainder = null;
     working = false;
     report = '';
@@ -171,12 +183,32 @@ export function createRun({ map, engine, ov, container, onOpenSky, onFlip, onAre
     working = true;
     report = '';
     paint();
-    try { await engine.load(); } catch {}
-    if (!on || token !== version) return;
+    const area = planArea();
+    let data, failure = '';
+    if (area) {
+      const controller = detailRequest = new AbortController();
+      const response = await snapshots.load(area.ring, { signal: controller.signal });
+      if (!on || token !== version || detailRequest !== controller || plans.active()?.id !== planId) return;
+      detailRequest = null;
+      if (response.status === 'ready') {
+        data = response.data;
+        const updated = onSnapshot(data);
+        data = updated.plan ? updated.data : null;
+        if (updated.plan) { lp = updated.plan; blocked = updated.blockedIds; }
+      } else if (response.status === 'incomplete') {
+        failure = 'Для расчёта нужен полный снимок области. Прогресс не изменён.';
+      } else if (response.status === 'rate') {
+        failure = `Лимит запросов. Повторите через ${Math.ceil(response.wait / 1000)} с.`;
+      }
+    } else {
+      try { await engine.load(); } catch {}
+      if (!on || token !== version) return;
+      data = engine.getData();
+      if (data === before) data = null;
+    }
     working = false;
-    const data = engine.getData();
-    if (data === before) {
-      report = 'Не удалось обновить карту. Маршрут не изменён.';
+    if (!data) {
+      report = failure || 'Не удалось обновить карту. Маршрут не изменён.';
       paint();
       return;
     }
@@ -364,10 +396,10 @@ export function createRun({ map, engine, ov, container, onOpenSky, onFlip, onAre
     if (t.closest('.lr-reset')) { resetDone(); return; }
   });
 
-  function start(plan, i, data) {
+  function start(plan, i, data, blockedIds) {
     clearRemainder();
-    lp = plan; adopt();
-    if (data) progressFrom = data.observedAt ?? 0;
+    lp = plan; blocked = blockedIds; adopt();
+    if (data && !isPartialArea(data)) progressFrom = Math.max(progressFrom, data.observedAt ?? 0);
     if (!on) { on = true; startedAt = Date.now(); layer.addTo(map); backOpen(stop); }
     updateVisibility();
     const current = data ?? engine.getData();
@@ -387,19 +419,15 @@ export function createRun({ map, engine, ov, container, onOpenSky, onFlip, onAre
   }
 
   // a recount (a map load, an edit): the plan anew, its progress, the plate
-  function update(plan, blockedIds, data = engine.getData(), fromViewport = false) {
+  function update(plan, blockedIds, data, observed) {
     if (!on) return;
     partialViewport = isPartialArea(data);
-    if (fromViewport && partialViewport && plans.active()?.id === planId) {
-      reloading = false;
-      if (fromMap(data)) progressed(); else paint();
-      return;
-    }
     if (fingerprint(lp)!==fingerprint(plan)) clearRemainder();
     lp = plan; blocked = blockedIds || new Set();
     reloading = false; // a recount follows each map load
     adopt();
-    if (fromMap(data)) { progressed(); return; }
+    const progress = fromMap(data);
+    if ((observed !== data && fromMap(observed)) || progress) { progressed(); return; }
     paint();
   }
 

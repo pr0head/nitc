@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCooldown } from '../src/api/retry-after.js';
 import { planArea } from '../src/plugins/area-planner.js';
-import { createAreaSnapshotLoader, isCompleteAreaSnapshot } from '../src/plugins/area-snapshot.js';
+import { createAreaSnapshotLoader, createRouteSnapshot, isCompleteAreaSnapshot } from '../src/plugins/area-snapshot.js';
 
 const bbox = { w: 37.55, s: 55.74, e: 37.653, n: 55.76 };
 const ring = [{ lng: bbox.w, lat: bbox.s }, { lng: bbox.e, lat: bbox.s },
@@ -117,4 +117,38 @@ test('route coverage rejects a viewport refresh that hides short links or clips 
   assert.equal(isCompleteAreaSnapshot(ring, { ...full, lod: { has_portals: true, min_link_length_m: 200 } }), false);
   assert.equal(isCompleteAreaSnapshot(ring, { ...full, bbox: { ...bbox, e: 37.59 } }), false);
   assert.equal(isCompleteAreaSnapshot(ring, { ...full, truncated: { fields: true } }), false);
+});
+
+test('calculated result outlives the freshness window until a newer complete snapshot', async () => {
+  const x = fixture();
+  const data = { ...detail, bbox, observedAt: 99 };
+  x.setViewport({ data, at: 99 });
+  assert.equal((await x.load(ring)).data, data);
+  x.setTime(30_000);
+  x.setViewport({ at: 29_999, data: { ...data, lod: { has_portals: false } } });
+  assert.equal(x.latest(ring, data), data);
+  assert.equal(x.peek(ring), null);
+  const refreshed = await x.load(ring);
+  assert.equal(x.calls.length, 1);
+  assert.equal(x.latest(ring, data), refreshed.data);
+});
+
+test('missing map payload is a load failure, not incomplete geographic coverage', async () => {
+  const x = fixture(null);
+  assert.equal((await x.load(ring)).status, 'failed');
+  assert.equal(x.peek(ring), null);
+});
+
+test('route reuses the full area across refreshes and edits without sharing it between plans', () => {
+  const useSnapshot = createRouteSnapshot();
+  const full = { ...detail, bbox, observedAt: 100, links: [crossing] };
+  const partial = { ...full, observedAt: 110, links: [], lod: { has_portals: true, min_link_length_m: 200 } };
+  assert.equal(useSnapshot('plan-a', { ring }, full), full);
+  for (const observed of [partial, partial, { ...full, observedAt: 90, links: [] }]) {
+    assert.equal(useSnapshot('plan-a', { ring }, observed), full);
+  }
+  const newer = { ...full, observedAt: 120, links: [] };
+  assert.equal(useSnapshot('plan-a', { ring }, newer), newer);
+  assert.equal(useSnapshot('plan-b', { ring }, partial), partial);
+  assert.equal(useSnapshot('manual', null, partial), partial);
 });

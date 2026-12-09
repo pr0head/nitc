@@ -56,6 +56,7 @@ import { linkPlan, planHtml, planArrows, planNumbers, flipLink, unpinAll, moveSt
 import { createRun, doneLinks, resetDone } from './draw-linkrun.js';
 import { plans } from './plans.js';
 import { areaButtons, loadAreaDraft, normalizeArea } from './area-session.js';
+import { createRouteSnapshot } from './area-snapshot.js';
 
 const fmtLen = (m) => (m >= 1000 ? `${+(m / 1000).toFixed(1)} км` : `${m} м`);
 const xicon = (col) => `<svg width="14" height="14" viewBox="0 0 14 14"><path d="M3 3l8 8M11 3l-8 8" stroke="#fff" stroke-width="5" stroke-linecap="round"/><path d="M3 3l8 8M11 3l-8 8" stroke="${col}" stroke-width="2.5" stroke-linecap="round"/></svg>`;
@@ -194,7 +195,10 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
   let pview = 'portals';
   let loadedAt = 0, reloading = false;
 
+  const routeSnapshot = createRouteSnapshot();
+  let planData = null, planBlocked = new Set();
   const run = createRun({ map, engine, ov, container, onOpenSky: () => { setTab('cross'); open(); },
+    onSnapshot: (data) => compute(data, false),
     onFlip: (e) => flip(e), onArea: (action) => { close(); onArea?.(action); },
   });
   // the steps walked on the ground (draw-linkrun.js); its warning about a
@@ -204,7 +208,9 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
     if (localStorage.getItem('nitc.dx.pview') === 'steps') pview = 'steps';
   } catch {}
 
-  function compute(data = engine.getData(), fromViewport = false) {
+  function compute(observed = engine.getData(), updateRun = true) {
+    const data = routeSnapshot(plans.active()?.id, planArea(), observed);
+    planData = data;
     layer.clearLayers();
     const plan = planArcs(model);
     const links = mapLinks(data);
@@ -246,8 +252,9 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
 
     offer = makeOffer(data);
     lp = (tab === 'plan' || run.active()) && !empty ? linkPlan(model, data) : null;
-    if (run.active()) {
-      if (lp) run.update(lp, new Set(lp.links.filter((e) => crossed.has(spot(e.a, e.b))).map((e) => e.id)), data, fromViewport);
+    const blockedIds = planBlocked = new Set(lp?.links.filter((e) => crossed.has(spot(e.a, e.b))).map((e) => e.id));
+    if (updateRun && run.active()) {
+      if (lp) run.update(lp, blockedIds, data, observed);
       else run.stop();
     }
     if (pfocus && !lp?.portals.some((p) => p.key === pfocus)) pfocus = null;
@@ -256,6 +263,7 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
     badge();
     if (ringsOn) paintRings();
     if (isOpen()) paint();
+    return { plan: lp, blockedIds, data };
   }
 
   // crosses a few pixels apart (links nearly on top of each other) as one
@@ -669,7 +677,7 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
     if (e.target.closest('.lp-start')) {
       if (!lp) return;
       if (narrow.matches) close();
-      run.start(lp);
+      run.start(lp, undefined, planData, planBlocked);
       return;
     }
     if (e.target.closest('.lp-unorder')) { unpinAll(model, 'step'); save(); compute(); return; }
@@ -713,7 +721,7 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
     if (!on || raf) return;
     raf = requestAnimationFrame(() => { raf = 0; if (on) compute(); });
   }
-  bus.on('mapData', () => { loadedAt = Date.now(); reloading = false; if (on) compute(engine.getData(), true); });
+  bus.on('mapData', () => { loadedAt = Date.now(); reloading = false; if (on) compute(); });
 
   // the age line keeps up while the sky tab is open
   setInterval(() => { if (isOpen() && tab === 'cross' && !reloading) paint(); }, 15000);
@@ -731,7 +739,7 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
       layer.clearLayers(); rings.clearLayers(); map.removeLayer(layer); map.removeLayer(rings);
     },
     openPlan(data) { pview = 'steps'; setTab('plan', false); open(data); body.scrollTop = 0; },
-    continuePlan(data) { setTab('plan', false); compute(data); close(); if (lp) run.start(lp, undefined, data); },
+    continuePlan(data) { setTab('plan', false); compute(data); close(); if (lp) run.start(lp, undefined, planData, planBlocked); },
     areaEditor(open) { if (open) close(); run.areaEditor(open); },
     update,
   };

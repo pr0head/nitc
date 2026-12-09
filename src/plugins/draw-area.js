@@ -87,7 +87,7 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
     fetchDetail: (bbox, zoom, signal) => engine.loadDetail(bbox, zoom, signal),
     cooldown: preflightCooldown,
   });
-  const resultCurrent = () => snapshots.peek(ring) === raw && me.agent?.faction === faction;
+  const resultCurrent = () => !!raw && snapshots.latest(ring, raw) === raw && me.agent?.faction === faction;
   let request = null, deepJob = null, deepDone = false;
   let replacement = false, rememberedStart = '';
   let focusedLinks = [];
@@ -315,11 +315,12 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
   }
 
   async function calculate(nextMode, { refresh = false, network = true } = {}) {
+    const previous = network ? null : snapshots.latest(ring, raw);
     clearResult();
     mode = nextMode;
     const invalid = validateAreaRing(ring);
     if (invalid) { paint(); showMessage(ERRORS[invalid]); return; }
-    let data = refresh ? null : snapshots.peek(ring);
+    let data = network ? (refresh ? null : snapshots.peek(ring)) : previous;
     if (!data) {
       if (!network) { paint(); showMessage('Нужны свежие данные. Нажми «Пересчитать».'); return; }
       const current = revision;
@@ -578,7 +579,7 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
       }
       refreshStarts(); paint(); paintHandles();
       showMessage(ring.length ? 'Контур восстановлен. Можно изменить его или пересчитать план.' : '');
-      if (recalculate && ring.length >= 3) calculate(mode, { refresh: true });
+      if (recalculate && ring.length >= 3) calculate(mode);
     },
     hide() {
       box.hidden = true;

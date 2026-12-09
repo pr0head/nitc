@@ -17,17 +17,20 @@ export function isCompleteAreaSnapshot(ring, data) {
 
 export function createAreaSnapshotLoader({ readViewport, fetchDetail, cooldown, now = Date.now }) {
   let detailed = null, incompleteAt = -Infinity;
-  function peek(ring) {
-    const displayed = readViewport();
-    const viewport = displayed?.at > incompleteAt ? displayed : null;
+  function bestSnapshot(ring, freshOnly, previous = null) {
+    const viewport = readViewport();
     const time = now();
     let best = null;
-    for (const candidate of [viewport, detailed]) {
-      if (!candidate || time - candidate.at >= FRESH_MS || !isCompleteAreaSnapshot(ring, candidate.data)) continue;
+    for (const candidate of [previous, viewport, detailed]) {
+      if (!candidate || (freshOnly && (candidate.at <= incompleteAt || time - candidate.at >= FRESH_MS)) ||
+          !isCompleteAreaSnapshot(ring, candidate.data)) continue;
       if (!best || candidate.at > best.at) best = candidate;
     }
     return best?.data ?? null;
   }
+
+  const peek = (ring) => bestSnapshot(ring, true);
+  const latest = (ring, previous) => bestSnapshot(ring, false, previous && { data: previous, at: previous.observedAt });
 
   async function load(ring, { refresh = false, signal } = {}) {
     if (signal?.aborted) return { status: 'cancelled' };
@@ -42,9 +45,9 @@ export function createAreaSnapshotLoader({ readViewport, fetchDetail, cooldown, 
     try {
       const data = await fetchDetail(bbox, DETAIL_ZOOM, signal);
       if (signal?.aborted) return { status: 'cancelled' };
+      if (data == null) return { status: 'failed' };
       if (!isCompleteAreaSnapshot(ring, data)) {
         incompleteAt = Math.max(incompleteAt, at);
-        if (detailed?.at <= at) detailed = null;
         return { status: 'incomplete' };
       }
       if (!detailed || detailed.at <= at) detailed = { data, at };
@@ -57,5 +60,20 @@ export function createAreaSnapshotLoader({ readViewport, fetchDetail, cooldown, 
     }
   }
 
-  return { peek, load };
+  return { peek, latest, load };
+}
+
+export function createRouteSnapshot() {
+  let activeId = null, complete = null;
+  return (id, area, data) => {
+    if (activeId !== id || !area) {
+      activeId = id;
+      complete = null;
+    }
+    if (area && isCompleteAreaSnapshot(area.ring, data) &&
+        (!complete || (data.observedAt ?? 0) >= (complete.observedAt ?? 0))) {
+      complete = data;
+    }
+    return complete ?? data;
+  };
 }
