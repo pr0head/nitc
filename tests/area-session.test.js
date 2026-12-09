@@ -20,6 +20,23 @@ test('a saved contour retains its mode and choices without sharing vertex refere
   delete globalThis.localStorage;
 });
 
+test('editing or recalculating a saved plan leaves the independent draft untouched', () => {
+  const values = new Map();
+  globalThis.localStorage = { getItem: (key) => values.get(key), setItem: (key, value) => values.set(key, value) };
+  try {
+    const savedPlan = { ...area, ring: ring.map((point) => ({ ...point, lat: point.lat - 1 })), start: 'other' };
+    assert.equal(saveAreaDraft(savedPlan, { fromSavedPlan: true }), false);
+    assert.equal(loadAreaDraft(), null);
+    assert.equal(saveAreaDraft(area), true);
+    assert.equal(saveAreaDraft(savedPlan, { fromSavedPlan: true }), false);
+    assert.deepEqual(loadAreaDraft(), area);
+    assert.equal(saveAreaDraft(savedPlan), true);
+    assert.deepEqual(loadAreaDraft(), savedPlan);
+  } finally {
+    delete globalThis.localStorage;
+  }
+});
+
 test('rejects invalid contours and ignores untrusted settings instead of restoring them', () => {
   assert.equal(normalizeArea({ ring: [...ring, { lat: 90, lng: 39 }] }), null);
   assert.equal(normalizeArea({ ring: Array(41).fill(ring[0]) }), null);

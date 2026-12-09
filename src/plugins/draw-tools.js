@@ -208,7 +208,10 @@ export function mountDrawTools(container, engine, menu) {
     save: () => save(), onArea: (action) => {
       const area = action === 'restore' ? loadAreaDraft()
         : action === 'create' ? null : normalizeArea(plans.active()?.area);
-      if (area || action === 'create') setTool('area', { area, fromRoute: true, recalculate: action === 'recalculate' });
+      if (area || action === 'create') setTool('area', {
+        area, fromRoute: true, savedPlan: action === 'edit' || action === 'recalculate',
+        recalculate: action === 'recalculate',
+      });
     },
   });
 

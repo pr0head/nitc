@@ -19,7 +19,8 @@ export function loadAreaDraft() {
   try { return normalizeArea(JSON.parse(localStorage.getItem(KEY))); } catch { return null; }
 }
 
-export function saveAreaDraft(value) {
+export function saveAreaDraft(value, { fromSavedPlan = false } = {}) {
+  if (fromSavedPlan) return false;
   const area = normalizeArea(value);
   if (!area) return false;
   try { localStorage.setItem(KEY, JSON.stringify(area)); return true; } catch { return false; }

@@ -99,7 +99,7 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
   let raw = null, scenario = null, latest = null, faction = null;
   let vertex = -1, worker = null, revision = 0, loading = false;
   let request = null, deepJob = null, deepDone = false;
-  let replacement = false, rememberedStart = '';
+  let replacement = false, fromSavedPlan = false, rememberedStart = '';
   let focusedLinks = [];
   function showArrows() {
     arrows.clearLayers();
@@ -177,7 +177,7 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
   function changed() {
     clearResult();
     refreshStarts();
-    saveAreaDraft(contour());
+    persistDraft();
     paint();
     showMessage();
   }
@@ -340,13 +340,14 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
   const contour = () => normalizeArea({
     ring, mode, capture: capture.value === 'capture', start: startChoice.value || rememberedStart,
   });
+  const persistDraft = () => saveAreaDraft(contour(), { fromSavedPlan });
   // Для пересчёта из маршрута дожидаемся нового снимка. Номер ревизии отсекает
   // ответ, если за время загрузки контур изменили или инструмент закрыли.
   async function calculate(nextMode, refresh = false) {
     clearResult();
     if (mode !== nextMode) {
       mode = nextMode;
-      saveAreaDraft(contour());
+      persistDraft();
     }
     if (refresh) {
       const current = revision;
@@ -403,7 +404,7 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
   }
   function finish(result,data,refining = null) {
     if (result.error) { paint(); showMessage(ERRORS[result.error]); return; }
-    if (!refining) saveAreaDraft(contour());
+    if (!refining) persistDraft();
     total = scenario.starts.length;
     const allowed = areaRestrictions(data, GAME.outLinks);
     const seen = new Set();
@@ -511,12 +512,12 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
     }
   }
   capture.addEventListener('change', () => {
-    saveAreaDraft(contour());
+    persistDraft();
     if (latest || worker || loading) calculate(mode,replacement);
   });
   startChoice.addEventListener('change', () => {
     rememberedStart = startChoice.value;
-    saveAreaDraft(contour());
+    persistDraft();
     deepDone = false;
     stopDeep();
     if (!latest || !scenario) {
@@ -583,16 +584,17 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
         || !plan.portals.every((p) => current.portals.some((q) => p.id === q.id && p.lat === q.lat && p.lng === q.lng))) {
         clearResult(); paint(); showMessage('Карта изменилась. Пересчитай план перед сохранением.'); return;
       }
-      saveAreaDraft(contour());
+      persistDraft();
       apply(shapes, mode === 'fields' ? 'Поля' : 'Накрытие', contour(), replacement);
     }
   });
   bus.on('mapData', (data) => { if (!box.hidden && !loading && !worker && !latest) refreshStarts(data); });
   bus.on('keysChanged', () => { if (!box.hidden && options.length) render(); });
   return {
-    show({ area = loadAreaDraft(), fromRoute = false, recalculate = false } = {}) {
+    show({ area = loadAreaDraft(), fromRoute = false, savedPlan = false, recalculate = false } = {}) {
       box.hidden = false;
       replacement = fromRoute;
+      fromSavedPlan = savedPlan;
       ring = area?.ring.map(point) || [];
       mode = area?.mode || 'layers';
       rememberedStart = area?.start || '';
@@ -608,7 +610,7 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
     hide() {
       box.hidden = true;
       startMarker.clearLayers(); startMarker.remove();
-      ring = []; vertex = -1; replacement = false;
+      ring = []; vertex = -1; replacement = fromSavedPlan = false;
       rememberedStart = startChoice.value = ''; capture.value = 'keep';
       handles.clearLayers(); handles.remove(); clearResult();
       preview.clearLayers(); preview.remove(); highlight.remove(); arrows.remove();
