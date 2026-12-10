@@ -26,6 +26,9 @@
 // other faction.
 import L from 'leaflet';
 import { bus } from '../state/bus.js';
+import { keys } from '../state/keys.js';
+import { me } from '../state/me.js';
+import { routeVisits, staleKeyTargets, visitText } from './route-visits.js';
 import { GAME, MAP } from '../config.js';
 import { remainingRoute } from './route-rest.js';
 import { plans } from './plans.js';
@@ -111,20 +114,33 @@ export function createRun({ map, engine, ov, container, onOpenSky, onFlip, onAre
     for (let k = 0; k < s.length; k++) { const i = (from + k) % s.length; if (!stepDone(s[i])) return i; }
     return -1;
   };
+  function markDone(id, links, affected) {
+    if (done.has(id)) return false;
+    const edge = links.get(id);
+    if (!edge) return false;
+    done.add(id);
+    // The map/COMM can observe another player or the reverse direction.
+    // Invalidate both ends without guessing whose key was used.
+    affected.add(edge.from.id);
+    affected.add(edge.to.id);
+    return true;
+  }
   // links seen on the map are done
   function fromMap(d = engine.getData()) {
     if (!lp || d === progressData || (d.observedAt ?? 0) < progressFrom) return false;
     progressData = d;
     progressFrom = d.observedAt ?? 0;
-    const ids = new Set(lp.links.map((e) => e.id));
+    const links = new Map(lp.links.map((e) => [e.id, e]));
+    const affected = new Set();
     let got = false;
     const see = (a, b) => {
       if (!a || !b || !Number.isFinite(a.lat) || !Number.isFinite(b.lat)) return;
       const id = linkKey(a, b);
-      if (ids.has(id) && !done.has(id)) { done.add(id); got = true; }
+      if (markDone(id, links, affected)) got = true;
     };
     for (const l of d.links) see(l.a, l.b);
     for (const f of d.fields) if (f.v.length === 3) { see(f.v[0], f.v[1]); see(f.v[1], f.v[2]); see(f.v[2], f.v[0]); }
+    keys.invalidateRouteCounts(affected);
     return got;
   }
 
@@ -140,16 +156,18 @@ export function createRun({ map, engine, ov, container, onOpenSky, onFlip, onAre
   // its links without a destroy line). What stands from before, the map shows.
   bus.on('commEvents', (evs) => {
     if (!on || !lp) return;
-    const ids = new Set(lp.links.map((e) => e.id));
+    const links = new Map(lp.links.map((e) => [e.id, e]));
+    const affected = new Set();
     let got = false;
     for (const ev of evs) {
       if (ev.time < startedAt) continue;
       if ((ev.kind !== 'link_create' && ev.kind !== 'link_destroy') || ev.portals.length < 2) continue;
       const id = linkKey(ev.portals[0], ev.portals[1]);
-      if (!ids.has(id)) continue;
-      if (ev.kind === 'link_create' && !done.has(id)) { done.add(id); got = true; }
+      if (!links.has(id)) continue;
+      if (ev.kind === 'link_create' && markDone(id, links, affected)) got = true;
       if (ev.kind === 'link_destroy' && done.has(id)) { done.delete(id); got = true; }
     }
+    keys.invalidateRouteCounts(affected);
     if (got) progressed();
   });
   // something got done: move on once the step is, then show
@@ -162,6 +180,8 @@ export function createRun({ map, engine, ov, container, onOpenSky, onFlip, onAre
     }
     paint();
   }
+
+  bus.on('keysChanged', () => { if (on && !bar.hidden) paint(); });
 
   function clearRemainder() {
     detailRequest?.abort();
@@ -283,6 +303,8 @@ export function createRun({ map, engine, ov, container, onOpenSky, onFlip, onAre
     const away = me0 ? distanceM(me0, [p.lat, p.lng]) : null;
     if (away != null) meta.push(`${fmtLen(away)} от вас`);
     const walk = away != null && away <= WALK_M;
+    const inventory = keys.routeSnapshot(10 * 60_000);
+    if (!finished && !inventory?.complete) meta.push('Остаток ключей неизвестен');
     meta.push(`<a href="https://yandex.ru/maps/?rtext=~${p.lat.toFixed(6)},${p.lng.toFixed(6)}&rtt=${walk ? 'pd' : 'auto'}" target="_blank" rel="noopener">маршрут</a>`);
 
     const warn = [];
@@ -290,7 +312,17 @@ export function createRun({ map, engine, ov, container, onOpenSky, onFlip, onAre
     if (crossed.length) warn.push(`<button type="button" class="lr-sky">${esc(crossed.length === 1 ? `Линк на ${nameOf(crossed[0].to)} пересекает линк на карте` : `${plural(crossed.length, 'линк', 'линка', 'линков')} шага пересекают линки на карте`)} — сначала убрать →</button>`);
 
     // the portal and the targets of links still to throw, not ready for them
-    const prep = notReady(p, true);
+    const visit = routeVisits(s, { done, faction: me.agent?.faction, prepare: !partialViewport,
+      freeKeys: inventory?.complete ? inventory.free : undefined }).get(st);
+    for (const portal of staleKeyTargets(st, done, inventory)) {
+      warn.push(esc(`${nameOf(portal)}: остаток ключей неизвестен до обновления инвентаря`));
+    }
+    for (const action of visit.before) {
+      warn.push('Сначала зайти: <button type="button" class="lp-to" data-prep-portal="' + esc(action.portal.key) +
+        '">' + esc(nameOf(action.portal)) + '</button> · ' + esc(visitText(action)));
+    }
+    for (const action of visit.here) warn.push('На этой остановке: ' + esc(visitText(action)));
+    const prep = visit.here.some((action) => action.capture || action.deploy) ? '' : notReady(p, true);
     if (prep && !stepDone(st)) warn.push(esc(`${nameOf(p)}: ${prep}`));
     for (const e of st.links.filter((x) => !done.has(x.id))) {
       const t = notReady(e.to, false);
@@ -372,6 +404,12 @@ export function createRun({ map, engine, ov, container, onOpenSky, onFlip, onAre
   bar.addEventListener('click', (e) => {
     const t = e.target;
     if (t.closest('.lr-x')) { stop(); return; }
+    const key = t.closest('[data-prep-portal]')?.dataset.prepPortal;
+    if (key) {
+      const portal = lp?.portals.find((p) => p.key === key);
+      if (portal) map.setView([portal.lat, portal.lng], Math.max(map.getZoom(), MAP.minPortalZoom));
+      return;
+    }
     const turn = t.closest('.lr-turn');
     if (turn) { const l = lp?.links.find((x) => x.id === turn.dataset.e); if (l) onFlip?.(l); return; }
 

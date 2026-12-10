@@ -37,6 +37,8 @@ import { capturePreview, hasCaptureTargets, linkBlockText } from './capture-prev
 import { reusableAreaEdges } from './area-rules.js';
 import { esc } from '../ui/esc.js';
 import { me } from '../state/me.js';
+import { keys } from '../state/keys.js';
+import { routeVisits, staleKeyTargets, visitText } from './route-visits.js';
 
 const RANGE8 = rangeOf(8);
 const plural = (n, one, few, many) => {
@@ -139,6 +141,7 @@ export function linkPlan(model, data) {
   for (const p of data.corners || []) if (Number.isFinite(p.lat) && !known.get(keyOf(p))?.name) known.set(keyOf(p), p);
   for (const p of data.portals) if (Number.isFinite(p.lat)) known.set(keyOf(p), p);
 
+  const observed = new Set(data.portals.filter((p) => Number.isFinite(p.lat)).map(keyOf));
   const portals = new Map();
   const portal = (v) => {
     const k = keyOf(v);
@@ -148,7 +151,7 @@ export function linkPlan(model, data) {
         key: k, lat: +v.lat, lng: +v.lng, id: p?.id, name: p?.name || '', faction: p?.faction,
 
         // a level counts once all 8 resonators stand: an incomplete portal can't link
-        level: p?.level && p.resoCount === 8 ? p.level : 0, onPortal: !!p,
+        level: p?.level && p.resoCount === 8 ? p.level : 0, onPortal: !!p, observed: observed.has(k),
         resos: p?.resoCount ?? null, // null: a link end seen from afar, count unknown
         deg: 0, inc: 0, out: 0, longest: 0,
       });
@@ -374,6 +377,12 @@ function stepsHtml(r, focusKey, done) {
     parts.push('<div class="lp-run">' + `<button type="button" class="lp-unpin lp-start">▶ ${nDone ? 'Продолжить' : 'Начать'} линковку</button>` +
       (nDone ? `<button type="button" class="lp-unpin lp-reprog" title="Снять все отметки">Сбросить ${nDone}/${r.links.length}</button>` : '') + '</div>');
   }
+  const inventory = keys.routeSnapshot(10 * 60_000);
+  const visits = routeVisits(steps, { done, faction: me.agent?.faction,
+    freeKeys: inventory?.complete ? inventory.free : undefined });
+  if (steps.some((st) => st.links.some((e) => !done.has(e.id))) && !inventory?.complete) {
+    parts.push('<p class="dx-note">Остаток ключей неизвестен. Остановки за ключами появятся после полной загрузки инвентаря.</p>');
+  }
   // the portals that only take links: no step of their own, yet the links
   // need them ours (keys too) — easy to miss when going by the steps
   const idle = r.portals.filter((p) => !p.out);
@@ -403,10 +412,20 @@ function stepsHtml(r, focusKey, done) {
     const meta = [`→ ${esc(st.links.map((e) => nameOf(e.to)).join(', '))}`];
     if (st.fields.length) meta.push(`+${plural(st.fields.length, 'поле', 'поля', 'полей')}`);
     if (i) meta.push(`${fmtLen(st.dist)} от шага ${i}`);
-    const prep = notReady(p, true);
+    const visit = visits.get(st);
+    for (const action of visit.before) {
+      parts.push('<div class="lm-item lp-step"><button type="button" class="lm-row" data-p="' + esc(action.portal.key) +
+        '" data-step="1"><span class="lm-name">📍 ' + esc(nameOf(action.portal)) + '</span>' +
+        '<span class="lm-meta lp-meta">Перед шагом ' + st.n + ': ' + esc(visitText(action)) + '</span></button></div>');
+    }
+    const here = visit.here.map(visitText);
+    for (const portal of staleKeyTargets(st, done, inventory)) {
+      here.push(`${nameOf(portal)}: остаток ключей неизвестен до обновления инвентаря`);
+    }
+    const prep = visit.here.some((action) => action.capture || action.deploy) ? '' : notReady(p, true);
 
     // a step's own portal is visited anyway: a reminder, not an error
-    let badTxt = prep ? `<span class="lp-alt">${esc(prep)}</span>` : '';
+    let badTxt = [...here, prep].filter(Boolean).map((text) => `<span class="lp-alt">${esc(text)}</span>`).join('');
     badTxt += st.bad ? `<span class="lp-alt lp-bad">${esc(linkBlockText(st.bad))}</span>` : '';
     if (st.lost.length) badTxt += `<span class="lp-alt lp-bad">здесь линк закроет сразу ${st.lost.length + 1} поля с одной стороны, а образуется только одно (большее) — поставьте этот шаг раньше</span>`;
     parts.push(`<div class="lm-item lp-step${p.key === focusKey ? ' on' : ''}${st.bad || st.lost.length ? ' bad' : ''}">` +

@@ -483,7 +483,7 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
     if (!lp || !preflightCooldown.canStart()) return;
     check?.controller.abort();
     const controller = new AbortController();
-    const token = { signature: signature(), controller, busy: true, details: new Map(), at: 0, inventory: null };
+    const token = { signature: signature(), controller, busy: true, details: new Map(), at: 0 };
     check = token;
     paint();
     const done = doneLinks(), ids = pendingPortalIds(lp, done);
@@ -502,7 +502,6 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
     ]);
     if (check !== token || controller.signal.aborted) return;
     token.details = details;
-    token.inventory = keys.snapshot(KEY_MAX_AGE);
     token.busy = false;
     token.at = Date.now();
     if (isOpen() && tab === 'plan') paint();
@@ -530,11 +529,12 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
       }
     };
     const now = Date.now(), recent = now - current.at < PRECHECK_FRESHNESS;
+    const inventory = recent ? keys.routeSnapshot(KEY_MAX_AGE) : null;
     clearTimeout(expiryTimer);
     if (recent) {
       const expires = Math.min(current.at + PRECHECK_FRESHNESS,
         ...[...current.details.values()].map(({ at }) => at + PORTAL_MAX_AGE).filter((at) => at > now),
-        ...(current.inventory?.at + KEY_MAX_AGE > now ? [current.inventory.at + KEY_MAX_AGE] : []));
+        ...(inventory ? [inventory.at + KEY_MAX_AGE] : []));
       expiryTimer = setTimeout(() => { if (check === current && isOpen() && tab === 'plan') paint(); }, expires - now + 10);
     }
     const done = doneLinks(), ids = pendingPortalIds(lp, done);
@@ -543,7 +543,6 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
       if (now - at >= PORTAL_MAX_AGE) continue;
       detailsMap.set(id, { planning: data.planning, faction: data.faction == null ? null : factionByApi(data.faction).id });
     }
-    const inventory = recent && current.inventory && now - current.inventory.at < KEY_MAX_AGE ? current.inventory : null;
     const reports = routeCheck(lp, done, detailsMap, (id) => inventory?.free(id) ?? null, me.agent?.faction);
     const problem = reports.filter((r) => r.problems.length).length, unknown = reports.filter((r) => r.unknown.length).length;
     const text = reports.length ? 'Шагов с препятствиями: ' + problem + ' · не всё проверено: ' + unknown : 'Все линки отмечены выполненными.';
@@ -726,6 +725,7 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
   // the age line keeps up while the sky tab is open
   setInterval(() => { if (isOpen() && tab === 'cross' && !reloading) paint(); }, 15000);
   bus.on('modsLearned', () => { if (on) compute(); });
+  bus.on('keysChanged', () => { if (isOpen() && tab === 'plan' && (pview === 'steps' || check?.at)) paint(); });
   bus.on('linkRunProgress', () => { if (isOpen() && tab === 'plan') paint(); });
   bus.on('linkRunReset', () => { if (isOpen() && tab === 'plan') paint(); });
 
