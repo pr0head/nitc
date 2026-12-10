@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { areaButtons, areaCovered, loadAreaDraft, normalizeArea, saveAreaDraft } from '../src/plugins/area-session.js';
+import { areaButtons, areaCovered, areaCoverageIssue, loadAreaDraft, normalizeArea, saveAreaDraft } from '../src/plugins/area-session.js';
 
 const ring = [{ lat: 47, lng: 39 }, { lat: 47.03, lng: 39 }, { lat: 47, lng: 39.03 }];
 const area = { ring, mode: 'fields', capture: true, start: '2' };
@@ -38,6 +38,16 @@ test('rejects incomplete or truncated map snapshots even when the bounds cover t
   assert.equal(areaCovered(ring, { bbox, portalsOmitted: true }), false);
   assert.equal(areaCovered(ring, { bbox, lod: { has_portals: false } }), false);
   assert.equal(areaCovered(ring, { bbox, lod: { min_link_length_m: 10 } }), false);
+});
+
+test('distinguishes wide-area map limits from unloaded or off-screen contours', () => {
+  const bbox = { s: 46.9, n: 47.1, w: 38.9, e: 39.1 };
+  assert.equal(areaCoverageIssue(ring, null), 'unloaded');
+  assert.equal(areaCoverageIssue(ring, { bbox: { ...bbox, n: 47.01 } }), 'bounds');
+  assert.equal(areaCoverageIssue(ring, { bbox, lod: { has_portals: false } }), 'detail');
+  assert.equal(areaCoverageIssue(ring, { bbox, lod: { min_link_length_m: 10 } }), 'detail');
+  assert.equal(areaCoverageIssue(ring, { bbox, truncated: { links: true } }), 'truncated');
+  assert.equal(areaCoverageIssue(ring, { bbox }), null);
 });
 
 test('saved plans show area actions while legacy plans offer only safe recovery', () => {

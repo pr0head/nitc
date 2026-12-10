@@ -83,7 +83,7 @@ function spread(points, max, check) {
 export function areaScenario(ring, data, faction, capture) {
   if (ring.length < 3 || !ring.every(finite)) return { data, targets: [], starts: [], enemies: [] };
   const contour = ring.map(mercator);
-  const portals = data.portals || [];
+  const portals = data?.portals || [];
   const starts = portals.filter((p) => finite(p) && inside(mercator(p), contour));
   const enemy = (p) => (faction === 'res' || faction === 'enl') &&
     (p.faction === 'res' || p.faction === 'enl') && p.faction !== faction;

@@ -421,7 +421,7 @@ export function createRun({ map, engine, ov, container, onOpenSky, onFlip, onAre
   // a recount (a map load, an edit): the plan anew, its progress, the plate
   function update(plan, blockedIds, data, observed) {
     if (!on) return;
-    partialViewport = isPartialArea(data);
+    partialViewport = isPartialArea(observed ?? data);
     if (fingerprint(lp)!==fingerprint(plan)) clearRemainder();
     lp = plan; blocked = blockedIds || new Set();
     reloading = false; // a recount follows each map load

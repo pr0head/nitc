@@ -35,9 +35,15 @@ export function areaButtons(area, draft) {
 
 // Не считаем область загруженной, если API проредил или обрезал данные:
 // иначе при расчёте можно пропустить мешающий линк или покрывающее поле.
-export function areaCovered(ring, data) {
+export function areaCoverageIssue(ring, data) {
   const b = data?.bbox;
-  return !!(b && ring.every((p) => p.lat >= b.s && p.lat <= b.n && p.lng >= b.w && p.lng <= b.e)
-    && !data.portalsOmitted && data.lod?.has_portals !== false && !data.truncated?.portals
-    && !data.truncated?.links && !data.truncated?.fields && !data.lod?.min_link_length_m);
+  if (!b) return 'unloaded';
+  if (!ring.every((p) => p.lat >= b.s && p.lat <= b.n && p.lng >= b.w && p.lng <= b.e)) return 'bounds';
+  if (data.portalsOmitted || data.lod?.has_portals === false || data.lod?.min_link_length_m) return 'detail';
+  if (data.truncated?.portals || data.truncated?.links || data.truncated?.fields) return 'truncated';
+  return null;
+}
+
+export function areaCovered(ring, data) {
+  return areaCoverageIssue(ring, data) === null;
 }
