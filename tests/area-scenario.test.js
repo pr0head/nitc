@@ -9,6 +9,11 @@ const contour = [p(0,-.002,-.0025),p(1,-.002,.0025),p(2,.003,.0025),p(3,.003,-.0
 const enemyLink = {a:c,b:x,faction:'enl'}, outsideLink = {a:y,b:z,faction:'enl'};
 const enemyField = {v:[c,x,y],faction:'enl'}, outsideField = {v:[x,y,z],faction:'enl'};
 
+test('a saved contour can reopen before the first map response', () => {
+  assert.deepEqual(areaScenario(contour, null, 'res', false),
+    { data: null, targets: [], starts: [], enemies: [] });
+});
+
 test('leaving enemy portals untouched keeps their links and excludes them from the plan', () => {
   const snapshot = {portals:[a,b,c,x],links:[enemyLink,outsideLink],fields:[enemyField,outsideField]};
   const result = areaScenario(contour,snapshot,'res',false);

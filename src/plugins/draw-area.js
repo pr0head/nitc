@@ -2,7 +2,7 @@
 // запасы ключей и правила бросков; перед сохранением заново проверяем маршрут.
 import L from 'leaflet';
 import { pinAreaPlan, sameAreaFields } from './area-plan-save.js';
-import { areaCovered, loadAreaDraft, normalizeArea, saveAreaDraft } from './area-session.js';
+import { areaCovered, areaCoverageIssue, loadAreaDraft, normalizeArea, saveAreaDraft } from './area-session.js';
 import { areaScenario } from './area-planner.js';
 import { captureOrder } from './capture-order.js';
 import { shorterOrder } from './draw-linkorder.js';
@@ -22,6 +22,13 @@ const ERRORS = {
   vertices: 'Отметьте хотя бы три разные точки.',
   extent: 'Выберите область поменьше (до 30 км от первой вершины).',
   ring: 'Контур пересекает сам себя или не образует область.',
+};
+
+const COVERAGE_MESSAGES = {
+  unloaded: 'Карта ещё не загрузилась. Нажмите «Пересчитать».',
+  bounds: 'Часть контура вне загруженной карты. Нажмите «Пересчитать», чтобы показать и загрузить всю область.',
+  detail: 'На этом масштабе карта отдаёт не все порталы или линки. Если весь контур не помещается при приближении, разбейте его на меньшие участки.',
+  truncated: 'В ответе карты не поместились все порталы, линки или поля. Для расчёта обведите меньший участок.',
 };
 
 function shapesFor({ base: [a,b], chain }, color, pinned = false, reverse = false) {
@@ -139,7 +146,13 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
     if (starts.some((p) => String(p.id) === previous)) startChoice.value = previous;
   }
   // После правки контура прежний результат нельзя применить даже до нового расчёта.
-  function changed() { clearResult(); refreshStarts(); paint(); showMessage(); }
+  function changed() {
+    clearResult();
+    refreshStarts();
+    saveAreaDraft(contour());
+    paint();
+    showMessage();
+  }
   function removeVertex(i) {
     if (i < 0 || i >= ring.length) return;
     ring.splice(i, 1);
@@ -299,7 +312,10 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
   // ответ, если за время загрузки контур изменили или инструмент закрыли.
   async function calculate(nextMode, refresh = false) {
     clearResult();
-    mode = nextMode;
+    if (mode !== nextMode) {
+      mode = nextMode;
+      saveAreaDraft(contour());
+    }
     if (refresh) {
       const current = revision;
       loading = true;
@@ -321,9 +337,10 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
     const data = engine.getData();
     raw = data;
     faction = me.agent?.faction;
-    if (!areaCovered(ring,data)) {
+    const coverageIssue = areaCoverageIssue(ring, data);
+    if (coverageIssue) {
       paint();
-      showMessage('Карта не загрузила всю область с порталами и линками. Приблизьте её или обведите меньший участок целиком на экране.');
+      showMessage(COVERAGE_MESSAGES[coverageIssue]);
       return;
     }
     refreshStarts(data);
@@ -461,9 +478,13 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
       return improved;
     }
   }
-  capture.addEventListener('change', () => { if (latest || worker || loading) calculate(mode,replacement); });
+  capture.addEventListener('change', () => {
+    saveAreaDraft(contour());
+    if (latest || worker || loading) calculate(mode,replacement);
+  });
   startChoice.addEventListener('change', () => {
     rememberedStart = startChoice.value;
+    saveAreaDraft(contour());
     deepDone = false;
     stopDeep();
     if (!latest || !scenario) return;
@@ -526,9 +547,11 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
         || !plan.portals.every((p) => current.portals.some((q) => p.id === q.id && p.lat === q.lat && p.lng === q.lng))) {
         clearResult(); paint(); showMessage('Карта изменилась. Пересчитай план перед сохранением.'); return;
       }
+      saveAreaDraft(contour());
       apply(shapes, mode === 'fields' ? 'Поля' : 'Накрытие', contour(), replacement);
     }
   });
+  bus.on('mapData', (data) => { if (!box.hidden && !loading && !worker && !latest) refreshStarts(data); });
   bus.on('keysChanged', () => { if (!box.hidden && options.length) render(); });
   return {
     show({ area = loadAreaDraft(), fromRoute = false, recalculate = false } = {}) {
