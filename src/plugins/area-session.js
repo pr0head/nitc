@@ -31,6 +31,10 @@ export function saveAreaDraft(value, { fromSavedPlan = false } = {}) {
   try { localStorage.setItem(KEY, JSON.stringify(area)); return true; } catch { return false; }
 }
 
+export function shouldFitArea(ring, bounds, { recalculate = false } = {}) {
+  return !recalculate && ring.some((p) => !bounds.contains(p));
+}
+
 export function areaButtons(area, draft) {
   const button = (action, label) => '<button type="button" class="lr-area-' + action +
     '" data-area-action="' + action + '">' + label + '</button>';

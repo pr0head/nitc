@@ -184,8 +184,15 @@ function schedule(edges, portals, data, stock, distance, style, rules, required,
         if (covered.has(from) || outgoing[from] >= rules.outLinks) continue;
         const unavailable = e.length > capacity[from];
         const stockPenalty = incoming[to] >= stock[to] ? 1 : 0;
-        const walk = last == null ? 0 : distance(last, from);
         const loss = count - closing.length;
+        if (checkpoint && style === 0 && pick) {
+          const prev = pick.score;
+          // Дистанция нужна только при равных условиях броска.
+          const rank = trapped - prev[0] || loss - prev[1] || Number(unavailable) - prev[2]
+            || now.size - prev[3] || stockPenalty - prev[4] || -closing.length - prev[5];
+          if (rank > 0) continue;
+        }
+        const walk = last == null ? 0 : distance(last, from);
         const score = [trapped, loss, Number(unavailable), ...(
           style === 1 ? [now.size, -closing.length, stockPenalty, walk, e.length]
             : style === 2 ? [-closing.length, now.size, walk, stockPenalty, e.length]

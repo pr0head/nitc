@@ -247,15 +247,16 @@ export function mountDrawTools(container, engine, menu) {
       if (areaRequest !== request) return;
       area = createAreaTool({
         map, engine, container, ov: OV, markerPane: PANE, getColor: () => color,
-        apply: (shapes, title, area, replacement) => {
+        apply: (shapes, title, area, replacement, snapshot) => {
           plans.adopt(shapes, title, area);
-          if (replacement) crosses.continuePlan(); else crosses.openPlan();
+          if (replacement) crosses.continuePlan(snapshot); else crosses.openPlan(snapshot);
         },
         close: () => setTool(null),
       });
       areaRequest = null;
-      area.show(request.options);
-      for (const at of request.taps) area.tap(at);
+      const fitted = area.show(request.options);
+      // Taps made while loading belong to the old viewport.
+      if (!fitted) for (const at of request.taps) area.tap(at);
     }, () => {
       if (areaRequest !== request) return;
       setTool(null);

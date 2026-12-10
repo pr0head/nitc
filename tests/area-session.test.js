@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { areaButtons, areaCovered, areaCoverageIssue, clearAreaDraft, loadAreaDraft, normalizeArea, saveAreaDraft } from '../src/plugins/area-session.js';
+import { areaButtons, areaCovered, areaCoverageIssue, clearAreaDraft, loadAreaDraft, normalizeArea, saveAreaDraft, shouldFitArea } from '../src/plugins/area-session.js';
 
 const ring = [{ lat: 47, lng: 39 }, { lat: 47.03, lng: 39 }, { lat: 47, lng: 39.03 }];
 const area = { ring, mode: 'fields', capture: true, start: '2' };
@@ -91,4 +91,15 @@ test('saved plans show area actions while legacy plans offer only safe recovery'
   assert.deepEqual(actions(areaButtons(area, null)), ['fit', 'edit', 'recalculate']);
   assert.deepEqual(actions(areaButtons(null, area)), ['create', 'restore']);
   assert.deepEqual(actions(areaButtons(null, null)), ['create']);
+});
+
+test('opening a contour fits distant and partially visible drafts, not an already visible or empty one', () => {
+  const bounds = { contains: ({ lat, lng }) => lat >= 46.9 && lat <= 47.1 && lng >= 38.9 && lng <= 39.1 };
+  const distant = ring.map((p) => ({ ...p, lng: p.lng + 2 }));
+  const partial = [...ring.slice(0, 2), distant[2]];
+  assert.equal(shouldFitArea([], bounds), false);
+  assert.equal(shouldFitArea(ring, bounds), false);
+  assert.equal(shouldFitArea(partial, bounds), true);
+  assert.equal(shouldFitArea(distant, bounds), true);
+  assert.equal(shouldFitArea(distant, bounds, { recalculate: true }), false);
 });
