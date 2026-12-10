@@ -3,7 +3,7 @@
 // прогресс и итог, чтобы расчёт не блокировал карту.
 import { planArea } from './area-planner.js';
 
-self.onmessage = ({ data: { ring, data, stock, mode, rules, deep, baseline } }) => {
+self.onmessage = ({ data: { ring, data, stock, mode, rules, deep, baseline, allFirst } }) => {
   try {
     const plan = planArea(ring, data, {
       available: (portal) => stock.get(portal.id) ?? 0,
@@ -11,6 +11,8 @@ self.onmessage = ({ data: { ring, data, stock, mode, rules, deep, baseline } }) 
       rules,
       deep,
       baseline,
+      allFirst,
+      ...(allFirst && baseline?.total >= 1000 && { deepBudget: 18000 }),
       progress: (value) => self.postMessage({ progress: value }),
     });
     self.postMessage(plan);

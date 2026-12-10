@@ -230,7 +230,7 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
     deepJob = null;
     updateDeep(status);
   }
-  function searchDeep() {
+  function searchDeep(allFirst = false) {
     if (deepJob) { stopDeep('Поиск отменён. Быстрый результат не изменился.'); return; }
     if (!request || !latest || deepDone || worker || loading || checking) return;
     if (!resultCurrent()) {
@@ -239,7 +239,7 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
     }
     const job = new Worker(new URL('./area-worker.js', import.meta.url), { type:'module' });
     deepJob = job;
-    updateDeep('Проверяем дополнительные варианты…');
+    updateDeep(allFirst ? 'Ищем варианты по всем подходящим порталам…' : 'Проверяем дополнительные варианты…');
     job.onmessage = async ({ data: result }) => {
       if (deepJob !== job) return;
       if (result?.progress) {
@@ -267,7 +267,7 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
         stopDeep('Карта изменилась во время поиска. Нажми «Пересчитать».');
         return;
       }
-      deepDone = true;
+      deepDone = !result.budgetReached;
       stopDeep((improved ? 'Найден вариант лучше.' : 'Лучших вариантов не найдено.') +
         ' Проверено порталов: ' + result.used + ' из ' + result.total + '.' +
         (result.budgetReached ? ' Достигнут предел времени поиска.' : ''));
@@ -275,7 +275,7 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
     job.onerror = () => {
       if (deepJob === job) stopDeep('Не удалось закончить поиск. Быстрый результат не изменился.');
     };
-    job.postMessage({ ...request, deep:true, baseline:latest });
+    job.postMessage({ ...request, deep:true, baseline:latest, allFirst });
   }
   function clearResult() {
     revision++;
@@ -394,6 +394,7 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
       latest = result;
       finish(result,scenario.data);
       updateDeep();
+      if (!result.error && result.used < result.total) searchDeep(true);
     };
     job.onerror = () => {
       if (worker !== job) return;
@@ -476,19 +477,19 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
       ];
       const nextOptions = [];
       let improved = false;
-      for (const [title, compare] of refining ? modes.slice(0,1) : modes) {
+      for (const [title, compare] of refining ? modes.slice(0,2) : modes) {
         const byQuality = (a,b) => violations(a) - violations(b) || compare(a,b);
         const best = possible.slice().sort(byQuality)[0];
         if (!best) continue;
         if (refining) {
-          if (options.length && byQuality(best,options[0].candidate) >= 0) return false;
+          if (options.some(({ candidate }) => byQuality(best, candidate) >= 0)) continue;
           improved = true;
         }
         if (!nextOptions.some((o) => o.candidate === best)) nextOptions.push({ title, candidate: best });
       }
       if (refining && !improved) return false;
       if (refining && options.length) {
-        options.push({ title:'Глубокий поиск', candidate:nextOptions[0].candidate });
+        for (const { title, candidate } of nextOptions) options.push({ title: 'Глубокий поиск: ' + title.toLowerCase(), candidate });
       } else {
         options = nextOptions;
         selected = 0;
