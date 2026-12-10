@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { planArea } from '../src/plugins/area-planner.js';
+import { deepFields } from '../src/plugins/area-fields.js';
 import { areaRestrictions } from '../src/plugins/area-rules.js';
 import { orderSteps } from '../src/plugins/draw-linkorder.js';
 
@@ -218,4 +219,36 @@ test('full layer pass can find a base even after an empty quick result', () => {
   });
   assert.equal(result.used, portals.length);
   assert.ok(result.candidates.some((c) => c.chain.length >= 2));
+});
+
+test('refinement considers non-local links even when the fast pool already counted every portal', () => {
+  const anchors = [p(0,0),p(.015,0),p(.006,.025)];
+  const all = anchors.flatMap((a) => [a,...Array.from({ length: 33 }, (_,i) =>
+    p(a.lat + .00005*(1 + Math.floor(i/6)),a.lng + .00005*(1 + i%6)))]);
+  const data = { portals: all };
+  const permitted = (a,b) => anchors.includes(a) && anchors.includes(b);
+  const rules = { outLinks: 8, linkRangeBaseM: 30000 };
+  const never = () => false, check = () => {};
+  assert.equal(deepFields(all,data,permitted,()=>0,rules,never,check).length,0);
+  const fields = deepFields(all,data,permitted,()=>0,rules,never,check,true);
+  assert.equal(fields.length,1);
+  assert.deepEqual(new Set(fields[0].points),new Set(anchors));
+});
+
+test('the 102-portal full-pool pass actually runs and a wide pass can use all 300 portals', () => {
+  const bounds = [p(-.001,-.001),p(-.001,.031),p(.031,.031),p(.031,-.001)];
+  let seed = 2;
+  const random = () => ((seed = (Math.imul(seed,1664525) + 1013904223) >>> 0) / 4294967296);
+  const all = Array.from({ length: 300 }, () => p(.001 + random()*.028,.001 + random()*.028));
+  for (const n of [102,300]) {
+    const data = { portals: all.slice(0,n) };
+    const mode = 'fields';
+    const baseline = planArea(bounds,data,{ mode });
+    assert.equal(baseline.used,Math.min(n,256));
+    assert.equal(baseline.linkSearchLimited,true);
+    const deep = planArea(bounds,data,{ mode, baseline, deep:true, allFirst:true });
+    assert.equal(deep.used,n);
+    assert.ok(deep.candidates.some((fields) => new Set(fields.flatMap((f) => f.points)).size === n));
+    assert.ok(deep.candidates[0].length > baseline.candidates[0].length);
+  }
 });

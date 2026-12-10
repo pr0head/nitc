@@ -198,11 +198,12 @@ export function planArea(ring, data, { available = () => 0, mode = 'layers', rul
     try {
       for (const limit of limits) {
         checkpoint();
-        if (limit <= baseline.used) continue;
+        const expandLinks = mode === 'fields' && limit === all.length && limit > WIDE_AFTER;
+        if (limit <= baseline.used && !expandLinks) continue;
         memo.clear();
         const pool = limit === all.length ? ordered : spread(ordered, limit, checkpoint);
         if (mode === 'fields') {
-          const fields = deepFields(pool, data, allowed, available, rules, existing, checkpoint);
+          const fields = deepFields(pool, data, allowed, available, rules, existing, checkpoint, expandLinks);
           const count = fields.length, size = coverage(fields);
           if (count && (count > bestCount || size > bestCoverage)) {
             const previous = result.candidates;
@@ -235,7 +236,7 @@ export function planArea(ring, data, { available = () => 0, mode = 'layers', rul
     const candidates = denseFields(portals, data, allowed, available, rules, [], existing);
     if (wide !== portals) candidates.push(...denseFields(wide, data, allowed, available, rules, [], existing, true));
     candidates.sort((a, b) => b.length - a.length);
-    return { total: all.length, used: wide.length, limited: all.length > portals.length, candidates };
+    return { total: all.length, used: wide.length, limited: all.length > portals.length, linkSearchLimited: wide !== portals, candidates };
   }
 
   const candidates = [];

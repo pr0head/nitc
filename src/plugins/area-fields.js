@@ -331,7 +331,16 @@ export function denseFields(portals, data, allowed, available, rules, seed = [],
   return out.sort((a, b) => b.length - a.length || coverage(b) - coverage(a));
 }
 
-function deepPairs(portals, data, check) {
+function deepPairs(portals, data, check, expanded) {
+  // Dense area refinement can consider bridges that are not nearest-neighbour links.
+  if (expanded && portals.length <= 256) {
+    const pairs = [];
+    for (let i = 0; i < portals.length; i++) {
+      check();
+      for (let j = i + 1; j < portals.length; j++) pairs.push(key(i, j));
+    }
+    return pairs;
+  }
   const x = portals.map((p) => p.lng * Math.cos(portals[0].lat * Math.PI / 180));
   const y = portals.map((p) => p.lat);
   const byX = portals.map((_, i) => i).sort((a, b) => x[a] - x[b] || a - b);
@@ -350,6 +359,10 @@ function deepPairs(portals, data, check) {
     for (const { j } of [...candidates[i]].map((j) => ({ j, d: d(j) })).sort((a, b) => a.d - b.d || a.j - b.j).slice(0, 8)) {
       pairs.add(key(i, j));
     }
+  }
+  if (expanded) for (const sorted of [byX, byY]) for (let i = 0; i < sorted.length; i++) {
+    if ((i & 63) === 0) check();
+    for (const gap of [32, 96]) if (i + gap < sorted.length) pairs.add(key(sorted[i], sorted[i + gap]));
   }
   const index = new Map(portals.map((p, i) => [coordKey(p), i]));
   const add = (a, b) => {
@@ -384,6 +397,7 @@ function deepGraph(edges, portals, check) {
     const blocks = [], seen = new Set();
     let crossing = false;
     for (let x = x0; x <= x1 && !crossing; x++) for (let y = y0; y <= y1 && !crossing; y++) {
+      if ((blocks.length & 255) === 255) check();
       const id = x + ',' + y;
       blocks.push(id);
       for (const other of cells.get(id) || []) {
@@ -404,7 +418,7 @@ function deepGraph(edges, portals, check) {
 
 // На больших наборах не храним матрицу всех пар: строим граф по соседям,
 // проверяем пересечения и периодически проверяем доступное время.
-export function deepFields(portals, data, allowed, available, rules, existing, check) {
+export function deepFields(portals, data, allowed, available, rules, existing, check, expanded = false) {
   if (portals.length < 3) return [];
   const n = portals.length;
   const distances = new Map();
@@ -419,7 +433,7 @@ export function deepFields(portals, data, allowed, available, rules, existing, c
   }
   const edges = [];
   let count = 0;
-  for (const id of deepPairs(portals, data, check)) {
+  for (const id of deepPairs(portals, data, check, expanded)) {
     if ((count++ & 63) === 0) check();
     const [i, j] = id.split('|').map(Number), a = portals[i], b = portals[j];
     const live = existing(a, b);
