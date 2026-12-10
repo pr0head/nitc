@@ -217,8 +217,12 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
       });
     });
   }
+  function canRefine() {
+    const coverage = options.reduce((n, { candidate }) => Math.max(n, candidate.plan.portals.length), 0);
+    return !!latest && !latest.error && (latest.used < latest.total || (latest.linkSearchLimited && coverage < latest.total));
+  }
   function updateDeep(status = '') {
-    deepRow.hidden = !latest || !!latest.error || (!deepDone && latest.used >= latest.total);
+    deepRow.hidden = !latest || !!latest.error || (!deepDone && !deepJob && !canRefine());
     deepButton.textContent = deepJob ? 'Отменить поиск' : 'Глубокий поиск';
     deepButton.disabled = deepDone;
     deepHint.hidden = !!status;
@@ -394,7 +398,7 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
       latest = result;
       finish(result,scenario.data);
       updateDeep();
-      if (!result.error && result.used < result.total) searchDeep(true);
+      if (canRefine()) searchDeep(true);
     };
     job.onerror = () => {
       if (worker !== job) return;
