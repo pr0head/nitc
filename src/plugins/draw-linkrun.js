@@ -26,6 +26,9 @@
 // other faction.
 import L from 'leaflet';
 import { bus } from '../state/bus.js';
+import { keys } from '../state/keys.js';
+import { me } from '../state/me.js';
+import { routeVisits, visitText } from './route-visits.js';
 import { GAME, MAP } from '../config.js';
 import { remainingRoute } from './route-rest.js';
 import { plans } from './plans.js';
@@ -163,6 +166,8 @@ export function createRun({ map, engine, ov, container, onOpenSky, onFlip, onAre
     paint();
   }
 
+  bus.on('keysChanged', () => { if (on && !bar.hidden) paint(); });
+
   function clearRemainder() {
     detailRequest?.abort();
     detailRequest = null;
@@ -283,6 +288,8 @@ export function createRun({ map, engine, ov, container, onOpenSky, onFlip, onAre
     const away = me0 ? distanceM(me0, [p.lat, p.lng]) : null;
     if (away != null) meta.push(`${fmtLen(away)} от вас`);
     const walk = away != null && away <= WALK_M;
+    const inventory = keys.snapshot(10 * 60_000);
+    if (!finished && !inventory?.complete) meta.push('Остаток ключей неизвестен');
     meta.push(`<a href="https://yandex.ru/maps/?rtext=~${p.lat.toFixed(6)},${p.lng.toFixed(6)}&rtt=${walk ? 'pd' : 'auto'}" target="_blank" rel="noopener">маршрут</a>`);
 
     const warn = [];
@@ -290,7 +297,14 @@ export function createRun({ map, engine, ov, container, onOpenSky, onFlip, onAre
     if (crossed.length) warn.push(`<button type="button" class="lr-sky">${esc(crossed.length === 1 ? `Линк на ${nameOf(crossed[0].to)} пересекает линк на карте` : `${plural(crossed.length, 'линк', 'линка', 'линков')} шага пересекают линки на карте`)} — сначала убрать →</button>`);
 
     // the portal and the targets of links still to throw, not ready for them
-    const prep = notReady(p, true);
+    const visit = routeVisits(s, { done, faction: me.agent?.faction, prepare: !partialViewport,
+      freeKeys: inventory?.complete ? inventory.free : undefined }).get(st);
+    for (const action of visit.before) {
+      warn.push('Сначала зайти: <button type="button" class="lp-to" data-prep-portal="' + esc(action.portal.key) +
+        '">' + esc(nameOf(action.portal)) + '</button> · ' + esc(visitText(action)));
+    }
+    for (const action of visit.here) warn.push('На этой остановке: ' + esc(visitText(action)));
+    const prep = visit.here.some((action) => action.capture || action.deploy) ? '' : notReady(p, true);
     if (prep && !stepDone(st)) warn.push(esc(`${nameOf(p)}: ${prep}`));
     for (const e of st.links.filter((x) => !done.has(x.id))) {
       const t = notReady(e.to, false);
@@ -372,6 +386,12 @@ export function createRun({ map, engine, ov, container, onOpenSky, onFlip, onAre
   bar.addEventListener('click', (e) => {
     const t = e.target;
     if (t.closest('.lr-x')) { stop(); return; }
+    const key = t.closest('[data-prep-portal]')?.dataset.prepPortal;
+    if (key) {
+      const portal = lp?.portals.find((p) => p.key === key);
+      if (portal) map.setView([portal.lat, portal.lng], Math.max(map.getZoom(), MAP.minPortalZoom));
+      return;
+    }
     const turn = t.closest('.lr-turn');
     if (turn) { const l = lp?.links.find((x) => x.id === turn.dataset.e); if (l) onFlip?.(l); return; }
 

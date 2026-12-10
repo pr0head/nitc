@@ -726,6 +726,7 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
   // the age line keeps up while the sky tab is open
   setInterval(() => { if (isOpen() && tab === 'cross' && !reloading) paint(); }, 15000);
   bus.on('modsLearned', () => { if (on) compute(); });
+  bus.on('keysChanged', () => { if (isOpen() && tab === 'plan' && pview === 'steps') paint(); });
   bus.on('linkRunProgress', () => { if (isOpen() && tab === 'plan') paint(); });
   bus.on('linkRunReset', () => { if (isOpen() && tab === 'plan') paint(); });
 
