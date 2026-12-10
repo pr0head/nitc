@@ -58,7 +58,10 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
   const box = document.createElement('div');
   box.className = 'draw-area-box';
   box.hidden = true;
-  box.innerHTML = '<strong>План по области</strong><p class="draw-area-msg" role="status"></p>' +
+  box.innerHTML = '<div class="draw-area-header"><strong>План по области</strong>' +
+    '<button type="button" data-do="toggle" aria-expanded="true" aria-controls="draw-area-content">Свернуть</button></div>' +
+    '<p class="draw-area-msg" role="status"></p><p class="draw-area-deep-status" role="status" hidden></p>' +
+    '<div id="draw-area-content" class="draw-area-content">' +
     '<div class="draw-area-actions"><button type="button" data-do="undo">Убрать точку</button>' +
     '<button type="button" data-do="delete-vertex" disabled>Удалить вершину</button>' +
     '<button type="button" data-do="layers">Вложенные слои</button>' +
@@ -70,20 +73,29 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
     '<option value="capture">Захватить для плана</option></select></label>' +
     '<label>Откуда начинаешь <select data-start><option value="">Не задано</option></select></label></div>' +
     '<div class="draw-area-deep" hidden><button type="button" data-do="deep">Глубокий поиск</button>' +
-    '<p role="status"></p></div><div class="draw-area-results"></div>';
+    '<p>Дольше проверяет варианты на том же снимке карты.</p></div><div class="draw-area-results"></div></div>';
   container.append(box);
   L.DomEvent.disableClickPropagation(box);
   L.DomEvent.disableScrollPropagation(box);
+  const content = box.querySelector('.draw-area-content');
+  const toggle = box.querySelector('[data-do="toggle"]');
+  function setCollapsed(collapsed) {
+    content.hidden = collapsed;
+    toggle.textContent = collapsed ? 'Развернуть' : 'Свернуть';
+    toggle.setAttribute('aria-expanded', String(!collapsed));
+  }
   const msg = box.querySelector('.draw-area-msg');
   const capture = box.querySelector('[data-capture]'), startChoice = box.querySelector('[data-start]');
   const results = box.querySelector('.draw-area-results');
   const deepRow = box.querySelector('.draw-area-deep');
   const deepButton = deepRow.querySelector('button');
-  const deepStatus = deepRow.querySelector('p');
+  const deepHint = deepRow.querySelector('p');
+  const deepStatus = box.querySelector('.draw-area-deep-status');
   const preview = L.layerGroup();
   const highlight = L.layerGroup();
   const arrows = L.layerGroup();
   const handles = L.layerGroup();
+  const startMarker = L.layerGroup();
   let raw = null, scenario = null, latest = null, faction = null;
   let vertex = -1, worker = null, revision = 0, loading = false;
   let request = null, deepJob = null, deepDone = false;
@@ -117,6 +129,7 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
     preview.clearLayers();
     if (ring.length > 1) {
       const shape = ring.length > 2 ? L.polygon : L.polyline;
+      preview.addLayer(shape(ring, { ...ov, className: 'draw-area-outline', weight: 5, fill: false, interactive: false }));
       preview.addLayer(shape(ring, { ...ov, color: '#ffc16e', weight: 2, dashArray: '5 5', fillOpacity: 0.1, interactive: false }));
     }
     for (const shape of drawn || []) {
@@ -134,16 +147,31 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
     });
     showMessage();
   }
-  function selectedStart() {
-    return scenario?.starts.find((p) => String(p.id) === startChoice.value);
+  function selectedStart(starts = scenario?.starts) {
+    if (!startChoice.value) return null;
+    const portals = starts ?? areaScenario(ring, engine.getData(), me.agent?.faction, false).starts;
+    return portals.find((p) => String(p.id) === startChoice.value);
   }
-  function refreshStarts(data = engine.getData()) {
+  function refreshStarts(starts = areaScenario(ring, engine.getData(), me.agent?.faction, false).starts) {
     const previous = startChoice.value || rememberedStart;
-    const { starts } = areaScenario(ring,data,me.agent?.faction,false);
     startChoice.replaceChildren(new Option('Не задано',''), ...starts.filter((p) => p.id != null)
       .sort((a,b) => (a.name || '').localeCompare(b.name || '', 'ru'))
       .map((p) => new Option(p.name || 'Портал', String(p.id))));
     if (starts.some((p) => String(p.id) === previous)) startChoice.value = previous;
+    paintStart(starts);
+  }
+  function paintStart(starts) {
+    startMarker.clearLayers();
+    const candidate = options[selected]?.candidate;
+    const start = selectedStart(starts) ?? candidate?.prep[0] ?? candidate?.plan.order.steps[0]?.portal;
+    if (!start) return;
+    startMarker.addLayer(L.marker([start.lat, start.lng], {
+      pane: markerPane, interactive: false, keyboard: false,
+      icon: L.divIcon({
+        className: 'draw-area-start', iconSize: [14, 14], iconAnchor: [7, 29],
+        html: '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 3H12L7 12Z"/></svg>',
+      }),
+    }));
   }
   // После правки контура прежний результат нельзя применить даже до нового расчёта.
   function changed() {
@@ -191,7 +219,9 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
     deepRow.hidden = !latest || !!latest.error || (!deepDone && latest.used >= latest.total);
     deepButton.textContent = deepJob ? 'Отменить поиск' : 'Глубокий поиск';
     deepButton.disabled = deepDone;
-    deepStatus.textContent = status || 'Дольше проверяет варианты на том же снимке карты.';
+    deepHint.hidden = !!status;
+    deepStatus.hidden = deepRow.hidden || !status;
+    deepStatus.textContent = status;
   }
   function stopDeep(status = '') {
     deepJob?.terminate();
@@ -253,6 +283,7 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
     deepDone = false;
     stopDeep();
     options = [];
+    startMarker.clearLayers();
     drawn = null;
     results.replaceChildren();
     highlight.clearLayers();
@@ -272,6 +303,7 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
         '</button></li>').join('') + '</ol><p>Снести и развернуть свои резонаторы. Расчёт предполагает, что эти захваты завершены до первого линка.</p></details>' : '';
     const { needs, missing } = refreshed;
     drawn = shapes;
+    paintStart();
     const stockText = (k) => keys.ready || k.free || k.inCaps ? k.free + ' свободно, ' + k.inCaps + ' в капсулах' : 'остаток неизвестен';
     const flags = [
       plan.overLimit ? 'часть порталов превышает лимит исходящих' : '',
@@ -343,8 +375,8 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
       showMessage(COVERAGE_MESSAGES[coverageIssue]);
       return;
     }
-    refreshStarts(data);
     scenario = areaScenario(ring, data, faction, capture.value === 'capture');
+    refreshStarts(scenario.starts);
     const stock = new Map(data.portals.map((p)=>[p.id,STOCK(p.id)]));
     const { portals, links, fields } = scenario.data;
     const job = new Worker(new URL('./area-worker.js', import.meta.url), { type:'module' });
@@ -487,7 +519,10 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
     saveAreaDraft(contour());
     deepDone = false;
     stopDeep();
-    if (!latest || !scenario) return;
+    if (!latest || !scenario) {
+      paintStart();
+      return;
+    }
     if (engine.getData() !== raw || me.agent?.faction !== faction) { calculate(mode,replacement); return; }
     options = [];
     highlight.clearLayers();
@@ -498,6 +533,7 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
   box.addEventListener('click', (e) => {
     const btn = e.target.closest('button');
     if (!btn) return;
+    if (btn.dataset.do === 'toggle') { setCollapsed(!content.hidden); return; }
     if (btn.dataset.prep != null) {
       const target = options[selected]?.candidate.prep[Number(btn.dataset.prep)];
       if (!target) return;
@@ -561,7 +597,7 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
       mode = area?.mode || 'layers';
       rememberedStart = area?.start || '';
       capture.value = area?.capture ? 'capture' : 'keep';
-      preview.addTo(map); highlight.addTo(map); arrows.addTo(map); handles.addTo(map);
+      preview.addTo(map); highlight.addTo(map); arrows.addTo(map); handles.addTo(map); startMarker.addTo(map);
       if (ring.length && !ring.every((p) => map.getBounds().contains(p))) {
         map.fitBounds(L.latLngBounds(ring), { padding: [40,40], maxZoom: 17, animate: false });
       }
@@ -571,10 +607,12 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
     },
     hide() {
       box.hidden = true;
+      startMarker.clearLayers(); startMarker.remove();
       ring = []; vertex = -1; replacement = false;
       rememberedStart = startChoice.value = ''; capture.value = 'keep';
       handles.clearLayers(); handles.remove(); clearResult();
       preview.clearLayers(); preview.remove(); highlight.remove(); arrows.remove();
+      setCollapsed(false);
     },
     tap(p) {
       if (ring.length >= 40) { showMessage('Максимум 40 вершин. Уберите последнюю точку или рассчитайте план.'); return; }
