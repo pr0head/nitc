@@ -38,7 +38,7 @@ import { reusableAreaEdges } from './area-rules.js';
 import { esc } from '../ui/esc.js';
 import { me } from '../state/me.js';
 import { keys } from '../state/keys.js';
-import { routeVisits, visitText } from './route-visits.js';
+import { routeVisits, staleKeyTargets, visitText } from './route-visits.js';
 
 const RANGE8 = rangeOf(8);
 const plural = (n, one, few, many) => {
@@ -377,7 +377,7 @@ function stepsHtml(r, focusKey, done) {
     parts.push('<div class="lp-run">' + `<button type="button" class="lp-unpin lp-start">▶ ${nDone ? 'Продолжить' : 'Начать'} линковку</button>` +
       (nDone ? `<button type="button" class="lp-unpin lp-reprog" title="Снять все отметки">Сбросить ${nDone}/${r.links.length}</button>` : '') + '</div>');
   }
-  const inventory = keys.snapshot(10 * 60_000);
+  const inventory = keys.routeSnapshot(10 * 60_000);
   const visits = routeVisits(steps, { done, faction: me.agent?.faction,
     freeKeys: inventory?.complete ? inventory.free : undefined });
   if (steps.some((st) => st.links.some((e) => !done.has(e.id))) && !inventory?.complete) {
@@ -419,6 +419,9 @@ function stepsHtml(r, focusKey, done) {
         '<span class="lm-meta lp-meta">Перед шагом ' + st.n + ': ' + esc(visitText(action)) + '</span></button></div>');
     }
     const here = visit.here.map(visitText);
+    for (const portal of staleKeyTargets(st, done, inventory)) {
+      here.push(`${nameOf(portal)}: остаток ключей неизвестен до обновления инвентаря`);
+    }
     const prep = visit.here.some((action) => action.capture || action.deploy) ? '' : notReady(p, true);
 
     // a step's own portal is visited anyway: a reminder, not an error

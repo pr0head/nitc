@@ -58,3 +58,12 @@ export function visitText(visit) {
     visit.keys ? 'добыть ключей: ' + visit.keys : '',
   ].filter(Boolean).join(' · ');
 }
+
+export function staleKeyTargets(step, done, inventory) {
+  if (!inventory?.complete) return []; // both views already show a general warning
+  const targets = new Map();
+  for (const link of step.links) {
+    if (!done.has(link.id) && inventory.stale(link.to.id)) targets.set(link.to.key, link.to);
+  }
+  return [...targets.values()];
+}
