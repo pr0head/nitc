@@ -208,7 +208,10 @@ export function mountDrawTools(container, engine, menu) {
     save: () => save(), onArea: (action) => {
       const area = action === 'restore' ? loadAreaDraft()
         : action === 'create' ? null : normalizeArea(plans.active()?.area);
-      if (area || action === 'create') setTool('area', { area, fromRoute: true, recalculate: action === 'recalculate' });
+      if (area || action === 'create') setTool('area', {
+        area, fromRoute: true, savedPlan: action === 'edit' || action === 'recalculate',
+        recalculate: action === 'recalculate',
+      });
     },
   });
 
@@ -251,8 +254,9 @@ export function mountDrawTools(container, engine, menu) {
         close: () => setTool(null),
       });
       areaRequest = null;
-      area.show(request.options);
-      for (const at of request.taps) area.tap(at);
+      const fitted = area.show(request.options);
+      // Taps made while loading belong to the old viewport.
+      if (!fitted) for (const at of request.taps) area.tap(at);
     }, () => {
       if (areaRequest !== request) return;
       setTool(null);

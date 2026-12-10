@@ -111,8 +111,14 @@ function create(name) {
 }
 function adopt(shapes, prefix = 'Импорт', contour = null) {
   leaveCurrent();
-  const p = newPlan(defaultName(prefix), shapes);
   const area = normalizeArea(contour);
+  const base = defaultName(prefix);
+  let name = base;
+  if (area) {
+    const names = new Set(store.plans.map((plan) => plan.name));
+    for (let n = 2; names.has(name); n++) name = `${base} (${n})`;
+  }
+  const p = newPlan(name, shapes);
   if (area) p.area = area;
   store.plans.push(p);
   store.active = p.id;

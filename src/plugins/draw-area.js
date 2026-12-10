@@ -2,7 +2,7 @@
 // запасы ключей и правила бросков; перед сохранением заново проверяем маршрут.
 import L from 'leaflet';
 import { pinAreaPlan, sameAreaFields } from './area-plan-save.js';
-import { areaCovered, loadAreaDraft, normalizeArea, saveAreaDraft } from './area-session.js';
+import { areaCovered, clearAreaDraft, loadAreaDraft, normalizeArea, saveAreaDraft, shouldFitArea } from './area-session.js';
 import { areaScenario, validateAreaRing } from './area-planner.js';
 import { createAreaSnapshotLoader } from './area-snapshot.js';
 import { preflightCooldown } from '../api/retry-after.js';
@@ -101,7 +101,7 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
   });
   const resultCurrent = () => !!raw && snapshots.latest(ring, raw) === raw && me.agent?.faction === faction;
   let request = null, deepJob = null, deepDone = false;
-  let replacement = false, rememberedStart = '';
+  let replacement = false, fromSavedPlan = false, rememberedStart = '';
   let focusedLinks = [];
   function showArrows() {
     arrows.clearLayers();
@@ -179,7 +179,7 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
   function changed() {
     clearResult();
     refreshStarts();
-    saveAreaDraft(contour());
+    persistDraft();
     paint();
     showMessage();
   }
@@ -345,6 +345,8 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
   const contour = () => normalizeArea({
     ring, mode, capture: capture.value === 'capture', start: startChoice.value || rememberedStart,
   });
+  const persistDraft = () => saveAreaDraft(contour(), { fromSavedPlan });
+
   function snapshotError({ status, wait }) {
     if (status === 'incomplete') return 'Сервер не отдал полный снимок. Обведи меньший участок и пересчитай.';
     if (status === 'rate') return `Лимит запросов. Повтори через ${Math.ceil(wait / 1000)} с.`;
@@ -357,7 +359,7 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
     clearResult();
     if (mode !== nextMode) {
       mode = nextMode;
-      saveAreaDraft(contour());
+      persistDraft();
     }
     const invalid = validateAreaRing(ring);
     if (invalid) { paint(); showMessage(ERRORS[invalid]); return; }
@@ -407,7 +409,7 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
   }
   function finish(result,data,refining = null) {
     if (result.error) { paint(); showMessage(ERRORS[result.error]); return; }
-    if (!refining) saveAreaDraft(contour());
+    if (!refining) persistDraft();
     total = scenario.starts.length;
     const allowed = areaRestrictions(data, GAME.outLinks);
     const seen = new Set();
@@ -515,12 +517,12 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
     }
   }
   capture.addEventListener('change', () => {
-    saveAreaDraft(contour());
+    persistDraft();
     if (latest || worker || loading || checking) calculate(mode, { network: false });
   });
   startChoice.addEventListener('change', () => {
     rememberedStart = startChoice.value;
-    saveAreaDraft(contour());
+    persistDraft();
     deepDone = false;
     stopDeep();
     if (!latest || !scenario) {
@@ -570,7 +572,11 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
     else if (btn.dataset.do === 'layers' || btn.dataset.do === 'fields') calculate(btn.dataset.do);
     else if (btn.dataset.do === 'recalculate') calculate(mode, { refresh: true });
     else if (btn.dataset.do === 'deep') searchDeep();
-    else if (btn.dataset.do === 'reset') { ring = []; vertex = -1; rememberedStart = startChoice.value = ''; changed(); paintHandles(); }
+    else if (btn.dataset.do === 'reset') {
+      clearAreaDraft({ fromSavedPlan });
+      ring = []; vertex = -1; rememberedStart = startChoice.value = '';
+      changed(); paintHandles();
+    }
     else if (btn.dataset.do === 'close') close();
     else if (btn.dataset.do === 'undo') removeVertex(ring.length - 1);
     else if (btn.dataset.do === 'delete-vertex') removeVertex(vertex);
@@ -610,31 +616,34 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
       || !plan.portals.every((p) => current.portals.some((q) => p.id === q.id && p.lat === q.lat && p.lng === q.lng))) {
       clearResult(); paint(); showMessage('Карта изменилась. Пересчитай план перед сохранением.'); return;
     }
-    saveAreaDraft(contour());
+    persistDraft();
     apply(shapes, mode === 'fields' ? 'Поля' : 'Накрытие', contour(), replacement, current);
   }
   bus.on('mapData', () => { if (!box.hidden && !loading && !worker && !latest) refreshStarts(); });
   bus.on('keysChanged', () => { if (!box.hidden && options.length) render(); });
   return {
-    show({ area = loadAreaDraft(), fromRoute = false, recalculate = false } = {}) {
+    show({ area = loadAreaDraft(), fromRoute = false, savedPlan = false, recalculate = false } = {}) {
       box.hidden = false;
       replacement = fromRoute;
+      fromSavedPlan = savedPlan;
       ring = area?.ring.map(point) || [];
       mode = area?.mode || 'layers';
       rememberedStart = area?.start || '';
       capture.value = area?.capture ? 'capture' : 'keep';
       preview.addTo(map); highlight.addTo(map); arrows.addTo(map); handles.addTo(map); startMarker.addTo(map);
-      if (!recalculate && ring.length && !ring.every((p) => map.getBounds().contains(p))) {
+      const fitted = shouldFitArea(ring, map.getBounds(), { recalculate });
+      if (fitted) {
         map.fitBounds(L.latLngBounds(ring), { padding: [40,40], maxZoom: 17, animate: false });
       }
       refreshStarts(); paint(); paintHandles();
       showMessage(ring.length ? 'Контур восстановлен. Можно изменить его или пересчитать план.' : '');
       if (recalculate && ring.length >= 3) calculate(mode);
+      return fitted;
     },
     hide() {
       box.hidden = true;
       startMarker.clearLayers(); startMarker.remove();
-      ring = []; vertex = -1; replacement = false;
+      ring = []; vertex = -1; replacement = fromSavedPlan = false;
       rememberedStart = startChoice.value = ''; capture.value = 'keep';
       handles.clearLayers(); handles.remove(); clearResult();
       preview.clearLayers(); preview.remove(); highlight.remove(); arrows.remove();

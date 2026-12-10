@@ -19,10 +19,20 @@ export function loadAreaDraft() {
   try { return normalizeArea(JSON.parse(localStorage.getItem(KEY))); } catch { return null; }
 }
 
-export function saveAreaDraft(value) {
+export function clearAreaDraft({ fromSavedPlan = false } = {}) {
+  if (fromSavedPlan) return false;
+  try { localStorage.removeItem(KEY); return true; } catch { return false; }
+}
+
+export function saveAreaDraft(value, { fromSavedPlan = false } = {}) {
+  if (fromSavedPlan) return false;
   const area = normalizeArea(value);
   if (!area) return false;
   try { localStorage.setItem(KEY, JSON.stringify(area)); return true; } catch { return false; }
+}
+
+export function shouldFitArea(ring, bounds, { recalculate = false } = {}) {
+  return !recalculate && ring.some((p) => !bounds.contains(p));
 }
 
 export function areaButtons(area, draft) {
