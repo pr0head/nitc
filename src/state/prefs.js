@@ -1,4 +1,4 @@
-// Persisted UI preferences: base map + overlay filters. localStorage only,
+// Persisted UI preferences: base map, overlays and controls. localStorage only,
 // per-viewer convenience — safe to come back empty (private mode, cleared data).
 const KEY = 'nitc.prefs';
 
@@ -22,6 +22,7 @@ function defaults() {
     highlight: { top: 'none', bottom: 'none', text: 'none', fieldArea: false, fieldMu: false },
     // COMM panel: event group filter, faction toggles, expanded or compact
     comm: { kind: 'all', res: true, enl: true, open: false },
+    rotationLocked: false,
     draw: false, // draw tools switched on (plate menu)
     drawLengths: false, // link lengths on the plan (draw panel ruler)
   };
@@ -40,6 +41,7 @@ function load() {
     if (s.highlight) Object.assign(d.highlight, s.highlight); // migrate: prefs saved before highlight existed
     if (s.view && Array.isArray(s.view.center)) d.view = s.view;
     if (s.comm) Object.assign(d.comm, s.comm);
+    if (typeof s.rotationLocked === 'boolean') d.rotationLocked = s.rotationLocked;
     if (typeof s.draw === 'boolean') d.draw = s.draw;
     if (typeof s.drawLengths === 'boolean') d.drawLengths = s.drawLengths;
   } catch { /* defaults */ }
@@ -77,6 +79,7 @@ export const prefs = {
   get highlight() { return state.highlight; },
   get view() { return state.view || null; }, // last {center:[lat,lng], zoom}
   get comm() { return state.comm; },
+  get rotationLocked() { return state.rotationLocked; },
   get draw() { return state.draw; },
   get drawLengths() { return state.drawLengths; },
   set(patch) {
