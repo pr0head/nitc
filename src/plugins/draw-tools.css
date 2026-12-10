@@ -13,7 +13,8 @@
   width: 30px; height: 30px; display: flex; align-items: center; justify-content: center;
   background: var(--panel); border: 1px solid var(--line); border-radius: 6px; color: var(--text); cursor: pointer;
 }
-.draw-btn:hover { background: var(--hover); }
+.draw-btn:not(:disabled):hover { background: var(--hover); }
+.draw-btn:disabled { opacity: 0.45; cursor: default; }
 .draw-btn.on { border-color: var(--accent); color: var(--accent); }
 /* export copied: a brief tick */
 .draw-btn.done { border-color: var(--accent); color: var(--accent); background: var(--accent-bg); }
