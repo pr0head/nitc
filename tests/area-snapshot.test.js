@@ -29,7 +29,7 @@ function fixture(response = detail) {
     async fetchDetail(b, z, signal) {
       calls.push({ bbox: b, zoom: z, signal });
       const observedAt = now;
-      const data = await fetch();
+      const data = await fetch(b, z, signal);
       return data ? { ...data, bbox: b, observedAt } : null;
     },
   });
@@ -151,4 +151,99 @@ test('route reuses the full area across refreshes and edits without sharing it b
   assert.equal(useSnapshot('plan-a', { ring }, newer), newer);
   assert.equal(useSnapshot('plan-b', { ring }, partial), partial);
   assert.equal(useSnapshot('manual', null, partial), partial);
+});
+
+test('truncated detail loads two cells and plans once across their boundary', async () => {
+  const x = fixture();
+  const field = { id: 'outside-field', v: [exterior1, exterior2, { ...c, lng: 37.61 }], faction: 'enl' };
+  const lost = portal('parent-only', 55.74, 37.59);
+  let outstanding = 0, peak = 0;
+  x.fetch(async (box) => {
+    peak = Math.max(peak, ++outstanding);
+    await Promise.resolve();
+    outstanding--;
+    if (box.w === bbox.w && box.e === bbox.e)
+      return { ...detail, portals: [lost], truncated: { portals: true } };
+    return {
+      ...detail, portals: box.w === bbox.w ? [a, b] : [b, c],
+      links: [crossing], fields: [field], corners: [b, exterior1],
+    };
+  });
+  const result = await x.load(ring);
+  assert.equal(result.status, 'ready');
+  assert.equal(peak, 1);
+  assert.deepEqual(result.data.bbox, bbox);
+  const [, left, right] = x.calls;
+  assert.equal(x.calls.length, 3);
+  assert.equal(left.bbox.e, right.bbox.w);
+  assert.ok(x.calls.every((call) => call.zoom === 15));
+  assert.deepEqual(result.data.portals.map((p) => p.id), ['a', 'b', 'c']);
+  assert.deepEqual(result.data.links, [crossing]);
+  assert.deepEqual(result.data.fields, [field]);
+  assert.deepEqual(result.data.corners, [exterior1]);
+  assert.equal(planArea(ring, result.data, { mode: 'fields' }).candidates.length, 0);
+  assert.ok(planArea(ring, { ...result.data, links: [], fields: [] }, { mode: 'fields' }).candidates.length > 0);
+  assert.equal((await x.load(ring)).data, result.data);
+  assert.equal(x.calls.length, 3);
+});
+
+test('one full cell cannot make a partially failed area usable', async () => {
+  const x = fixture();
+  x.fetch(async (box) => box.w === bbox.w && box.e === bbox.e
+    ? { ...detail, truncated: { fields: true } } : box.w === bbox.w ? detail : null);
+  assert.deepEqual(await x.load(ring), { status: 'failed' });
+  assert.equal(x.calls.length, 3);
+  assert.equal(x.peek(ring), null);
+});
+
+test('request budget stops recursive subdivision without caching covered cells', async () => {
+  const x = fixture();
+  // The left side eventually fits; the right needs more than the remaining budget.
+  x.fetch(async (box) => box.e - box.w > .02 ? { ...detail, truncated: { links: true } } : detail);
+  assert.equal((await x.load(ring)).status, 'incomplete');
+  assert.ok(x.calls.length > 3 && x.calls.length <= 7);
+  assert.equal(x.peek(ring), null);
+});
+
+test('viewport-level omission is never treated as truncation', async () => {
+  const x = fixture({ ...detail, lod: { has_portals: false }, truncated: { portals: true } });
+  assert.equal((await x.load(ring)).status, 'incomplete');
+  assert.equal(x.calls.length, 1);
+});
+
+test('retry-after stops the remaining cells as well as a repeat calculation', async () => {
+  const x = fixture();
+  let calls = 0;
+  x.fetch(async () => {
+    if (++calls === 1) return { ...detail, truncated: { links: true } };
+    throw Object.assign(new Error(), { status: 429, retryAfter: 6 });
+  });
+  assert.deepEqual(await x.load(ring), { status: 'rate', wait: 6_000 });
+  assert.deepEqual(await x.load(ring), { status: 'rate', wait: 6_000 });
+  assert.equal(x.calls.length, 2);
+  assert.equal(x.peek(ring), null);
+});
+
+test('aborting inside a cell stops the queue and saves no partial coverage', async () => {
+  const x = fixture();
+  const ac = new AbortController();
+  x.fetch(async () => {
+    if (x.calls.length === 1) return { ...detail, truncated: { portals: true } };
+    ac.abort();
+    return detail;
+  });
+  assert.deepEqual(await x.load(ring, { signal: ac.signal }), { status: 'cancelled' });
+  assert.equal(x.calls.length, 2);
+  assert.equal(x.peek(ring), null);
+});
+
+test('a stitched snapshot cannot span more than the freshness window', async () => {
+  const x = fixture();
+  x.fetch(async () => {
+    if (x.calls.length === 1) return { ...detail, truncated: { portals: true } };
+    if (x.calls.length === 3) x.setTime(20_100);
+    return detail;
+  });
+  assert.deepEqual(await x.load(ring), { status: 'incomplete' });
+  assert.equal(x.peek(ring), null);
 });
