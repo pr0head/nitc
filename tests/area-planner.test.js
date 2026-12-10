@@ -180,7 +180,7 @@ test('deep search reaches portals outside the fast pool without crossing the exi
   const rules={outLinks:8,linkRangeBaseM:160};
   const baseline=planArea(ring,data,{mode:'fields',rules});
   const updates=[];
-  const result=planArea(ring,data,{mode:'fields',rules,deep:true,baseline,deepBudget:10000,progress:(value)=>updates.push(value)});
+  const result=planArea(ring,data,{mode:'fields',rules,deep:true,baseline,allFirst:true,deepBudget:10000,progress:(value)=>updates.push(value)});
   assert.equal(baseline.used,256);
   assert.deepEqual(updates,[{used:270,total:270}]);
   assert.equal(result.limited,false);
@@ -209,4 +209,13 @@ test('deep search reports only completed coverage at its deadline', () => {
   assert.equal(result.total,5);
   assert.deepEqual(result.candidates,[]);
   assert.deepEqual(updates,[]);
+});
+
+test('full layer pass can find a base even after an empty quick result', () => {
+  const portals = [a,b,one,two,three];
+  const result = planArea(ring, { portals }, {
+    mode: 'layers', deep: true, allFirst: true, baseline: { used: 2, candidates: [] },
+  });
+  assert.equal(result.used, portals.length);
+  assert.ok(result.candidates.some((c) => c.chain.length >= 2));
 });
