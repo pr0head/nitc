@@ -85,7 +85,6 @@ body { background: var(--bg); color: var(--text); font-family: var(--font); }
   font-size: 12px; line-height: 1.45; color: var(--muted);
 }
 .login__apk b { color: var(--text); font-size: 14px; }
-.login__apk i { font-style: normal; color: var(--text); }
 .login__apk-btn {
   margin-top: 4px; padding: 10px; border: 1px solid var(--accent); border-radius: 10px;
   color: var(--accent); font-size: 14px; font-weight: 600; text-decoration: none;

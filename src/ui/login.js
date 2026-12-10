@@ -42,8 +42,7 @@ export function showLogin(root, onSuccess) {
       <div class="login__apk">
         <b>NITC для Android</b>
         <span>Эта же карта отдельным приложением, на весь экран. Вход из браузера
-          в приложение не переносится — удобнее поставить его сразу.
-          На странице релиза скачайте файл <i>.apk</i>.</span>
+          в приложение не переносится — удобнее поставить его сразу.</span>
         <a class="login__apk-btn" href="${APK_URL}" target="_blank" rel="noopener">Скачать приложение карты</a>
       </div>` : ''}
     </form>`;

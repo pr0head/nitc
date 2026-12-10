@@ -27,25 +27,33 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      # the latest release's APK version (its tag android-vX; before 1.0.0 the
-      # file name nitc-X.apk), so the map can tell an out-of-date app; left
-      # empty if the release can't be read
-      - name: Build
+      # the newest release that carries nitc.apk (not GitHub's "Latest": a
+      # release without the file must not break the download). The site offers
+      # that APK from its own origin, and its version (read from the APK, also
+      # published as nitc.apk.version for the GitVerse mirror) lets the map
+      # tell an out-of-date app; left empty if no APK can be found
+      - name: Latest APK
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          latest=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
-            https://api.github.com/repos/pr0head/nitc/releases/latest || true)
-          tag=$(grep -o '"tag_name": *"android-v[0-9.]*[0-9]"' <<<"$latest" | head -1)
-          [[ -n "$tag" ]] || tag=$(grep -o '"name": *"nitc-[0-9.]*[0-9]\.apk"' <<<"$latest" | head -1)
-          export VITE_APK_VERSION=$(grep -o '[0-9][0-9.]*[0-9]' <<<"$tag" | head -1)
-          echo "latest APK: ${VITE_APK_VERSION:-unknown}"
+          url=$(gh api repos/pr0head/nitc/releases --jq '[.[] | select(.draft | not)
+            | .assets[] | select(.name == "nitc.apk")][0].browser_download_url // empty' || true)
+          if [[ -n "$url" ]] && curl -fsSL -o nitc.apk "$url"; then
+            aapt=$(ls -d "$ANDROID_HOME"/build-tools/*/ 2>/dev/null | sort -V | tail -1 || true)aapt
+            ver=$("$aapt" dump badging nitc.apk | grep -o "versionName='[^']*'" | cut -d"'" -f2 || true)
+            echo "latest APK: $url, version ${ver:-unknown}"
+            echo "VITE_APK_VERSION=$ver" >> "$GITHUB_ENV"
+          else
+            rm -f nitc.apk
+            echo "::warning::no release carries nitc.apk"
+          fi
+      - name: Build
+        run: |
           npm run build
-      # the latest APK rides along: the site offers it from its own origin
-      - name: Latest APK
-        run: >-
-          curl -fsSL -o dist/nitc.apk https://github.com/pr0head/nitc/releases/latest/download/nitc.apk
-          || echo "::warning::no nitc.apk in the latest release"
+          if [[ -f nitc.apk ]]; then
+            mv nitc.apk dist/
+            printf '%s' "$VITE_APK_VERSION" > dist/nitc.apk.version
+          fi
       - uses: actions/upload-pages-artifact@v5
         with:
           path: dist
