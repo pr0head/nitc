@@ -36,7 +36,7 @@ import { fcol } from '../map/render.js';
 import { createMenu } from './menu.js';
 import { confirmBox } from './dialog.js';
 import { esc } from './esc.js';
-import { APK_URL, inAndroidApp, androidAppVersion, releaseUrl, appUpdate, updateUrl } from './android.js';
+import { APK_URL, inAndroidApp, androidAppVersion, releaseUrl, appUpdate } from './android.js';
 
 const LOGOUT_ICON =
   '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>';
@@ -91,7 +91,7 @@ export function showApp(root) {
 
   menu.sep();
   if (!inAndroidApp) menu.add({ icon: PHONE_ICON, label: 'Приложение для Android', href: APK_URL });
-  if (appUpdate) menu.add({ icon: PHONE_ICON, label: `Обновить до ${appUpdate}`, href: updateUrl });
+  if (appUpdate) menu.add({ icon: PHONE_ICON, label: `Обновить до ${appUpdate}`, href: APK_URL });
   menu.add({
     icon: LOGOUT_ICON, label: 'Выйти',
     onClick: async () => {
@@ -135,7 +135,7 @@ function offerUpdate() {
   setTimeout(async () => {
     const msg = `Вышла новая версия приложения: ${appUpdate} (у вас ${androidAppVersion}). ` +
       'Скачайте её и установите поверх старой.';
-    if (await confirmBox(msg, 'Скачать', 'Позже')) location.assign(updateUrl);
+    if (await confirmBox(msg, 'Скачать', 'Позже')) location.assign(APK_URL);
   }, 3000);
 }
 
