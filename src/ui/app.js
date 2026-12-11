@@ -27,6 +27,7 @@ import { createMapStatus } from './map-status.js';
 import { mountComm } from './comm.js';
 import { mountNavigation } from './rotation.js';
 import { createPin } from './pin.js';
+import { openDeepLink } from './deep-link.js';
 import { mountScore } from './score.js';
 import { mountAgentCard } from './agent-card.js';
 import { getMe } from '../api/intel.js';
@@ -170,35 +171,4 @@ async function showMe(el) {
     `AP: ${me.ap.toLocaleString('ru-RU')}`,
     me.next ? `до L${me.next.level}: ${me.next.remaining.toLocaleString('ru-RU')} AP` : '',
   ].filter(Boolean).join('\n');
-}
-
-// #p=<id>,<lat>,<lng> centres the map on a portal and opens its card (the
-// card's "ссылка" builds exactly this). #ll=<lat>,<lng>[&z=<zoom>] centres on
-// a point and drops a pin there; without z the zoom stays as it was (the last
-// one, or the default). Returns whether a link was opened. A portal link is
-// used up: it leaves the address, so a reload doesn't open it again. A point
-// stays there, kept in step by the pin, until the pin is hidden.
-function openDeepLink(engine, pin) {
-  const h = location.hash;
-  const p = /[#&]p=([^,&]+),(-?[\d.]+),(-?[\d.]+)/.exec(h);
-  const q = /[#&]ll=(-?[\d.]+),(-?[\d.]+)/.exec(h);
-  if (!p && !q) return false;
-  if (p) {
-    history.replaceState(history.state, '', location.pathname + location.search);
-    const id = decodeURIComponent(p[1]), lat = +p[2], lng = +p[3];
-    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false;
-    engine.map.setView([lat, lng], Math.max(engine.map.getZoom(), 17));
-    bus.emit('openPortal', { portal: { id, lat, lng, name: '' } });
-    return true;
-  }
-  const lat = +q[1], lng = +q[2];
-  if (!(Math.abs(lat) <= 85) || !(Math.abs(lng) <= 180)) {
-    history.replaceState(history.state, '', location.pathname + location.search);
-    return false;
-  }
-  const z = /[#&]z=(\d{1,2})(?![\d.])/.exec(h);
-  const zoom = z ? Math.min(Math.max(+z[1], 3), 21) : engine.map.getZoom();
-  engine.map.setView([lat, lng], zoom);
-  pin.show(lat, lng);
-  return true;
 }
