@@ -4,9 +4,10 @@
 // fields cover the tapped point itself when that differs. The stack is
 // outlined on the map; a tap elsewhere, Back or Escape closes it.
 //
-// Only deep ones get a box: MIN_LAYERS in the matryoshka or over the point
-// (overlapping stacks; then that count alone). A tap on a shallower field
-// does nothing.
+// Only deep or big ones get a box: MIN_LAYERS in the matryoshka, or a
+// matryoshka of two or more whose outermost field is BIG_M2 or more, or
+// MIN_LAYERS over the point (overlapping stacks; then that count alone). A tap
+// on a smaller, shallower field does nothing.
 //
 // An anchor's name comes from the loaded portals, or else from its card (a
 // far zoom loads none); a tap on it brings the map to it and opens the card.
@@ -22,7 +23,7 @@ import './field-stack.css';
 import { getMap, getPortal } from '../api/intel.js';
 import { adaptMap } from '../adapter/model.js';
 import { stackAt } from '../map/stack.js';
-import { geodesicPath } from '../map/geo.js';
+import { geodesicPath, ringArea } from '../map/geo.js';
 import { fcol, fieldVisible } from '../map/render.js';
 import { prefs } from '../state/prefs.js';
 import { bus } from '../state/bus.js';
@@ -30,13 +31,17 @@ import { backOpen, backClosed } from './back.js';
 import { esc } from './esc.js';
 
 const PANE = 'nitcStack';
-const MIN_LAYERS = 8; // shallower stacks get no box
+const MIN_LAYERS = 8; // shallower stacks get no box…
+const BIG_M2 = 1e6;   // …unless the outermost of two or more covers 1 km²
 const ANCHOR_ZOOM = 16; // a tapped anchor is shown at least this close
 
 const plural = (n, one, few, many) => {
   const m10 = n % 10, m100 = n % 100;
   return m10 === 1 && m100 !== 11 ? one : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? few : many;
 };
+// a matryoshka worth a box of its own (else: the fields over the point)
+const isMat = (r) => r.stack.length >= MIN_LAYERS ||
+  (r.stack.length >= 2 && ringArea(r.outer.v.map((p) => [p.lat, p.lng])) >= BIG_M2);
 const layers = (n) => plural(n, 'слой', 'слоя', 'слоёв');
 const fmtNum = (n) => n.toLocaleString('ru-RU');
 
@@ -77,7 +82,7 @@ export function mountFieldStack(engine) {
 
   function draw(r) {
     hl.clearLayers();
-    const mat = r.stack.length >= MIN_LAYERS; // else: the fields over the point
+    const mat = isMat(r);
     const col = fcol(r.outer.faction);
     (mat ? r.stack : r.over).forEach((fd, i) => {
       L.polygon(geodesicPath(fd.v.map((p) => [p.lat, p.lng]), true), {
@@ -94,9 +99,9 @@ export function mountFieldStack(engine) {
     const n = r.stack.length;
     const atLeast = state !== 'done' ? 'не меньше ' : '';
     const dot = (fac) => `<i class="fstk__dot" style="background:${fcol(fac)}"></i>`;
-    // not a deep matryoshka, but deep over this point (stacks overlapping):
-    // the original count alone, by faction
-    const mat = n >= MIN_LAYERS;
+    // not a matryoshka worth a box, but deep over this point (stacks
+    // overlapping): the original count alone, by faction
+    const mat = isMat(r);
     const by = {};
     for (const fd of r.over) by[fd.faction] = (by[fd.faction] || 0) + 1;
     const byFac = Object.entries(by).map(([fac, c]) => `${dot(fac)}${c}`).join(' · ');
@@ -141,7 +146,7 @@ export function mountFieldStack(engine) {
   }
 
   function nameAnchors(r, names) {
-    if (nameCtrl || r.stack.length < MIN_LAYERS) return;
+    if (nameCtrl || !isMat(r)) return;
     const miss = r.base.filter((p) => p.id && !names.has(p.id) && !tried.has(p.id));
     if (!miss.length) return;
     const c = nameCtrl = new AbortController();
@@ -156,8 +161,8 @@ export function mountFieldStack(engine) {
     });
   }
 
-  // the box only for a deep stack: a field or two is not worth a box
-  const deep = (r) => !!r && Math.max(r.stack.length, r.over.length) >= MIN_LAYERS;
+  // the box only for a deep or big stack: a small field or two is not worth one
+  const deep = (r) => !!r && (isMat(r) || r.over.length >= MIN_LAYERS);
 
   function open(at) {
     const box = L.DomUtil.create('div', 'fstk');
