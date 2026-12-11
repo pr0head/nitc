@@ -79,6 +79,7 @@ const HOLD_MS = 450; // a press this long on a shared handle grabs every vertex 
 
 const DRAW = ['line', 'triangle'];
 const DEF_COLOR = '#a24ac3'; // as IITC DrawTools: shapes without a colour of their own get it too
+const FILL = 0.08; // a polygon's fill at full «Рисунки» opacity
 const svg = (s, body) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
 const I = {
   draw: svg(16, '<path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><path d="M2 2l7.586 7.586"/><circle cx="11" cy="11" r="2"/>'),
@@ -102,12 +103,12 @@ const I = {
 
 export function mountDrawTools(container, engine, menu) {
   const map = engine.map;
-  // Separate panes above the portals let the finished plan fade as a whole,
-  // even where many shapes overlap. Tools and previews stay clear above it.
+  // Separate panes above the portals: the finished plan below, tools and
+  // previews clear above it.
   const PANE = 'nitcDraw';
   const SHAPES_PANE = 'nitcDrawShapes';
   createMapPane(map, PANE, 640, { upright: true });
-  const shapesPane = createMapPane(map, SHAPES_PANE, 639, { upright: true });
+  createMapPane(map, SHAPES_PANE, 639, { upright: true });
   function vectors(name, zIndex) {
     createMapPane(map, name, zIndex);
     return { pane: name, renderer: L.svg({ pane: name }) };
@@ -115,15 +116,16 @@ export function mountDrawTools(container, engine, menu) {
   const OV = vectors('nitcDrawGeo', 640);
   const SHAPE_OV = vectors('nitcDrawShapesGeo', 639);
 
-  function updateOpacity() {
-    const opacity = prefs.layerOpacity.drawings / 100;
-    for (const pane of [shapesPane, map.getPane(SHAPE_OV.pane)]) {
-      pane.style.opacity = opacity;
-      pane.style.visibility = opacity === 0 ? 'hidden' : '';
-    }
-  }
-  updateOpacity();
-  bus.on('layerOpacityChanged', ({ row }) => { if (row === 'drawings') updateOpacity(); });
+  // The layers panel's «Рисунки» opacity fades only the polygons' fill: the
+  // lines, vertices and labels stay, so a plan can be read as bare links
+  // without being drawn as them.
+  const fillOpacity = (ink) => FILL * ink.opacity * prefs.layerOpacity.drawings / 100;
+  bus.on('layerOpacityChanged', ({ row }) => {
+    if (row !== 'drawings') return;
+    model.forEach((s, idx) => {
+      if (s.type === 'polygon') shapeLayers[idx]?.setStyle({ fillOpacity: fillOpacity(drawingInk(s.color || DEF_COLOR)) });
+    });
+  });
 
   let active = false, tool = null, color = DEF_COLOR;
   let pts = [], temp = null;
@@ -539,7 +541,7 @@ export function mountDrawTools(container, engine, menu) {
       const ink = drawingInk(s.color || DEF_COLOR);
       const opts = { ...ink, weight: 2, interactive: active && tool === 'delete', ...SHAPE_OV };
       const geo = geodesicPath(lls, s.type === 'polygon');
-      const el = s.type === 'polygon' ? L.polygon(geo, { fillOpacity: 0.08 * ink.opacity, ...opts }) : L.polyline(geo, opts);
+      const el = s.type === 'polygon' ? L.polygon(geo, { fillOpacity: fillOpacity(ink), ...opts }) : L.polyline(geo, opts);
       const del = (ev) => {
         if (active && tool === 'delete' && model[idx] === s) {
           L.DomEvent.stop(ev);

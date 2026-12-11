@@ -312,7 +312,8 @@ body:has(.pd:not([hidden])) .toolbar { right: calc(10px + min(350px, 100vw - 20p
 .tb-mx-off .tb-mx-hint { display: block; }
 .tb-mx-off input { cursor: default; }
 
-.tb-opacity { min-width: 182px; margin-top: 7px; border-top: 1px solid var(--line); }
+/* takes the column's width, never sets it: opening it must not shift the columns */
+.tb-opacity { contain: inline-size; margin-top: 7px; border-top: 1px solid var(--line); }
 .tb-opacity summary { padding: 10px 0; color: var(--muted); font-size: 12px; cursor: pointer; }
 .tb-opacity[open] summary, .tb-opacity summary:hover { color: var(--accent); }
 .tb-opacity-row {
