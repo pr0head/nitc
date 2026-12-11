@@ -9,8 +9,10 @@ import { validateSession } from './api/auth.js';
 import { showLogin } from './ui/login.js';
 import { showApp } from './ui/app.js';
 import { tidyPath } from './ui/deep-link.js';
+import { applyNewYear } from './ui/new-year.js';
 
 const root = document.getElementById('app');
+applyNewYear();
 
 // the bundle made it: stop the boot watchdog in index.html, drop its screen
 window.__nitcBooted?.();

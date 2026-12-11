@@ -2,7 +2,7 @@
    under its tip stays clickable around it */
 .leaflet-marker-icon.trk-pin { background: none; border: 0; pointer-events: none; }
 .trk-pin svg { display: block; filter: drop-shadow(0 1px 2px #0009); }
-.trk-pin path { pointer-events: auto; cursor: pointer; }
+.trk-pin svg :is(path, circle, ellipse, rect) { pointer-events: auto; cursor: pointer; }
 .trk-n {
   position: absolute; top: -6px; right: -8px; min-width: 16px; height: 16px; padding: 0 4px;
   background: var(--panel); border: 1px solid var(--line); border-radius: 8px;

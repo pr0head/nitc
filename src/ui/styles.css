@@ -46,7 +46,8 @@ body { background: var(--bg); color: var(--text); font-family: var(--font); }
   gap: 14px;
   text-align: center;
 }
-.login__logo { align-self: center; border-radius: 16px; }
+.login__logo-box { align-self: center; position: relative; line-height: 0; }
+.login__logo { border-radius: 16px; }
 .login__title {
   margin: 2px 0 0;
   font-size: 26px;
@@ -533,3 +534,89 @@ body:has(.pd:not([hidden])) .toolbar { right: calc(10px + min(350px, 100vw - 20p
 .mstat-err { color: var(--danger); }
 .mstat-foot { padding: 0 11px 10px; }
 .mstat-mark { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; }
+
+/* ---- New Year (25 Dec – 8 Jan, see ui/new-year.js) ---------------------- */
+.ny-only { display: none; }
+.ny .ny-only { display: inline-flex; }
+.ny-hat { flex: none; }
+/* a winter night over the base map: the tiles only, portals and links keep
+   their colours; snow and fireworks need the dark to show on every map */
+.ny .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) saturate(0.55) brightness(0.8) contrast(1.08); }
+/* a hat on the N of the plate's NITC, and on the login logo */
+.who__brand { position: relative; }
+.ny-brand-hat { position: absolute; left: -7px; top: -11px; transform: rotate(-18deg); pointer-events: none; }
+.ny-brand-hat .ny-hat { width: 18px; height: 15px; }
+.login__hat { position: absolute; left: -16px; top: -20px; transform: rotate(-20deg); }
+.login__hat .ny-hat { width: 52px; height: 44px; filter: drop-shadow(0 2px 4px #000a); }
+/* snow lying on the floating panels: looks only, takes no taps */
+.ny .tb-btn { position: relative; }
+.ny :is(.who, .score, .tb-btn, .comm, .trk-chip, .ny-count, .leaflet-bar)::before {
+  content: ''; position: absolute; z-index: 2; left: 3px; right: 3px; top: -5px; height: 10px; pointer-events: none;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 10' preserveAspectRatio='none'%3E%3Cpath d='M0 6Q1 1 8 1.2Q30 0 50 1Q72 0 92 1.2Q99 1 100 6Q97 7.6 92 6.8Q88 10 84 7Q70 8 62 7Q57 9.6 52 7Q38 8 27 7Q22 9 17 7Q6 8 0 6Z' fill='%23f4f8ff'/%3E%3C/svg%3E") 0 0 / 100% 100% no-repeat;
+  filter: drop-shadow(0 1px 1px #0006);
+}
+/* the score paints its own text, keep the cap from its flex row */
+.ny .score::before { left: 4px; right: 4px; }
+/* a string of lights hanging from the plate and the score */
+.ny-garland {
+  position: absolute; left: 10px; right: 10px; bottom: -9px; height: 13px; overflow: hidden; pointer-events: none;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='8'%3E%3Cpath d='M0 1Q9 7 18 1' fill='none' stroke='%23304a35' stroke-width='1.2'/%3E%3C/svg%3E") 0 0 / 18px 8px repeat-x;
+}
+.ny .ny-garland { display: flex; }
+.ny-garland i { flex: none; width: 18px; position: relative; }
+.ny-garland i::after {
+  content: ''; position: absolute; left: 6.5px; top: 4px; width: 5px; height: 7px;
+  border-radius: 50% 50% 50% 50% / 40% 40% 60% 60%;
+  background: var(--c); box-shadow: 0 0 5px 1px var(--c);
+  animation: ny-blink 1.8s steps(1) infinite;
+}
+.ny-garland i:nth-child(4n+1) { --c: #2aa9ff; }
+.ny-garland i:nth-child(4n+2) { --c: #ffd54a; }
+.ny-garland i:nth-child(4n+3) { --c: #33cc44; }
+.ny-garland i:nth-child(4n+4) { --c: #ff5a5a; }
+.ny-garland i:nth-child(2n)::after { animation-delay: -0.9s; }
+.ny-garland i:nth-child(3n)::after { animation-duration: 2.6s; }
+@keyframes ny-blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; box-shadow: none; } }
+@media (prefers-reduced-motion: reduce) { .ny-garland i::after { animation: none; } }
+/* snow, fireworks and the sleigh fly over the map, under the controls */
+.ny-sky { position: absolute; inset: 0; z-index: 950; pointer-events: none; overflow: hidden; background: #050a1900; transition: background 1.5s; }
+.ny-sky.night { background: #050a1980; }
+.ny-sky canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.ny-sleigh { position: absolute; left: 0; top: 0; width: 170px; will-change: transform; }
+.ny-sleigh svg { display: block; width: 100%; filter: drop-shadow(0 0 5px #ffd54acc); }
+@media (prefers-reduced-motion: reduce) { .ny-sky { display: none; } }
+/* countdown to midnight: top centre, under the score (under the plate on a
+   phone); below the tracker's chip when that is shown */
+.ny-count {
+  position: absolute; top: calc(56px + var(--safe-t)); left: 50%; transform: translateX(-50%); z-index: 1000;
+  display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; white-space: nowrap; pointer-events: none;
+  background: rgba(16, 21, 22, 0.92); border: 1px solid #ffd54a88; border-radius: 10px; box-shadow: 0 4px 20px #0007;
+  color: #ffd54a; font-size: 13px;
+}
+.ny-count[hidden] { display: none; }
+.ny-count span { color: var(--text); }
+.ny-count b { font-variant-numeric: tabular-nums; font-size: 15px; }
+@media (max-width: 900px) { .ny-count { top: calc(68px + var(--safe-t)); } }
+.app:has(.trk-chip:not([hidden])) .ny-count { top: calc(100px + var(--safe-t)); }
+@media (max-width: 900px) { .app:has(.trk-chip:not([hidden])) .ny-count { top: calc(112px + var(--safe-t)); } }
+/* the last ten seconds, big in the middle; clipped, so the digit's beat
+   never pushes the page into scrolling */
+.ny-big {
+  position: absolute; inset: 0; z-index: 960; display: flex; align-items: center; justify-content: center; overflow: hidden;
+  pointer-events: none; font: 800 min(30vw, 30vh)/1 var(--font); color: #ffd54a;
+  text-shadow: 0 0 4px #000, 0 0 30px #ffb300, 0 4px 16px #000c; opacity: 0.9;
+}
+.ny-big[hidden] { display: none; }
+.ny-big span { display: inline-block; animation: ny-beat 1s ease-out both; }
+@keyframes ny-beat { from { transform: scale(1.35); opacity: 1; } to { transform: scale(0.9); opacity: 0.55; } }
+@media (prefers-reduced-motion: reduce) { .ny-big span { animation: none; } }
+.ny-hello {
+  position: absolute; top: 64px; left: 50%; transform: translateX(-50%); z-index: 1100;
+  display: flex; align-items: center; gap: 8px; padding: 9px 14px; white-space: nowrap; max-width: calc(100vw - 20px);
+  background: var(--panel-bg); border: 1px solid #d32f2f; border-radius: 10px;
+  color: #ffe3a0; font-size: 14px; font-weight: 600; box-shadow: 0 4px 20px #0008;
+  pointer-events: none; transition: opacity 0.6s;
+}
+.ny-hello.out { opacity: 0; }
+/* the countdown holds the spot under the plate: the greeting goes below it */
+.app:has(.ny-count:not([hidden])) .ny-hello { top: calc(112px + var(--safe-t)); }

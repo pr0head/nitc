@@ -32,6 +32,7 @@ import { createListModal } from './dialog.js';
 import { agentLink } from './agent-card.js';
 import { errText } from './errors.js';
 import { esc } from './esc.js';
+import { garland } from './new-year.js';
 
 const POLL_MS = 60000;
 const RATING_TTL_MS = 60000;
@@ -98,7 +99,7 @@ export function mountScore(container, menu, center) {
       '<span class="score-bar">' + (ready
         ? `<span style="width:${s.pct.res}%;background:${res.color}"></span><span style="width:${s.pct.enl}%;background:${enl.color}"></span>`
         : `<span class="score-st">${STATUS[s.status] || STATUS.unavailable}</span>`) + '</span>' +
-      `<span class="score-v" style="color:${enl.color}">${fmt(s.mu.enl)}</span>`;
+      `<span class="score-v" style="color:${enl.color}">${fmt(s.mu.enl)}</span>` + garland();
     el.hidden = false;
   }
 

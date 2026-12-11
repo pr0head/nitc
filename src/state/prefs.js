@@ -32,6 +32,7 @@ function defaults() {
     rotationLocked: false,
     draw: false, // draw tools switched on (plate menu)
     drawLengths: false, // link lengths on the plan (draw panel ruler)
+    newYear: true, // the New Year dress-up, while it is in season (plate menu)
   };
 }
 
@@ -53,6 +54,7 @@ function load() {
     if (typeof s.rotationLocked === 'boolean') d.rotationLocked = s.rotationLocked;
     if (typeof s.draw === 'boolean') d.draw = s.draw;
     if (typeof s.drawLengths === 'boolean') d.drawLengths = s.drawLengths;
+    if (typeof s.newYear === 'boolean') d.newYear = s.newYear;
   } catch { /* defaults */ }
   return d;
 }
@@ -102,6 +104,7 @@ export const prefs = {
   get comm() { return state.comm; },
   get rotationLocked() { return state.rotationLocked; },
   get draw() { return state.draw; },
+  get newYear() { return state.newYear; },
   get drawLengths() { return state.drawLengths; },
   set(patch) {
     state = { ...state, ...patch };

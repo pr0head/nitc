@@ -31,6 +31,7 @@ import { createPin } from './pin.js';
 import { openDeepLink, ownHash } from './deep-link.js';
 import { mountScore } from './score.js';
 import { mountAgentCard } from './agent-card.js';
+import { mountNewYear, HAT, garland } from './new-year.js';
 import { getMe } from '../api/intel.js';
 import { adaptAgent } from '../adapter/model.js';
 import { fcol } from '../map/render.js';
@@ -75,6 +76,8 @@ export function showApp(root) {
 
   // menu items follow mount order: plugins, then the account section
   const menu = createMenu(root.querySelector('.who'));
+  root.querySelector('.who__brand').insertAdjacentHTML('afterbegin', `<span class="ny-only ny-brand-hat">${HAT}</span>`);
+  root.querySelector('.who').insertAdjacentHTML('beforeend', garland());
   mountLayers(app, engine);
   mountPlans(engine); // before draw tools: they open the last plan
   mountDrawTools(app, engine, menu);
@@ -87,6 +90,7 @@ export function showApp(root) {
   mountComm(app, engine, menu);
   mountScore(app, menu, () => engine.map.getCenter());
   mountAgentCard();
+  mountNewYear(app, engine, menu); // in season only
   keys.start(); // own key set: card line, key highlight/filter, inventory
   showMe(root.querySelector('.who__me'));
 

@@ -28,12 +28,23 @@ import { coarsePointer } from '../ui/toolbar.js';
 import { agentLink } from '../ui/agent-card.js';
 import { esc } from '../ui/esc.js';
 import { KIND_LABEL } from '../ui/events.js';
+import { newYearOn } from '../ui/new-year.js';
 
 const BUCKETS = 4;
 const OPEN_ZOOM = MAP.minPortalZoom; // a portal opens where portals are visible
 const pin = (col) =>
   '<svg width="20" height="28" viewBox="0 0 20 28"><path d="M10 27S2 16.5 2 10a8 8 0 0 1 16 0c0 6.5-8 17-8 17z" ' +
   `fill="${col}" stroke="#000" stroke-width="1.3"/><circle cx="10" cy="10" r="3.2" fill="#000" fill-opacity=".45"/></svg>`;
+// New Year: the pin becomes a tree bauble in the faction colour, its tip
+// still on the portal
+const bauble = (col) =>
+  '<svg width="22" height="28" viewBox="0 0 22 28">' +
+  `<path d="M8 19.5L11 27l3-7.5z" fill="${col}" stroke="#000" stroke-width="1.1"/>` +
+  '<circle cx="11" cy="3" r="1.6" fill="none" stroke="#ffd54a" stroke-width="1.2"/>' +
+  '<rect x="8" y="4" width="6" height="3.4" rx="1" fill="#ffd54a" stroke="#000" stroke-width=".9"/>' +
+  `<circle cx="11" cy="14.5" r="8.4" fill="${col}" stroke="#000" stroke-width="1.2"/>` +
+  '<path d="M3.4 13.6c2.5 1.6 5 1.6 7.6 0s5.1-1.6 7.6 0" fill="none" stroke="#fff" stroke-opacity=".75" stroke-width="1.3"/>' +
+  '<ellipse cx="7.8" cy="10.6" rx="2" ry="1.3" transform="rotate(-35 7.8 10.6)" fill="#fff" fill-opacity=".65"/></svg>';
 const lastOf = (a) => a.places[a.places.length - 1];
 const pad = (v) => String(v).padStart(2, '0');
 const hhmm = (t) => { const d = new Date(t); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
@@ -103,12 +114,13 @@ export function mountTracker(container, engine) {
       const { portal, time } = lastOf(group[0]);
       const mine = group.some((a) => a.key === focus);
       const fresh = Math.max(0, 1 - (now - time) / TRACK.windowMs);
+      const ny = newYearOn();
       const icon = L.divIcon({
         className: 'trk-pin',
-        html: pin(fcol(group[0].faction)) + (group.length > 1 ? `<span class="trk-n">${group.length}</span>` : '') +
+        html: (ny ? bauble : pin)(fcol(group[0].faction)) + (group.length > 1 ? `<span class="trk-n">${group.length}</span>` : '') +
           (labels ? `<span class="trk-nick" style="color:${fcol(group[0].faction)}">${esc(group[0].nick)}` +
             `${group.length > 1 ? ` <i>+${group.length - 1}</i>` : ''}</span>` : ''),
-        iconSize: [20, 28], iconAnchor: [10, 27],
+        iconSize: ny ? [22, 28] : [20, 28], iconAnchor: ny ? [11, 27] : [10, 27],
       });
       L.marker([portal.lat, portal.lng], {
         icon, pane: 'nitcTrack', keyboard: false, zIndexOffset: mine ? 1000 : 0,
@@ -244,6 +256,7 @@ export function mountTracker(container, engine) {
     if (now !== agentsWas) { agentsWas = now; draw(); }
   });
   map.on('zoomend', draw);
+  bus.on('newYearChanged', draw);
   // once a minute: drop what aged out of the window, refade the pins
   setInterval(() => {
     tracks.prune();
