@@ -1,11 +1,14 @@
 package io.github.pr0head.nitc;
 
 import android.Manifest;
+import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
+import android.content.ComponentName;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
@@ -26,8 +29,10 @@ import android.widget.FrameLayout;
 import android.window.OnBackInvokedDispatcher;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 // The map in a full-screen WebView. Pages of the map (on either mirror) stay
 // inside; Android chooses the app or browser for any other link.
@@ -87,9 +92,7 @@ public class MainActivity extends Activity {
                 Uri u = req.getUrl();
                 if (isOurs(u)) return false;
                 try {
-                    // Only incoming intents use openPortalLink; taps follow Android's defaults.
-                    startActivity(new Intent(Intent.ACTION_VIEW, u)
-                        .addCategory(Intent.CATEGORY_BROWSABLE));
+                    startActivity(externalIntent(u));
                 } catch (ActivityNotFoundException ignored) {
                     // nothing can open it — stay on the map
                 }
@@ -127,6 +130,38 @@ public class MainActivity extends Activity {
             portalFragment = PortalLink.fragment(getIntent().getDataString());
         }
         if (state == null || web.restoreState(state) == null) startOnMirror();
+    }
+
+    private Intent externalIntent(Uri url) {
+        Intent view = new Intent(Intent.ACTION_VIEW, url).addCategory(Intent.CATEGORY_BROWSABLE);
+        PackageManager manager = getPackageManager();
+        Set<String> packages = new LinkedHashSet<>();
+        List<Intent> targets = new ArrayList<>();
+        // MATCH_DEFAULT_ONLY would hide the game on Android 12+ when NITC owns the domain.
+        for (ResolveInfo target : manager.queryIntentActivities(view, PackageManager.MATCH_ALL)) {
+            String name = target.activityInfo.packageName;
+            if (target.isDefault && target.activityInfo.exported && !getPackageName().equals(name)
+                && packages.add(name)) {
+                targets.add(new Intent(view)
+                    .setComponent(new ComponentName(name, target.activityInfo.name)));
+            }
+        }
+        ResolveInfo preferred = manager.resolveActivity(view, PackageManager.MATCH_DEFAULT_ONLY);
+        if (preferred != null && packages.contains(preferred.activityInfo.packageName)) {
+            return view.setPackage(preferred.activityInfo.packageName);
+        }
+        if (targets.size() == 1) return targets.get(0);
+        if (targets.isEmpty()) {
+            if ("https".equals(url.getScheme()) || "http".equals(url.getScheme())) {
+                // Only resolution uses the selector; the browser receives VIEW with the original URL.
+                view.setSelector(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_BROWSER));
+            }
+            return view;
+        }
+        // Explicit targets keep Android's chooser from applying domain filtering a second time.
+        Intent first = targets.remove(0);
+        return Intent.createChooser(first, null)
+            .putExtra(Intent.EXTRA_ALTERNATE_INTENTS, targets.toArray(new Intent[0]));
     }
 
     @Override
@@ -250,6 +285,7 @@ public class MainActivity extends Activity {
 
     @Override
     @SuppressWarnings("deprecation")
+    @SuppressLint("GestureBackNavigation") // API 33+ uses OnBackInvokedDispatcher registered above.
     public void onBackPressed() { // Android < 13
         back();
     }
