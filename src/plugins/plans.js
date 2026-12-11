@@ -111,8 +111,14 @@ function create(name) {
 }
 function adopt(shapes, prefix = 'Импорт', contour = null) {
   leaveCurrent();
-  const p = newPlan(defaultName(prefix), shapes);
   const area = normalizeArea(contour);
+  const base = defaultName(prefix);
+  let name = base;
+  if (area) {
+    const names = new Set(store.plans.map((plan) => plan.name));
+    for (let n = 2; names.has(name); n++) name = `${base} (${n})`;
+  }
+  const p = newPlan(name, shapes);
   if (area) p.area = area;
   store.plans.push(p);
   store.active = p.id;
@@ -156,6 +162,16 @@ export const plans = {
     return p ? p.shapes : [];
   },
   open() { renderList(); modal.open(); },
+  // An undo can bring back the plan removed by deleting its last shape.
+  // If it still exists, keep later renames and other plan metadata.
+  restoreDrawing(shapes, previous) {
+    if (!previous) { bus.emit('drawChanged', shapes); return; }
+    const p = byId(previous.id);
+    if (p) p.shapes = shapes;
+    else store.plans.push({ ...previous, shapes });
+    store.active = previous.id;
+    changed();
+  },
   // imported shapes become a new active plan, and the map goes to them
   adopt,
   async createPrompt() {

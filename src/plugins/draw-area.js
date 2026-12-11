@@ -2,8 +2,10 @@
 // запасы ключей и правила бросков; перед сохранением заново проверяем маршрут.
 import L from 'leaflet';
 import { pinAreaPlan, sameAreaFields } from './area-plan-save.js';
-import { areaCovered, loadAreaDraft, normalizeArea, saveAreaDraft } from './area-session.js';
-import { areaScenario } from './area-planner.js';
+import { areaCovered, clearAreaDraft, loadAreaDraft, normalizeArea, saveAreaDraft, shouldFitArea } from './area-session.js';
+import { areaScenario, validateAreaRing } from './area-planner.js';
+import { createAreaSnapshotLoader } from './area-snapshot.js';
+import { preflightCooldown } from '../api/retry-after.js';
 import { captureOrder } from './capture-order.js';
 import { shorterOrder } from './draw-linkorder.js';
 import { areaRestrictions } from './area-rules.js';
@@ -51,7 +53,10 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
   const box = document.createElement('div');
   box.className = 'draw-area-box';
   box.hidden = true;
-  box.innerHTML = '<strong>План по области</strong><p class="draw-area-msg" role="status"></p>' +
+  box.innerHTML = '<div class="draw-area-header"><strong>План по области</strong>' +
+    '<button type="button" data-do="toggle" aria-expanded="true" aria-controls="draw-area-content">Свернуть</button></div>' +
+    '<p class="draw-area-msg" role="status"></p><p class="draw-area-deep-status" role="status" hidden></p>' +
+    '<div id="draw-area-content" class="draw-area-content">' +
     '<div class="draw-area-actions"><button type="button" data-do="undo">Убрать точку</button>' +
     '<button type="button" data-do="delete-vertex" disabled>Удалить вершину</button>' +
     '<button type="button" data-do="layers">Вложенные слои</button>' +
@@ -63,24 +68,40 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
     '<option value="capture">Захватить для плана</option></select></label>' +
     '<label>Откуда начинаешь <select data-start><option value="">Не задано</option></select></label></div>' +
     '<div class="draw-area-deep" hidden><button type="button" data-do="deep">Глубокий поиск</button>' +
-    '<p role="status"></p></div><div class="draw-area-results"></div>';
+    '<p>Дольше проверяет варианты на том же снимке карты.</p></div><div class="draw-area-results"></div></div>';
   container.append(box);
   L.DomEvent.disableClickPropagation(box);
   L.DomEvent.disableScrollPropagation(box);
+  const content = box.querySelector('.draw-area-content');
+  const toggle = box.querySelector('[data-do="toggle"]');
+  function setCollapsed(collapsed) {
+    content.hidden = collapsed;
+    toggle.textContent = collapsed ? 'Развернуть' : 'Свернуть';
+    toggle.setAttribute('aria-expanded', String(!collapsed));
+  }
   const msg = box.querySelector('.draw-area-msg');
   const capture = box.querySelector('[data-capture]'), startChoice = box.querySelector('[data-start]');
   const results = box.querySelector('.draw-area-results');
   const deepRow = box.querySelector('.draw-area-deep');
   const deepButton = deepRow.querySelector('button');
-  const deepStatus = deepRow.querySelector('p');
+  const deepHint = deepRow.querySelector('p');
+  const deepStatus = box.querySelector('.draw-area-deep-status');
   const preview = L.layerGroup();
   const highlight = L.layerGroup();
   const arrows = L.layerGroup();
   const handles = L.layerGroup();
+  const startMarker = L.layerGroup();
   let raw = null, scenario = null, latest = null, faction = null;
   let vertex = -1, worker = null, revision = 0, loading = false;
+  let pending = null, checking = false;
+  const snapshots = createAreaSnapshotLoader({
+    readViewport: () => engine.getSnapshot(),
+    fetchDetail: (bbox, zoom, signal) => engine.loadDetail(bbox, zoom, signal),
+    cooldown: preflightCooldown,
+  });
+  const resultCurrent = () => !!raw && snapshots.latest(ring, raw) === raw && me.agent?.faction === faction;
   let request = null, deepJob = null, deepDone = false;
-  let replacement = false, rememberedStart = '';
+  let replacement = false, fromSavedPlan = false, rememberedStart = '';
   let focusedLinks = [];
   function showArrows() {
     arrows.clearLayers();
@@ -97,10 +118,10 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
     capture.disabled = !['res','enl'].includes(me.agent?.faction);
     box.querySelector('[data-do="undo"]').disabled = !ring.length;
     box.querySelector('[data-do="reset"]').disabled = !ring.length;
-    box.querySelector('[data-do="recalculate"]').disabled = ring.length < 3 || loading || !!worker;
+    box.querySelector('[data-do="recalculate"]').disabled = ring.length < 3 || loading || checking || !!worker;
     for (const value of ['layers','fields']) {
       const button = box.querySelector('[data-do="' + value + '"]');
-      button.disabled = ring.length < 3;
+      button.disabled = ring.length < 3 || loading || checking;
       button.setAttribute('aria-pressed', String(options.length > 0 && value === mode));
     }
   }
@@ -110,6 +131,7 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
     preview.clearLayers();
     if (ring.length > 1) {
       const shape = ring.length > 2 ? L.polygon : L.polyline;
+      preview.addLayer(shape(ring, { ...ov, className: 'draw-area-outline', weight: 5, fill: false, interactive: false }));
       preview.addLayer(shape(ring, { ...ov, color: '#ffc16e', weight: 2, dashArray: '5 5', fillOpacity: 0.1, interactive: false }));
     }
     for (const shape of drawn || []) {
@@ -127,19 +149,40 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
     });
     showMessage();
   }
-  function selectedStart() {
-    return scenario?.starts.find((p) => String(p.id) === startChoice.value);
+  function selectedStart(starts = scenario?.starts) {
+    if (!startChoice.value) return null;
+    const portals = starts ?? areaScenario(ring, engine.getData(), me.agent?.faction, false).starts;
+    return portals.find((p) => String(p.id) === startChoice.value);
   }
-  function refreshStarts(data = engine.getData()) {
+  function refreshStarts(starts = areaScenario(ring, engine.getData(), me.agent?.faction, false).starts) {
     const previous = startChoice.value || rememberedStart;
-    const { starts } = areaScenario(ring,data,me.agent?.faction,false);
     startChoice.replaceChildren(new Option('Не задано',''), ...starts.filter((p) => p.id != null)
       .sort((a,b) => (a.name || '').localeCompare(b.name || '', 'ru'))
       .map((p) => new Option(p.name || 'Портал', String(p.id))));
     if (starts.some((p) => String(p.id) === previous)) startChoice.value = previous;
+    paintStart(starts);
+  }
+  function paintStart(starts) {
+    startMarker.clearLayers();
+    const candidate = options[selected]?.candidate;
+    const start = selectedStart(starts) ?? candidate?.prep[0] ?? candidate?.plan.order.steps[0]?.portal;
+    if (!start) return;
+    startMarker.addLayer(L.marker([start.lat, start.lng], {
+      pane: markerPane, interactive: false, keyboard: false,
+      icon: L.divIcon({
+        className: 'draw-area-start', iconSize: [14, 14], iconAnchor: [7, 29],
+        html: '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 3H12L7 12Z"/></svg>',
+      }),
+    }));
   }
   // После правки контура прежний результат нельзя применить даже до нового расчёта.
-  function changed() { clearResult(); refreshStarts(); paint(); showMessage(); }
+  function changed() {
+    clearResult();
+    refreshStarts();
+    persistDraft();
+    paint();
+    showMessage();
+  }
   function removeVertex(i) {
     if (i < 0 || i >= ring.length) return;
     ring.splice(i, 1);
@@ -174,27 +217,33 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
       });
     });
   }
+  function canRefine() {
+    const coverage = options.reduce((n, { candidate }) => Math.max(n, candidate.plan.portals.length), 0);
+    return !!latest && !latest.error && (latest.used < latest.total || (latest.linkSearchLimited && coverage < latest.total));
+  }
   function updateDeep(status = '') {
-    deepRow.hidden = !latest || !!latest.error || (!deepDone && latest.used >= latest.total);
+    deepRow.hidden = !latest || !!latest.error || (!deepDone && !deepJob && !canRefine());
     deepButton.textContent = deepJob ? 'Отменить поиск' : 'Глубокий поиск';
     deepButton.disabled = deepDone;
-    deepStatus.textContent = status || 'Дольше проверяет варианты на том же снимке карты.';
+    deepHint.hidden = !!status;
+    deepStatus.hidden = deepRow.hidden || !status;
+    deepStatus.textContent = status;
   }
   function stopDeep(status = '') {
     deepJob?.terminate();
     deepJob = null;
     updateDeep(status);
   }
-  function searchDeep() {
+  function searchDeep(allFirst = false) {
     if (deepJob) { stopDeep('Поиск отменён. Быстрый результат не изменился.'); return; }
-    if (!request || !latest || deepDone || worker || loading) return;
-    if (engine.getData() !== raw || me.agent?.faction !== faction) {
+    if (!request || !latest || deepDone || worker || loading || checking) return;
+    if (!resultCurrent()) {
       updateDeep('Карта изменилась. Сначала нажми «Пересчитать».');
       return;
     }
     const job = new Worker(new URL('./area-worker.js', import.meta.url), { type:'module' });
     deepJob = job;
-    updateDeep('Проверяем дополнительные варианты…');
+    updateDeep(allFirst ? 'Ищем варианты по всем подходящим порталам…' : 'Проверяем дополнительные варианты…');
     job.onmessage = async ({ data: result }) => {
       if (deepJob !== job) return;
       if (result?.progress) {
@@ -206,12 +255,12 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
         stopDeep('Не удалось закончить поиск. Быстрый результат не изменился.');
         return;
       }
-      if (engine.getData() !== raw || me.agent?.faction !== faction) {
+      if (!resultCurrent()) {
         stopDeep('Карта изменилась во время поиска. Нажми «Пересчитать».');
         return;
       }
       updateDeep('Проверяем порядок линковки…');
-      const current = () => deepJob === job && engine.getData() === raw && me.agent?.faction === faction;
+      const current = () => deepJob === job && resultCurrent();
       let improved;
       try { improved = await finish(result,scenario.data,current); } catch {
         if (deepJob === job) stopDeep('Не удалось проверить план. Быстрый результат не изменился.');
@@ -222,7 +271,7 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
         stopDeep('Карта изменилась во время поиска. Нажми «Пересчитать».');
         return;
       }
-      deepDone = true;
+      deepDone = !result.budgetReached;
       stopDeep((improved ? 'Найден вариант лучше.' : 'Лучших вариантов не найдено.') +
         ' Проверено порталов: ' + result.used + ' из ' + result.total + '.' +
         (result.budgetReached ? ' Достигнут предел времени поиска.' : ''));
@@ -230,16 +279,20 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
     job.onerror = () => {
       if (deepJob === job) stopDeep('Не удалось закончить поиск. Быстрый результат не изменился.');
     };
-    job.postMessage({ ...request, deep:true, baseline:latest });
+    job.postMessage({ ...request, deep:true, baseline:latest, allFirst });
   }
   function clearResult() {
     revision++;
+    pending?.abort();
+    pending = null;
+    checking = false;
     loading = false;
     worker?.terminate();
     worker = latest = scenario = raw = faction = request = null;
     deepDone = false;
     stopDeep();
     options = [];
+    startMarker.clearLayers();
     drawn = null;
     results.replaceChildren();
     highlight.clearLayers();
@@ -259,6 +312,7 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
         '</button></li>').join('') + '</ol><p>Снести и развернуть свои резонаторы. Расчёт предполагает, что эти захваты завершены до первого линка.</p></details>' : '';
     const { needs, missing } = refreshed;
     drawn = shapes;
+    paintStart();
     const stockText = (k) => keys.ready || k.free || k.inCaps ? k.free + ' свободно, ' + k.inCaps + ' в капсулах' : 'остаток неизвестен';
     const flags = [
       plan.overLimit ? 'часть порталов превышает лимит исходящих' : '',
@@ -288,46 +342,50 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
         s.links.map((e,j) => '<li>→ <button type="button" class="draw-area-portal" data-step="' + i +
           '" data-link="' + j + '">' + esc(e.to.name || 'Портал') + '</button> · ' + fmtLength(e.len) + '</li>').join('') +
         '</ul></li>').join('') + '</ol></details>' +
-      '<button class="draw-area-open" type="button" data-do="apply">' +
+      '<button class="draw-area-open" type="button" data-do="apply"' + (checking ? ' disabled>' : '>') +
       (replacement ? 'Сохранить новый план и продолжить' : 'Сохранить и открыть план') + '</button>';
     paint();
   }
   const contour = () => normalizeArea({
     ring, mode, capture: capture.value === 'capture', start: startChoice.value || rememberedStart,
   });
-  // Для пересчёта из маршрута дожидаемся нового снимка. Номер ревизии отсекает
-  // ответ, если за время загрузки контур изменили или инструмент закрыли.
-  async function calculate(nextMode, refresh = false) {
+  const persistDraft = () => saveAreaDraft(contour(), { fromSavedPlan });
+
+  function snapshotError({ status, wait }) {
+    if (status === 'incomplete') return 'Сервер не отдал полный снимок. Обведи меньший участок и пересчитай.';
+    if (status === 'rate') return `Лимит запросов. Повтори через ${Math.ceil(wait / 1000)} с.`;
+    if (status === 'cancelled') return '';
+    return 'Не удалось получить свежий снимок карты. Повтори расчёт.';
+  }
+
+  async function calculate(nextMode, { refresh = false, network = true } = {}) {
+    const previous = network ? null : snapshots.latest(ring, raw);
     clearResult();
-    mode = nextMode;
-    if (refresh) {
+    if (mode !== nextMode) {
+      mode = nextMode;
+      persistDraft();
+    }
+    const invalid = validateAreaRing(ring);
+    if (invalid) { paint(); showMessage(ERRORS[invalid]); return; }
+    let data = network ? (refresh ? null : snapshots.peek(ring)) : previous;
+    if (!data) {
+      if (!network) { paint(); showMessage('Нужны свежие данные. Нажми «Пересчитать».'); return; }
       const current = revision;
+      const controller = pending = new AbortController();
       loading = true;
       showMessage();
       paint();
-      if (!ring.every((p) => map.getBounds().contains(p))) {
-        map.fitBounds(L.latLngBounds(ring), { padding: [40,40], maxZoom: 17, animate: false });
-      }
-      const before = engine.getData();
-      let fresh;
-      try { fresh = await engine.load(); } catch {}
-      if (current !== revision || box.hidden) return;
+      const response = await snapshots.load(ring, { refresh, signal: controller.signal });
+      if (current !== revision || box.hidden || pending !== controller) return;
+      pending = null;
       loading = false;
-      if (!fresh || fresh === before || fresh !== engine.getData()) {
-        showMessage('Не удалось получить свежие данные карты. Повтори пересчёт.');
-        return;
-      }
+      if (response.status !== 'ready') { showMessage(snapshotError(response)); return; }
+      data = response.data;
     }
-    const data = engine.getData();
     raw = data;
     faction = me.agent?.faction;
-    if (!areaCovered(ring,data)) {
-      paint();
-      showMessage('Карта не загрузила всю область с порталами и линками. Приблизьте её или обведите меньший участок целиком на экране.');
-      return;
-    }
-    refreshStarts(data);
     scenario = areaScenario(ring, data, faction, capture.value === 'capture');
+    refreshStarts(scenario.starts);
     const stock = new Map(data.portals.map((p)=>[p.id,STOCK(p.id)]));
     const { portals, links, fields } = scenario.data;
     const job = new Worker(new URL('./area-worker.js', import.meta.url), { type:'module' });
@@ -342,6 +400,7 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
       latest = result;
       finish(result,scenario.data);
       updateDeep();
+      if (canRefine()) searchDeep(true);
     };
     job.onerror = () => {
       if (worker !== job) return;
@@ -354,7 +413,7 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
   }
   function finish(result,data,refining = null) {
     if (result.error) { paint(); showMessage(ERRORS[result.error]); return; }
-    if (!refining) saveAreaDraft(contour());
+    if (!refining) persistDraft();
     total = scenario.starts.length;
     const allowed = areaRestrictions(data, GAME.outLinks);
     const seen = new Set();
@@ -424,19 +483,19 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
       ];
       const nextOptions = [];
       let improved = false;
-      for (const [title, compare] of refining ? modes.slice(0,1) : modes) {
+      for (const [title, compare] of refining ? modes.slice(0,2) : modes) {
         const byQuality = (a,b) => violations(a) - violations(b) || compare(a,b);
         const best = possible.slice().sort(byQuality)[0];
         if (!best) continue;
         if (refining) {
-          if (options.length && byQuality(best,options[0].candidate) >= 0) return false;
+          if (options.some(({ candidate }) => byQuality(best, candidate) >= 0)) continue;
           improved = true;
         }
         if (!nextOptions.some((o) => o.candidate === best)) nextOptions.push({ title, candidate: best });
       }
       if (refining && !improved) return false;
       if (refining && options.length) {
-        options.push({ title:'Глубокий поиск', candidate:nextOptions[0].candidate });
+        for (const { title, candidate } of nextOptions) options.push({ title: 'Глубокий поиск: ' + title.toLowerCase(), candidate });
       } else {
         options = nextOptions;
         selected = 0;
@@ -461,13 +520,20 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
       return improved;
     }
   }
-  capture.addEventListener('change', () => { if (latest || worker || loading) calculate(mode,replacement); });
+  capture.addEventListener('change', () => {
+    persistDraft();
+    if (latest || worker || loading || checking) calculate(mode, { network: false });
+  });
   startChoice.addEventListener('change', () => {
     rememberedStart = startChoice.value;
+    persistDraft();
     deepDone = false;
     stopDeep();
-    if (!latest || !scenario) return;
-    if (engine.getData() !== raw || me.agent?.faction !== faction) { calculate(mode,replacement); return; }
+    if (!latest || !scenario) {
+      paintStart();
+      return;
+    }
+    if (checking || !resultCurrent()) { calculate(mode, { network: false }); return; }
     options = [];
     highlight.clearLayers();
     focusedLinks = [];
@@ -477,6 +543,8 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
   box.addEventListener('click', (e) => {
     const btn = e.target.closest('button');
     if (!btn) return;
+    if (btn.dataset.do === 'toggle') { setCollapsed(!content.hidden); return; }
+    if ((loading || checking) && ['layers', 'fields', 'recalculate', 'apply'].includes(btn.dataset.do)) return;
     if (btn.dataset.prep != null) {
       const target = options[selected]?.candidate.prep[Number(btn.dataset.prep)];
       if (!target) return;
@@ -505,53 +573,85 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
       btn.classList.add('on');
     }
     else if (btn.dataset.index != null) { highlight.clearLayers(); focusedLinks = []; showArrows(); selected = Number(btn.dataset.index); render(); }
-    else if (btn.dataset.do === 'layers' || btn.dataset.do === 'fields') calculate(btn.dataset.do,replacement);
-    else if (btn.dataset.do === 'recalculate') calculate(mode,true);
+    else if (btn.dataset.do === 'layers' || btn.dataset.do === 'fields') calculate(btn.dataset.do);
+    else if (btn.dataset.do === 'recalculate') calculate(mode, { refresh: true });
     else if (btn.dataset.do === 'deep') searchDeep();
-    else if (btn.dataset.do === 'reset') { ring = []; vertex = -1; rememberedStart = startChoice.value = ''; changed(); paintHandles(); }
+    else if (btn.dataset.do === 'reset') {
+      clearAreaDraft({ fromSavedPlan });
+      ring = []; vertex = -1; rememberedStart = startChoice.value = '';
+      changed(); paintHandles();
+    }
     else if (btn.dataset.do === 'close') close();
     else if (btn.dataset.do === 'undo') removeVertex(ring.length - 1);
     else if (btn.dataset.do === 'delete-vertex') removeVertex(vertex);
-    else if (btn.dataset.do === 'apply' && options[selected]) {
-      const current = engine.getData();
-      const { shapes: draft, plan, prep, originalPlan = plan } = options[selected].candidate;
-      const shapes = pinAreaPlan(draft, plan.order.steps, prep);
-      // Снимок мог смениться после предпросмотра; сохранять можно только тот же набор
-      // полей с теми же целями захвата и порталами, если порядок всё ещё допустим.
-      const fresh = current === raw ? scenario : areaScenario(ring,current,faction,capture.value === 'capture');
-      const sameTargets = fresh.targets.length === prep.length && prep.every((p) =>
-        fresh.targets.some((q) => p.id === q.id && p.lat === q.lat && p.lng === q.lng));
-      const checked = areaCovered(ring,current) && sameTargets && analyze(shapes,fresh.data,areaRestrictions(fresh.data,GAME.outLinks));
-      if (me.agent?.faction !== faction || !checked || !sameAreaFields(originalPlan,checked.plan)
-        || !plan.portals.every((p) => current.portals.some((q) => p.id === q.id && p.lat === q.lat && p.lng === q.lng))) {
-        clearResult(); paint(); showMessage('Карта изменилась. Пересчитай план перед сохранением.'); return;
-      }
-      apply(shapes, mode === 'fields' ? 'Поля' : 'Накрытие', contour(), replacement);
-    }
+    else if (btn.dataset.do === 'apply' && options[selected]) savePlan();
   });
+
+  async function savePlan() {
+    if (checking) return;
+    const choice = options[selected];
+    const stamp = revision;
+    let current = snapshots.peek(ring);
+    if (!current) {
+      const controller = pending = new AbortController();
+      checking = true;
+      results.querySelector('[data-do="apply"]').disabled = true;
+      showMessage('Проверяю свежие данные карты…');
+      const response = await snapshots.load(ring, { signal: controller.signal });
+      if (stamp !== revision || box.hidden || pending !== controller) return;
+      pending = null;
+      checking = false;
+      if (choice !== options[selected] || response.status !== 'ready') {
+        results.querySelector('[data-do="apply"]').disabled = false;
+        showMessage(snapshotError(response) || 'План изменился. Проверь выбранный вариант и сохрани снова.');
+        return;
+      }
+      current = response.data;
+    }
+    const { shapes: draft, plan, prep, originalPlan = plan } = choice.candidate;
+    const shapes = pinAreaPlan(draft, plan.order.steps, prep);
+    // Снимок мог смениться после предпросмотра; сохранять можно только тот же набор
+    // полей с теми же целями захвата и порталами, если порядок всё ещё допустим.
+    const fresh = current === raw ? scenario : areaScenario(ring,current,faction,capture.value === 'capture');
+    const sameTargets = fresh.targets.length === prep.length && prep.every((p) =>
+      fresh.targets.some((q) => p.id === q.id && p.lat === q.lat && p.lng === q.lng));
+    const checked = areaCovered(ring,current) && sameTargets && analyze(shapes,fresh.data,areaRestrictions(fresh.data,GAME.outLinks));
+    if (me.agent?.faction !== faction || !checked || !sameAreaFields(originalPlan,checked.plan)
+      || !plan.portals.every((p) => current.portals.some((q) => p.id === q.id && p.lat === q.lat && p.lng === q.lng))) {
+      clearResult(); paint(); showMessage('Карта изменилась. Пересчитай план перед сохранением.'); return;
+    }
+    persistDraft();
+    apply(shapes, mode === 'fields' ? 'Поля' : 'Накрытие', contour(), replacement, current);
+  }
+  bus.on('mapData', () => { if (!box.hidden && !loading && !worker && !latest) refreshStarts(); });
   bus.on('keysChanged', () => { if (!box.hidden && options.length) render(); });
   return {
-    show({ area = loadAreaDraft(), fromRoute = false, recalculate = false } = {}) {
+    show({ area = loadAreaDraft(), fromRoute = false, savedPlan = false, recalculate = false } = {}) {
       box.hidden = false;
       replacement = fromRoute;
+      fromSavedPlan = savedPlan;
       ring = area?.ring.map(point) || [];
       mode = area?.mode || 'layers';
       rememberedStart = area?.start || '';
       capture.value = area?.capture ? 'capture' : 'keep';
-      preview.addTo(map); highlight.addTo(map); arrows.addTo(map); handles.addTo(map);
-      if (ring.length && !ring.every((p) => map.getBounds().contains(p))) {
+      preview.addTo(map); highlight.addTo(map); arrows.addTo(map); handles.addTo(map); startMarker.addTo(map);
+      const fitted = shouldFitArea(ring, map.getBounds(), { recalculate });
+      if (fitted) {
         map.fitBounds(L.latLngBounds(ring), { padding: [40,40], maxZoom: 17, animate: false });
       }
       refreshStarts(); paint(); paintHandles();
       showMessage(ring.length ? 'Контур восстановлен. Можно изменить его или пересчитать план.' : '');
-      if (recalculate && ring.length >= 3) calculate(mode,true);
+      if (recalculate && ring.length >= 3) calculate(mode);
+      return fitted;
     },
     hide() {
       box.hidden = true;
-      ring = []; vertex = -1; replacement = false;
+      startMarker.clearLayers(); startMarker.remove();
+      ring = []; vertex = -1; replacement = fromSavedPlan = false;
       rememberedStart = startChoice.value = ''; capture.value = 'keep';
       handles.clearLayers(); handles.remove(); clearResult();
       preview.clearLayers(); preview.remove(); highlight.remove(); arrows.remove();
+      setCollapsed(false);
     },
     tap(p) {
       if (ring.length >= 40) { showMessage('Максимум 40 вершин. Уберите последнюю точку или рассчитайте план.'); return; }

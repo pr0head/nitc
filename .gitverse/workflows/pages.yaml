@@ -19,28 +19,33 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
-      # same /nitc/ base as GitHub Pages: the project site lives at /nitc/ too;
-      # the latest release's APK version lets the map tell an out-of-date app,
-      # left empty if the release can't be read. GitHub's API gave nothing from
-      # here, so it comes from the latest release's address: its tag android-vX,
-      # or (before 1.0.0) the file nitc-X.apk among the release page's assets.
+      # same /nitc/ base as GitHub Pages: the project site lives at /nitc/ too.
+      # The APK from GitHub rides along, so users in Russia download it from
+      # this mirror too; its version lets the map tell an out-of-date app.
+      # GitHub's API gives nothing from here: the APK comes from the latest
+      # release (tag android-vX names its version), else from GitHub Pages,
+      # which publishes the newest APK with its version in nitc.apk.version.
       - name: Build
         run: |
+          pages=https://pr0head.github.io/nitc
           tag=$(curl -fsSI https://github.com/pr0head/nitc/releases/latest \
-            | grep -i '^location:' | sed 's|.*/tag/||' | tr -d '\r')
-          case "$tag" in
-            android-v*) export VITE_APK_VERSION="${tag#android-v}" ;;
-            *) export VITE_APK_VERSION=$(curl -fsSL "https://github.com/pr0head/nitc/releases/expanded_assets/$tag" \
-                 | grep -o 'nitc-[0-9.]*[0-9]\.apk' | head -1 | sed 's/^nitc-//; s/\.apk$//') ;;
-          esac
-          echo "latest APK: ${VITE_APK_VERSION:-unknown}"
-          npm run build
-      # the latest APK from GitHub releases rides along, so users in Russia
-      # download it from this mirror too
-      - name: Latest APK
-        run: >-
-          curl -fsSL -o dist/nitc.apk https://github.com/pr0head/nitc/releases/latest/download/nitc.apk
-          || echo "no nitc.apk in the latest release"
+            | grep -i '^location:' | sed 's|.*/tag/||' | tr -d '\r' || true)
+          case "$tag" in android-v*) ver="${tag#android-v}" ;; *) ver= ;; esac
+          if [ -n "$ver" ] && curl -fsSL -o nitc.apk \
+              https://github.com/pr0head/nitc/releases/latest/download/nitc.apk; then
+            :
+          elif curl -fsSL -o nitc.apk "$pages/nitc.apk"; then
+            ver=$(curl -fsSL "$pages/nitc.apk.version" | tr -cd '0-9.' || true)
+          else
+            ver=; rm -f nitc.apk
+            echo "no APK found"
+          fi
+          echo "latest APK version: ${ver:-unknown}"
+          VITE_APK_VERSION="$ver" npm run build
+          if [ -f nitc.apk ]; then
+            mv nitc.apk dist/
+            printf '%s' "$ver" > dist/nitc.apk.version
+          fi
       - uses: actions/upload-pages-artifact@v1.0.0
         with:
           path: dist

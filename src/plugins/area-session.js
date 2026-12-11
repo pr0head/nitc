@@ -19,10 +19,20 @@ export function loadAreaDraft() {
   try { return normalizeArea(JSON.parse(localStorage.getItem(KEY))); } catch { return null; }
 }
 
-export function saveAreaDraft(value) {
+export function clearAreaDraft({ fromSavedPlan = false } = {}) {
+  if (fromSavedPlan) return false;
+  try { localStorage.removeItem(KEY); return true; } catch { return false; }
+}
+
+export function saveAreaDraft(value, { fromSavedPlan = false } = {}) {
+  if (fromSavedPlan) return false;
   const area = normalizeArea(value);
   if (!area) return false;
   try { localStorage.setItem(KEY, JSON.stringify(area)); return true; } catch { return false; }
+}
+
+export function shouldFitArea(ring, bounds, { recalculate = false } = {}) {
+  return !recalculate && ring.some((p) => !bounds.contains(p));
 }
 
 export function areaButtons(area, draft) {
@@ -35,9 +45,15 @@ export function areaButtons(area, draft) {
 
 // Не считаем область загруженной, если API проредил или обрезал данные:
 // иначе при расчёте можно пропустить мешающий линк или покрывающее поле.
-export function areaCovered(ring, data) {
+export function areaCoverageIssue(ring, data) {
   const b = data?.bbox;
-  return !!(b && ring.every((p) => p.lat >= b.s && p.lat <= b.n && p.lng >= b.w && p.lng <= b.e)
-    && !data.portalsOmitted && data.lod?.has_portals !== false && !data.truncated?.portals
-    && !data.truncated?.links && !data.truncated?.fields && !data.lod?.min_link_length_m);
+  if (!b) return 'unloaded';
+  if (!ring.every((p) => p.lat >= b.s && p.lat <= b.n && p.lng >= b.w && p.lng <= b.e)) return 'bounds';
+  if (data.portalsOmitted || data.lod?.has_portals === false || data.lod?.min_link_length_m) return 'detail';
+  if (data.truncated?.portals || data.truncated?.links || data.truncated?.fields) return 'truncated';
+  return null;
+}
+
+export function areaCovered(ring, data) {
+  return areaCoverageIssue(ring, data) === null;
 }

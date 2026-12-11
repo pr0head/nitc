@@ -69,6 +69,7 @@ import { createLengths } from './draw-lengths.js';
 import { createSnap, keyOf, LOOSE, planArcs } from './draw-snap.js';
 import { loadAreaDraft, normalizeArea } from './area-session.js';
 import { nestChains, createNestBox } from './draw-nest.js';
+import { createDrawHistory, isDrawUndoKey } from './draw-history.js';
 
 // a vertex handle's grab area around its dot: a finger needs far more room
 // than a mouse
@@ -78,6 +79,7 @@ const HOLD_MS = 450; // a press this long on a shared handle grabs every vertex 
 
 const DRAW = ['line', 'triangle'];
 const DEF_COLOR = '#a24ac3'; // as IITC DrawTools: shapes without a colour of their own get it too
+const FILL = 0.08; // a polygon's fill at full «Рисунки» opacity
 const svg = (s, body) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
 const I = {
   draw: svg(16, '<path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><path d="M2 2l7.586 7.586"/><circle cx="11" cy="11" r="2"/>'),
@@ -91,6 +93,7 @@ const I = {
   del: svg(16, '<circle cx="12" cy="12" r="9"/><line x1="8" y1="8" x2="16" y2="16"/><line x1="16" y1="8" x2="8" y2="16"/>'),
   copy: svg(16, '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>'),
   imp: svg(16, '<path d="M12 16V4M6 10l6-6 6 6"/><path d="M4 20h16"/>'),
+  undo: svg(16, '<path d="M9 5l-5 5 5 5M4 10h10a5 5 0 0 1 0 10h-2"/>'),
   clear: svg(16, '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>'),
   done: svg(16, '<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
   // a stack of sheets (the list) and a sheet with a plus (a new one)
@@ -100,12 +103,12 @@ const I = {
 
 export function mountDrawTools(container, engine, menu) {
   const map = engine.map;
-  // Separate panes above the portals let the finished plan fade as a whole,
-  // even where many shapes overlap. Tools and previews stay clear above it.
+  // Separate panes above the portals: the finished plan below, tools and
+  // previews clear above it.
   const PANE = 'nitcDraw';
   const SHAPES_PANE = 'nitcDrawShapes';
   createMapPane(map, PANE, 640, { upright: true });
-  const shapesPane = createMapPane(map, SHAPES_PANE, 639, { upright: true });
+  createMapPane(map, SHAPES_PANE, 639, { upright: true });
   function vectors(name, zIndex) {
     createMapPane(map, name, zIndex);
     return { pane: name, renderer: L.svg({ pane: name }) };
@@ -113,15 +116,16 @@ export function mountDrawTools(container, engine, menu) {
   const OV = vectors('nitcDrawGeo', 640);
   const SHAPE_OV = vectors('nitcDrawShapesGeo', 639);
 
-  function updateOpacity() {
-    const opacity = prefs.layerOpacity.drawings / 100;
-    for (const pane of [shapesPane, map.getPane(SHAPE_OV.pane)]) {
-      pane.style.opacity = opacity;
-      pane.style.visibility = opacity === 0 ? 'hidden' : '';
-    }
-  }
-  updateOpacity();
-  bus.on('layerOpacityChanged', ({ row }) => { if (row === 'drawings') updateOpacity(); });
+  // The layers panel's «Рисунки» opacity fades only the polygons' fill: the
+  // lines, vertices and labels stay, so a plan can be read as bare links
+  // without being drawn as them.
+  const fillOpacity = (ink) => FILL * ink.opacity * prefs.layerOpacity.drawings / 100;
+  bus.on('layerOpacityChanged', ({ row }) => {
+    if (row !== 'drawings') return;
+    model.forEach((s, idx) => {
+      if (s.type === 'polygon') shapeLayers[idx]?.setStyle({ fillOpacity: fillOpacity(drawingInk(s.color || DEF_COLOR)) });
+    });
+  });
 
   let active = false, tool = null, color = DEF_COLOR;
   let pts = [], temp = null;
@@ -133,10 +137,18 @@ export function mountDrawTools(container, engine, menu) {
   const loose = new Set();           // free vertices (keys) put this session, waiting for the portals
   let nestBox = null;                // the matryoshka's box (set up below)
 
+  const history = createDrawHistory(keyOf);
+  let drag = null;
+  const before = (message) => history.snapshot(model, plans.active(), loose, message);
+  const remember = (message) => history.push(before(message));
   const save = () => bus.emit('drawChanged', model);
   // a plan switch (or a cleared plan) replaces the model wholesale;
   // setTool(null) drops a half-drawn shape and redraws
-  bus.on('drawLoad', (arr) => { model = Array.isArray(arr) ? arr : []; setTool(null); });
+  bus.on('drawLoad', (arr) => {
+    model = Array.isArray(arr) ? arr : [];
+    history.clear(); loose.clear(); drag = null;
+    setTool(null);
+  });
 
   // ---- menu item + panel ----
   menu.add({
@@ -150,6 +162,7 @@ export function mountDrawTools(container, engine, menu) {
   // the hint strip, right of the panel's top: the tool's next step, or for a
   // moment why the last tap did nothing
   const hintEl = document.createElement('div'); hintEl.className = 'draw-hint'; hintEl.hidden = true;
+  hintEl.setAttribute('role', 'status');
   container.append(hintEl);
   let flashT = 0;
   const HINTS = {
@@ -197,6 +210,10 @@ export function mountDrawTools(container, engine, menu) {
 
   // Run before either picker handles Escape, so closing it keeps the vertices.
   document.addEventListener('keydown', (e) => {
+    if (active && !drag && history.available && isDrawUndoKey(e) &&
+        !document.querySelector('.dlg, .lm:not([hidden])')) {
+      e.preventDefault(); undo(); return;
+    }
     if (active && e.key === 'Escape' && !picker.isOpen && !colorPicker.isOpen) { if (tool === 'area') setTool(null); else { cancelDraw(); nestBox?.close(); hint(); } }
   });
 
@@ -204,11 +221,33 @@ export function mountDrawTools(container, engine, menu) {
   const secCross = section();
   toolBtn(secCross, null, '', '', () => {});
   const crossBtn = secCross.lastChild; crossBtn.classList.add('draw-xbtn');
+  const undoBtn = toolBtn(secCross, null, I.undo, 'Отменить', undo);
+  undoBtn.setAttribute('aria-label', 'Отменить изменение рисунка');
+  undoBtn.setAttribute('aria-keyshortcuts', 'Control+Z Meta+Z');
+  undoBtn.disabled = true;
+
+  function undo() {
+    if (!active || drag) return;
+    const entry = history.pop();
+    if (!entry) return;
+    cancelDraw(); nestBox?.close(); lastPt = null;
+    model = entry.model;
+    loose.clear();
+    for (const key of entry.loose) loose.add(key);
+    plans.restoreDrawing(model, entry.plan);
+    settleLoose();
+    redraw();
+    flash(entry.message, false);
+  }
+
   const crosses = createCrossCheck({ map, engine, ov: OV, markerPane: PANE, btn: crossBtn, container, anchor: panel,
     save: () => save(), onArea: (action) => {
       const area = action === 'restore' ? loadAreaDraft()
         : action === 'create' ? null : normalizeArea(plans.active()?.area);
-      if (area || action === 'create') setTool('area', { area, fromRoute: true, recalculate: action === 'recalculate' });
+      if (area || action === 'create') setTool('area', {
+        area, fromRoute: true, savedPlan: action === 'edit' || action === 'recalculate',
+        recalculate: action === 'recalculate',
+      });
     },
   });
 
@@ -244,15 +283,16 @@ export function mountDrawTools(container, engine, menu) {
       if (areaRequest !== request) return;
       area = createAreaTool({
         map, engine, container, ov: OV, markerPane: PANE, getColor: () => color,
-        apply: (shapes, title, area, replacement) => {
+        apply: (shapes, title, area, replacement, snapshot) => {
           plans.adopt(shapes, title, area);
-          if (replacement) crosses.continuePlan(); else crosses.openPlan();
+          if (replacement) crosses.continuePlan(snapshot); else crosses.openPlan(snapshot);
         },
         close: () => setTool(null),
       });
       areaRequest = null;
-      area.show(request.options);
-      for (const at of request.taps) area.tap(at);
+      const fitted = area.show(request.options);
+      // Taps made while loading belong to the old viewport.
+      if (!fitted) for (const at of request.taps) area.tap(at);
     }, () => {
       if (areaRequest !== request) return;
       setTool(null);
@@ -283,7 +323,8 @@ export function mountDrawTools(container, engine, menu) {
     tools.activate('draw'); // closes any other open map tool
     active = true; panel.hidden = false; prefs.set({ draw: true });
     backOpen(deactivate); // Back leaves the drawing mode
-    model = plans.openLast(); // the plan last worked on, if any
+    // A just-emptied drawing remains undoable even if the panel was closed.
+    if (!history.available) model = plans.openLast();
     layer.addTo(map); crosses.show(); lengths.show(); redraw();
   }
   function deactivate() {
@@ -299,6 +340,11 @@ export function mountDrawTools(container, engine, menu) {
   function toggleTool(t) { setTool(tool === t ? null : t); }
   const closeArea = () => setTool(null);
   function setTool(t, options) {
+    if (drag) {
+      // Switching tools during a pointer gesture is not a completed edit.
+      model.splice(0, model.length, ...drag.entry.model);
+      drag = null;
+    }
     cancelDraw();
     if (tool === 'area' && t !== 'area') backClosed(closeArea);
     areaRequest = null;
@@ -334,20 +380,23 @@ export function mountDrawTools(container, engine, menu) {
   const taken = () => new Set(pts.map(keyOf));
   // with the portals in full, a free vertex close to one takes it
   function settleLoose() {
-    if (!active || !loose.size) return;
+    if (!active || drag || !loose.size) return;
+    const settled = new Set();
     // vertex i of vs takes a portal close by, if it is free and there is one
     const settle = (vs, i) => {
       const k = keyOf(vs[i]);
       if (!loose.has(k)) return false;
       const p = snap.settle(vs[i], new Set(vs.filter((_, j) => j !== i).map(keyOf)));
       if (!p) return false;
-      loose.delete(k);
+      settled.add(k);
+      history.settle(k, p);
       vs[i] = vs === pts ? L.latLng(p.lat, p.lng) : { lat: p.lat, lng: p.lng };
       return true;
     };
     let shapes = false, half = false;
     for (const sh of model) sh.latLngs.forEach((_, i) => { if (settle(sh.latLngs, i)) shapes = true; });
     pts.forEach((_, i) => { if (settle(pts, i)) half = true; });
+    for (const key of settled) loose.delete(key);
     if (half) updateTemp();
     if (shapes) { save(); redraw(); }
   }
@@ -465,6 +514,7 @@ export function mountDrawTools(container, engine, menu) {
   }
   function cancelDraw() { pts = []; ptIds = []; temp?.remove(); temp = null; }
   function finalize() {
+    remember(tool === 'line' ? 'Добавление линии отменено' : 'Добавление треугольника отменено');
     model.push({ type: tool === 'line' ? 'polyline' : 'polygon', color, latLngs: pts.map((p) => ({ lat: p.lat, lng: p.lng })) });
     cancelDraw(); save(); redraw();
   }
@@ -481,6 +531,7 @@ export function mountDrawTools(container, engine, menu) {
   map.on('zoomend', sizeLabels);
 
   function redraw() {
+    undoBtn.disabled = !!drag || !history.available;
     layer.clearLayers(); shapeLayers = []; areaLabels = [];
     model.forEach((s, idx) => {
       const lls = s.latLngs.map((p) => [p.lat, p.lng]);
@@ -490,9 +541,14 @@ export function mountDrawTools(container, engine, menu) {
       const ink = drawingInk(s.color || DEF_COLOR);
       const opts = { ...ink, weight: 2, interactive: active && tool === 'delete', ...SHAPE_OV };
       const geo = geodesicPath(lls, s.type === 'polygon');
-      const el = s.type === 'polygon' ? L.polygon(geo, { fillOpacity: 0.08 * ink.opacity, ...opts }) : L.polyline(geo, opts);
+      const el = s.type === 'polygon' ? L.polygon(geo, { fillOpacity: fillOpacity(ink), ...opts }) : L.polyline(geo, opts);
       const del = (ev) => {
-        if (active && tool === 'delete') { L.DomEvent.stop(ev); model.splice(idx, 1); save(); redraw(); }
+        if (active && tool === 'delete' && model[idx] === s) {
+          L.DomEvent.stop(ev);
+          remember(s.type === 'polyline' ? 'Возвращена линия'
+            : s.latLngs.length === 3 ? 'Возвращён треугольник' : 'Возвращён многоугольник');
+          model.splice(idx, 1); save(); redraw();
+        }
       };
       el.on('click', del);
       el.addTo(layer); shapeLayers[idx] = el;
@@ -573,8 +629,14 @@ export function mountDrawTools(container, engine, menu) {
         el.addEventListener('pointerup', off); el.addEventListener('pointercancel', off);
       });
       const set = (p) => { for (const { s, vi } of moved) s.latLngs[vi] = { lat: p.lat, lng: p.lng }; };
-      h.on('dragstart', () => clearTimeout(hold)); // moved before the press was long: one vertex
+      h.on('dragstart', () => {
+        clearTimeout(hold);
+        drag = { handle: h, entry: before('Возвращено положение вершин'),
+          positions: moved.map(({ s, vi }) => s.latLngs[vi]) };
+        undoBtn.disabled = true;
+      });
       h.on('drag', (ev) => {
+        if (drag?.handle !== h) return;
         set(ev.target.getLatLng());
         for (const { s, si } of moved) shapeLayers[si]?.setLatLngs(geodesicPath(s.latLngs.map((q) => [q.lat, q.lng]), s.type === 'polygon'));
         crosses.update(model);
@@ -583,6 +645,9 @@ export function mountDrawTools(container, engine, menu) {
       // uses otherwise; with none there the vertices stay free where dropped
       const from = { lat: v0.lat, lng: v0.lng };
       h.on('dragend', (ev) => {
+        if (drag?.handle !== h) return;
+        const { entry, positions } = drag;
+        drag = null;
         const at = ev.target.getLatLng();
         const taken = new Set();
         for (const { s, vi } of moved) s.latLngs.forEach((q, i) => { if (i !== vi) taken.add(keyOf(q)); });
@@ -590,6 +655,8 @@ export function mountDrawTools(container, engine, menu) {
         loose.delete(keyOf(from));
         if (r.free) { set(at); loose.add(keyOf(at)); flash(r.msg, false); }
         else set(r.p);
+        if (moved.some(({ s, vi }, i) => s.latLngs[vi].lat !== positions[i].lat || s.latLngs[vi].lng !== positions[i].lng))
+          history.push(entry);
         save(); redraw(); // redraw, not just save: the area label is a separate marker
       });
       h.addTo(editLayer);
@@ -622,6 +689,7 @@ export function mountDrawTools(container, engine, menu) {
     const latLngs = s.latLngs.map((v) => ({ lat: v.lat, lng: v.lng }));
     const np = r.p || map.containerPointToLatLng(toward);
     latLngs[vi] = { lat: np.lat, lng: np.lng };
+    remember('Клонирование отменено');
     if (r.free) { loose.add(keyOf(np)); flash(r.msg, false); }
     model.push({ type: s.type, color: s.color || color, latLngs });
     save(); redraw(); // clone stays on: the next nesting is one more tap
@@ -639,6 +707,8 @@ export function mountDrawTools(container, engine, menu) {
     },
     onCancel: () => hint(),
     onApply(s, C, o) {
+      if (!model.includes(s) || (!o.add.length && !o.drop)) return;
+      remember('Матрёшка отменена');
       const vi = s.latLngs.findIndex((v) => keyOf(v) === keyOf(C));
       for (const p of o.add) {
         model.push({ type: 'polygon', color: s.color || color, latLngs: s.latLngs.map((v, i) => (i === vi ? { lat: p.lat, lng: p.lng } : { lat: v.lat, lng: v.lng })) });
@@ -701,7 +771,8 @@ export function mountDrawTools(container, engine, menu) {
     // emptying a plan removes it, name and all — say so before it happens
     const p = plans.active();
     const msg = p ? `Очистить все рисунки? План «${p.name}» будет удалён из списка.` : 'Очистить все рисунки?';
-    if (!(await confirmBox(msg, 'Очистить'))) return;
+    if (!(await confirmBox(msg, 'Очистить')) || !active || plans.active()?.id !== p?.id || !model.length) return;
+    remember('Рисунок восстановлен');
     model = []; save(); redraw();
   }
 

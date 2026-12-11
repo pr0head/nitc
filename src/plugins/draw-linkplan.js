@@ -28,14 +28,17 @@
 // have no level.
 import L from 'leaflet';
 import { GAME } from '../config.js';
-import { linkRangeM as rangeOf, pairKey } from '../game/link-rules.js';
+import { linkRangeM as rangeOf, pairKey, validPoint } from '../game/link-rules.js';
 import { distanceM, geodesicPath, midpoint } from '../map/geo.js';
 import { keyOf } from './draw-snap.js';
 import { rangeMods } from '../state/mods.js';
 import { orderSteps } from './draw-linkorder.js';
+import { capturePreview, hasCaptureTargets, linkBlockText } from './capture-preview.js';
 import { reusableAreaEdges } from './area-rules.js';
 import { esc } from '../ui/esc.js';
 import { me } from '../state/me.js';
+import { keys } from '../state/keys.js';
+import { routeVisits, staleKeyTargets, visitText } from './route-visits.js';
 
 const RANGE8 = rangeOf(8);
 const plural = (n, one, few, many) => {
@@ -138,6 +141,7 @@ export function linkPlan(model, data) {
   for (const p of data.corners || []) if (Number.isFinite(p.lat) && !known.get(keyOf(p))?.name) known.set(keyOf(p), p);
   for (const p of data.portals) if (Number.isFinite(p.lat)) known.set(keyOf(p), p);
 
+  const observed = new Set(data.portals.filter((p) => Number.isFinite(p.lat)).map(keyOf));
   const portals = new Map();
   const portal = (v) => {
     const k = keyOf(v);
@@ -147,7 +151,7 @@ export function linkPlan(model, data) {
         key: k, lat: +v.lat, lng: +v.lng, id: p?.id, name: p?.name || '', faction: p?.faction,
 
         // a level counts once all 8 resonators stand: an incomplete portal can't link
-        level: p?.level && p.resoCount === 8 ? p.level : 0, onPortal: !!p,
+        level: p?.level && p.resoCount === 8 ? p.level : 0, onPortal: !!p, observed: observed.has(k),
         resos: p?.resoCount ?? null, // null: a link end seen from afar, count unknown
         deg: 0, inc: 0, out: 0, longest: 0,
       });
@@ -238,6 +242,7 @@ export function linkPlan(model, data) {
     loose: list.filter((p) => !p.onPortal).length,
   };
   r.order = orderSteps(r,data);
+  r.preparation = capturePreview(r, data, me.agent?.faction);
   return r;
 }
 // ---- pinning ----
@@ -296,6 +301,11 @@ export function cleanNitc(it) {
   take('step', (x) => Number.isInteger(x) && x > 0);
   take('seq', (x) => Number.isInteger(x) && x > 0);
   take('live', (x) => x === true);
+  if (Array.isArray(it.nitc?.capture) && it.nitc.capture.length <= 3000) {
+    const capture = it.nitc.capture.filter((p) => validPoint(p) && typeof p.id === 'string' && p.id &&
+      typeof p.name === 'string').map(({ id, name, lat, lng }) => ({ id, name, lat, lng }));
+    if (capture.length) out.capture = capture;
+  }
   return Object.keys(out).length ? out : undefined;
 }
 // ---- the panel tab ----
@@ -303,14 +313,25 @@ export function cleanNitc(it) {
 // can't be built as drawn while something crosses it; a tap goes to the sky tab
 // view: 'portals' (keys, outgoing, range per portal) or 'steps' (the order);
 // done: the link run's done links (ticks in the steps)
+function preparationHtml({ targets, order }) {
+  const pending = targets.filter((p) => p.status === 'pending').length;
+  const unknown = targets.filter((p) => p.status === 'unknown').length;
+  const status = { owned: 'уже у своей фракции', pending: 'захватить', unknown: 'нет свежих данных' };
+  const rows = targets.map((p) => '<li>' + esc(p.name || 'Портал') + ': ' + status[p.status] + '</li>').join('');
+  const summary = order
+    ? 'После захватов (симуляция): полей по плану ' + order.steps.flatMap((s) => s.fields).filter((f) => !f.implicit).length +
+      ', заблокированных шагов ' + order.steps.filter((s) => s.bad).length + ', потерянных полей ' + order.lost + '. Пересечения проверяются по текущей карте.'
+    : pending || unknown ? 'Для проверки плана после захватов нужен полный снимок области.' : 'Все цели захвата сейчас у своей фракции.';
+  return '<details class="dx-why"' + (pending || unknown ? ' open' : '') + '><summary>Подготовка: осталось захватить ' +
+    pending + (unknown ? ', не проверено ' + unknown : '') + '</summary><ol>' + rows + '</ol><p>' + summary + '</p></details>';
+}
+
 export function planHtml(r, focusKey, unfocus, cross, view = 'portals', done = new Set()) {
   const parts = [];
   parts.push(`<div class="dx-sum lp-sum"><b>${plural(r.portals.length, 'портал', 'портала', 'порталов')}</b> · ` +
     `<b>${plural(r.links.length, 'линк', 'линка', 'линков')}</b> · <b>${plural(r.fields, 'поле', 'поля', 'полей')}</b><br>` +
     `За постройку ≈ ${fmtNum(r.ap)} AP. Ключей всего: ${r.keys}.</div>`);
-  if (r.capture?.length) parts.push('<details class="dx-why"><summary>Подготовка: захватить ' +
-    r.capture.length + '</summary><ol>' + r.capture.map((p) => '<li>' + esc(p.name || 'Портал') + '</li>').join('') +
-    '</ol><p>Перед первым линком проверь, что порталы захвачены и чужие связи исчезли.</p></details>');
+  if (r.preparation) parts.push(preparationHtml(r.preparation));
   const warn = [];
   const go = (t) => `<button type="button" class="lp-go" data-go="cross">${esc(t)} →</button>`;
   if (cross?.links) warn.push(go(`План пересекают ${plural(cross.links, 'линк', 'линка', 'линков')} — сначала их нужно убрать (вкладка «Небо»)`));
@@ -319,6 +340,9 @@ export function planHtml(r, focusKey, unfocus, cross, view = 'portals', done = n
   if (r.overLimit) warn.push(esc(`${plural(r.overLimit, 'портал', 'портала', 'порталов')} с исходящими сверх ${GAME.outLinks} — нужен SoftBank Ultra Link`));
   if (r.short) warn.push(esc(`${plural(r.short, 'портал', 'портала', 'порталов')} не добивают по уровню на карте — нужно поднять уровень или поставить Link Amp`));
   const bad = r.order.steps.filter((x) => x.bad).length;
+  if (hasCaptureTargets(r.preparation, 'pending', 'unknown')) {
+    warn.push('Проверка ниже относится к текущей карте, до оставшихся захватов.');
+  }
   if (bad) warn.push(esc(`${plural(bad, 'шаг', 'шага', 'шагов')} в этом порядке не сделать: портал уже под полем — разверните линк или переставьте шаги`));
   if (r.order.lost) warn.push(esc(`${plural(r.order.lost, 'поле', 'поля', 'полей')} в этом порядке не образуется: линк делает только одно поле с каждой стороны — переставьте шаги`));
   if (r.loose) warn.push(esc(`${plural(r.loose, 'вершина', 'вершины', 'вершин')} без данных о портале — приблизьте карту к ним`));
@@ -353,6 +377,12 @@ function stepsHtml(r, focusKey, done) {
     parts.push('<div class="lp-run">' + `<button type="button" class="lp-unpin lp-start">▶ ${nDone ? 'Продолжить' : 'Начать'} линковку</button>` +
       (nDone ? `<button type="button" class="lp-unpin lp-reprog" title="Снять все отметки">Сбросить ${nDone}/${r.links.length}</button>` : '') + '</div>');
   }
+  const inventory = keys.routeSnapshot(10 * 60_000);
+  const visits = routeVisits(steps, { done, faction: me.agent?.faction,
+    freeKeys: inventory?.complete ? inventory.free : undefined });
+  if (steps.some((st) => st.links.some((e) => !done.has(e.id))) && !inventory?.complete) {
+    parts.push('<p class="dx-note">Остаток ключей неизвестен. Остановки за ключами появятся после полной загрузки инвентаря.</p>');
+  }
   // the portals that only take links: no step of their own, yet the links
   // need them ours (keys too) — easy to miss when going by the steps
   const idle = r.portals.filter((p) => !p.out);
@@ -382,11 +412,21 @@ function stepsHtml(r, focusKey, done) {
     const meta = [`→ ${esc(st.links.map((e) => nameOf(e.to)).join(', '))}`];
     if (st.fields.length) meta.push(`+${plural(st.fields.length, 'поле', 'поля', 'полей')}`);
     if (i) meta.push(`${fmtLen(st.dist)} от шага ${i}`);
-    const prep = notReady(p, true);
+    const visit = visits.get(st);
+    for (const action of visit.before) {
+      parts.push('<div class="lm-item lp-step"><button type="button" class="lm-row" data-p="' + esc(action.portal.key) +
+        '" data-step="1"><span class="lm-name">📍 ' + esc(nameOf(action.portal)) + '</span>' +
+        '<span class="lm-meta lp-meta">Перед шагом ' + st.n + ': ' + esc(visitText(action)) + '</span></button></div>');
+    }
+    const here = visit.here.map(visitText);
+    for (const portal of staleKeyTargets(st, done, inventory)) {
+      here.push(`${nameOf(portal)}: остаток ключей неизвестен до обновления инвентаря`);
+    }
+    const prep = visit.here.some((action) => action.capture || action.deploy) ? '' : notReady(p, true);
 
     // a step's own portal is visited anyway: a reminder, not an error
-    let badTxt = prep ? `<span class="lp-alt">${esc(prep)}</span>` : '';
-    badTxt += st.bad ? `<span class="lp-alt lp-bad">под полем шага ${st.bad.by} — отсюда уже не кинуть</span>` : '';
+    let badTxt = [...here, prep].filter(Boolean).map((text) => `<span class="lp-alt">${esc(text)}</span>`).join('');
+    badTxt += st.bad ? `<span class="lp-alt lp-bad">${esc(linkBlockText(st.bad))}</span>` : '';
     if (st.lost.length) badTxt += `<span class="lp-alt lp-bad">здесь линк закроет сразу ${st.lost.length + 1} поля с одной стороны, а образуется только одно (большее) — поставьте этот шаг раньше</span>`;
     parts.push(`<div class="lm-item lp-step${p.key === focusKey ? ' on' : ''}${st.bad || st.lost.length ? ' bad' : ''}">` +
       `<button type="button" class="lm-row" data-p="${esc(p.key)}" data-step="1"><span class="lm-name">${stepNo(st, done)}${esc(nameOf(p))}</span>` +

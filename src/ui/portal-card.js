@@ -26,6 +26,7 @@ import { adaptPortalDetail, adaptEvent } from '../adapter/model.js';
 import * as G from '../game/portal.js';
 import { favorites } from '../state/favorites.js';
 import { bus, tools } from '../state/bus.js';
+import { focusResolvedPortal, portalHash } from './deep-link.js';
 import { coarsePointer } from './toolbar.js';
 import { esc } from './esc.js';
 import { photoRewardNotice } from './photo-reward.js';
@@ -466,6 +467,7 @@ export function mountPortalCard(engine) {
     panel.hidden = true; tapped = null; hideTip(); clearSel();
     unsheet();
     inflight?.abort();
+    ++reqId;
     cur = null; paintFav();
     engine.setSelected(null);
   }
@@ -479,7 +481,9 @@ export function mountPortalCard(engine) {
     if (hist?.id !== p.id) { histCtrl?.abort(); hist = null; }
     backOpen(close);
     selectPortal(p);
-    cur = { id: p.id, name: p.name, lat: p.lat, lng: p.lng }; paintFav();
+    // ★ and ▾ wait for the card: a link brings only an id, and a favorite
+    // saved now would have no name or position. render() sets cur.
+    cur = null; setGroupsOpen(false); paintFav();
     setTitle(p.faction ? levelOf(p) : null, p.name, p.faction ? fcol(p.faction) : '');
     bodyEl.innerHTML = '<div class="pd-muted">загрузка…</div>';
     if (narrow.matches) { setSheet('low'); keepInView(p); }
@@ -491,7 +495,10 @@ export function mountPortalCard(engine) {
       const d = adaptPortalDetail(await getPortal(p.id, inflight.signal));
       learnMods(d); // range mods for the link plan
       if (my !== reqId) return; // superseded by a newer click
+      const moved = focusResolvedPortal(map, p, d);
+      if (moved) selectPortal(d);
       render(d);
+      if (moved && narrow.matches) keepInView(d);
     } catch (e) {
       if (e?.name === 'AbortError' || my !== reqId) return;
       bodyEl.innerHTML = (e?.code === 'portal_not_found' || e?.code === 'not_found')
@@ -679,7 +686,7 @@ export function mountPortalCard(engine) {
     // coords (+ copy) · share link · route · portal in Netgress
     if (ll(d)) {
       const lat = d.lat.toFixed(6), lng = d.lng.toFixed(6);
-      const share = `${location.origin}${location.pathname}#p=${encodeURIComponent(d.id)},${lat},${lng}`;
+      const share = `${location.origin}${location.pathname}${portalHash(d.id)}`;
       parts.push(`<div class="pd-coords">${lat}, ${lng}` +
         `<button type="button" class="pd-copy" data-copy="${lat},${lng}" title="Скопировать координаты">${COPY}</button>` +
         ` · <a class="pd-share" href="${esc(share)}">ссылка</a>` +

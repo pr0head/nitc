@@ -7,13 +7,14 @@
 }
 .draw-panel[hidden] { display: none !important; }
 /* never past the screen (or an upright phone's portal sheet): the rest scrolls */
-.draw-panel { max-height: calc(100dvh - 72px - var(--safe-t) - var(--safe-b) - var(--sheet-h, 0px)); overflow-y: auto; }
-.draw-sec { display: flex; flex-direction: column; gap: 4px; }
+.draw-panel { box-sizing: border-box; max-height: calc(100dvh - 72px - var(--safe-t) - var(--safe-b) - var(--sheet-h, 0px)); overflow-y: auto; overscroll-behavior-y: contain; }
+.draw-sec { display: flex; flex: 0 0 auto; flex-direction: column; gap: 4px; }
 .draw-btn {
   width: 30px; height: 30px; display: flex; align-items: center; justify-content: center;
   background: var(--panel); border: 1px solid var(--line); border-radius: 6px; color: var(--text); cursor: pointer;
 }
-.draw-btn:hover { background: var(--hover); }
+.draw-btn:not(:disabled):hover { background: var(--hover); }
+.draw-btn:disabled { opacity: 0.45; cursor: default; }
 .draw-btn.on { border-color: var(--accent); color: var(--accent); }
 /* export copied: a brief tick */
 .draw-btn.done { border-color: var(--accent); color: var(--accent); background: var(--accent-bg); }
@@ -303,8 +304,18 @@
 }
 .lp-idle .lm-row { flex: 1 0 100%; }
 
-.draw-area-box { position: absolute; z-index: 991; left: 54px; top: 62px; width: min(390px, calc(100vw - 70px)); max-height: min(70dvh, calc(100dvh - 74px)); overflow: auto; padding: 12px; color: var(--text); background: var(--panel-bg); border: 1px solid var(--line); border-radius: 10px; }
+.draw-area-box { position: absolute; z-index: 991; left: 54px; top: 62px; width: min(390px, calc(100vw - 70px)); box-sizing: border-box; max-height: min(70dvh, calc(100dvh - 74px - var(--safe-t) - var(--safe-b))); display: flex; flex-direction: column; padding: 12px; color: var(--text); background: var(--panel-bg); border: 1px solid var(--line); border-radius: 10px; }
 .draw-area-box[hidden] { display: none; }
+.draw-area-header { display: flex; flex-shrink: 0; align-items: center; justify-content: space-between; gap: 8px; }
+.draw-area-msg, .draw-area-deep-status { flex-shrink: 0; }
+.draw-area-box .draw-area-deep-status { margin-top: 0; font-size: 12px; color: var(--muted); }
+.draw-area-content { min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; }
+:root { --draw-area-outline: #20262b; }
+.draw-area-outline { stroke: var(--draw-area-outline); }
+.draw-area-start path {
+  fill: #ffc16e; stroke: var(--draw-area-outline); stroke-width: 2px; stroke-linejoin: round;
+}
+@media (pointer: coarse) { .draw-area-box .draw-area-header button { min-height: 36px; } }
 .draw-area-box p { margin: 8px 0; }
 .draw-area-box details { margin: 8px 0; }
 .draw-area-box ol, .draw-area-box ul { margin: 6px 0; padding-left: 22px; }
@@ -337,7 +348,7 @@
 .lr-area .lr-area-recalculate { color: var(--accent); }
 .lr-deferred { padding: 4px; }
 .draw-area-handle { background: none; border: 0; cursor: grab; touch-action: none; user-select: none; }
-.draw-area-handle::after { content: ''; position: absolute; inset: 0; margin: auto; width: 9px; height: 9px; box-sizing: border-box; border: 2px solid #ffc16e; border-radius: 50%; background: var(--panel); }
+.draw-area-handle::after { content: ''; position: absolute; inset: 0; margin: auto; width: 9px; height: 9px; box-sizing: border-box; border: 2px solid #ffc16e; border-radius: 50%; background: var(--panel); box-shadow: 0 0 0 2px var(--draw-area-outline); }
 .draw-area-handle.on::after, .draw-area-handle:focus-visible::after { background: #ffc16e; box-shadow: 0 0 0 3px #ffc16e55; }
 .draw-area-handle:active { cursor: grabbing; }
 @media (pointer: coarse) { .draw-area-handle::after { width: 12px; height: 12px; } }

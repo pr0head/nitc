@@ -6,9 +6,9 @@ import { session } from '../state/session.js';
 const bboxStr = (b) => `${b.w},${b.s},${b.e},${b.n}`;
 
 // GET /v1/intel/map?bbox=W,S,E,N&zoom=0..22
-export function getMap(bbox, zoom, signal) {
+export function getMap(bbox, zoom, signal, { etag = true, probe = true } = {}) {
   const z = Math.max(0, Math.min(22, Math.round(zoom)));
-  return api.get(`/v1/intel/map?bbox=${bboxStr(bbox)}&zoom=${z}`, { signal, etag: true });
+  return api.get(`/v1/intel/map?bbox=${bboxStr(bbox)}&zoom=${z}`, { signal, etag, probe });
 }
 
 const PORTAL_CACHE_MAX = 512;

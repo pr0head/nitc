@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { planArea } from '../src/plugins/area-planner.js';
+import { deepFields } from '../src/plugins/area-fields.js';
 import { areaRestrictions } from '../src/plugins/area-rules.js';
 import { orderSteps } from '../src/plugins/draw-linkorder.js';
 
@@ -180,7 +181,7 @@ test('deep search reaches portals outside the fast pool without crossing the exi
   const rules={outLinks:8,linkRangeBaseM:160};
   const baseline=planArea(ring,data,{mode:'fields',rules});
   const updates=[];
-  const result=planArea(ring,data,{mode:'fields',rules,deep:true,baseline,deepBudget:10000,progress:(value)=>updates.push(value)});
+  const result=planArea(ring,data,{mode:'fields',rules,deep:true,baseline,allFirst:true,deepBudget:10000,progress:(value)=>updates.push(value)});
   assert.equal(baseline.used,256);
   assert.deepEqual(updates,[{used:270,total:270}]);
   assert.equal(result.limited,false);
@@ -209,4 +210,45 @@ test('deep search reports only completed coverage at its deadline', () => {
   assert.equal(result.total,5);
   assert.deepEqual(result.candidates,[]);
   assert.deepEqual(updates,[]);
+});
+
+test('full layer pass can find a base even after an empty quick result', () => {
+  const portals = [a,b,one,two,three];
+  const result = planArea(ring, { portals }, {
+    mode: 'layers', deep: true, allFirst: true, baseline: { used: 2, candidates: [] },
+  });
+  assert.equal(result.used, portals.length);
+  assert.ok(result.candidates.some((c) => c.chain.length >= 2));
+});
+
+test('refinement considers non-local links even when the fast pool already counted every portal', () => {
+  const anchors = [p(0,0),p(.015,0),p(.006,.025)];
+  const all = anchors.flatMap((a) => [a,...Array.from({ length: 33 }, (_,i) =>
+    p(a.lat + .00005*(1 + Math.floor(i/6)),a.lng + .00005*(1 + i%6)))]);
+  const data = { portals: all };
+  const permitted = (a,b) => anchors.includes(a) && anchors.includes(b);
+  const rules = { outLinks: 8, linkRangeBaseM: 30000 };
+  const never = () => false, check = () => {};
+  assert.equal(deepFields(all,data,permitted,()=>0,rules,never,check).length,0);
+  const fields = deepFields(all,data,permitted,()=>0,rules,never,check,true);
+  assert.equal(fields.length,1);
+  assert.deepEqual(new Set(fields[0].points),new Set(anchors));
+});
+
+test('the 102-portal full-pool pass actually runs and a wide pass can use all 300 portals', () => {
+  const bounds = [p(-.001,-.001),p(-.001,.031),p(.031,.031),p(.031,-.001)];
+  let seed = 2;
+  const random = () => ((seed = (Math.imul(seed,1664525) + 1013904223) >>> 0) / 4294967296);
+  const all = Array.from({ length: 300 }, () => p(.001 + random()*.028,.001 + random()*.028));
+  for (const n of [102,300]) {
+    const data = { portals: all.slice(0,n) };
+    const mode = 'fields';
+    const baseline = planArea(bounds,data,{ mode });
+    assert.equal(baseline.used,Math.min(n,256));
+    assert.equal(baseline.linkSearchLimited,true);
+    const deep = planArea(bounds,data,{ mode, baseline, deep:true, allFirst:true });
+    assert.equal(deep.used,n);
+    assert.ok(deep.candidates.some((fields) => new Set(fields.flatMap((f) => f.points)).size === n));
+    assert.ok(deep.candidates[0].length > baseline.candidates[0].length);
+  }
 });

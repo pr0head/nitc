@@ -83,7 +83,7 @@ function spread(points, max, check) {
 export function areaScenario(ring, data, faction, capture) {
   if (ring.length < 3 || !ring.every(finite)) return { data, targets: [], starts: [], enemies: [] };
   const contour = ring.map(mercator);
-  const portals = data.portals || [];
+  const portals = data?.portals || [];
   const starts = portals.filter((p) => finite(p) && inside(mercator(p), contour));
   const enemy = (p) => (faction === 'res' || faction === 'enl') &&
     (p.faction === 'res' || p.faction === 'enl') && p.faction !== faction;
@@ -106,22 +106,28 @@ export function areaScenario(ring, data, faction, capture) {
   };
 }
 
-// Сначала проверяем замкнутый контур, затем строим кандидатов внутри него. Границу
-// проверяем в проекции карты, а пересечения игровых линков — на сфере.
-export function planArea(ring, data, { available = () => 0, mode = 'layers', rules = { outLinks: BASE_OUTGOING_LIMIT, linkRangeBaseM: BASE_LINK_RANGE_M }, deep = false,
-  baseline, progress, deepBudget = 6000 } = {}) {
-  const fail = (error) => ({ error, candidates: [], total: 0 });
-  if (ring.length < 3 || !ring.every(finite)) return fail('vertices');
-  if (ring.some((p) => dist(ring[0], p) > MAX_RANGE_M || Math.abs(p.lng - ring[0].lng) > 180)) return fail('extent');
+export function validateAreaRing(ring) {
+  if (ring.length < 3 || !ring.every(finite)) return 'vertices';
+  if (ring.some((p) => dist(ring[0], p) > MAX_RANGE_M || Math.abs(p.lng - ring[0].lng) > 180)) return 'extent';
   const r = ring.map(mercator);
-  if (new Set(ring.map(key)).size !== ring.length) return fail('ring');
+  if (new Set(ring.map(key)).size !== ring.length) return 'ring';
   const sides = r.map((a, i) => [a, r[(i + 1) % r.length]]);
   for (let i = 0; i < sides.length; i++) for (let j = i + 2; j < sides.length; j++) {
     if (i === 0 && j === sides.length - 1) continue;
     const [a, b] = sides[i], [c, d] = sides[j];
-    if (proper(a, b, c, d) || between(a, c, d) || between(b, c, d) || between(c, a, b) || between(d, a, b)) return fail('ring');
+    if (proper(a, b, c, d) || between(a, c, d) || between(b, c, d) || between(c, a, b) || between(d, a, b)) return 'ring';
   }
-  if (Math.abs(sides.reduce((s, [a, b]) => s + turn(r[0], a, b), 0)) <= EPS) return fail('ring');
+  if (Math.abs(sides.reduce((s, [a, b]) => s + turn(r[0], a, b), 0)) <= EPS) return 'ring';
+  return null;
+}
+
+// Сначала проверяем замкнутый контур, затем строим кандидатов внутри него. Границу
+// проверяем в проекции карты, а пересечения игровых линков — на сфере.
+export function planArea(ring, data, { available = () => 0, mode = 'layers', rules = { outLinks: BASE_OUTGOING_LIMIT, linkRangeBaseM: BASE_LINK_RANGE_M }, deep = false,
+  baseline, progress, allFirst = false, deepBudget = 6000 } = {}) {
+  const error = validateAreaRing(ring);
+  if (error) return { error, candidates: [], total: 0 };
+  const r = ring.map(mercator);
   const all = [...new Map((data.portals || []).filter(finite)
     .filter((p) => inside(mercator(p), r)).map((p) => [key(p), p])).values()];
   const ordered = all.slice().sort((a, b) => available(b) - available(a) || key(a).localeCompare(key(b)));
@@ -155,9 +161,36 @@ export function planArea(ring, data, { available = () => 0, mode = 'layers', rul
   // времени возвращаем варианты из уже завершённых проходов.
   if (deep && baseline) {
     const result = { deep: true, total: all.length, used: baseline.used, limited: true, candidates: [], extras: [] };
-    const limits = [...DEEP_STEPS.filter((n) => n > baseline.used && n < all.length), all.length];
+    const limits = allFirst ? [all.length] : [...DEEP_STEPS.filter((n) => n > baseline.used && n < all.length), all.length];
     const starts = [...new Map((baseline.candidates || [])
       .filter((c) => c.base).map((c) => [pair(...c.base), c.base])).values()].slice(0, 2);
+    if (allFirst && mode === 'layers') {
+      // Каждая точка предлагает соседнее основание. Лучшие короткие пары
+      // дополняют основания быстрого варианта, а вершины слоёв берём из всего снимка.
+      const byLng = all.slice().sort((a, b) => a.lng - b.lng || a.lat - b.lat);
+      const byLat = all.slice().sort((a, b) => a.lat - b.lat || a.lng - b.lng);
+      const pairs = new Map(starts.map((base) => [pair(...base), base]));
+      for (const sorted of [byLng, byLat]) {
+        if (sorted.length < 2) continue;
+        const a = sorted[0], b = sorted.at(-1), id = pair(a, b);
+        if (!pairs.has(id) && allowed(a, b)) {
+          pairs.set(id, [a, b]);
+          starts.push([a, b]);
+        }
+      }
+      const local = [];
+      for (const sorted of [byLng, byLat]) for (let i = 1; i < sorted.length; i++) {
+        const a = sorted[i - 1], b = sorted[i], id = pair(a, b);
+        if (pairs.has(id)) continue;
+        pairs.set(id, [a, b]);
+        local.push({ a, b, stock: available(a) + available(b), d: dist(a, b) });
+      }
+      local.sort((a, b) => b.stock - a.stock || a.d - b.d);
+      for (const { a, b } of local) {
+        if (allowed(a, b)) starts.push([a, b]);
+        if (starts.length >= 4) break;
+      }
+    }
     const coverage = (fields) => new Set(fields.flatMap((f) => f.points.map(key))).size;
     const feasible = (points) => points.every((p) => allByKey.has(key(p)));
     const allByKey = new Set(all.map(key));
@@ -165,11 +198,12 @@ export function planArea(ring, data, { available = () => 0, mode = 'layers', rul
     try {
       for (const limit of limits) {
         checkpoint();
-        if (limit <= baseline.used) continue;
+        const expandLinks = mode === 'fields' && limit === all.length && limit > WIDE_AFTER;
+        if (limit <= baseline.used && !expandLinks) continue;
         memo.clear();
-        const pool = spread(ordered, limit, checkpoint);
+        const pool = limit === all.length ? ordered : spread(ordered, limit, checkpoint);
         if (mode === 'fields') {
-          const fields = deepFields(pool, data, allowed, available, rules, existing, checkpoint);
+          const fields = deepFields(pool, data, allowed, available, rules, existing, checkpoint, expandLinks);
           const count = fields.length, size = coverage(fields);
           if (count && (count > bestCount || size > bestCoverage)) {
             const previous = result.candidates;
@@ -202,7 +236,7 @@ export function planArea(ring, data, { available = () => 0, mode = 'layers', rul
     const candidates = denseFields(portals, data, allowed, available, rules, [], existing);
     if (wide !== portals) candidates.push(...denseFields(wide, data, allowed, available, rules, [], existing, true));
     candidates.sort((a, b) => b.length - a.length);
-    return { total: all.length, used: wide.length, limited: all.length > portals.length, candidates };
+    return { total: all.length, used: wide.length, limited: all.length > portals.length, linkSearchLimited: wide !== portals, candidates };
   }
 
   const candidates = [];
@@ -217,6 +251,7 @@ export function planArea(ring, data, { available = () => 0, mode = 'layers', rul
       for (let k = 0; k < rows.length; k++) {
         if ((k & 31) === 0) check?.();
         for (let z = 0; z < k; z++) {
+          if ((z & 511) === 0 && (k & 15) === 0) check?.();
           const x = rows[k], y = rows[z];
           if (x.left - y.left <= EPS || x.right - y.right <= EPS) continue;
           const walk = y.walk + dist(x.p, y.p);

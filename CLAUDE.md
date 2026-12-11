@@ -89,14 +89,34 @@ See `docs/architecture.md` for the detailed module plan and data model.
 - Never commit `dist/` — it is a build artifact (see `.gitignore`).
 - Design every UI for phones in **both orientations**: portrait (~360px wide) and
   landscape (~360px tall). Touch targets ≥ ~36px; no rows that only fit a desktop.
+- `CHANGELOG.md` is kept by the maintainer, not by PR authors: after merging an
+  outside PR (or when preparing a release), add the entry under «Не выпущено» with
+  «Спасибо @author, #N» and the author in README «Участники». A PR without a
+  changelog entry is not a review finding; one that brings its own may be kept or reworded.
 
 ## Release announcements (players' chat, in Russian)
 - Only what players get: each new feature in a line or two, what it does for them.
   No technical details (API, data sources, images, caching, S2…), and no fixes
   unless asked.
-- First line is the release name in bold (`**NITC X.Y.Z**`); each feature starts
-  with a fitting emoji (🏅 medals, 📊 rating…).
-- Always say whether the Android app needs updating (usually: no, just restart it).
+- Layout, three blocks split by an **empty line**: the release name in bold
+  (`**NITC X.Y.Z**`), empty line, the features (one per line, each starting with
+  a fitting emoji: 🏅 medals, 📊 rating…), empty line, the Android app line —
+  whether it needs updating (usually: no, just restart it). Plain text, not a
+  quote block; without the empty lines the chat runs it all together.
+- Credit outside contributors in the feature line they made: end it with
+  `— спасибо @nick`, their chat nickname. Use the GitHub login only if the
+  maintainer confirmed it matches their chat nickname; otherwise ask. No links:
+  the chat shows a preview card for them.
+
+Example:
+
+```
+**NITC 0.27.0**
+
+🧭 Долгое нажатие на компас блокирует поворот карты, замок запоминается — спасибо @madKULOLO
+
+Приложение для Android обновлять не нужно, достаточно перезапустить его.
+```
 
 ## Before you start a task
 - Read the public spec (https://netgress.ru/api-docs) for anything touching the network.

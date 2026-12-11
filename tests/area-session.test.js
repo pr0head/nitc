@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { areaButtons, areaCovered, loadAreaDraft, normalizeArea, saveAreaDraft } from '../src/plugins/area-session.js';
+import { areaButtons, areaCovered, areaCoverageIssue, clearAreaDraft, loadAreaDraft, normalizeArea, saveAreaDraft, shouldFitArea } from '../src/plugins/area-session.js';
 
 const ring = [{ lat: 47, lng: 39 }, { lat: 47.03, lng: 39 }, { lat: 47, lng: 39.03 }];
 const area = { ring, mode: 'fields', capture: true, start: '2' };
@@ -18,6 +18,42 @@ test('a saved contour retains its mode and choices without sharing vertex refere
   values.set('nitc.area.draft', '{');
   assert.equal(loadAreaDraft(), null);
   delete globalThis.localStorage;
+});
+
+test('editing or recalculating a saved plan leaves the independent draft untouched', () => {
+  const values = new Map();
+  globalThis.localStorage = { getItem: (key) => values.get(key), setItem: (key, value) => values.set(key, value) };
+  try {
+    const savedPlan = { ...area, ring: ring.map((point) => ({ ...point, lat: point.lat - 1 })), start: 'other' };
+    assert.equal(saveAreaDraft(savedPlan, { fromSavedPlan: true }), false);
+    assert.equal(loadAreaDraft(), null);
+    assert.equal(saveAreaDraft(area), true);
+    assert.equal(saveAreaDraft(savedPlan, { fromSavedPlan: true }), false);
+    assert.deepEqual(loadAreaDraft(), area);
+    assert.equal(saveAreaDraft(savedPlan), true);
+    assert.deepEqual(loadAreaDraft(), savedPlan);
+  } finally {
+    delete globalThis.localStorage;
+  }
+});
+
+test('explicit reset clears the draft but not a stored plan or a draft behind saved-plan editing', () => {
+  const values = new Map([['nitc.plans', 'saved plans']]);
+  globalThis.localStorage = {
+    getItem: (key) => values.get(key),
+    setItem: (key, value) => values.set(key, value),
+    removeItem: (key) => values.delete(key),
+  };
+  try {
+    assert.equal(saveAreaDraft(area), true);
+    assert.equal(clearAreaDraft({ fromSavedPlan: true }), false);
+    assert.deepEqual(loadAreaDraft(), area);
+    assert.equal(clearAreaDraft(), true);
+    assert.equal(loadAreaDraft(), null);
+    assert.equal(values.get('nitc.plans'), 'saved plans');
+  } finally {
+    delete globalThis.localStorage;
+  }
 });
 
 test('rejects invalid contours and ignores untrusted settings instead of restoring them', () => {
@@ -40,9 +76,30 @@ test('rejects incomplete or truncated map snapshots even when the bounds cover t
   assert.equal(areaCovered(ring, { bbox, lod: { min_link_length_m: 10 } }), false);
 });
 
+test('distinguishes wide-area map limits from unloaded or off-screen contours', () => {
+  const bbox = { s: 46.9, n: 47.1, w: 38.9, e: 39.1 };
+  assert.equal(areaCoverageIssue(ring, null), 'unloaded');
+  assert.equal(areaCoverageIssue(ring, { bbox: { ...bbox, n: 47.01 } }), 'bounds');
+  assert.equal(areaCoverageIssue(ring, { bbox, lod: { has_portals: false } }), 'detail');
+  assert.equal(areaCoverageIssue(ring, { bbox, lod: { min_link_length_m: 10 } }), 'detail');
+  assert.equal(areaCoverageIssue(ring, { bbox, truncated: { links: true } }), 'truncated');
+  assert.equal(areaCoverageIssue(ring, { bbox }), null);
+});
+
 test('saved plans show area actions while legacy plans offer only safe recovery', () => {
   const actions = (html) => Array.from(html.matchAll(/data-area-action="([^"]+)"/g), (match) => match[1]);
   assert.deepEqual(actions(areaButtons(area, null)), ['fit', 'edit', 'recalculate']);
   assert.deepEqual(actions(areaButtons(null, area)), ['create', 'restore']);
   assert.deepEqual(actions(areaButtons(null, null)), ['create']);
+});
+
+test('opening a contour fits distant and partially visible drafts, not an already visible or empty one', () => {
+  const bounds = { contains: ({ lat, lng }) => lat >= 46.9 && lat <= 47.1 && lng >= 38.9 && lng <= 39.1 };
+  const distant = ring.map((p) => ({ ...p, lng: p.lng + 2 }));
+  const partial = [...ring.slice(0, 2), distant[2]];
+  assert.equal(shouldFitArea([], bounds), false);
+  assert.equal(shouldFitArea(ring, bounds), false);
+  assert.equal(shouldFitArea(partial, bounds), true);
+  assert.equal(shouldFitArea(distant, bounds), true);
+  assert.equal(shouldFitArea(distant, bounds, { recalculate: true }), false);
 });

@@ -56,6 +56,7 @@ import { linkPlan, planHtml, planArrows, planNumbers, flipLink, unpinAll, moveSt
 import { createRun, doneLinks, resetDone } from './draw-linkrun.js';
 import { plans } from './plans.js';
 import { areaButtons, loadAreaDraft, normalizeArea } from './area-session.js';
+import { createRouteSnapshot } from './area-snapshot.js';
 
 const fmtLen = (m) => (m >= 1000 ? `${+(m / 1000).toFixed(1)} км` : `${m} м`);
 const xicon = (col) => `<svg width="14" height="14" viewBox="0 0 14 14"><path d="M3 3l8 8M11 3l-8 8" stroke="#fff" stroke-width="5" stroke-linecap="round"/><path d="M3 3l8 8M11 3l-8 8" stroke="${col}" stroke-width="2.5" stroke-linecap="round"/></svg>`;
@@ -194,7 +195,10 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
   let pview = 'portals';
   let loadedAt = 0, reloading = false;
 
+  const routeSnapshot = createRouteSnapshot();
+  let planData = null, planBlocked = new Set();
   const run = createRun({ map, engine, ov, container, onOpenSky: () => { setTab('cross'); open(); },
+    onSnapshot: (data) => compute(data, false),
     onFlip: (e) => flip(e), onArea: (action) => { close(); onArea?.(action); },
   });
   // the steps walked on the ground (draw-linkrun.js); its warning about a
@@ -204,9 +208,10 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
     if (localStorage.getItem('nitc.dx.pview') === 'steps') pview = 'steps';
   } catch {}
 
-  function compute() {
+  function compute(observed = engine.getData(), updateRun = true) {
+    const data = routeSnapshot(plans.active()?.id, planArea(), observed);
+    planData = data;
     layer.clearLayers();
-    const data = engine.getData();
     const plan = planArcs(model);
     const links = mapLinks(data);
 
@@ -239,14 +244,17 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
     const minLen = data.lod?.min_link_length_m || 0;
     if (minLen > 0) why.push(`линки короче ${fmtLen(minLen)} на этом масштабе не загружены`);
     if (data.truncated?.links) why.push('сервер обрезал ответ: в области слишком много линков');
-    const b = map.getBounds();
-    if (model.some((s) => s.latLngs.some((v) => !b.contains([v.lat, v.lng])))) why.push('план выходит за край экрана — проверена только видимая часть');
+    const b = data.bbox;
+    if (!b || model.some((s) => s.latLngs.some((v) => v.lat < b.s || v.lat > b.n || v.lng < b.w || v.lng > b.e))) {
+      why.push('план выходит за границы загруженного снимка');
+    }
     empty = !plan.length;
 
     offer = makeOffer(data);
     lp = (tab === 'plan' || run.active()) && !empty ? linkPlan(model, data) : null;
-    if (run.active()) {
-      if (lp) run.update(lp, new Set(lp.links.filter((e) => crossed.has(spot(e.a, e.b))).map((e) => e.id)));
+    const blockedIds = planBlocked = new Set(lp?.links.filter((e) => crossed.has(spot(e.a, e.b))).map((e) => e.id));
+    if (updateRun && run.active()) {
+      if (lp) run.update(lp, blockedIds, data, observed);
       else run.stop();
     }
     if (pfocus && !lp?.portals.some((p) => p.key === pfocus)) pfocus = null;
@@ -255,6 +263,7 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
     badge();
     if (ringsOn) paintRings();
     if (isOpen()) paint();
+    return { plan: lp, blockedIds, data };
   }
 
   // crosses a few pixels apart (links nearly on top of each other) as one
@@ -394,12 +403,13 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
     const b = e.target.closest('button[data-tab]');
     if (b) setTab(b.dataset.tab);
   });
-  function setTab(t) {
+  function setTab(t, update = true) {
     if (t === tab) return;
     tab = t; markTab();
     try { localStorage.setItem('nitc.dx.tab', tab); } catch {}
     focus = null; pfocus = null;
-    compute(); paintRings(); body.scrollTop = 0;
+    if (update) { compute(); paintRings(); }
+    body.scrollTop = 0;
   }
 
   // beside the draw panel; an upright phone's sheet sizes itself in CSS
@@ -415,10 +425,10 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
   }
   addEventListener('resize', () => { if (isOpen()) place(); });
 
-  function open() {
+  function open(data) {
+    compute(data);
     if (empty) return;
     if (narrow.matches) bus.emit('closePortal');
-    compute();
 
     // a virus count only matters with own portals to flip; asked once per opening
     if (offer.some((p) => p.own)) loadInv();
@@ -473,7 +483,7 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
     if (!lp || !preflightCooldown.canStart()) return;
     check?.controller.abort();
     const controller = new AbortController();
-    const token = { signature: signature(), controller, busy: true, details: new Map(), at: 0, inventory: null };
+    const token = { signature: signature(), controller, busy: true, details: new Map(), at: 0 };
     check = token;
     paint();
     const done = doneLinks(), ids = pendingPortalIds(lp, done);
@@ -492,7 +502,6 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
     ]);
     if (check !== token || controller.signal.aborted) return;
     token.details = details;
-    token.inventory = keys.snapshot(KEY_MAX_AGE);
     token.busy = false;
     token.at = Date.now();
     if (isOpen() && tab === 'plan') paint();
@@ -520,11 +529,12 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
       }
     };
     const now = Date.now(), recent = now - current.at < PRECHECK_FRESHNESS;
+    const inventory = recent ? keys.routeSnapshot(KEY_MAX_AGE) : null;
     clearTimeout(expiryTimer);
     if (recent) {
       const expires = Math.min(current.at + PRECHECK_FRESHNESS,
         ...[...current.details.values()].map(({ at }) => at + PORTAL_MAX_AGE).filter((at) => at > now),
-        ...(current.inventory?.at + KEY_MAX_AGE > now ? [current.inventory.at + KEY_MAX_AGE] : []));
+        ...(inventory ? [inventory.at + KEY_MAX_AGE] : []));
       expiryTimer = setTimeout(() => { if (check === current && isOpen() && tab === 'plan') paint(); }, expires - now + 10);
     }
     const done = doneLinks(), ids = pendingPortalIds(lp, done);
@@ -533,7 +543,6 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
       if (now - at >= PORTAL_MAX_AGE) continue;
       detailsMap.set(id, { planning: data.planning, faction: data.faction == null ? null : factionByApi(data.faction).id });
     }
-    const inventory = recent && current.inventory && now - current.inventory.at < KEY_MAX_AGE ? current.inventory : null;
     const reports = routeCheck(lp, done, detailsMap, (id) => inventory?.free(id) ?? null, me.agent?.faction);
     const problem = reports.filter((r) => r.problems.length).length, unknown = reports.filter((r) => r.unknown.length).length;
     const text = reports.length ? 'Шагов с препятствиями: ' + problem + ' · не всё проверено: ' + unknown : 'Все линки отмечены выполненными.';
@@ -667,7 +676,7 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
     if (e.target.closest('.lp-start')) {
       if (!lp) return;
       if (narrow.matches) close();
-      run.start(lp);
+      run.start(lp, undefined, planData, planBlocked);
       return;
     }
     if (e.target.closest('.lp-unorder')) { unpinAll(model, 'step'); save(); compute(); return; }
@@ -716,6 +725,7 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
   // the age line keeps up while the sky tab is open
   setInterval(() => { if (isOpen() && tab === 'cross' && !reloading) paint(); }, 15000);
   bus.on('modsLearned', () => { if (on) compute(); });
+  bus.on('keysChanged', () => { if (isOpen() && tab === 'plan' && (pview === 'steps' || check?.at)) paint(); });
   bus.on('linkRunProgress', () => { if (isOpen() && tab === 'plan') paint(); });
   bus.on('linkRunReset', () => { if (isOpen() && tab === 'plan') paint(); });
 
@@ -728,8 +738,8 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
       on = false; close(); run.stop(); check?.controller.abort(); check = null;
       layer.clearLayers(); rings.clearLayers(); map.removeLayer(layer); map.removeLayer(rings);
     },
-    openPlan() { pview = 'steps'; setTab('plan'); compute(); open(); body.scrollTop = 0; },
-    continuePlan() { setTab('plan'); compute(); close(); if (lp) run.start(lp); },
+    openPlan(data) { pview = 'steps'; setTab('plan', false); open(data); body.scrollTop = 0; },
+    continuePlan(data) { setTab('plan', false); compute(data); close(); if (lp) run.start(lp, undefined, planData, planBlocked); },
     areaEditor(open) { if (open) close(); run.areaEditor(open); },
     update,
   };
