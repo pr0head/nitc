@@ -18,14 +18,13 @@ export function openDeepLink(engine, pin) {
     let id;
     try { id = decodeURIComponent(p[1]); } catch { return false; }
     if (!id) return false;
+    history.replaceState(history.state, '', location.pathname + location.search);
     if (p[2] === undefined) {
-      history.replaceState(history.state, '', location.pathname + location.search);
       bus.emit('openPortal', { portal: { id } });
       return true;
     }
     const lat = +p[2], lng = +p[3];
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false;
-    history.replaceState(history.state, '', location.pathname + location.search);
     engine.map.setView([lat, lng], Math.max(engine.map.getZoom(), 17));
     bus.emit('openPortal', { portal: { id, lat, lng, name: '' } });
     return true;

@@ -481,7 +481,9 @@ export function mountPortalCard(engine) {
     if (hist?.id !== p.id) { histCtrl?.abort(); hist = null; }
     backOpen(close);
     selectPortal(p);
-    cur = { id: p.id, name: p.name, lat: p.lat, lng: p.lng }; paintFav();
+    // ★ and ▾ wait for the card: a link brings only an id, and a favorite
+    // saved now would have no name or position. render() sets cur.
+    cur = null; setGroupsOpen(false); paintFav();
     setTitle(p.faction ? levelOf(p) : null, p.name, p.faction ? fcol(p.faction) : '');
     bodyEl.innerHTML = '<div class="pd-muted">загрузка…</div>';
     if (narrow.matches) { setSheet('low'); keepInView(p); }
