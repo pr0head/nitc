@@ -44,6 +44,7 @@ public class MainActivity extends Activity {
     // the first serves Russian networks, the second everyone else
     private static final List<String> MIRRORS = Arrays.asList("pr0head.gitverse.site", "pr0head.github.io");
     private static final String PATH = "/nitc/";
+    private static final String NETGRESS_PACKAGE = "ru.netgress.app";
     private static final int REQ_LOCATION = 1;
     // the map's boot screen (#boot) is gone once its code runs
     private static final String BOOTED_JS =
@@ -92,7 +93,7 @@ public class MainActivity extends Activity {
                 Uri u = req.getUrl();
                 if (isOurs(u)) return false;
                 try {
-                    startActivity(externalIntent(u));
+                    startActivity(externalIntent(u, req.isForMainFrame() && req.hasGesture()));
                 } catch (ActivityNotFoundException ignored) {
                     // nothing can open it — stay on the map
                 }
@@ -132,9 +133,17 @@ public class MainActivity extends Activity {
         if (state == null || web.restoreState(state) == null) startOnMirror();
     }
 
-    private Intent externalIntent(Uri url) {
+    private Intent externalIntent(Uri url, boolean fromTap) {
         Intent view = new Intent(Intent.ACTION_VIEW, url).addCategory(Intent.CATEGORY_BROWSABLE);
         PackageManager manager = getPackageManager();
+        if (fromTap && "netgress.ru".equalsIgnoreCase(url.getHost())
+            && PortalLink.fragment(url.toString()) != null) {
+            // Send the full portal URL to the game even if it is not the default link handler.
+            Intent game = new Intent(view).setPackage(NETGRESS_PACKAGE);
+            ResolveInfo receiver = manager.resolveActivity(game, PackageManager.MATCH_DEFAULT_ONLY);
+            if (receiver != null && receiver.activityInfo.exported
+                && NETGRESS_PACKAGE.equals(receiver.activityInfo.packageName)) return game;
+        }
         Set<String> packages = new LinkedHashSet<>();
         List<Intent> targets = new ArrayList<>();
         // MATCH_DEFAULT_ONLY would hide the game on Android 12+ when NITC owns the domain.
