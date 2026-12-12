@@ -60,7 +60,7 @@ public class MainActivity extends Activity {
     private long deadline;
     private String geoOrigin;
     private GeolocationPermissions.Callback geoCallback;
-    private String portalFragment;
+    private String pendingFragment;
     private boolean mirrorFailed;
 
     @Override
@@ -125,10 +125,10 @@ public class MainActivity extends Activity {
         }
 
         prefs = getSharedPreferences("mirrors", MODE_PRIVATE);
-        portalFragment = state == null ? null : state.getString("portalFragment");
+        pendingFragment = state == null ? null : state.getString("pendingFragment");
         mirrorFailed = state != null && state.getBoolean("mirrorFailed");
-        if (portalFragment == null && Intent.ACTION_VIEW.equals(getIntent().getAction())) {
-            portalFragment = PortalLink.fragment(getIntent().getDataString());
+        if (pendingFragment == null && Intent.ACTION_VIEW.equals(getIntent().getAction())) {
+            pendingFragment = MapLink.fragment(getIntent().getDataString());
         }
         if (state == null || web.restoreState(state) == null) startOnMirror();
     }
@@ -136,8 +136,7 @@ public class MainActivity extends Activity {
     private Intent externalIntent(Uri url, boolean fromTap) {
         Intent view = new Intent(Intent.ACTION_VIEW, url).addCategory(Intent.CATEGORY_BROWSABLE);
         PackageManager manager = getPackageManager();
-        if (fromTap && "netgress.ru".equalsIgnoreCase(url.getHost())
-            && PortalLink.fragment(url.toString()) != null) {
+        if (fromTap && MapLink.isNetgressPortal(url.toString())) {
             // Send the full portal URL to the game even if it is not the default link handler.
             Intent game = new Intent(view).setPackage(NETGRESS_PACKAGE);
             ResolveInfo receiver = manager.resolveActivity(game, PackageManager.MATCH_DEFAULT_ONLY);
@@ -177,25 +176,24 @@ public class MainActivity extends Activity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        if (Intent.ACTION_VIEW.equals(intent.getAction())) openPortalLink(intent.getDataString());
+        if (Intent.ACTION_VIEW.equals(intent.getAction())) openMapLink(intent.getDataString());
     }
 
-    private boolean openPortalLink(String value) {
-        String fragment = PortalLink.fragment(value);
-        if (fragment == null) return false;
-        portalFragment = fragment;
+    private void openMapLink(String value) {
+        String fragment = MapLink.fragment(value);
+        if (fragment == null) return;
+        pendingFragment = fragment;
         if (attempt >= 0) {
             openMirror(attempt);
         } else {
             Uri current = web.getUrl() == null ? null : Uri.parse(web.getUrl());
             if (!mirrorFailed && current != null && isOurs(current)) {
                 web.loadUrl(current.buildUpon().encodedFragment(fragment).build().toString());
-                portalFragment = null;
+                pendingFragment = null;
             } else {
                 startOnMirror();
             }
         }
-        return true;
     }
 
     // Mirror order: the one that last worked on this country's networks, else
@@ -213,7 +211,7 @@ public class MainActivity extends Activity {
         mirrorFailed = false;
         deadline = System.currentTimeMillis() + BOOT_WAIT_MS;
         ui.removeCallbacks(bootCheck);
-        web.loadUrl("https://" + tries.get(i) + PATH + (portalFragment == null ? "" : "#" + portalFragment));
+        web.loadUrl("https://" + tries.get(i) + PATH + (pendingFragment == null ? "" : "#" + pendingFragment));
         ui.postDelayed(bootCheck, BOOT_POLL_MS);
     }
 
@@ -242,7 +240,7 @@ public class MainActivity extends Activity {
         prefs.edit().putString("good_" + country, tries.get(attempt)).apply();
         if (attempt > 0) web.clearHistory(); // "back" must not return to the dead mirror
         attempt = -1;
-        portalFragment = null;
+        pendingFragment = null;
     }
 
     // ISO country of the mobile network (roaming shows where we are), else of
@@ -302,7 +300,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
-        out.putString("portalFragment", portalFragment);
+        out.putString("pendingFragment", pendingFragment);
         out.putBoolean("mirrorFailed", mirrorFailed);
         web.saveState(out);
     }
