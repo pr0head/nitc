@@ -20,13 +20,13 @@ test('native parser routes Netgress and public mirror links to map fragments', a
       return;
     }
   }
-  const classes = await mkdtemp(join(tmpdir(), 'nitc-portal-links-'));
+  const classes = await mkdtemp(join(tmpdir(), 'nitc-map-links-'));
   t.after(() => rm(classes, { recursive: true, force: true }));
   await run(javaTool('javac'), [
     '--release', '8', '-d', classes,
-    fileURLToPath(new URL('../android/app/src/main/java/io/github/pr0head/nitc/PortalLink.java', import.meta.url)),
-    fileURLToPath(new URL('./java/io/github/pr0head/nitc/PortalLinkChecks.java', import.meta.url)),
+    fileURLToPath(new URL('../android/app/src/main/java/io/github/pr0head/nitc/MapLink.java', import.meta.url)),
+    fileURLToPath(new URL('./java/io/github/pr0head/nitc/MapLinkChecks.java', import.meta.url)),
   ], { timeout: 30000 });
-  const { stdout } = await run(javaTool('java'), ['-cp', classes, 'io.github.pr0head.nitc.PortalLinkChecks'], { timeout: 30000 });
-  assert.match(stdout, /Portal link checks passed/);
+  const { stdout } = await run(javaTool('java'), ['-cp', classes, 'io.github.pr0head.nitc.MapLinkChecks'], { timeout: 30000 });
+  assert.match(stdout, /Map link checks passed/);
 });

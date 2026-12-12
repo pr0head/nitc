@@ -35,10 +35,10 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data
-                    android:scheme="https"
-                    android:host="netgress.ru"
-                    android:pathPrefix="/portal/" />
+                <data android:scheme="https" />
+                <data android:host="netgress.ru" />
+                <data android:pathPrefix="/portal/" />
+                <data android:pathPrefix="/agent/" />
             </intent-filter>
             <intent-filter android:autoVerify="false">
                 <action android:name="android.intent.action.VIEW" />
