@@ -79,6 +79,9 @@ export function createAreaTool({ map, engine, container, anchor, ov, markerPane,
   function place() {
     box.style.left = narrow.matches ? '' : anchor.offsetLeft + anchor.offsetWidth + 8 + 'px';
     box.style.top = narrow.matches ? '' : anchor.offsetTop + 'px';
+
+    // down to just above the compact COMM, as the crossings panel
+    box.style.maxHeight = narrow.matches ? '' : `calc(100% - ${anchor.offsetTop}px - var(--comm-compact-h, 0px) - 20px)`;
     const on = narrow.matches && !box.hidden;
     if (on || sheet) document.documentElement.style.setProperty('--sheet-h', on ? box.offsetHeight + 'px' : '0px');
     sheet = on;

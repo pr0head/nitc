@@ -362,4 +362,5 @@
     position: fixed; top: auto; left: var(--safe-l); right: var(--safe-r); bottom: var(--safe-b); width: auto;
     max-height: 45dvh; border-width: 1px 0 0; border-radius: 14px 14px 0 0; background: var(--panel);
   }
+  body:has(.draw-area-box:not([hidden])) .leaflet-bottom.leaflet-right { bottom: calc(var(--sheet-h, 0px) + 10px); }
 }
