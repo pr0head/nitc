@@ -208,7 +208,13 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
     if (localStorage.getItem('nitc.dx.pview') === 'steps') pview = 'steps';
   } catch {}
 
-  function compute(observed = engine.getData(), updateRun = true) {
+  // the plan's own crossings depend on its edges alone, not on the map: kept
+  // until an edge changes
+  let selfKey = null, selfCache = [];
+
+  // wantPlan: the link plan is needed now though nothing shows it yet (the
+  // panel about to open, the ground walk about to start)
+  function compute(observed = engine.getData(), updateRun = true, wantPlan = false) {
     const data = routeSnapshot(plans.active()?.id, planArea(), observed);
     planData = data;
     layer.clearLayers();
@@ -229,13 +235,17 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
     }
     blocking = [...hit];
 
-    selfPts = [];
-    for (let i = 0; i < plan.length; i++) {
-      for (let k = i + 1; k < plan.length; k++) {
-        const x = arcsCross(plan[i].arc, plan[k].arc);
-        if (x) selfPts.push(x);
+    const key = plan.map((p) => p.spot).join(' ');
+    if (key !== selfKey) {
+      selfKey = key; selfCache = [];
+      for (let i = 0; i < plan.length; i++) {
+        for (let k = i + 1; k < plan.length; k++) {
+          const x = arcsCross(plan[i].arc, plan[k].arc);
+          if (x) selfCache.push(x);
+        }
       }
     }
+    selfPts = selfCache;
 
     marks(points.map((h) => h.x), X_LINK);
     marks(selfPts, X_SELF);
@@ -251,7 +261,10 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
     empty = !plan.length;
 
     offer = makeOffer(data);
-    lp = (tab === 'plan' || run.active()) && !empty ? linkPlan(model, data) : null;
+    // the plan tab's steps only where they show (the panel, its rings on the
+    // map) or are walked: a closed panel does not recount them on every load
+    const shown = tab === 'plan' && (isOpen() || ringsOn || wantPlan);
+    lp = (shown || run.active()) && !empty ? linkPlan(model, data) : null;
     const blockedIds = planBlocked = new Set(lp?.links.filter((e) => crossed.has(spot(e.a, e.b))).map((e) => e.id));
     if (updateRun && run.active()) {
       if (lp) run.update(lp, blockedIds, data, observed);
@@ -336,18 +349,32 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
 
   const planArea = () => normalizeArea(plans.active()?.area);
 
+  // what the plan tab's rings show; a zoom draws them at once (zoomend) and
+  // the map load that follows finds them as they are, not drawing them twice
+  let ringsDrawn = null;
+  const ringsKey = (area) => [map.getZoom(), pview, pfocus, run.active(), area ? JSON.stringify(area.ring) : '',
+    lp ? lp.links.map((e) => e.id + '>' + e.from.key + (e.pin ? '!' : '')).join(',') : '',
+    lp && pview === 'steps' ? lp.order.steps.map((st) => st.n + '@' + st.portal.key + (st.bad || st.lost.length ? '!' : '')).join(',') : ''].join(';');
+
+  // an arrow tapped: its link as the current plan has it (the arrows may be
+  // older than the last recount)
+  const flipById = (e) => { const l = lp?.links.find((x) => x.id === e.id); if (l) flip(l); };
+
   function paintRings() {
-    rings.clearLayers();
     if (tab === 'plan') {
       const area = planArea();
+      const key = ringsKey(area);
+      if (key === ringsDrawn) return;
+      rings.clearLayers(); ringsDrawn = key;
       if (area && !run.active()) L.polygon(area.ring, { ...ov, color:'#ffc16e', weight:2,
         dashArray:'5 5', fillOpacity:0.04, interactive:false, className:'dx-area-outline' }).addTo(rings);
-      if (lp) planArrows(lp, map, rings, markerPane, flip);
+      if (lp) planArrows(lp, map, rings, markerPane, flipById);
       if (lp && pview === 'steps') planNumbers(lp, map, rings, markerPane);
       const p = pfocus && lp?.portals.find((q) => q.key === pfocus);
       if (p) L.circleMarker([p.lat, p.lng], { radius: 16, color: PLAN_RING, weight: 4, fill: false, interactive: false, className: 'dx-pulse', ...ov }).addTo(rings);
       return;
     }
+    rings.clearLayers(); ringsDrawn = null;
     const fp = focus?.portal;
 
     // the focused portal's links first, under its ring and enlarged crosses
@@ -426,7 +453,7 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
   addEventListener('resize', () => { if (isOpen()) place(); });
 
   function open(data) {
-    compute(data);
+    compute(data, true, true);
     if (empty) return;
     if (narrow.matches) bus.emit('closePortal');
 
@@ -445,7 +472,7 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
     panel.hidden = true; backClosed(close);
     place();
     run.sheet(false);
-    if (keepRings !== true) { ringsOn = false; focus = null; pfocus = null; rings.clearLayers(); }
+    if (keepRings !== true) { ringsOn = false; focus = null; pfocus = null; rings.clearLayers(); ringsDrawn = null; }
     badge();
   }
   panel.querySelector('.dx-close').addEventListener('click', close);
@@ -562,6 +589,14 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
       (recent ? '. Это снимок, не допуск игры.' : '. Снимок устарел, обнови проверку.') + '</p>' + manual + details + '</div>';
   }
 
+  // the panel's text as last written: a recount that changes nothing (most
+  // map loads) leaves the list alone, with no rebuild and no relayout
+  let shownHtml = null;
+  function fill(html) {
+    if (html !== shownHtml) { body.innerHTML = html; shownHtml = html; }
+    place();
+  }
+
   function paint() {
     areaDock.hidden = tab !== 'plan' || !lp;
     if (!areaDock.hidden) {
@@ -570,8 +605,7 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
       if (areaDock.innerHTML !== html) areaDock.innerHTML = html;
     }
     if (tab === 'plan') {
-      body.innerHTML = lp ? prepHtml() + planHtml(lp, pfocus, UNFOCUS, { links: blocking.length, self: selfPts.length, partial: why.length > 0 }, pview, doneLinks()) : '';
-      place();
+      fill(lp ? prepHtml() + planHtml(lp, pfocus, UNFOCUS, { links: blocking.length, self: selfPts.length, partial: why.length > 0 }, pview, doneLinks()) : '');
       return;
     }
     const n = blocking.length;
@@ -615,8 +649,7 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
     parts.push(why.length
       ? `<ul class="dx-why">${why.map((w) => `<li>${esc(w)}</li>`).join('')}</ul><div class="dx-note">Приблизьте карту к плану, чтобы проверить точнее.</div>`
       : '<div class="dx-note">Загружены все линки области, план целиком на экране.</div>');
-    body.innerHTML = parts.join('');
-    place();
+    fill(parts.join(''));
   }
   const factionSplit = () => {
     const cnt = {};
@@ -729,17 +762,18 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
   bus.on('linkRunProgress', () => { if (isOpen() && tab === 'plan') paint(); });
   bus.on('linkRunReset', () => { if (isOpen() && tab === 'plan') paint(); });
 
-  map.on('zoomend rotate', () => { if (on && ringsOn && tab === 'plan') paintRings(); });
+  // arrows show on links long enough on screen: a zoom changes which (a turn
+  // only turns them, planArrows)
+  map.on('zoomend', () => { if (on && ringsOn && tab === 'plan') paintRings(); });
 
-  // arrows show on links long enough on screen: a zoom changes which
   return {
     show() { on = true; layer.addTo(map); rings.addTo(map); compute(); },
     hide() {
       on = false; close(); run.stop(); check?.controller.abort(); check = null;
-      layer.clearLayers(); rings.clearLayers(); map.removeLayer(layer); map.removeLayer(rings);
+      layer.clearLayers(); rings.clearLayers(); ringsDrawn = null; map.removeLayer(layer); map.removeLayer(rings);
     },
     openPlan(data) { pview = 'steps'; setTab('plan', false); open(data); body.scrollTop = 0; },
-    continuePlan(data) { setTab('plan', false); compute(data); close(); if (lp) run.start(lp, undefined, planData, planBlocked); },
+    continuePlan(data) { setTab('plan', false); compute(data, true, true); close(); if (lp) run.start(lp, undefined, planData, planBlocked); },
     areaEditor(open) { if (open) close(); run.areaEditor(open); },
     update,
   };

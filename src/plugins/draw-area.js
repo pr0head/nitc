@@ -124,7 +124,7 @@ export function createAreaTool({ map, engine, container, anchor, ov, markerPane,
     arrows.clearLayers();
     if (focusedLinks.length) planArrows({ links: focusedLinks }, map, arrows, markerPane);
   }
-  map.on('zoomend rotate', showArrows);
+  map.on('zoomend', showArrows); // a turn only turns them (planArrows)
   let ring = [], options = [], selected = 0, drawn = null, total = 0, mode = 'layers';
   function showMessage(extra = '') {
     msg.textContent = extra || (loading ? 'Обновляю данные карты…' : worker ? 'Рассчитываю план…' : vertex >= 0 ? 'Выбрана вершина ' + (vertex + 1) + ' из ' + ring.length +
