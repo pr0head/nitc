@@ -1,13 +1,14 @@
-# GitVerse side of the mirror: build the static site and publish it to
-# GitVerse Pages (https://pr0head.gitverse.site/nitc/) on every push to main.
+# GitVerse side of the mirror: build the static site of the latest release
+# (the newest tag vX) and publish it to GitVerse Pages
+# (https://pr0head.gitverse.site/nitc/). The site ships with releases, not
+# with every push: GitHub's android.yml runs this through the API after it
+# has released the APK; a manual run redeploys the latest release.
 # The repo here is a copy of GitHub, updated by .github/workflows/mirror.yml.
 # Repo settings once: CI/CD on; Settings → Pages → Source: Workflow.
 # GitVerse also runs .yaml files from .github/workflows — keep those .yml.
 name: Deploy to GitVerse Pages
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 jobs:
@@ -15,36 +16,48 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Latest release
+        run: |
+          git fetch -q --unshallow --tags 2>/dev/null || git fetch -q --tags
+          rel=$(git tag -l 'v*' --sort=-v:refname | head -1)
+          if [ -z "$rel" ]; then echo "no release tag vX"; exit 1; fi
+          echo "building $rel"
+          git checkout -q "$rel"
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - run: npm ci
       # same /nitc/ base as GitHub Pages: the project site lives at /nitc/ too.
       # The APK from GitHub rides along, so users in Russia download it from
-      # this mirror too; its version lets the map tell an out-of-date app.
-      # GitHub's API gives nothing from here: the APK comes from the latest
-      # release (tag android-vX names its version), else from GitHub Pages,
-      # which publishes the newest APK with its version in nitc.apk.version.
+      # this mirror too; its version and the oldest app that needs no update
+      # (scripts/apk-min.sh, over the tags mirrored here) let the map offer an
+      # update. GitHub's API gives nothing from here: the APK comes from the
+      # latest release (tag vX names its version), else from GitHub Pages,
+      # which publishes the newest APK with nitc.apk.version and nitc.apk.min.
       - name: Build
         run: |
           pages=https://pr0head.github.io/nitc
           tag=$(curl -fsSI https://github.com/pr0head/nitc/releases/latest \
             | grep -i '^location:' | sed 's|.*/tag/||' | tr -d '\r' || true)
-          case "$tag" in android-v*) ver="${tag#android-v}" ;; *) ver= ;; esac
+          case "$tag" in android-v*) ver="${tag#android-v}" ;; v*) ver="${tag#v}" ;; *) ver= ;; esac
           if [ -n "$ver" ] && curl -fsSL -o nitc.apk \
               https://github.com/pr0head/nitc/releases/latest/download/nitc.apk; then
-            :
+            min=$(bash scripts/apk-min.sh "$ver" 2>/dev/null || true)
           elif curl -fsSL -o nitc.apk "$pages/nitc.apk"; then
             ver=$(curl -fsSL "$pages/nitc.apk.version" | tr -cd '0-9.' || true)
+            min=
           else
-            ver=; rm -f nitc.apk
+            ver=; min=; rm -f nitc.apk
             echo "no APK found"
           fi
-          echo "latest APK version: ${ver:-unknown}"
-          VITE_APK_VERSION="$ver" npm run build
+          # no marker from the tags here: ask GitHub Pages
+          [ -n "$min" ] || [ -z "$ver" ] || min=$(curl -fsSL "$pages/nitc.apk.min" | tr -cd '0-9.' || true)
+          echo "latest APK version: ${ver:-unknown}, update for apps before ${min:-unknown}"
+          VITE_APK_VERSION="$ver" VITE_APK_MIN="$min" npm run build
           if [ -f nitc.apk ]; then
             mv nitc.apk dist/
             printf '%s' "$ver" > dist/nitc.apk.version
+            printf '%s' "$min" > dist/nitc.apk.min
           fi
       - uses: actions/upload-pages-artifact@v1.0.0
         with:

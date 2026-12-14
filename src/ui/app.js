@@ -36,7 +36,7 @@ import { fcol } from '../map/render.js';
 import { createMenu } from './menu.js';
 import { confirmBox } from './dialog.js';
 import { esc } from './esc.js';
-import { APK_URL, inAndroidApp, androidAppVersion, releaseUrl, appUpdate } from './android.js';
+import { APK_URL, inAndroidApp, version, releaseUrl, appUpdate } from './android.js';
 
 const LOGOUT_ICON =
   '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>';
@@ -91,7 +91,7 @@ export function showApp(root) {
 
   menu.sep();
   if (!inAndroidApp) menu.add({ icon: PHONE_ICON, label: 'Приложение для Android', href: APK_URL });
-  if (appUpdate) menu.add({ icon: PHONE_ICON, label: `Обновить до ${appUpdate}`, href: APK_URL });
+  if (appUpdate) menu.add({ icon: PHONE_ICON, label: 'Есть обновление', href: APK_URL });
   menu.add({
     icon: LOGOUT_ICON, label: 'Выйти',
     onClick: async () => {
@@ -100,9 +100,9 @@ export function showApp(root) {
       leave();
     },
   });
-  // The site in a browser is always the latest, so only the app shows a
-  // version: its own, updated by hand. Links to that release's notes.
-  if (inAndroidApp) menu.note(`NITC · приложение ${androidAppVersion}`, releaseUrl(androidAppVersion));
+  // The release, the same in a browser and in the app: the app's own version
+  // stays hidden, an out-of-date app gets the item above. Links to its notes.
+  if (version) menu.note(`NITC ${version}`, releaseUrl(version));
 
   engine.load(); // initial viewport
   // Start view: a deep link; else the last viewed position (restored by the
@@ -122,8 +122,8 @@ export function showApp(root) {
   return engine;
 }
 
-// A newer app shell: say so once per version, a moment after the map starts;
-// the menu keeps its update item while the app is out of date. Without
+// A newer app shell: say so once per change to the app, a moment after the
+// map starts; the menu keeps its update item while the app is out of date. Without
 // storage we can't remember the answer, so we stay quiet rather than nag.
 const OFFERED = 'nitc.apkOffered';
 function offerUpdate() {
@@ -133,8 +133,7 @@ function offerUpdate() {
     localStorage.setItem(OFFERED, appUpdate);
   } catch { return; }
   setTimeout(async () => {
-    const msg = `Вышла новая версия приложения: ${appUpdate} (у вас ${androidAppVersion}). ` +
-      'Скачайте её и установите поверх старой.';
+    const msg = 'Вышло обновление приложения NITC. Скачайте его и установите поверх старого.';
     if (await confirmBox(msg, 'Скачать', 'Позже')) location.assign(APK_URL);
   }, 3000);
 }

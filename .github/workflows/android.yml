@@ -1,11 +1,14 @@
 # Build the Android shell (android/) — a WebView around the published map.
-# GitHub Releases carry the app only: a tag android-vX builds a signed APK of
-# version X and releases it as nitc.apk (a stable /latest/download URL); the
-# site ships from main and needs no release. A manual run builds the APK as a
-# workflow artifact only. Without the release key a manual run falls back to a
-# debug-signed APK (fine for testing; it cannot update a release install), a
-# tag fails. Both mirrors' sites carry the latest nitc.apk and its version, so
-# after a release we redeploy them.
+# The site and the app share one release: a tag vX (X = package.json version)
+# builds a signed APK of version X and releases it as "NITC X" with nitc.apk
+# (a stable /latest/download URL) and that version's CHANGELOG.md section.
+# Every release ships an APK; the map offers players an update only when the
+# app changed (scripts/apk-min.sh, android/UPDATE). The sites ship with the
+# release too: once the APK is out, we deploy both mirrors (they build the
+# newest tag vX and carry its nitc.apk). A manual run builds the APK as a
+# workflow artifact only. Without the release key a manual run falls back to
+# a debug-signed APK (fine for testing; it cannot update a release install),
+# a tag fails.
 # Repo secrets (Settings → Secrets and variables → Actions):
 #   ANDROID_KEYSTORE_B64   base64 of the release keystore (.jks)
 #   ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
@@ -14,7 +17,7 @@ name: Android APK
 
 on:
   push:
-    tags: ['android-v*']
+    tags: ['v*']
   workflow_dispatch:
 
 permissions:
@@ -45,7 +48,14 @@ jobs:
 
       - name: Version
         run: |
-          if [[ "$GITHUB_REF_TYPE" == tag ]]; then name="${GITHUB_REF_NAME#android-v}"; else name="0.0.0-${GITHUB_SHA::7}"; fi
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            name="${GITHUB_REF_NAME#v}"
+            pkg=$(node -p "require('./package.json').version")
+            if [[ "$name" != "$pkg" ]]; then echo "::error::tag $GITHUB_REF_NAME, package.json $pkg"; exit 1; fi
+            # the release notes: this version's CHANGELOG.md section
+            awk -v h="## $name " 'index($0, h) == 1 { on = 1; next } /^## / { if (on) exit } on' \
+              CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          else name="0.0.0-${GITHUB_SHA::7}"; fi
           echo "VERSION_NAME=$name" >> "$GITHUB_ENV"
           echo "VERSION_CODE=$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
 
@@ -80,11 +90,12 @@ jobs:
       - if: github.ref_type == 'tag'
         uses: softprops/action-gh-release@v3
         with:
-          name: NITC Android ${{ env.VERSION_NAME }}
+          name: NITC ${{ env.VERSION_NAME }}
+          body_path: ${{ runner.temp }}/notes.md
           files: nitc.apk
           make_latest: true
 
-      - name: Redeploy both mirrors with the new APK
+      - name: Deploy both mirrors with the release
         if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}

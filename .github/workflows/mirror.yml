@@ -1,6 +1,6 @@
-# Mirror main (and tags) to GitVerse on every push; GitVerse then builds and
-# publishes its own copy of the site (.gitverse/workflows/pages.yaml) at
-# https://pr0head.gitverse.site/nitc/ — the mirror for users in Russia.
+# Mirror main (and tags) to GitVerse on every push; after a release GitVerse
+# builds and publishes its own copy of the site (.gitverse/workflows/pages.yaml)
+# at https://pr0head.gitverse.site/nitc/ — the mirror for users in Russia.
 # GitHub stays the source of truth: the mirror is force-updated, never edited.
 # Repo secret (Settings → Secrets and variables → Actions):
 #   GITVERSE_TOKEN   GitVerse token with repository access (user pr0head)

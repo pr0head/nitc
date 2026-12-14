@@ -1,10 +1,13 @@
-# Build the static site and publish it to GitHub Pages on every push to main.
+# Build the static site of the latest release and publish it to GitHub Pages.
+# The site ships with releases, not with every push: android.yml runs this
+# after it has released the APK, so the site, its APK and the version in the
+# menu go out together. A manual run redeploys the latest release. It runs on
+# main (the github-pages environment deploys from main only) and builds the
+# newest tag vX.
 # Repo setting required once: Settings → Pages → Source: GitHub Actions.
 name: Deploy to GitHub Pages
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -12,7 +15,7 @@ permissions:
   pages: write
   id-token: write
 
-# one deployment at a time; a newer push replaces a queued one
+# one deployment at a time; a newer run replaces a queued one
 concurrency:
   group: pages
   cancel-in-progress: true
@@ -22,6 +25,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # tags and history: the release, scripts/apk-min.sh
+      - name: Latest release
+        run: |
+          rel=$(git tag -l 'v*' --sort=-v:refname | head -1)
+          if [[ -z "$rel" ]]; then echo "::error::no release tag vX"; exit 1; fi
+          echo "building $rel"
+          git checkout -q "$rel"
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -29,9 +40,11 @@ jobs:
       - run: npm ci
       # the newest release that carries nitc.apk (not GitHub's "Latest": a
       # release without the file must not break the download). The site offers
-      # that APK from its own origin, and its version (read from the APK, also
-      # published as nitc.apk.version for the GitVerse mirror) lets the map
-      # tell an out-of-date app; left empty if no APK can be found
+      # that APK from its own origin with its version (read from the APK) and
+      # the oldest app that needs no update (scripts/apk-min.sh); the map
+      # offers an update to an app older than that. Both are also published
+      # as nitc.apk.version and nitc.apk.min for the GitVerse mirror; left
+      # empty if no APK can be found
       - name: Latest APK
         env:
           GH_TOKEN: ${{ github.token }}
@@ -41,8 +54,10 @@ jobs:
           if [[ -n "$url" ]] && curl -fsSL -o nitc.apk "$url"; then
             aapt=$(ls -d "$ANDROID_HOME"/build-tools/*/ 2>/dev/null | sort -V | tail -1 || true)aapt
             ver=$("$aapt" dump badging nitc.apk | grep -o "versionName='[^']*'" | cut -d"'" -f2 || true)
-            echo "latest APK: $url, version ${ver:-unknown}"
+            min=$([[ -n "$ver" ]] && bash scripts/apk-min.sh "$ver" || true)
+            echo "latest APK: $url, version ${ver:-unknown}, update for apps before ${min:-unknown}"
             echo "VITE_APK_VERSION=$ver" >> "$GITHUB_ENV"
+            echo "VITE_APK_MIN=$min" >> "$GITHUB_ENV"
           else
             rm -f nitc.apk
             echo "::warning::no release carries nitc.apk"
@@ -53,6 +68,7 @@ jobs:
           if [[ -f nitc.apk ]]; then
             mv nitc.apk dist/
             printf '%s' "$VITE_APK_VERSION" > dist/nitc.apk.version
+            printf '%s' "$VITE_APK_MIN" > dist/nitc.apk.min
           fi
       - uses: actions/upload-pages-artifact@v5
         with:

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
 
 // Netgress upstream. The browser cannot call this directly in dev: the server
@@ -10,10 +11,13 @@ import { defineConfig } from 'vite';
 //          whitelisted by the Netgress owner (we have the author's blessing),
 //          or VITE_API_BASE must point at an allowed proxy.
 const UPSTREAM = process.env.VITE_UPSTREAM || 'https://api.netgress.ru';
+// the release the menu shows: the site and the app share one version
+const { version } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
 
 export default defineConfig(({ command }) => ({
   // GitHub Pages serves the repo at /nitc/; dev server at root.
   base: command === 'build' ? (process.env.VITE_BASE || '/nitc/') : '/',
+  define: { 'import.meta.env.VITE_VERSION': JSON.stringify(version) },
   server: {
     proxy: {
       '/api': {

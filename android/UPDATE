@@ -1,0 +1,7 @@
+Every NITC release ships an APK, but the map offers players an app update
+only when something under android/ changed since their version (see
+scripts/apk-min.sh). When the app must be reinstalled without a code change
+here (say, a new signing key or SDK in .github/workflows/android.yml),
+add a line below; the next release then counts as an app update.
+
+1.1.0: releases shared by the site and the app

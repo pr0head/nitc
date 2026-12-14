@@ -65,9 +65,11 @@ to that original game. Practical consequences for us:
 ## Stack (settled)
 Vite + vanilla JS (no heavy framework), map engine **Leaflet**. `npm run dev`
 (proxy at `/api` dodges CORS server-side), `npm run build` → static `dist/` for
-GitHub Pages (base `/nitc/`) via `.github/workflows/deploy.yml`. `android/` is a
+GitHub Pages (base `/nitc/`) via `.github/workflows/deploy.yml` — the site ships
+with releases (the newest tag `vX`), not with every push to `main`. `android/` is a
 dependency-free WebView shell around the published site (APK built by
-`.github/workflows/android.yml` on `android-v*` tags; Releases carry the APK only). CORS/prod-origin and Android details
+`.github/workflows/android.yml` on the shared release tag `vX`: every release ships an APK, the map offers
+an app update only when `android/` changed — `scripts/apk-min.sh`, `android/UPDATE`). CORS/prod-origin and Android details
 in `docs/architecture.md`.
 
 ## Architecture
@@ -101,7 +103,8 @@ See `docs/architecture.md` for the detailed module plan and data model.
 - Layout, three blocks split by an **empty line**: the release name in bold
   (`**NITC X.Y.Z**`), empty line, the features (one per line, each starting with
   a fitting emoji: 🏅 medals, 📊 rating…), empty line, the Android app line —
-  whether it needs updating (usually: no, just restart it). Plain text, not a
+  whether it needs updating: only when the release changed `android/` (or
+  `android/UPDATE`), then with the direct APK link; otherwise no, just restart it. Plain text, not a
   quote block; without the empty lines the chat runs it all together.
 - Credit outside contributors in the feature line they made: end it with
   `— спасибо @nick`, their chat nickname. Use the GitHub login only if the
