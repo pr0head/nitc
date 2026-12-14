@@ -5,10 +5,13 @@ import { openDeepLink, focusResolvedPortal, portalHash } from '../src/ui/deep-li
 
 const id = 'fda12da4-96c6-4ca6-ab2b-47e61877bfea';
 const opened = [];
+const agents = [];
 bus.on('openPortal', (event) => opened.push(event));
+bus.on('openAgent', (event) => agents.push(event));
 
 function setup(t, hash, zoom = 12) {
   opened.length = 0;
+  agents.length = 0;
   const moves = [], pins = [], replaced = [];
   for (const [key, value] of Object.entries({
     location: { hash, pathname: '/nitc/', search: '?test=1' },
@@ -31,6 +34,32 @@ function setup(t, hash, zoom = 12) {
   const pin = { show(...args) { pins.push(args); } };
   return { engine, pin, moves, pins, replaced };
 }
+
+test('opens agent links by nickname once per visit, without moving the map', (t) => {
+  const c = setup(t, '#agent=ExampleAgent');
+  assert.equal(openDeepLink(c.engine, c.pin), true);
+  assert.deepEqual(c.replaced, [[null, '', '/nitc/?test=1']]);
+  for (const hash of ['#agent=%D0%AF%20+%23%26p=1', '#agent=ExampleAgent']) {
+    location.hash = hash;
+    assert.equal(openDeepLink(c.engine, c.pin), true);
+  }
+  assert.deepEqual(agents, [{ nick: 'ExampleAgent' }, { nick: 'Я +#&p=1' }, { nick: 'ExampleAgent' }]);
+  assert.deepEqual(opened, []);
+  assert.deepEqual(c.moves, []);
+  assert.deepEqual(c.pins, []);
+});
+
+test('rejects malformed agent links and counts the nickname limit in Unicode characters', (t) => {
+  const nick = '🚲'.repeat(80);
+  const c = setup(t, '#agent=' + encodeURIComponent(nick));
+  assert.equal(openDeepLink(c.engine, c.pin), true);
+  for (const value of ['', '%20', '%', '%FF', '..', 'a%2Fb', 'a%00b', 'a&p=other', encodeURIComponent(nick + 'x')]) {
+    location.hash = '#agent=' + value;
+    assert.equal(openDeepLink(c.engine, c.pin), false, value);
+  }
+  assert.deepEqual(agents, [{ nick }]);
+  assert.deepEqual(opened, []);
+});
 
 test('starts a GUID-only link without guessing coordinates before the card loads', (t) => {
   const c = setup(t, `#p=${id}`);

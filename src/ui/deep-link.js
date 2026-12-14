@@ -4,21 +4,38 @@ export function portalHash(id) {
   return `#p=${encodeURIComponent(id)}`;
 }
 
+function decode(value) {
+  try { return decodeURIComponent(value); } catch { return ''; }
+}
+
+function clearHash() {
+  history.replaceState(history.state, '', location.pathname + location.search);
+}
+
 // #p=<id> opens a portal after the card loader resolves its coordinates.
 // The older #p=<id>,<lat>,<lng> format moves the map immediately.
+// #agent=<nickname> opens an agent card without moving the map.
 // #ll=<lat>,<lng>[&z=<zoom>] centres on a point and drops a pin; without z
-// the current zoom is kept. Portal links are consumed, so reload does not
+// the current zoom is kept. Card links are consumed, so reload does not
 // reopen the card. A point stays in the address, kept in step by its pin.
 export function openDeepLink(engine, pin) {
   const h = location.hash;
+  const agent = /^#agent=(.*)$/.exec(h);
+  if (agent) {
+    if (agent[1].includes('&')) return false;
+    const nick = decode(agent[1]);
+    if (!nick.trim() || nick === '.' || nick === '..' || !/^[^/\\\x00-\x1f\x7f]{1,80}$/u.test(nick)) return false;
+    clearHash();
+    bus.emit('openAgent', { nick });
+    return true;
+  }
   const p = /[#&]p=([^,&]+)(?:,(-?[\d.]+),(-?[\d.]+))?(?=&|$)/.exec(h);
   const q = /[#&]ll=(-?[\d.]+),(-?[\d.]+)/.exec(h);
   if (!p && !q) return false;
   if (p) {
-    let id;
-    try { id = decodeURIComponent(p[1]); } catch { return false; }
+    const id = decode(p[1]);
     if (!id) return false;
-    history.replaceState(history.state, '', location.pathname + location.search);
+    clearHash();
     if (p[2] === undefined) {
       bus.emit('openPortal', { portal: { id } });
       return true;
@@ -31,7 +48,7 @@ export function openDeepLink(engine, pin) {
   }
   const lat = +q[1], lng = +q[2];
   if (!(Math.abs(lat) <= 85) || !(Math.abs(lng) <= 180)) {
-    history.replaceState(history.state, '', location.pathname + location.search);
+    clearHash();
     return false;
   }
   const z = /[#&]z=(\d{1,2})(?![\d.])/.exec(h);
