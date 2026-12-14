@@ -49,35 +49,52 @@ function summarize(plan) {
   return { needs, missing };
 }
 
-export function createAreaTool({ map, engine, container, ov, markerPane, getColor, apply, close }) {
+// a panel beside the draw tools (anchor), as the crossings one; an upright
+// phone's bottom sheet, sized in CSS
+const narrow = matchMedia('(max-width: 560px)');
+
+export function createAreaTool({ map, engine, container, anchor, ov, markerPane, getColor, apply, close }) {
   const box = document.createElement('div');
   box.className = 'draw-area-box';
   box.hidden = true;
-  box.innerHTML = '<div class="draw-area-header"><strong>План по области</strong>' +
-    '<button type="button" data-do="toggle" aria-expanded="true" aria-controls="draw-area-content">Свернуть</button></div>' +
+  box.innerHTML = '<div class="ui-head"><b class="ui-title">План по области</b>' +
+    '<button type="button" class="ui-icon ui-fold" data-do="toggle" title="Свернуть" aria-expanded="true" aria-controls="draw-area-content">▾</button>' +
+    '<button type="button" class="ui-icon" data-do="close" title="Закрыть">×</button></div>' +
     '<p class="draw-area-msg" role="status"></p><p class="draw-area-deep-status" role="status" hidden></p>' +
     '<div id="draw-area-content" class="draw-area-content">' +
-    '<div class="draw-area-actions"><button type="button" data-do="undo">Убрать точку</button>' +
-    '<button type="button" data-do="delete-vertex" disabled>Удалить вершину</button>' +
-    '<button type="button" data-do="layers">Вложенные слои</button>' +
-    '<button type="button" data-do="fields">Максимум полей</button>' +
-    '<button type="button" data-do="recalculate">Пересчитать</button>' +
-    '<button type="button" data-do="reset">Новая область</button>' +
-    '<button type="button" data-do="close">Закрыть</button></div>' +
-    '<div class="draw-area-settings"><label>Чужие порталы <select data-capture disabled><option value="keep">Оставить как есть</option>' +
+    '<div class="draw-area-actions"><button type="button" class="ui-btn" data-do="undo">Убрать точку</button>' +
+    '<button type="button" class="ui-btn" data-do="delete-vertex" disabled>Удалить вершину</button>' +
+    '<button type="button" class="ui-btn" data-do="layers">Вложенные слои</button>' +
+    '<button type="button" class="ui-btn" data-do="fields">Максимум полей</button>' +
+    '<button type="button" class="ui-btn" data-do="recalculate">Пересчитать</button>' +
+    '<button type="button" class="ui-btn" data-do="reset">Новая область</button></div>' +
+    '<div class="draw-area-settings"><label>Чужие порталы <select class="ui-select" data-capture disabled><option value="keep">Оставить как есть</option>' +
     '<option value="capture">Захватить для плана</option></select></label>' +
-    '<label>Откуда начинаешь <select data-start><option value="">Не задано</option></select></label></div>' +
-    '<div class="draw-area-deep" hidden><button type="button" data-do="deep">Глубокий поиск</button>' +
+    '<label>Откуда начинаешь <select class="ui-select" data-start><option value="">Не задано</option></select></label></div>' +
+    '<div class="draw-area-deep" hidden><button type="button" class="ui-btn" data-do="deep">Глубокий поиск</button>' +
     '<p>Дольше проверяет варианты на том же снимке карты.</p></div><div class="draw-area-results"></div></div>';
   container.append(box);
+  // beside the draw panel; the sheet keeps the rest of the layout clear of it
+  let sheet = false;
+  function place() {
+    box.style.left = narrow.matches ? '' : anchor.offsetLeft + anchor.offsetWidth + 8 + 'px';
+    box.style.top = narrow.matches ? '' : anchor.offsetTop + 'px';
+    const on = narrow.matches && !box.hidden;
+    if (on || sheet) document.documentElement.style.setProperty('--sheet-h', on ? box.offsetHeight + 'px' : '0px');
+    sheet = on;
+  }
+  addEventListener('resize', () => { if (!box.hidden) place(); });
+  new ResizeObserver(() => { if (!box.hidden) place(); }).observe(box);
   L.DomEvent.disableClickPropagation(box);
   L.DomEvent.disableScrollPropagation(box);
   const content = box.querySelector('.draw-area-content');
   const toggle = box.querySelector('[data-do="toggle"]');
   function setCollapsed(collapsed) {
     content.hidden = collapsed;
-    toggle.textContent = collapsed ? 'Развернуть' : 'Свернуть';
+    toggle.textContent = collapsed ? '▴' : '▾';
+    toggle.title = collapsed ? 'Развернуть' : 'Свернуть';
     toggle.setAttribute('aria-expanded', String(!collapsed));
+    if (!box.hidden) place();
   }
   const msg = box.querySelector('.draw-area-msg');
   const capture = box.querySelector('[data-capture]'), startChoice = box.querySelector('[data-start]');
@@ -323,7 +340,7 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
         const { plan, depth } = candidate, { missing } = summarize(plan);
         const layer = mode === 'layers' ? ' · слоёв: ' + depth : '';
         const stock = missing == null ? 'ключи: ?' : 'не хватает: ' + missing;
-        return '<button class="draw-area-choice" type="button" data-index="' + i + '" aria-pressed="' + (i === selected) + '">' +
+        return '<button class="ui-btn draw-area-choice" type="button" data-index="' + i + '" aria-pressed="' + (i === selected) + '">' +
           '<b>' + title + '</b><span>Порталов: ' + plan.portals.length + layer + ' · полей: ' + plan.fields +
           ' · остановок: ' + plan.order.steps.length + ' · ' + stock + '</span></button>';
       }).join('') + '</div>' +
@@ -342,7 +359,7 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
         s.links.map((e,j) => '<li>→ <button type="button" class="draw-area-portal" data-step="' + i +
           '" data-link="' + j + '">' + esc(e.to.name || 'Портал') + '</button> · ' + fmtLength(e.len) + '</li>').join('') +
         '</ul></li>').join('') + '</ol></details>' +
-      '<button class="draw-area-open" type="button" data-do="apply"' + (checking ? ' disabled>' : '>') +
+      '<button class="ui-btn primary draw-area-open" type="button" data-do="apply"' + (checking ? ' disabled>' : '>') +
       (replacement ? 'Сохранить новый план и продолжить' : 'Сохранить и открыть план') + '</button>';
     paint();
   }
@@ -628,6 +645,7 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
   return {
     show({ area = loadAreaDraft(), fromRoute = false, savedPlan = false, recalculate = false } = {}) {
       box.hidden = false;
+      place();
       replacement = fromRoute;
       fromSavedPlan = savedPlan;
       ring = area?.ring.map(point) || [];
@@ -646,6 +664,7 @@ export function createAreaTool({ map, engine, container, ov, markerPane, getColo
     },
     hide() {
       box.hidden = true;
+      place();
       startMarker.clearLayers(); startMarker.remove();
       ring = []; vertex = -1; replacement = fromSavedPlan = false;
       rememberedStart = startChoice.value = ''; capture.value = 'keep';

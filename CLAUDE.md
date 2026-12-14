@@ -91,6 +91,12 @@ See `docs/architecture.md` for the detailed module plan and data model.
 - Never commit `dist/` — it is a build artifact (see `.gitignore`).
 - Design every UI for phones in **both orientations**: portrait (~360px wide) and
   landscape (~360px tall). Touch targets ≥ ~36px; no rows that only fit a desktop.
+- One visual language: follow `docs/ui.md` — tokens from `:root` only (no raw
+  colours or fallbacks), the font scale 14/13/12/11 px, the shared `.ui-head`,
+  `.ui-btn`, `.ui-select`, `.seg`, panels docked 8px right of the draw panel
+  (bottom sheet on an upright phone). A UI change is done only after screenshots
+  next to a neighbouring panel, on desktop and a phone in both orientations;
+  review outside PRs the same way.
 - `CHANGELOG.md` is kept by the maintainer, not by PR authors: after merging an
   outside PR (or when preparing a release), add the entry under «Не выпущено» with
   «Спасибо @author, #N» and the author in README «Участники». A PR without a

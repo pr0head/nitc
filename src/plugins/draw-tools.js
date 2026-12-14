@@ -282,7 +282,7 @@ export function mountDrawTools(container, engine, menu) {
     areaLoad.then(({ createAreaTool }) => {
       if (areaRequest !== request) return;
       area = createAreaTool({
-        map, engine, container, ov: OV, markerPane: PANE, getColor: () => color,
+        map, engine, container, anchor: panel, ov: OV, markerPane: PANE, getColor: () => color,
         apply: (shapes, title, area, replacement, snapshot) => {
           plans.adopt(shapes, title, area);
           if (replacement) crosses.continuePlan(snapshot); else crosses.openPlan(snapshot);

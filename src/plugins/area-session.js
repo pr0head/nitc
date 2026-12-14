@@ -36,8 +36,8 @@ export function shouldFitArea(ring, bounds, { recalculate = false } = {}) {
 }
 
 export function areaButtons(area, draft) {
-  const button = (action, label) => '<button type="button" class="lr-area-' + action +
-    '" data-area-action="' + action + '">' + label + '</button>';
+  const button = (action, label) => '<button type="button" class="ui-btn' + (action === 'recalculate' ? ' primary' : '') +
+    ' lr-area-' + action + '" data-area-action="' + action + '">' + label + '</button>';
   return area
     ? button('fit','Вся область') + button('edit','Изменить область') + button('recalculate','Пересчитать область')
     : button('create','Задать область') + (draft ? button('restore','Последний контур') : '');

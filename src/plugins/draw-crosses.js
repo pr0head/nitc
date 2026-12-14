@@ -199,7 +199,7 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
   let planData = null, planBlocked = new Set();
   const run = createRun({ map, engine, ov, container, onOpenSky: () => { setTab('cross'); open(); },
     onSnapshot: (data) => compute(data, false),
-    onFlip: (e) => flip(e), onArea: (action) => { close(); onArea?.(action); },
+    onFlip: (e) => flip(e),
   });
   // the steps walked on the ground (draw-linkrun.js); its warning about a
   // crossing opens the sky tab

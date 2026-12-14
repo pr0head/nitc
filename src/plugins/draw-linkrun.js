@@ -32,7 +32,7 @@ import { routeVisits, staleKeyTargets, visitText } from './route-visits.js';
 import { GAME, MAP } from '../config.js';
 import { remainingRoute } from './route-rest.js';
 import { plans } from './plans.js';
-import { areaButtons, loadAreaDraft, normalizeArea } from './area-session.js';
+import { normalizeArea } from './area-session.js';
 import { createAreaSnapshotLoader, isCompleteAreaSnapshot } from './area-snapshot.js';
 import { preflightCooldown } from '../api/retry-after.js';
 import { linkKey } from '../game/link-rules.js';
@@ -67,7 +67,7 @@ export function resetDone() {
   try { localStorage.setItem(KEY, JSON.stringify(all)); } catch {}
   bus.emit('linkRunReset');
 }
-export function createRun({ map, engine, ov, container, onOpenSky, onFlip, onArea, onSnapshot }) {
+export function createRun({ map, engine, ov, container, onOpenSky, onFlip, onSnapshot }) {
   const layer = L.layerGroup();
   let on = false, lp = null, idx = 0, blocked = new Set();
   let folded = false;
@@ -256,10 +256,10 @@ export function createRun({ map, engine, ov, container, onOpenSky, onFlip, onAre
   function remainderHtml(finished) {
     if (finished) return '';
     const deferred=remainder?.deferred.filter(({e})=>!done.has(e.id)) || [];
-    const scan='<div class="lr-replan"><button type="button" class="lr-recalc"'+(working?' disabled':'')+'>'+
+    const scan='<div class="lr-replan"><button type="button" class="ui-btn lr-recalc"'+(working?' disabled':'')+'>'+
       (working?'Обновляю карту…':'Пересчитать остаток')+'</button>'+
-      (remainder?'<button type="button" class="lr-original">Исходный порядок</button>':'')+
-      (deferred.some(({reason})=>reason==='snapshot')?'<button type="button" class="lr-fit">Показать весь остаток</button>':'')+'</div>';
+      (remainder?'<button type="button" class="ui-btn lr-original">Исходный порядок</button>':'')+
+      (deferred.some(({reason})=>reason==='snapshot')?'<button type="button" class="ui-btn lr-fit">Показать весь остаток</button>':'')+'</div>';
     const reasons={snapshot:'нет полного снимка этого участка',crossed:'пересекает действующий линк',
       covered:'исходный портал накрыт полем',unsafe:'не прошёл проверку порядка, поля или слотов'};
     const rows=deferred.slice(0,30).map(({e,reason})=>'<li>'+esc(nameOf(e.from)+' → '+nameOf(e.to)+': '+reasons[reason])+'</li>');
@@ -275,11 +275,6 @@ export function createRun({ map, engine, ov, container, onOpenSky, onFlip, onAre
     return !!area && !isCompleteAreaSnapshot(area.ring, data);
   }
 
-  function areaHtml() {
-    const area = planArea();
-    return '<div class="lr-area" role="group" aria-label="Область плана">' +
-      areaButtons(area, !area && loadAreaDraft()) + '</div>';
-  }
   function paint() {
     if (!on) return;
     const s = steps();
@@ -352,7 +347,7 @@ export function createRun({ map, engine, ov, container, onOpenSky, onFlip, onAre
       (folded && warn.length && !finished ? '<b class="lr-dot" title="Есть предупреждения"></b>' : '') +
       `<button type="button" class="lr-fold" title="${folded ? 'Развернуть' : 'Свернуть'}">${folded ? '▴' : '▾'}</button>` +
       '<button type="button" class="lr-x" title="Закончить">×</button></div>' +
-      areaHtml() + (partialViewport && !finished
+      (partialViewport && !finished
         ? '<p class="lr-deferred" role="status">Карта загружена не полностью. Короткие линки могут быть не видны. Прогресс сохранён.</p>'
         : '') + (folded ? '' :
       (finished ? `<div class="lr-fin">Шаг ${st.n}/${s.length} · ${esc(nameOf(p))}<button type="button" class="lr-reset">Сбросить прогресс</button></div>` : '') +
@@ -420,8 +415,6 @@ export function createRun({ map, engine, ov, container, onOpenSky, onFlip, onAre
       paint(); return;
     }
     if (t.closest('.lr-recalc')) { recalculate(); return; }
-    const action = t.closest('[data-area-action]')?.dataset.areaAction;
-    if (action) { if (action === 'fit') fitArea(); else onArea?.(action); return; }
     if (t.closest('.lr-original')) {
       clearRemainder(); const n=nextOpen(0); go(n>=0?n:0); return;
     }
