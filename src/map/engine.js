@@ -10,9 +10,9 @@ import { MAP } from '../config.js';
 import { getMap } from '../api/intel.js';
 import { preflightCooldown } from '../api/retry-after.js';
 import { adaptMap } from '../adapter/model.js';
-import { makeGroups, render, setGroupOpacity, fieldVisible, fcol, ll } from './render.js';
+import { makeGroups, render, setGroupOpacity, fieldVisible, portalVisible, fcol, ll } from './render.js';
 import { createHighlightLayer } from './overlay.js';
-import { styleFn, userMarkFn, userCandidates } from './highlight.js';
+import { styleFn, userMarkFn, userCandidates, captionList } from './highlight.js';
 import { ringArea, fmtArea } from './geo.js';
 import { DEFAULT_LAYER_OPACITY, prefs } from '../state/prefs.js';
 import { bus, tools } from '../state/bus.js';
@@ -139,7 +139,10 @@ export function createMap(el, { onStatus, onPortalClick, onUnauthorized } = {}) 
         labels.push({ ring, text, color: fcol(fd.faction) });
       }
     }
-    highlight.setData(marks, labels);
+    // portal captions: from z15, where the map sends portals
+    const names = map.getZoom() >= MAP.minPortalZoom
+      ? captionList(h.label, lastData, (p) => ll(p) && portalVisible(p, f), selectedId) : [];
+    highlight.setData(marks, labels, names);
   }
 
   // No portals in the response (zoomed out): favorites/keys still mark their

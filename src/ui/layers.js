@@ -3,7 +3,7 @@
 //   right — portal levels, type × faction filters and layer opacity, applied
 //           live against loaded data without a refetch
 import { FACTION, TRACK } from '../config.js';
-import { ARC_OPTS, TEXT_OPTS, TOP_COLOR, BOT_COLOR } from '../map/highlight.js';
+import { ARC_OPTS, TEXT_OPTS, LABEL_OPTS, TOP_COLOR, BOT_COLOR } from '../map/highlight.js';
 import { DEFAULT_LAYER_OPACITY } from '../state/prefs.js';
 import { addToolbarButton } from './toolbar.js';
 
@@ -28,6 +28,7 @@ export function mountLayers(container, engine) {
   select(col1, 'Верх', ARC_OPTS, () => h.top, (v) => engine.setHighlight({ top: v }), TOP_COLOR);
   select(col1, 'Низ', ARC_OPTS, () => h.bottom, (v) => engine.setHighlight({ bottom: v }), BOT_COLOR);
   select(col1, 'Текст', TEXT_OPTS, () => h.text, (v) => engine.setHighlight({ text: v }));
+  select(col1, 'Подписи', LABEL_OPTS, () => h.label, (v) => engine.setHighlight({ label: v }));
   chips(col1, 'Поля', [
     ['Площадь', () => h.fieldArea, (v) => engine.setHighlight({ fieldArea: v })],
     ['MU', () => h.fieldMu, (v) => engine.setHighlight({ fieldMu: v })],

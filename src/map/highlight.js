@@ -93,3 +93,48 @@ export function userCandidates(h) {
   }
   return [...out.values()];
 }
+
+// Portal captions under the dots (Слои → Подсветка → Подписи), from the
+// loaded map data: the name, the links at the portal (both directions), or the
+// MU of the fields it is a corner of (a field whose MU is not known yet: "?").
+export const LABEL_OPTS = [
+  ['none', 'Нет'],
+  ['name', 'Имена'],
+  ['links', 'Линки'],
+  ['mu', 'MU'],
+];
+
+// The visible portals with a caption, in the order they claim room — the open
+// card's portal, then favorites and portals with keys, then claimed before
+// neutral; within that, names by level and numbers by size, high to low. The
+// overlay places them in this order and skips one that would overlap one
+// already placed.
+export function captionList(kind, data, visible, selectedId) {
+  let text, weight;
+  if (kind === 'name') {
+    text = (p) => p.name;
+    weight = (p) => p.level;
+  } else if (kind === 'links') {
+    const n = new Map();
+    for (const l of data.links) for (const e of [l.a, l.b]) if (e?.id != null) n.set(e.id, (n.get(e.id) || 0) + 1);
+    weight = (p) => n.get(p.id) || 0;
+    text = (p) => (n.get(p.id) ? String(n.get(p.id)) : '');
+  } else if (kind === 'mu') {
+    const n = new Map(), unknown = new Set();
+    for (const f of data.fields) {
+      for (const v of f.v) {
+        if (v?.id == null) continue;
+        n.set(v.id, (n.get(v.id) || 0) + (f.mu || 0));
+        if (f.mu == null) unknown.add(v.id);
+      }
+    }
+    weight = (p) => n.get(p.id) || 0;
+    text = (p) => (n.has(p.id) ? `${n.get(p.id).toLocaleString('ru-RU')}${unknown.has(p.id) ? '+?' : ''} MU` : '');
+  } else return [];
+  const rank = (p) => (p.id === selectedId ? 0 : favorites.has(p.id) || keys.qty(p.id) > 0 ? 1 : claimed(p) ? 2 : 3);
+  return data.portals
+    .filter(visible)
+    .map((p) => ({ lat: p.lat, lng: p.lng, text: text(p), rank: rank(p), w: weight(p) }))
+    .filter((c) => c.text)
+    .sort((a, b) => a.rank - b.rank || b.w - a.w);
+}
