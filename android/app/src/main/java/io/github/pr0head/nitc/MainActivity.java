@@ -4,6 +4,7 @@ import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -19,6 +20,8 @@ import android.telephony.TelephonyManager;
 import android.view.View;
 import android.view.WindowInsets;
 import android.webkit.GeolocationPermissions;
+import android.webkit.JavascriptInterface;
+import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
@@ -26,6 +29,7 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+import java.io.IOException;
 import android.window.OnBackInvokedDispatcher;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -37,7 +41,8 @@ import java.util.Set;
 // The map in a full-screen WebView. Pages of the map (on either mirror) stay
 // inside; Android chooses the app or browser for any other link.
 // The page's "my location" request is granted only after the Android location
-// permission.
+// permission. The page has no share sheet or file picker of its own in a
+// WebView: the app lends both (NitcShell.shareFile, the file chooser).
 // The map is published on two mirrors; some networks reach only one of them,
 // so the app starts on the likelier one and moves on if the map doesn't boot.
 public class MainActivity extends Activity {
@@ -45,7 +50,7 @@ public class MainActivity extends Activity {
     private static final List<String> MIRRORS = Arrays.asList("pr0head.gitverse.site", "pr0head.github.io");
     private static final String PATH = "/nitc/";
     private static final String NETGRESS_PACKAGE = "ru.netgress.app";
-    private static final int REQ_LOCATION = 1;
+    private static final int REQ_LOCATION = 1, REQ_FILE = 2;
     // the map's boot screen (#boot) is gone once its code runs
     private static final String BOOTED_JS =
         "!!document.getElementById('app') && !document.getElementById('boot')";
@@ -62,6 +67,7 @@ public class MainActivity extends Activity {
     private GeolocationPermissions.Callback geoCallback;
     private String pendingFragment;
     private boolean mirrorFailed;
+    private ValueCallback<Uri[]> fileCallback;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -116,7 +122,26 @@ public class MainActivity extends Activity {
                     Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION,
                 }, REQ_LOCATION);
             }
+
+            // <input type=file> (a plan to import): any file, the page reads it
+            @Override
+            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> cb, FileChooserParams params) {
+                if (fileCallback != null) fileCallback.onReceiveValue(null);
+                fileCallback = null;
+                Uri page = view.getUrl() == null ? null : Uri.parse(view.getUrl());
+                if (page == null || !isOurs(page)) { cb.onReceiveValue(null); return true; }
+                Intent pick = new Intent(Intent.ACTION_GET_CONTENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+                try {
+                    startActivityForResult(pick, REQ_FILE);
+                    fileCallback = cb;
+                } catch (ActivityNotFoundException e) {
+                    cb.onReceiveValue(null);
+                }
+                return true;
+            }
         });
+        web.addJavascriptInterface(new Shell(), "NitcShell");
 
         // Back: browser history first, then leave the app.
         if (Build.VERSION.SDK_INT >= 33) {
@@ -270,6 +295,37 @@ public class MainActivity extends Activity {
         geoCallback.invoke(geoOrigin, hasLocation(), false);
         geoCallback = null;
         geoOrigin = null;
+    }
+
+    @Override
+    protected void onActivityResult(int code, int result, Intent data) {
+        if (code != REQ_FILE) { super.onActivityResult(code, result, data); return; }
+        if (fileCallback != null) fileCallback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, data));
+        fileCallback = null;
+    }
+
+    // What the page may ask of the app. Called off the UI thread, by any page
+    // the WebView holds: acts only while one of the map's own pages is shown.
+    private final class Shell {
+        // a file (a plan) to the share sheet: chats, Drive, Files
+        @JavascriptInterface
+        public void shareFile(String name, String text) {
+            if (text == null) return;
+            ui.post(() -> {
+                Uri page = web.getUrl() == null ? null : Uri.parse(web.getUrl());
+                if (page == null || !isOurs(page)) return;
+                try {
+                    Uri uri = SharedFiles.write(MainActivity.this, name, text);
+                    Intent send = new Intent(Intent.ACTION_SEND).setType("application/json")
+                        .putExtra(Intent.EXTRA_STREAM, uri)
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    send.setClipData(ClipData.newRawUri(null, uri));
+                    startActivity(Intent.createChooser(send, null));
+                } catch (IOException | ActivityNotFoundException ignored) {
+                    // nowhere to write or send it: the clipboard copy is still there
+                }
+            });
+        }
     }
 
     // Since Android 15 the app draws under the status and navigation bars:

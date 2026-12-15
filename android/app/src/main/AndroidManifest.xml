@@ -52,5 +52,12 @@
                 <data android:path="/nitc/index.html" />
             </intent-filter>
         </activity>
+
+        <!-- a plan handed to another app (SharedFiles): read-only, by grant -->
+        <provider
+            android:name=".SharedFiles"
+            android:authorities="io.github.pr0head.nitc.files"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 </manifest>
