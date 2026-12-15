@@ -57,7 +57,7 @@ const crsOf = (id) => BASE_MAPS[id].crs || L.CRS.EPSG3857;
 const touch = matchMedia('(pointer: coarse)').matches;
 const NEAR_PX = 24;
 
-export function createMap(el, { onStatus, onPortalClick, onUnauthorized, statusEl } = {}) {
+export function createMap(el, { onStatus, onPortalClick, onUnauthorized } = {}) {
   // preferCanvas: portals/links/fields render onto a single <canvas> instead of
   // thousands of SVG nodes — the big win for smooth panning with 2000+ portals
   // (SVG repositions every DOM node on drag; canvas just translates one element).
@@ -81,13 +81,6 @@ export function createMap(el, { onStatus, onPortalClick, onUnauthorized, statusE
   });
   // only the tile providers' credits, without Leaflet's own prefix (as IITC)
   map.attributionControl.setPrefix('');
-  // Bottom-right, bottom to top: attribution, map status, navigation.
-  // Leaflet inserts each later bottom control above the earlier ones.
-  if (statusEl) {
-    const status = L.control({ position: 'bottomright' });
-    status.onAdd = () => { L.DomEvent.disableClickPropagation(statusEl); return statusEl; };
-    status.addTo(map);
-  }
   map.on('rotate', scheduleLoad);
 
   let tiles = BASE_MAPS[prefs.baseMap].build().addTo(map);
@@ -210,7 +203,7 @@ export function createMap(el, { onStatus, onPortalClick, onUnauthorized, statusE
       bus.emit('mapData', data); // the draw tools' crossings
       onStatus?.({
         loading: false,
-        counts: { portals: data.portals.length, corners: data.corners.length, links: data.links.length, fields: data.fields.length },
+        data, bbox, // the status counts what is in the frame, by owner
         portalsOmitted: data.portalsOmitted,
         truncated: data.truncated,
         lod: data.lod,

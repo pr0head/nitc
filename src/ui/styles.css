@@ -102,7 +102,7 @@ body { background: var(--bg); color: var(--text); font-family: var(--font); }
 .map { position: absolute; inset: 0; background: var(--bg); }
 
 /* floating panel shared look */
-.who, .mstat {
+.who {
   background: rgba(16, 21, 22, 0.92);
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -239,17 +239,6 @@ a.menu-note { padding: 8px 9px; border-radius: 7px; }
 a.menu-note:hover { color: var(--accent); background: var(--hover); }
 @media (pointer: coarse) { a.menu-note { padding: 11px 9px; } }
 
-/* bottom-right map status (a Leaflet control between zoom and attribution) */
-.mstat {
-  padding: 5px 9px;
-  font-size: 12px;
-  line-height: 1.45;
-  white-space: nowrap;
-}
-.mstat-row { display: flex; justify-content: space-between; gap: 12px; }
-.mstat-k { color: var(--muted); }
-.mstat-v { color: var(--text); text-align: right; }
-.mstat-warn { color: #ffb86b; }
 
 /* top-right vertical toolbar; an open portal card takes the corner and the
    toolbar steps to its left (card width + gap) */
@@ -348,12 +337,11 @@ body:has(.pd:not([hidden])) .toolbar { right: calc(10px + min(350px, 100vw - 20p
 @media (max-width: 560px), (max-height: 500px) { body:has(.pd:not([hidden])) .toolbar { right: 10px; } }
 
 /* phones either way up (src/ui/phone.js): no zoom buttons (pinch), the map
-   status only when something is wrong; panels over the map are opaque */
+   panels over the map are opaque */
 .menu-phone { display: none !important; }
 @media (max-width: 560px), (max-height: 500px) {
   .menu-phone { display: flex !important; }
-  .mstat:not(.mstat--warn) { display: none; }
-  body .pd, body .comm.comm--open { background: var(--panel); }
+  body .pd, body .comm.comm--open, body .mstat { background: var(--panel); }
 }
 /* upright: the location button rides above a low portal sheet (a high one
    covers it) */
@@ -506,3 +494,28 @@ body:has(.pd:not([hidden])) .toolbar { right: calc(10px + min(350px, 100vw - 20p
 .nitc-nav .nitc-locate.on { color: #ffb300; }
 .nitc-nav .nitc-locate.follow { background: #ffb300; color: #1a1200; }
 @media (pointer: coarse), (max-width: 560px) { .nitc-nav button { width: 38px; height: 38px; } }
+
+/* the zoom chip in the plate (z15) and the map status panel it opens: above
+   the plate, on a phone on its side to the left of it (~360px tall) */
+.nitc-nav-wrap { position: relative; }
+.nitc-nav .mstat-chip { width: auto; min-width: 38px; padding: 0 6px; font: 600 12px var(--font); }
+.nitc-nav .mstat-chip.is-loading { color: var(--dim); }
+.nitc-nav .mstat-chip.is-warn { color: var(--warn); }
+.nitc-nav .mstat-chip.is-err { color: var(--danger); }
+.nitc-nav .mstat-chip.on { background: var(--accent-bg); color: var(--accent); }
+.mstat {
+  position: absolute; right: 0; bottom: calc(100% + 8px); width: 250px;
+  background: var(--panel-bg); border: 1px solid var(--line); border-radius: 10px;
+  box-shadow: 0 6px 26px #000a; font-size: 13px; white-space: nowrap;
+}
+@media (max-height: 500px) { .mstat { bottom: 0; right: calc(100% + 8px); } }
+.mstat-body { padding: 6px 11px 9px; line-height: 1.6; }
+.mstat-grid { display: grid; grid-template-columns: 1fr repeat(4, auto); column-gap: 12px; margin-bottom: 4px; }
+.mstat-h { color: var(--dim); font-size: 11px; text-align: right; }
+.mstat-h i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }
+.mstat-n { text-align: right; font-variant-numeric: tabular-nums; }
+.mstat-row { display: flex; justify-content: space-between; gap: 12px; border-top: 1px solid var(--line); margin-top: 4px; padding-top: 3px; }
+.mstat-k { color: var(--muted); }
+.mstat-note { color: var(--dim); font-size: 11px; line-height: 1.35; white-space: normal; }
+.mstat-warn { color: var(--warn); }
+.mstat-err { color: var(--danger); }

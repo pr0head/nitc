@@ -11,16 +11,20 @@ const HOLD_MS = 500;
 const MOVE_MOUSE_PX = 4;
 const MOVE_TOUCH_PX = 10;
 
-export function mountNavigation(engine, locateOptions) {
+export function mountNavigation(engine, locateOptions, mapStatus) {
   const { map } = engine;
   const ctl = L.control({ position: 'bottomright' });
+  // the plate and the map status panel that opens from its zoom chip
+  const wrap = document.createElement('div');
+  wrap.className = 'nitc-nav-wrap';
   const bar = document.createElement('div');
   bar.className = 'nitc-nav';
   bar.setAttribute('role','group');
   bar.setAttribute('aria-label','Управление картой');
-  ctl.onAdd = () => bar;
-  L.DomEvent.disableClickPropagation(bar);
-  L.DomEvent.disableScrollPropagation(bar);
+  wrap.append(bar);
+  ctl.onAdd = () => wrap;
+  L.DomEvent.disableClickPropagation(wrap);
+  L.DomEvent.disableScrollPropagation(wrap);
   ctl.addTo(map);
   function button(title, icon, change) {
     const btn = document.createElement('button');
@@ -149,4 +153,5 @@ export function mountNavigation(engine, locateOptions) {
   const update = () => needle.setAttribute('transform','rotate(' + map.getBearing() + ' 12 12)');
   map.on('rotate', update);
   update();
+  mapStatus?.mount(map, bar, wrap);
 }
