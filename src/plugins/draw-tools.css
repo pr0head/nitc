@@ -17,7 +17,6 @@
 .draw-btn:disabled { opacity: 0.45; cursor: default; }
 .draw-btn.on { border-color: var(--accent); color: var(--accent); }
 /* export copied: a brief tick */
-.draw-btn.done { border-color: var(--accent); color: var(--accent); background: var(--accent-bg); }
 
 .draw-swatch {
   position: relative; display: block; width: 20px; height: 20px; border-radius: 4px; overflow: hidden;

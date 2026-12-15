@@ -62,7 +62,11 @@
   border: 1px solid var(--line); border-radius: 6px; color: var(--text); font: 13px var(--font);
 }
 .dlg-field:focus { outline: none; border-color: var(--accent-dim); }
+.dlg-note { margin: -4px 0 12px; font-size: 12px; color: var(--warn); }
 .dlg-btns { display: flex; justify-content: flex-end; gap: 8px; }
+.dlg-file { margin-right: auto; }
+.dlg-fill > button { flex: 1 1 auto; white-space: nowrap; }
+.dlg-box.drop { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-bg), 0 6px 26px #000a; }
 .dlg-ok {
   padding: 6px 18px; background: var(--accent); border: 0; border-radius: 6px;
   color: #06120f; font: 600 13px var(--font); cursor: pointer;

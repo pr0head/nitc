@@ -109,12 +109,14 @@ function create(name) {
   bus.emit('drawLoad', p.shapes);
   changed();
 }
-function adopt(shapes, prefix = 'Импорт', contour = null) {
+// name: the plan's own (an import that carries one); taken ones get a number
+function adopt(shapes, prefix = 'Импорт', contour = null, name = '') {
   leaveCurrent();
   const area = normalizeArea(contour);
-  const base = defaultName(prefix);
-  let name = base;
-  if (area) {
+  const own = String(name || '').trim();
+  const base = own || defaultName(prefix);
+  name = base;
+  if (area || own) {
     const names = new Set(store.plans.map((plan) => plan.name));
     for (let n = 2; names.has(name); n++) name = `${base} (${n})`;
   }

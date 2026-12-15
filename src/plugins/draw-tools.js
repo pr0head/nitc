@@ -33,7 +33,8 @@
 //
 // Geometry belongs to a plan: every save is announced as 'drawChanged' and the
 // plans module persists it; a plan switch hands shapes back via 'drawLoad'.
-// Export copies the plan on screen; import files what it reads as a new plan.
+// Export copies the plan on screen and offers it as a file; import (text or a
+// file, draw-share.js) files what it reads as a new plan.
 //
 // While the line or triangle tool is on, ★ picks vertices from the favorites
 // (draw-favorites.js) — for portals too far apart to tap on one screen.
@@ -57,7 +58,8 @@ import { plans } from './plans.js';
 import { createMapPane } from '../map/panes.js';
 import { ringArea, fmtArea, geodesicPath } from '../map/geo.js';
 import { labelPx, screenArea } from '../map/label.js';
-import { confirmBox, promptBox, alertBox } from '../ui/dialog.js';
+import { confirmBox, alertBox } from '../ui/dialog.js';
+import { exportPlanBox, importPlanBox } from './draw-share.js';
 import { esc } from '../ui/esc.js';
 import { backOpen, backClosed } from '../ui/back.js';
 import { STAR } from '../ui/icons.js';
@@ -95,7 +97,6 @@ const I = {
   imp: svg(16, '<path d="M12 16V4M6 10l6-6 6 6"/><path d="M4 20h16"/>'),
   undo: svg(16, '<path d="M9 5l-5 5 5 5M4 10h10a5 5 0 0 1 0 10h-2"/>'),
   clear: svg(16, '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>'),
-  done: svg(16, '<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
   // a stack of sheets (the list) and a sheet with a plus (a new one)
   plans: svg(16, '<path d="M8 3h9a2 2 0 0 1 2 2v11"/><rect x="3" y="7" width="12" height="14" rx="2"/><path d="M6.5 12h5M6.5 16h3"/>'),
   newPlan: svg(16, '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M12 8v8M8 12h8"/>'),
@@ -309,9 +310,8 @@ export function mountDrawTools(container, engine, menu) {
   toolBtn(secEdit, 'delete', I.del, 'Удаление: нажмите на фигуру', () => toggleTool('delete'));
 
   const secTools = section();
-  toolBtn(secTools, null, I.imp, 'Импорт IITC JSON — новым планом', importJson);
-  toolBtn(secTools, null, I.copy, 'Экспорт текущего плана (копировать IITC JSON)', copyJson);
-  const copyBtn = secTools.lastChild;
+  toolBtn(secTools, null, I.imp, 'Импорт IITC JSON (текст или файл) — новым планом', importJson);
+  toolBtn(secTools, null, I.copy, 'Экспорт текущего плана: IITC JSON в буфер или файлом', copyJson);
   toolBtn(secTools, null, I.clear, 'Очистить всё', clearAll);
 
   const secPlans = section();
@@ -735,21 +735,20 @@ export function mountDrawTools(container, engine, menu) {
   }
 
   // ---- ops ----
-  // a copy leaves nothing to see, so the button flashes a tick once it's done
-  let copiedT = 0;
-  function copied() {
-    clearTimeout(copiedT);
-    copyBtn.classList.add('done'); copyBtn.innerHTML = I.done;
-    copiedT = setTimeout(() => { copyBtn.classList.remove('done'); copyBtn.innerHTML = I.copy; }, 1200);
-  }
+  // coordinates to 6 decimals (~10 cm): a shorter text, read by IITC all the same
+  const round = (k, v) => ((k === 'lat' || k === 'lng') && typeof v === 'number' ? Math.round(v * 1e6) / 1e6 : v);
+  // the plan's name rides in the first shape's nitc (IITC passes it by), so
+  // the plan arrives under its name
   function copyJson() {
-    const txt = JSON.stringify(model);
-    if (navigator.clipboard) navigator.clipboard.writeText(txt).then(copied, () => promptBox('Скопируйте:', txt, 'OK'));
-    else promptBox('Скопируйте:', txt, 'OK');
+    const name = plans.active()?.name;
+    const out = name && model.length
+      ? [{ ...model[0], nitc: { ...model[0].nitc, plan: name } }, ...model.slice(1)] : model;
+    exportPlanBox(JSON.stringify(out, round), name);
   }
   async function importJson() {
-    const raw = await promptBox('Вставьте IITC DrawTools JSON:', '', 'Импорт');
-    if (!raw) return;
+    const got = await importPlanBox();
+    if (!got?.text) return;
+    const raw = got.text;
     let arr;
     try { arr = JSON.parse(raw); } catch { alertBox('Некорректный JSON'); return; }
     if (!Array.isArray(arr)) { alertBox('Ожидается массив'); return; }
@@ -764,7 +763,10 @@ export function mountDrawTools(container, engine, menu) {
       shapes.push(sh);
     }
     if (!shapes.length) { alertBox('Не найдено ни одной корректной фигуры polyline/polygon'); return; }
-    plans.adopt(shapes); // its own plan, not mixed into the one on screen
+    // its own plan, not mixed into the one on screen; named as it was sent,
+    // else after the file
+    const sent = typeof arr[0]?.nitc?.plan === 'string' ? arr[0].nitc.plan : got.file;
+    plans.adopt(shapes, 'Импорт', null, String(sent || '').trim().slice(0, 80));
   }
   async function clearAll() {
     if (!model.length) return;
