@@ -203,7 +203,8 @@ export function planArea(ring, data, { available = () => 0, mode = 'layers', rul
         memo.clear();
         const pool = limit === all.length ? ordered : spread(ordered, limit, checkpoint);
         if (mode === 'fields') {
-          const fields = deepFields(pool, data, allowed, available, rules, existing, checkpoint, expandLinks);
+          const fields = deepFields(pool, data, allowed, available, rules, existing, checkpoint, expandLinks,
+            (exterior) => { result.exterior = exterior; });
           const count = fields.length, size = coverage(fields);
           if (count && (count > bestCount || size > bestCoverage)) {
             const previous = result.candidates;

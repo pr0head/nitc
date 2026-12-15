@@ -54,6 +54,10 @@ export function areaCoverageIssue(ring, data) {
   return null;
 }
 
+export function areaCanRefine(result) {
+  return !!result && !result.error && (result.used < result.total || result.linkSearchLimited === true);
+}
+
 export function areaCovered(ring, data) {
   return areaCoverageIssue(ring, data) === null;
 }
