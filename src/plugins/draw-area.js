@@ -580,6 +580,7 @@ export function createAreaTool({ map, engine, container, anchor, ov, markerPane,
     finish(latest,scenario.data);
   });
   box.addEventListener('click', (e) => {
+    e.stopPropagation(); // A rerender can detach the clicked card before the map handles the event.
     const btn = e.target.closest('button');
     if (!btn) return;
     if (btn.dataset.do === 'toggle') { setCollapsed(!content.hidden); return; }
