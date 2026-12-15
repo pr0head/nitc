@@ -172,9 +172,12 @@ export function mountComm(container, engine, menu) {
   }
 
   // ---- area tracking: new bbox → new feed (debounced like the map) ----
-  // A jump started from the feed itself (clicking a portal name) keeps the
-  // feed, so the list you were reading doesn't vanish under you.
+  // A jump started from the feed itself (clicking a portal name) to a portal
+  // inside the feed's area keeps the feed, so the list you were reading
+  // doesn't vanish under you; a portal outside it brings the new area's feed.
   let keepUntil = 0, deb = null;
+  const inFeed = (p) => !!bbox && p.lat >= bbox.s && p.lat <= bbox.n &&
+    [p.lng, p.lng - 360, p.lng + 360].some((x) => x >= bbox.w && x <= bbox.e);
   map.on('moveend', () => {
     clearTimeout(deb);
     deb = setTimeout(() => {
@@ -319,7 +322,8 @@ export function mountComm(container, engine, menu) {
       const ev = byId.get(a.closest('.comm-row').dataset.id);
       const p = ev?.portals[+a.dataset.i];
       if (!p || !okLL(p)) return;
-      keepUntil = Date.now() + 2000;
+      // a phone folds the feed anyway: it always follows the map there
+      keepUntil = !phone.matches && inFeed(p) ? Date.now() + 2000 : 0;
       if (phone.matches) setOpen(false); // full screen there: show the map and the card
       map.setView([p.lat, p.lng], Math.max(map.getZoom(), OPEN_ZOOM));
       bus.emit('openPortal', { portal: { id: p.id, name: p.name, lat: p.lat, lng: p.lng } });
