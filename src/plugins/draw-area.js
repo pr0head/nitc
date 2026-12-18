@@ -597,13 +597,13 @@ export function createAreaTool({ map, engine, container, anchor, ov, markerPane,
   }
   capture.addEventListener('change', () => {
     persistDraft();
-    if (mode === 'star') calculate(mode);
+    if (mode === 'star') calculate(mode, { network: !raw });
     else if (latest || worker || loading || checking) calculate(mode, { network: false });
   });
   anchorChoice.addEventListener('change', () => {
     rememberedAnchor = anchorChoice.value;
     persistDraft();
-    calculate('star');
+    calculate('star', { network: !raw });
   });
   startChoice.addEventListener('change', () => {
     rememberedStart = startChoice.value;
@@ -705,7 +705,10 @@ export function createAreaTool({ map, engine, container, anchor, ov, markerPane,
     persistDraft();
     apply(shapes, mode === 'star' ? 'Звезда' : mode === 'fields' ? 'Поля' : 'Накрытие', contour(), replacement, current);
   }
-  bus.on('mapData', () => { if (!box.hidden && !loading && !worker && !latest) refreshStarts(); });
+  bus.on('mapData', () => {
+    if (box.hidden || loading || worker || latest) return;
+    refreshStarts(mode === 'star' ? scenario?.starts : undefined);
+  });
   bus.on('keysChanged', () => { if (!box.hidden && options.length) render(); });
   return {
     show({ area = loadAreaDraft(), fromRoute = false, savedPlan = false, recalculate = false } = {}) {

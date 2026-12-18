@@ -2,6 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { planArea } from '../src/plugins/area-planner.js';
 import { starFields } from '../src/plugins/area-fields.js';
+import { coordKey, linkKey } from '../src/game/link-rules.js';
+import { areaRestrictions } from '../src/plugins/area-rules.js';
+import { orderSteps } from '../src/plugins/draw-linkorder.js';
+import { linkWorld } from '../src/plugins/link-world.js';
 const p=(lat,lng)=>({lat,lng,faction:'enl'});
 const a=p(.005,.005), b=p(.002,.003), c=p(.002,.007), d=p(.008,.007), e=p(.008,.003);
 const ring=[p(0,0),p(0,.01),p(.01,.01),p(.01,0)];
@@ -36,20 +40,37 @@ test('outgoing slots and link range constrain real throws',()=>{
 });
 
 
-test('finds a valid star by omitting nearby rays that cannot form a field', () => {
-  const hub = p(.05,.05);
+test('keeps both valid wedges after omitting a rim that makes an exterior field', () => {
+  const keyed = p => ({...p, key:coordKey(p)});
+  const hub = keyed(p(.05,.05));
   const bounds = [p(.04,.04),p(.04,.06),p(.06,.06),p(.06,.04)];
-  const portals = [hub, p(.05240048,.05013632), p(.04846887,.05393207),
-    p(.04778909,.04965236), p(.05124211,.04660797)];
+  const portals = [hub, ...[p(.05240048,.05013632), p(.04846887,.05393207),
+    p(.04778909,.04965236), p(.05124211,.04660797)].map(keyed)];
   const links = [
     {a:p(.05472375,.05285610), b:p(.05592869,.04645428), faction:'res'},
     {a:p(.05379378,.05041127), b:p(.04697991,.04433957), faction:'res'},
   ];
-  const result = planArea(bounds, {portals,links}, {
+  const data = {portals,links};
+  const result = planArea(bounds, data, {
     mode:'star', anchor:hub, available:()=>10, rules:{outLinks:8,linkRangeBaseM:160,faction:'enl'},
   });
-  assert.equal(result.candidates[0]?.length,1);
-  assert.deepEqual(new Set(result.candidates[0][0].points), new Set(portals.slice(0,3)));
+  const fields = result.candidates[0];
+  const vertices = ps => ps.map(point => portals.indexOf(point)).sort();
+  assert.deepEqual(fields.map(f => vertices(f.points)).sort(), [[0,1,3],[0,2,3]]);
+  const throws = new Map();
+  const fieldList = fields.map(({points:ps,sides}) => ({ps,edges:sides.map(({step,dir},i) => {
+    const a=ps[i], b=ps[(i+1)%3], id=linkKey(a,b);
+    const [from,to] = dir === 1 ? [a,b] : [b,a];
+    if (step != null) throws.set(id,{id,from,to,step});
+    return id;
+  })}));
+  const plan = {portals,fieldList,links:[...throws.values()]};
+  assert.equal(plan.links.length, 5);
+  assert.ok(areaRestrictions(data,8)(plan.links));
+  const order = orderSteps(plan,data);
+  assert.equal(order.lost, 0);
+  assert.ok(order.steps.every(step => !step.bad));
+  assert.deepEqual(linkWorld(plan,data).fields.map(f => vertices(f.ps)).sort(), [[0,1,3],[0,2,3]]);
 });
 
 test('a friendly rim is reused and does not add a throw or key', () => {
@@ -104,4 +125,47 @@ test('can omit a group of spokes when known links leave a gap in their rim', () 
   });
   assert.equal(result.candidates[0]?.length,8);
   assert.ok(result.candidates[0].every(field=>field.points.includes(hub)));
+});
+
+test('star returns a checked plan when the planner deadline expires', (t) => {
+  let checks = 0;
+  t.mock.method(performance, 'now', () => checks++);
+  const data = {portals:[a,b,c,d,e]};
+  const complete = planArea(ring, data, options).candidates[0];
+  assert.equal(complete.length, 4);
+  const end = checks;
+  // Advance a deterministic clock by one unit per checkpoint, not wall time.
+  // Some budget must expire after a legal plan was found but before search ends.
+  let interrupted;
+  for (let budget = 1; budget < end; budget++) {
+    checks = 0;
+    const result = planArea(ring, data, {...options, deepBudget:budget});
+    if (result.budgetReached && result.candidates[0]?.length === complete.length) {
+      interrupted = result;
+      break;
+    }
+  }
+  assert.ok(interrupted, 'no complete star survived an interrupted search');
+  assert.deepEqual(interrupted.candidates[0], complete);
+});
+
+test('one incidental exterior field does not discard the two remaining star fields', () => {
+  const hub = {...p(.05,.05), level:1, resoCount:8};
+  const at = (bearing, radius, level) => {
+    const rad = bearing * Math.PI / 180;
+    return {...p(hub.lat + radius*Math.sin(rad),hub.lng + radius*Math.cos(rad)),level,resoCount:8};
+  };
+  const b = at(0,.003,8), c = at(17.5,.004,1), d = at(35,.003,8), e = at(185,.003,8);
+  const bounds = [p(.03,.03),p(.03,.07),p(.07,.07),p(.07,.03)];
+  // The hub cannot reach c, but its two existing links would form b–c–d
+  // if the new b–d rim were thrown. Dropping that rim preserves both other wedges.
+  const data = {portals:[hub,b,c,d,e],links:[{a:b,b:c,faction:'enl'},{a:c,b:d,faction:'enl'}]};
+  const result = planArea(bounds, data, {
+    ...options, anchor:hub, rules:{...options.rules, linkRangeBaseM:24},
+  });
+  const fields = result.candidates[0];
+  assert.equal(fields?.length, 2);
+  assert.ok(fields.every(field => field.points.includes(hub) && field.points.includes(e)));
+  assert.ok(fields.some(field => field.points.includes(b)));
+  assert.ok(fields.some(field => field.points.includes(d)));
 });

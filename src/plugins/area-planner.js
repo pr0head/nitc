@@ -166,7 +166,7 @@ export function planArea(ring, data, { available = () => 0, mode = 'layers', rul
       starFields(center,pool,data,allowed,available,rules,existing,checkpoint,
         fields => { result.candidates = [fields]; });
     } catch (error) {
-      if (error !== DEADLINE) throw error;
+      if (error !== AREA_DEADLINE) throw error;
       result.budgetReached = true;
     }
     return result;

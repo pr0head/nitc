@@ -233,9 +233,19 @@ export function starFields(anchor, others, data, allowed, available, rules, exis
   };
   const onSpoke = (a, b, p) => Math.abs(side(a, b, p)) <= EPS
     && (p.lng - a.lng) * (p.lng - b.lng) + (p.lat - a.lat) * (p.lat - b.lat) < 0;
-  const portals = [anchor, ...others.filter(p => existing(anchor,p) || (
+  const eligible = others.filter(p => existing(anchor,p) || (
     allowed(anchor,p) && !others.some(q => q !== p && onSpoke(anchor,p,q))
-  )).sort((a,b) => bearing(a) - bearing(b))];
+  ));
+  const spokePortals = new Set(eligible);
+  const context = others.filter(p => {
+    checkpoint?.();
+    if (spokePortals.has(p)) return false;
+    // A portal without a spoke can still have two live sides of a rim field.
+    let liveSides = 0;
+    return eligible.some(q => existing(p,q) && ++liveSides === 2);
+  });
+  const portals = [anchor, ...eligible.concat(context).sort((a,b) => bearing(a) - bearing(b))];
+  const index = new Map(portals.map((p,i) => [p,i]));
   if (portals.length < 3) return [];
   const stock = portals.map(available);
   const capacity = portals.map(p => possibleLinkRangeM(p,rules.linkRangeBaseM));
@@ -269,14 +279,14 @@ export function starFields(anchor, others, data, allowed, available, rules, exis
   const spokes = [];
   for (let i=1;i<portals.length;i++) {
     checkpoint?.();
-    if (fixedRays.has(i) || newEdge(0,i)) spokes.push(i);
+    if (spokePortals.has(portals[i]) && (fixedRays.has(i) || newEdge(0,i))) spokes.push(i);
   }
   if (spokes.length<2) return [];
   let best = [];
   function trySpokes(rays) {
     if (rays.length<2) return;
     checkpoint?.();
-    const graph = [...fixed, ...rays.filter(i=>!fixedRays.has(i)).map(i=>newEdge(0,i))];
+    let graph = [...fixed, ...rays.filter(i=>!fixedRays.has(i)).map(i=>newEdge(0,i))];
     const known = new Set(fixedIds);
     for (let n=0;n<rays.length;n++) {
       checkpoint?.();
@@ -288,11 +298,28 @@ export function starFields(anchor, others, data, allowed, available, rules, exis
         known.add(id);
       }
     }
-    const fields = schedule(graph,portals,data,stock,distance,1,rules,new Set(),checkpoint,0);
-    // Keep the entire validated schedule or discard it; don't hide incidental fields.
-    if (fields.length > best.length && fields.every(f=>f.points.includes(anchor))) {
-      best = fields;
-      onBetter?.(best);
+    while (true) {
+      checkpoint?.();
+      const fields = schedule(graph,portals,data,stock,distance,1,rules,new Set(),checkpoint,0);
+      const incidental = fields.find(f => !f.points.includes(anchor));
+      if (!incidental) {
+        if (fields.length > best.length) {
+          best = fields;
+          onBetter?.(best);
+        }
+        return;
+      }
+
+      // Remove the new rim throw that closes this field, not just its display.
+      // Keep every live link and run the scheduler again on the reduced graph.
+      const last = incidental.sides.reduce((a,b,i,sides) =>
+        (b.step ?? 0) > (sides[a].step ?? 0) ? i : a, 0);
+      const from = index.get(incidental.points[last]);
+      const to = index.get(incidental.points[(last+1)%3]);
+      const id = key(from,to);
+      const reduced = graph.filter(e => e.id !== id || e.live || e.i === 0);
+      if (reduced.length === graph.length) return;
+      graph = reduced;
     }
   }
 
