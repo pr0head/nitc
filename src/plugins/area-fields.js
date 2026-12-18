@@ -376,6 +376,71 @@ function deepPairs(portals, data, check, expanded) {
   return pairs;
 }
 
+// Walk directed half-edges with the face on the left. Ignore the exterior
+// and non-simple boundaries; adding across either could fill outside the mesh.
+export function refineFaces(graph, portals, allowed, existing, distance, check, capacity) {
+  const adjacency = portals.map(() => []);
+  const have = new Set(graph.map(e => e.id));
+  const xy = portals.map(p => [p.lng, p.lat]);
+  for (const { i, j } of graph) { adjacency[i].push(j); adjacency[j].push(i); }
+  const angle = (i,j) => Math.atan2(xy[j][1]-xy[i][1], xy[j][0]-xy[i][0]);
+  adjacency.forEach((v,i) => v.sort((a,b) => angle(i,a)-angle(i,b)));
+  const seen = new Set();
+  const candidates = new Map();
+  for (const { i, j } of graph) for (const [a,b] of [[i,j],[j,i]]) {
+    check();
+    const first = a + ':' + b;
+    if (seen.has(first)) continue;
+    const ring = [];
+    let u = a, v = b;
+    while (!seen.has(u + ':' + v)) {
+      seen.add(u + ':' + v);
+      ring.push(u);
+      const next = adjacency[v], w = next[(next.indexOf(u) + next.length - 1) % next.length];
+      u = v; v = w;
+    }
+    if (u !== a || v !== b || ring.length < 3 || new Set(ring).size !== ring.length) continue;
+    const [ox,oy] = xy[a];
+    const area = ring.reduce((s,n,k) => {
+      const [x,y] = xy[n], [xx,yy] = xy[ring[(k+1)%ring.length]];
+      return s + (x-ox)*(yy-oy) - (xx-ox)*(y-oy);
+    },0);
+    if (area <= Number.EPSILON) continue;
+    const contains = ([x,y]) => {
+      let inside = false;
+      for (let k=0;k<ring.length;k++) {
+        const [ax,ay] = xy[ring[k]], [bx,by] = xy[ring[(k+1)%ring.length]];
+        if ((ay > y) !== (by > y) && x < (bx-ax)*(y-ay)/(by-ay)+ax) inside = !inside;
+      }
+      return inside;
+    };
+    const boundary = new Set(ring);
+    const interior = xy.map((p,n) => !boundary.has(n) && contains(p) ? n : -1).filter(n => n >= 0);
+    if (ring.length === 3 && !interior.length) continue;
+    const nodes = [...ring,...interior];
+    for (let k=0;k<nodes.length;k++) {
+      check();
+      for (const q of nodes.slice(k+1)) {
+        const i = Math.min(nodes[k],q), j = Math.max(nodes[k],q), id = key(i,j);
+        const [x,y] = xy[i], [xx,yy] = xy[j];
+        if (have.has(id) || candidates.has(id) || !contains([(x+xx)/2,(y+yy)/2])) continue;
+        const a = portals[i], b = portals[j], live = existing(a,b), length = distance(i,j);
+        if (!live && (length > Math.max(capacity[i],capacity[j]) || !allowed(a,b) || portals.some((p,n) => n !== i && n !== j
+          && Math.abs(side(a,b,p)) <= EPS
+          && (p.lng-a.lng)*(p.lng-b.lng)+(p.lat-a.lat)*(p.lat-b.lat) < 0))) continue;
+        candidates.set(id,{i,j,id,live,length,unused:Number(!adjacency[i].length)+Number(!adjacency[j].length),arc:greatArc(ll(a),ll(b))});
+      }
+    }
+  }
+  const refined = graph.slice();
+  for (const edge of [...candidates.values()].sort((a,b) => Number(b.live)-Number(a.live) || b.unused-a.unused || a.length-b.length)) {
+    check();
+    if (!refined.some(e => arcsCross(e.arc,edge.arc))) refined.push(edge);
+  }
+  return refined;
+}
+
+
 function deepGraph(edges, portals, check) {
   const rad = Math.PI / 180;
   const lat = portals[0].lat * rad, lng = portals[0].lng * rad;
@@ -418,7 +483,78 @@ function deepGraph(edges, portals, check) {
 
 // На больших наборах не храним матрицу всех пар: строим граф по соседям,
 // проверяем пересечения и периодически проверяем доступное время.
-export function deepFields(portals, data, allowed, available, rules, existing, check, expanded = false) {
+// Extend the boundary after all earlier throws; the original plan remains an option.
+function appendExterior(best, refined, portals, data, stock, distance, rules, allowed, capacity, optionalCheck, preferOuterHull = false) {
+    const edgeUse = new Map(), index = new Map(portals.map((p,i)=>[coordKey(p),i]));
+    for (const f of best) f.points.forEach((p,k)=>{
+      const u=index.get(coordKey(p)),v=index.get(coordKey(f.points[(k+1)%3])), id=key(u,v);
+      const e=edgeUse.get(id)??{u,v,n:0};e.n++;edgeUse.set(id,e);
+    });
+    const real = refined.filter(e => edgeUse.has(e.id)||e.live);
+    const boundary = [...new Set([...edgeUse.values()].filter(e=>e.n===1).flatMap(e=>[e.u,e.v]))];
+    // Keep perimeter densification bounded in addition to the shared deadline.
+    if (boundary.length > 200) return null;
+    const hullEdges = new Set();
+    if (preferOuterHull) {
+    const nbs=portals.map(()=>new Set());
+    for(const {i,j} of real){nbs[i].add(j);nbs[j].add(i);}
+    const done=new Set(),hullNodes=new Set();
+    const half=(nodes)=>{const h=[];for(const k of nodes){while(h.length>1&&side(portals[h.at(-2)],portals[h.at(-1)],portals[k])<=0)h.pop();h.push(k);}return h.slice(0,-1);};
+    for(const anchor of boundary){
+      if(done.has(anchor))continue; const q=[anchor];done.add(anchor);for(const n of q)for(const k of nbs[n])if(!done.has(k)){q.push(k);done.add(k);}
+      const order=q.sort((i,j)=>portals[i].lng-portals[j].lng||portals[i].lat-portals[j].lat);const h=[...half(order),...half(order.slice().reverse())];
+      h.forEach((k,i)=>{hullNodes.add(k);hullEdges.add(key(k,h[(i+1)%h.length]));});
+    }
+    for (const k of hullNodes) if(!boundary.includes(k))boundary.push(k);
+    }
+    if (boundary.length > 200) return null;
+    const candidates = [];
+    for (const [k,u] of boundary.entries()) {
+      optionalCheck();
+      for (const v of boundary.slice(k+1)) {
+        const i=Math.min(u,v),j=Math.max(u,v),id=key(i,j),a=portals[i],b=portals[j],length=distance(i,j);
+        if(edgeUse.has(id)||length>Math.max(capacity[i],capacity[j])||!allowed(a,b)||portals.some((p,n)=>n!==i&&n!==j&&Math.abs(side(a,b,p))<=EPS&&(p.lng-a.lng)*(p.lng-b.lng)+(p.lat-a.lat)*(p.lat-b.lat)<0))continue;
+        const arc=greatArc(ll(a),ll(b)); if(real.some(e=>arcsCross(arc,e.arc)))continue;
+        candidates.push({i,j,id,length,arc,live:false});
+      }
+    }
+    const graph2 = real.slice();
+    for (const e of candidates.sort((a,b)=>Number(hullEdges.has(b.id))-Number(hullEdges.has(a.id))||a.length-b.length)) {
+      optionalCheck();
+      if(!graph2.some(k=>arcsCross(e.arc,k.arc)))graph2.push(e);
+    }
+    const old = new Map(), earlier = [], oldFields = [];
+    let lastStep = 0;
+    for(const f of best) {
+      oldFields.push({v:f.points,faction:rules.faction});
+      f.sides.forEach((state,i)=>{
+        const a=f.points[i], b=f.points[(i+1)%3], k=linkKey(a,b);
+        if (!state.step || old.has(k))return;
+        old.set(k,{step:state.step,origin:coordKey(state.dir?a:b)});
+        earlier.push({a:state.dir?a:b,b:state.dir?b:a,faction:rules.faction});
+        lastStep = Math.max(lastStep,state.step);
+      });
+    }
+    const fixedEdges = new Set(real.map(e=>e.id));
+    const input = {...data, links:[...(data.links??[]),...earlier], fields:[...(data.fields??[]),...oldFields]};
+    const pool = graph2.map(e=>({...e,live:e.live||fixedEdges.has(e.id)}));
+    const used = portals.map((p,i)=>Math.max(0,stock[i]-earlier.filter(e=>coordKey(e.b)===coordKey(p)).length));
+    for (const style of [0]) {
+      const ext = schedule(pool,portals,input,used,distance,style,rules,new Set(),optionalCheck);
+      const append=ext.map(({points,sides})=>({points,sides:sides.map((s,i)=>{
+        if (!s.live)return {...s,step:s.step+lastStep};
+        const a=points[i], b=points[(i+1)%3], previous=old.get(linkKey(a,b));
+        return previous ? {step:previous.step,dir:Number(previous.origin===coordKey(a))}:s;
+      })}));
+      const full = [...best,...append];
+      if(append.length)return full;
+    }
+  return null;
+}
+
+export const AREA_DEADLINE = Symbol();
+
+export function deepFields(portals, data, allowed, available, rules, existing, check, expanded = false, onExterior, onDeadline) {
   if (portals.length < 3) return [];
   const n = portals.length;
   const distances = new Map();
@@ -443,5 +579,60 @@ export function deepFields(portals, data, allowed, available, rules, existing, c
   }
   const graph = deepGraph(edges, portals, check);
   check();
-  return schedule(graph, portals, data, portals.map(available), distance, 0, rules, new Set(), check);
+  const stock = portals.map(available);
+  const baseline = schedule(graph, portals, data, stock, distance, 0, rules, new Set(), check);
+  if (!expanded) return baseline;
+  // A deadline during optional hole refinement must not discard a valid plan.
+  let best = baseline;
+  try {
+    const capacity = portals.map(p => possibleLinkRangeM(p, rules.linkRangeBaseM));
+    const drawn = new Set(baseline.flatMap(f => f.points.map((p,i) => linkKey(p,f.points[(i+1)%3]))));
+    const mesh = graph.filter(e => e.live || drawn.has(linkKey(portals[e.i],portals[e.j])));
+    const walk = (fields) => {
+      const byStep = new Map();
+      for (const { points, sides } of fields) sides.forEach((side, i) => {
+        if (side.step) byStep.set(side.step, points[side.dir ? i : (i + 1) % 3]);
+      });
+      const order = [...byStep].sort(([a],[b]) => a-b).map(([, p]) => p);
+      return order.slice(1).reduce((n,p,i) => n + meters(order[i],p), 0);
+    };
+    let exteriorMesh = mesh;
+    const refined = refineFaces(mesh, portals, allowed, existing, distance, check, capacity);
+    if (refined.length > mesh.length) {
+      // Field identities can change when a diagonal changes which triangle is
+      // closed by a throw. Preserve all covered portals, not the old triangles.
+      const before = new Set(baseline.flatMap(f => f.points.map(coordKey)));
+      const filled = schedule(refined, portals, data, stock, distance, 0, rules, new Set(), check);
+      const after = new Set(filled.flatMap(f => f.points.map(coordKey)));
+      if (filled.length > baseline.length && [...before].every(k => after.has(k))) {
+        best = filled;
+        exteriorMesh = refined;
+        // A second order may close a smaller triangle before a larger competing
+        // one. Retain it only if it preserves every prior field and costs no extra
+        // walking between throw points. Keep the first fill if the budget expires.
+        const extra = schedule(refined, portals, data, stock, distance, 2, rules, new Set(), check);
+        const ids = new Set(extra.map(f => fieldId(f.points)));
+        if (extra.length > filled.length && filled.every(f => ids.has(fieldId(f.points))) && walk(extra) <= walk(filled)) best = extra;
+      }
+    }
+    if (onExterior) {
+      const outer = appendExterior(best, exteriorMesh, portals, data, stock, distance, rules, allowed, capacity, check);
+
+      if (outer) onExterior(outer);
+      // A perimeter-first trial can close wider external wedges before a
+      // shorter competing diagonal is selected. Shares the existing budget.
+      const hull = appendExterior(best, exteriorMesh, portals, data, stock, distance, rules, allowed, capacity, check, true);
+      if (hull && (!outer || hull.length > outer.length)) {
+
+        const covered = new Set(hull.flatMap(f => f.points.map(coordKey)));
+        if (!outer || (outer.every(f => f.points.every(p => covered.has(coordKey(p)))) &&
+            walk(hull) <= walk(outer) * 1.05)) onExterior(hull);
+      }
+    }
+    return best;
+  } catch (error) {
+    if (error !== AREA_DEADLINE || !onDeadline) throw error;
+    onDeadline();
+    return best;
+  }
 }

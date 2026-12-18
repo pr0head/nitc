@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { areaButtons, areaCovered, areaCoverageIssue, clearAreaDraft, loadAreaDraft, normalizeArea, saveAreaDraft, shouldFitArea } from '../src/plugins/area-session.js';
+import { areaButtons, areaCanRefine, areaCovered, areaCoverageIssue, clearAreaDraft, loadAreaDraft, normalizeArea, saveAreaDraft, shouldFitArea } from '../src/plugins/area-session.js';
+
+import { planArea } from '../src/plugins/area-planner.js';
 
 const ring = [{ lat: 47, lng: 39 }, { lat: 47.03, lng: 39 }, { lat: 47, lng: 39.03 }];
 const area = { ring, mode: 'fields', capture: true, start: '2' };
@@ -102,4 +104,29 @@ test('opening a contour fits distant and partially visible drafts, not an alread
   assert.equal(shouldFitArea(partial, bounds), true);
   assert.equal(shouldFitArea(distant, bounds), true);
   assert.equal(shouldFitArea(distant, bounds, { recalculate: true }), false);
+});
+
+test('field refinement runs even when the first sketch already uses every portal', () => {
+  let seed = 412;
+  const rand = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32);
+  const portals = Array.from({ length: 120 }, (_, i) => ({
+    id: String(i), lat: 47 + rand() * .03, lng: 39 + rand() * .03, faction: 'neutral',
+  }));
+  const ring = [{ lat: 47, lng: 39 }, { lat: 47, lng: 39.03 },
+    { lat: 47.03, lng: 39.03 }, { lat: 47.03, lng: 39 }];
+  const data = { portals, links: [], fields: [] };
+  const baseline = planArea(ring, data, { mode: 'fields' });
+  assert.equal(baseline.used, baseline.total);
+  assert.equal(new Set(baseline.candidates[0].flatMap((f) => f.points.map((p) => p.id))).size, baseline.total);
+  assert.equal(areaCanRefine(baseline), true);
+  const deep = planArea(ring, data, { mode: 'fields', deep: true, baseline, allFirst: true, deepBudget: 6000 });
+  assert.ok(deep.candidates[0]?.length > baseline.candidates[0].length);
+  const small = { ...data, portals: portals.slice(0, 12) };
+  const layers = planArea(ring, small, { mode: 'layers' });
+  assert.equal(layers.used, layers.total);
+  assert.equal(layers.linkSearchLimited, undefined);
+  assert.equal(areaCanRefine(layers), false);
+  assert.equal(areaCanRefine(planArea(ring, small, { mode: 'fields' })), false);
+  assert.equal(areaCanRefine({ used: 60, total: 100 }), true);
+  assert.equal(areaCanRefine({ used: 0, total: 100, error: 'invalid' }), false);
 });

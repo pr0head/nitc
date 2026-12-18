@@ -2,7 +2,7 @@
 // запасы ключей и правила бросков; перед сохранением заново проверяем маршрут.
 import L from 'leaflet';
 import { pinAreaPlan, sameAreaFields } from './area-plan-save.js';
-import { areaCovered, clearAreaDraft, loadAreaDraft, normalizeArea, saveAreaDraft, shouldFitArea } from './area-session.js';
+import { areaCanRefine, areaCovered, clearAreaDraft, loadAreaDraft, normalizeArea, saveAreaDraft, shouldFitArea } from './area-session.js';
 import { areaScenario, validateAreaRing } from './area-planner.js';
 import { createAreaSnapshotLoader } from './area-snapshot.js';
 import { preflightCooldown } from '../api/retry-after.js';
@@ -238,8 +238,7 @@ export function createAreaTool({ map, engine, container, anchor, ov, markerPane,
     });
   }
   function canRefine() {
-    const coverage = options.reduce((n, { candidate }) => Math.max(n, candidate.plan.portals.length), 0);
-    return !!latest && !latest.error && (latest.used < latest.total || (latest.linkSearchLimited && coverage < latest.total));
+    return areaCanRefine(latest);
   }
   function updateDeep(status = '') {
     deepRow.hidden = !latest || !!latest.error || (!deepDone && !deepJob && !canRefine());
@@ -350,6 +349,8 @@ export function createAreaTool({ map, engine, container, anchor, ov, markerPane,
       '<p><b>' + (mode === 'fields' ? 'Полей: ' + plan.fields : 'Вложенных слоёв: ' + depth + ' · полей всего: ' + plan.fields) + ' · ' + plan.links.length + ' линков · ' + fmtLength(walk) + ' по прямой</b><br>' +
       'Ключи: нужно ' + plan.keys + (missing == null ? '; остаток по инвентарю неизвестен' : ', есть ' + (plan.keys - missing) + ', не хватает ' + missing) + '.</p>' +
       '<p>Порталы в плане: ' + plan.portals.length + ' / ' + total + '.</p>' +
+      (mode === 'fields' ? '<p>Поиск пробует заполнить внутренние пустоты; некоторые могут остаться из-за препятствий, порядка бросков или лимита поиска.</p>' : '') +
+      (v.exterior ? '<p>Дополнительные поля у края.</p>' : '') +
       savings + (repeated ? '<p>Повторных визитов при линковке: ' + repeated + '.</p>' : '') + captures +
       (flags.length ? '<p class="draw-area-warn">Перед выходом: ' + flags.join('; ') + '.</p>' : '') +
       '<details><summary>Ключи по порталам</summary><ul>' + needs.map((k) =>
@@ -457,7 +458,10 @@ export function createAreaTool({ map, engine, container, anchor, ov, markerPane,
           seq: f.sides.map((s) => s.step), ...(f.sides.some((s)=>s.live) && { live:f.sides.map((s)=>s.live || null) }) },
       })) };
     }
-    const drafts = mode === 'fields' ? result.candidates.map((fields)=>draft(fields,0)) : [
+    const drafts = mode === 'fields' ? [
+      ...result.candidates.map((fields)=>draft(fields,0)),
+      ...(result.exterior?.length ? [{ ...draft(result.exterior,0), exterior:true }] : []),
+    ] : [
       ...result.extras.map(({fields,depth})=>draft(fields,depth)),
       ...result.candidates.flatMap((c) => [
         ...(!refining ? [shapesFor(c,getColor())] : []),
@@ -465,13 +469,13 @@ export function createAreaTool({ map, engine, container, anchor, ov, markerPane,
       ].map((shapes)=>({shapes,depth:c.chain.length}))),
     ];
     const possible = [];
-    function check({ shapes,depth }) {
+    function check({ shapes,depth,exterior }) {
       const v = analyze(shapes,data,allowed);
       if (!v) return;
       const sig = v.plan.order.steps.flatMap((s) => s.links.map((e) => e.from.key + '>' + e.to.key)).join('|');
       if (seen.has(sig)) return;
       seen.add(sig);
-      possible.push({ ...v,depth });
+      possible.push({ ...v,depth,exterior });
     }
     if (!refining) {
       drafts.forEach(check);
@@ -503,9 +507,10 @@ export function createAreaTool({ map, engine, container, anchor, ov, markerPane,
       ];
       const nextOptions = [];
       let improved = false;
-      for (const [title, compare] of refining ? modes.slice(0,2) : modes) {
+      const visibleModes = mode === "fields" ? modes.slice(0,1) : refining ? modes.slice(0,2) : modes;
+      for (const [title, compare] of visibleModes) {
         const byQuality = (a,b) => violations(a) - violations(b) || compare(a,b);
-        const best = possible.slice().sort(byQuality)[0];
+        const best = possible.filter((v) => !v.exterior).sort(byQuality)[0];
         if (!best) continue;
         if (refining) {
           if (options.some(({ candidate }) => byQuality(best, candidate) >= 0)) continue;
@@ -513,9 +518,20 @@ export function createAreaTool({ map, engine, container, anchor, ov, markerPane,
         }
         if (!nextOptions.some((o) => o.candidate === best)) nextOptions.push({ title, candidate: best });
       }
+      const exterior = possible.find(v => v.exterior);
+      if (refining && exterior && !violations(exterior) &&
+          [...options, ...nextOptions].every(({candidate}) => candidate.plan.fields < exterior.plan.fields)) {
+        nextOptions.push({title:'Глубокий поиск: еще больше полей',candidate:exterior});
+        improved = true;
+      }
       if (refining && !improved) return false;
+      if (refining && mode === 'fields' && nextOptions.length) {
+        const deepOption = nextOptions.find(o => o.candidate.exterior) ?? nextOptions[0];
+        const title = deepOption.candidate.exterior ? 'Глубокий поиск: еще больше полей' : 'Глубокий поиск: больше полей';
+        nextOptions.splice(0, nextOptions.length, { ...deepOption, title });
+      }
       if (refining && options.length) {
-        for (const { title, candidate } of nextOptions) options.push({ title: 'Глубокий поиск: ' + title.toLowerCase(), candidate });
+        for (const { title, candidate } of nextOptions) options.push({ title: mode === 'fields' || candidate.exterior ? title : 'Глубокий поиск: ' + title.toLowerCase(), candidate });
       } else {
         options = nextOptions;
         selected = 0;
@@ -523,7 +539,7 @@ export function createAreaTool({ map, engine, container, anchor, ov, markerPane,
       if (options.length && !refining) {
         const base = options[0].candidate;
         const shorter = shorterOrder(base.plan,data,start,base.prep);
-        if (shorter && (shorter.before.walk - shorter.walk > 1 || shorter.before.stops > shorter.steps.length)) {
+        if (shorter && (shorter.before.walk - shorter.walk > 1 || (mode !== 'fields' && shorter.before.stops > shorter.steps.length))) {
           const steps = shorter.steps.map((s,i,all) => ({...s,n:i+1,dist:i ? far(all[i-1].portal,s.portal) : 0}));
           options.push({title:'Короче обход',candidate:{...base,
             walk:shorter.walk,before:shorter.before,originalPlan:base.plan,plan:{...base.plan,order:{...base.plan.order,steps}}}});
@@ -561,6 +577,7 @@ export function createAreaTool({ map, engine, container, anchor, ov, markerPane,
     finish(latest,scenario.data);
   });
   box.addEventListener('click', (e) => {
+    e.stopPropagation(); // A rerender can detach the clicked card before the map handles the event.
     const btn = e.target.closest('button');
     if (!btn) return;
     if (btn.dataset.do === 'toggle') { setCollapsed(!content.hidden); return; }

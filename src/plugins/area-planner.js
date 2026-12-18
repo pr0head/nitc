@@ -1,6 +1,6 @@
 // Подбор вложенных слоёв или полей внутри нарисованной области. Источники: контур,
 // снимок порталов, линков и полей, запас ключей и общие правила бросков Netgress.
-import { denseFields, deepFields } from './area-fields.js';
+import { AREA_DEADLINE, denseFields, deepFields } from './area-fields.js';
 import { arcsCross, distanceM, geodesicPath, greatArc } from '../map/geo.js';
 import { BASE_LINK_RANGE_M, BASE_OUTGOING_LIMIT, coordKey as key, linkKey as pair } from '../game/link-rules.js';
 import { reusableAreaEdges } from './area-rules.js';
@@ -11,7 +11,6 @@ const WIDE_AFTER = 100;
 const MAX_WIDE_PORTALS = 256;
 const MAX_RANGE_M = 30000;
 const DEEP_STEPS = [384, 640, 1000, 1600, 2400, 3000];
-const DEADLINE = Symbol();
 const ll = ({ lat, lng }) => [lat, lng];
 const finite = (p) => p && Number.isFinite(p.lat) && Number.isFinite(p.lng)
   && Math.abs(p.lat) < 80 && Math.abs(p.lng) <= 180;
@@ -132,7 +131,7 @@ export function planArea(ring, data, { available = () => 0, mode = 'layers', rul
     .filter((p) => inside(mercator(p), r)).map((p) => [key(p), p])).values()];
   const ordered = all.slice().sort((a, b) => available(b) - available(a) || key(a).localeCompare(key(b)));
   const started = performance.now();
-  const checkpoint = () => { if (performance.now() - started >= deepBudget) throw DEADLINE; };
+  const checkpoint = () => { if (performance.now() - started >= deepBudget) throw AREA_DEADLINE; };
   const live = new Map(), reusable = reusableAreaEdges(data, rules.faction);
   function add(a, b) {
     if (!finite(a) || !finite(b) || key(a) === key(b)) return;
@@ -203,13 +202,16 @@ export function planArea(ring, data, { available = () => 0, mode = 'layers', rul
         memo.clear();
         const pool = limit === all.length ? ordered : spread(ordered, limit, checkpoint);
         if (mode === 'fields') {
-          const fields = deepFields(pool, data, allowed, available, rules, existing, checkpoint, expandLinks);
+          let exterior;
+          const fields = deepFields(pool, data, allowed, available, rules, existing, checkpoint, expandLinks,
+            (value) => { exterior = value; }, () => { result.budgetReached = true; });
           const count = fields.length, size = coverage(fields);
           if (count && (count > bestCount || size > bestCoverage)) {
             const previous = result.candidates;
             const best = previous.reduce((a, b) => a.length >= b.length ? a : b, fields);
             const broad = previous.reduce((a, b) => coverage(a) >= coverage(b) ? a : b, fields);
             result.candidates = [...new Set([best, broad, fields])];
+            if (exterior) result.exterior = exterior;
             bestCount = Math.max(bestCount, count);
             bestCoverage = Math.max(bestCoverage, size);
           }
@@ -220,9 +222,10 @@ export function planArea(ring, data, { available = () => 0, mode = 'layers', rul
         }
         result.used = pool.length;
         progress?.({ used: result.used, total: result.total });
+        if (result.budgetReached) break;
       }
     } catch (error) {
-      if (error !== DEADLINE) throw error;
+      if (error !== AREA_DEADLINE) throw error;
       result.budgetReached = true;
     }
     result.limited = result.used < result.total;
