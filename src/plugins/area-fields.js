@@ -312,8 +312,22 @@ export function starFields(anchor, others, data, allowed, available, rules, exis
     const drop = optional.filter(i=>!used.has(portals[i])).concat(optional.filter(i=>used.has(portals[i])));
     const limit = spokes.length <= 20 ? 20 : spokes.length <= 64 ? 12 : 4;
     for (const i of drop.slice(0,limit)) trySpokes(spokes.filter(j=>j!==i));
-    for (let n=0;n<Math.min(limit>>1,drop.length-1);n++) {
-      trySpokes(spokes.filter(j=>j!==drop[n]&&j!==drop[n+1]));
+    if (spokes.length <= 16) {
+      // On a neighborhood-sized plan, two blockers need not be adjacent.
+      // At most 120 pair trials, sharing the same deadline as the first pass.
+      for (let n=0;n<drop.length;n++) for (let m=n+1;m<drop.length;m++) {
+        trySpokes(spokes.filter(j=>j!==drop[n]&&j!==drop[m]));
+      }
+      // A few adjacent rays can block the same wider wedge.
+      for (const width of [3,4]) for (let start=0;start<spokes.length;start++) {
+        const gap = Array.from({length:width},(_,n)=>spokes[(start+n)%spokes.length]);
+        if (gap.some(i=>fixedRays.has(i))) continue;
+        trySpokes(spokes.filter(i=>!gap.includes(i)));
+      }
+    } else {
+      for (let n=0;n<Math.min(limit>>1,drop.length-1);n++) {
+        trySpokes(spokes.filter(j=>j!==drop[n]&&j!==drop[n+1]));
+      }
     }
   }
   return best;
