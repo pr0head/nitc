@@ -19,7 +19,7 @@ import { createMapPane } from '../map/panes.js';
 import './portal-card.css';
 import { GAME } from '../config.js';
 import { fcol, ll } from '../map/render.js';
-import { geodesicCircle, destination } from '../map/geo.js';
+import { aroundPole, destination } from '../map/geo.js';
 import { getPortal, getActivity } from '../api/intel.js';
 import { learnMods } from '../state/mods.js';
 import { adaptPortalDetail, adaptEvent } from '../adapter/model.js';
@@ -72,9 +72,9 @@ const modStats = (spec) =>
 // NW N NE / W · E / SW S SE (null = the centre).
 const SLOT_DIR = ['С', 'СВ', 'В', 'ЮВ', 'Ю', 'ЮЗ', 'З', 'СЗ'];
 const ROSE = [7, 0, 1, 6, null, 2, 5, 4, 3];
-// beyond this many pixels the range circle is far off-screen and only costs
-// rasterising, so it isn't drawn
-const MAX_RANGE_PX = 6000;
+// the link-range circle is traced in coarse bearing steps, split further only
+// where a step comes near the screen, down to this many pixels
+const RANGE_STEP_DEG = 2, RANGE_STEP_PX = 6;
 const RANGE_MEASURE = document.createElement('canvas').getContext('2d'); // the range label's width
 const COPY = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>';
 const CARET_DOWN = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>';
@@ -362,28 +362,68 @@ export function mountPortalCard(engine) {
     }
     engine.setSelected(p.id); // repaint: this portal strokes red
   }
-  // at street zoom a long link range is millions of pixels across, so skip it
-  // when it can't be on screen anyway
-  function rangePx(sp) {
-    const c = map.latLngToLayerPoint([sp.lat, sp.lng]);
-    const e = map.latLngToLayerPoint([sp.lat + sp.m / 111320, sp.lng]);
-    return Math.abs(c.y - e.y);
+  // the point of the range circle at bearing br, its longitude moved to the
+  // world copy by ref (the view, or a neighbouring point of the circle)
+  function rangePoint(br, ref = map.getCenter().lng) {
+    const q = destination([rangeSpec.lat, rangeSpec.lng], br, rangeSpec.m);
+    q[1] += 360 * Math.round((ref - q[1]) / 360);
+    return q;
+  }
+  // The range circle as a line traced round the bearings, so a range of
+  // thousands of km stays a smooth curve at any zoom without millions of
+  // points: coarse steps, each split in two while it is longer than
+  // RANGE_STEP_PX and near the screen (half a screen around it). Longitudes
+  // run on continuously. A circle round a pole never closes on the map — it is
+  // a wave across the whole world — so three turns of it are traced and the
+  // middle one is put in view.
+  function rangeLine() {
+    const pole = aroundPole([rangeSpec.lat, rangeSpec.lng], rangeSpec.m);
+    const from = pole ? -360 : 0, to = pole ? 720 : 360;
+    const coarse = [];
+    for (let br = from; br <= to; br += RANGE_STEP_DEG)
+      coarse.push([br, rangePoint(br, coarse.length ? coarse[coarse.length - 1][1][1] : rangeSpec.lng)]);
+    // the middle turn's southmost/northmost point (bearing 180) to the view
+    const mid = coarse[Math.round((180 - from) / RANGE_STEP_DEG)][1][1];
+    const shift = 360 * Math.round((map.getCenter().lng - mid) / 360);
+    const size = map.getSize(), padX = size.x / 2, padY = size.y / 2;
+    const near = (a, b, d) => Math.max(a.x, b.x) + d >= -padX && Math.min(a.x, b.x) - d <= size.x + padX &&
+      Math.max(a.y, b.y) + d >= -padY && Math.min(a.y, b.y) - d <= size.y + padY;
+    const out = [];
+    const split = (b0, q0, p0, b1, q1, p1, depth) => {
+      const d = p0.distanceTo(p1);
+      // half the step's length around it: room for the arc to bulge off the chord
+      if (d > RANGE_STEP_PX && depth < 32 && near(p0, p1, d / 2)) {
+        const bm = (b0 + b1) / 2, qm = rangePoint(bm, (q0[1] + q1[1]) / 2);
+        const pm = map.latLngToContainerPoint(qm);
+        split(b0, q0, p0, bm, qm, pm, depth + 1);
+        split(bm, qm, pm, b1, q1, p1, depth + 1);
+      } else out.push(q1);
+    };
+    let prev = null;
+    for (const [br, q] of coarse) {
+      q[1] += shift;
+      const p = map.latLngToContainerPoint(q);
+      if (prev) split(prev[0], prev[1], prev[2], br, q, p, 0);
+      else out.push(q);
+      prev = [br, q, p];
+    }
+    return out;
   }
   function drawRange(lat, lng, m) {
     rangeSpec = Number.isFinite(lat) && Number.isFinite(lng) && m > 0 ? { lat, lng, m } : null;
     applyRange();
   }
   function applyRange() {
-    if (!rangeSpec || rangePx(rangeSpec) > MAX_RANGE_PX) {
+    if (!rangeSpec) {
       rangeCircle?.remove(); rangeCircle = null;
       rangeLabel?.remove(); rangeLabel = null;
       return;
     }
-    const ring = geodesicCircle([rangeSpec.lat, rangeSpec.lng], rangeSpec.m);
-    if (rangeCircle) rangeCircle.setLatLngs(ring);
+    const line = rangeLine();
+    if (rangeCircle) rangeCircle.setLatLngs(line);
     else {
-      rangeCircle = L.polygon(ring, {
-        fill: false, color: SEL_COL, weight: 1.5, opacity: 0.85, dashArray: '5,5', ...OV,
+      rangeCircle = L.polyline(line, {
+        color: SEL_COL, weight: 1.5, opacity: 0.85, dashArray: '5,5', ...OV,
       }).addTo(map);
     }
     placeRangeLabel();
@@ -394,13 +434,13 @@ export function mountPortalCard(engine) {
   function placeRangeLabel() {
     rangeLabel?.remove(); rangeLabel = null;
     if (!rangeCircle || !rangeSpec) return;
-    const c = [rangeSpec.lat, rangeSpec.lng], size = map.getSize();
+    const size = map.getSize();
     const mr = map.getContainer().getBoundingClientRect();
     const pr = panel.hidden ? null : panel.getBoundingClientRect();
     const M = 40; // px kept from the screen edges for the label's width
     for (let i = 0; i <= 12; i++) {
       for (const br of i && i < 12 ? [i * 15, -i * 15] : [i * 15]) {
-        const p = map.latLngToContainerPoint(destination(c, br, rangeSpec.m));
+        const at = rangePoint(br), p = map.latLngToContainerPoint(at);
         if (p.x < M || p.y < 12 || p.x > size.x - M || p.y > size.y - 12) continue;
         if (pr && mr.left + p.x > pr.left - M && mr.left + p.x < pr.right + M &&
           mr.top + p.y > pr.top - 12 && mr.top + p.y < pr.bottom + 12) continue;
@@ -410,10 +450,10 @@ export function mountPortalCard(engine) {
         const text = `дальность линка ${fmtDist(rangeSpec.m)}`;
         RANGE_MEASURE.font = `700 11px ${getComputedStyle(document.body).fontFamily}`;
         const half = RANGE_MEASURE.measureText(text).width / 2 + 8;
-        const q = map.latLngToContainerPoint(destination(c, br + 1, rangeSpec.m));
+        const q = map.latLngToContainerPoint(rangePoint(br + 1, at[1]));
         const dBr = half / Math.max(1e-6, p.distanceTo(q)); // degrees of bearing per half the text
-        let a = map.latLngToContainerPoint(destination(c, br - dBr, rangeSpec.m)).subtract(p);
-        let b = map.latLngToContainerPoint(destination(c, br + dBr, rangeSpec.m)).subtract(p);
+        let a = map.latLngToContainerPoint(rangePoint(br - dBr, at[1])).subtract(p);
+        let b = map.latLngToContainerPoint(rangePoint(br + dBr, at[1])).subtract(p);
         if (b.x < a.x) [a, b] = [b, a]; // read left to right: never upside down
         // circumcircle of a, (0,0), b → its radius; clockwise on screen when
         // the arc bulges to the left of a→b
@@ -435,8 +475,8 @@ export function mountPortalCard(engine) {
       }
     }
   }
-  map.on('zoomend', applyRange);
-  map.on('moveend rotate', placeRangeLabel);
+  // what is near the screen changes with every move: trace the circle anew
+  map.on('moveend rotate', applyRange);
   // a resonator chip under the pointer (or tapped): a line from the portal to
   // where that resonator stands — the slot's bearing (0 = north, 45° steps) at
   // its distance. Built once, then only moved.

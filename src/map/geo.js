@@ -98,19 +98,9 @@ export function arcsCross(p, q) {
   return null;
 }
 
-// A circle of radius m metres on the sphere around c=[lat,lng], as a ring of
-// points (for a link range of hundreds of km a projected circle is off).
-export function geodesicCircle(c, m, points = 96) {
-  const p1 = rad(c[0]), l1 = rad(c[1]), d = m / R;
-  const ring = [];
-  for (let i = 0; i < points; i++) {
-    const br = (2 * Math.PI * i) / points;
-    const p2 = Math.asin(Math.sin(p1) * Math.cos(d) + Math.cos(p1) * Math.sin(d) * Math.cos(br));
-    const l2 = l1 + Math.atan2(Math.sin(br) * Math.sin(d) * Math.cos(p1), Math.cos(d) - Math.sin(p1) * Math.sin(p2));
-    ring.push([deg(p2), deg(l2)]); // l2 stays near c's longitude: no wrap jump
-  }
-  return ring;
-}
+// Whether a circle of radius m metres around c=[lat,lng] takes in a pole: then
+// on a flat map it never closes but runs across the whole world.
+export const aroundPole = (c, m) => m / R > rad(90 - Math.abs(c[0]));
 
 // The point m metres from c=[lat,lng] along the initial bearing br (degrees
 // clockwise from north), on the sphere.
