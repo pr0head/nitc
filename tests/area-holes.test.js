@@ -34,3 +34,21 @@ test('deep planner emits actual fields rather than drawing a pentagon over an op
   }
   assert.deepEqual(deepFields(shape,{links,fields:[]},()=>false,()=>0,rules,existing,()=>{},true),[]);
 });
+test('deep planner checks the perimeter even when there is no interior hole', () => {
+  const points = [p(0,0),p(0,.001),p(.001,0)];
+  const rules = {outLinks:8,linkRangeBaseM:2000};
+  let checked = false;
+  const fields = deepFields(points, {}, ()=>true, ()=>10, rules, ()=>false,
+    () => { if (new Error().stack.includes('appendExterior')) checked = true; }, true, () => {});
+  assert.equal(fields.length, 1);
+  assert.equal(checked, true);
+});
+
+test('deep planner does not treat an unrelated checkpoint error as a timeout', () => {
+  const points = [p(0,0),p(0,.001),p(.001,0)];
+  const rules = {outLinks:8,linkRangeBaseM:2000};
+  const failure = new Error('checkpoint failed');
+  const check = () => { if (new Error().stack.includes('refineFaces')) throw failure; };
+  assert.throws(() => deepFields(points, {}, ()=>true, ()=>10, rules, ()=>false, check, true),
+    (error) => error === failure);
+});

@@ -350,8 +350,7 @@ export function createAreaTool({ map, engine, container, anchor, ov, markerPane,
       'Ключи: нужно ' + plan.keys + (missing == null ? '; остаток по инвентарю неизвестен' : ', есть ' + (plan.keys - missing) + ', не хватает ' + missing) + '.</p>' +
       '<p>Порталы в плане: ' + plan.portals.length + ' / ' + total + '.</p>' +
       (mode === 'fields' ? '<p>Поиск пробует заполнить внутренние пустоты; некоторые могут остаться из-за препятствий, порядка бросков или лимита поиска.</p>' : '') +
-      (v.exterior ? '<p>Дополнительные поля у края: прежние броски сохраняются, но нужны дополнительные ключи.' +
-        (v.extraWalk ? ' Путь длиннее примерно на ' + fmtLength(v.extraWalk).replace(/ km$/, " км") + ' по прямой по сравнению с промежуточным планом на ' + v.extraWalkBaseFields + ' полей.' : '') + '</p>' : '') +
+      (v.exterior ? '<p>Дополнительные поля у края.</p>' : '') +
       savings + (repeated ? '<p>Повторных визитов при линковке: ' + repeated + '.</p>' : '') + captures +
       (flags.length ? '<p class="draw-area-warn">Перед выходом: ' + flags.join('; ') + '.</p>' : '') +
       '<details><summary>Ключи по порталам</summary><ul>' + needs.map((k) =>
@@ -522,16 +521,14 @@ export function createAreaTool({ map, engine, container, anchor, ov, markerPane,
       const exterior = possible.find(v => v.exterior);
       if (refining && exterior && !violations(exterior) &&
           [...options, ...nextOptions].every(({candidate}) => candidate.plan.fields < exterior.plan.fields)) {
-        const base = nextOptions.find(o => !o.candidate.exterior)?.candidate ?? options.find(o => o.title.startsWith('Глубокий поиск:') && !o.candidate.exterior)?.candidate;
-        exterior.extraWalk = base ? Math.max(0, exterior.walk - base.walk) : null;
-        exterior.extraWalkBaseFields = base?.plan.fields;
         nextOptions.push({title:'Глубокий поиск: еще больше полей',candidate:exterior});
         improved = true;
       }
       if (refining && !improved) return false;
       if (refining && mode === 'fields' && nextOptions.length) {
         const deepOption = nextOptions.find(o => o.candidate.exterior) ?? nextOptions[0];
-        nextOptions.splice(0,nextOptions.length,{ ...deepOption, title:'Глубокий поиск: еще больше полей' });
+        const title = deepOption.candidate.exterior ? 'Глубокий поиск: еще больше полей' : 'Глубокий поиск: больше полей';
+        nextOptions.splice(0, nextOptions.length, { ...deepOption, title });
       }
       if (refining && options.length) {
         for (const { title, candidate } of nextOptions) options.push({ title: mode === 'fields' || candidate.exterior ? title : 'Глубокий поиск: ' + title.toLowerCase(), candidate });

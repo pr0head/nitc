@@ -552,7 +552,9 @@ function appendExterior(best, refined, portals, data, stock, distance, rules, al
   return null;
 }
 
-export function deepFields(portals, data, allowed, available, rules, existing, check, expanded = false, onExterior) {
+export const AREA_DEADLINE = Symbol();
+
+export function deepFields(portals, data, allowed, available, rules, existing, check, expanded = false, onExterior, onDeadline) {
   if (portals.length < 3) return [];
   const n = portals.length;
   const distances = new Map();
@@ -582,26 +584,10 @@ export function deepFields(portals, data, allowed, available, rules, existing, c
   if (!expanded) return baseline;
   // A deadline during optional hole refinement must not discard a valid plan.
   let best = baseline;
-  const optionalDeadline = Symbol();
-  const optionalCheck = () => { try { check(); } catch { throw optionalDeadline; } };
   try {
     const capacity = portals.map(p => possibleLinkRangeM(p, rules.linkRangeBaseM));
     const drawn = new Set(baseline.flatMap(f => f.points.map((p,i) => linkKey(p,f.points[(i+1)%3]))));
     const mesh = graph.filter(e => e.live || drawn.has(linkKey(portals[e.i],portals[e.j])));
-    const refined = refineFaces(mesh, portals, allowed, existing, distance, optionalCheck, capacity);
-    if (refined.length === mesh.length) return baseline;
-    // Field identities can change when a diagonal changes which triangle is
-    // closed by a throw. Preserve all covered portals, not the old triangles.
-    const before = new Set(baseline.flatMap(f => f.points.map(coordKey)));
-    const filled = schedule(refined, portals, data, stock, distance, 0, rules, new Set(), optionalCheck);
-    const after = new Set(filled.flatMap(f => f.points.map(coordKey)));
-    if (filled.length <= baseline.length || ![...before].every(k => after.has(k))) return best;
-    best = filled;
-    // A second order may close a smaller triangle before a larger competing
-    // one. Retain it only if it preserves every prior field and costs no extra
-    // walking between throw points. Keep the first fill if the budget expires.
-    const extra = schedule(refined, portals, data, stock, distance, 2, rules, new Set(), optionalCheck);
-    const ids = new Set(extra.map(f => fieldId(f.points)));
     const walk = (fields) => {
       const byStep = new Map();
       for (const { points, sides } of fields) sides.forEach((side, i) => {
@@ -610,14 +596,32 @@ export function deepFields(portals, data, allowed, available, rules, existing, c
       const order = [...byStep].sort(([a],[b]) => a-b).map(([, p]) => p);
       return order.slice(1).reduce((n,p,i) => n + meters(order[i],p), 0);
     };
-    if (extra.length > filled.length && filled.every(f => ids.has(fieldId(f.points))) && walk(extra) <= walk(filled)) best = extra;
+    let exteriorMesh = mesh;
+    const refined = refineFaces(mesh, portals, allowed, existing, distance, check, capacity);
+    if (refined.length > mesh.length) {
+      // Field identities can change when a diagonal changes which triangle is
+      // closed by a throw. Preserve all covered portals, not the old triangles.
+      const before = new Set(baseline.flatMap(f => f.points.map(coordKey)));
+      const filled = schedule(refined, portals, data, stock, distance, 0, rules, new Set(), check);
+      const after = new Set(filled.flatMap(f => f.points.map(coordKey)));
+      if (filled.length > baseline.length && [...before].every(k => after.has(k))) {
+        best = filled;
+        exteriorMesh = refined;
+        // A second order may close a smaller triangle before a larger competing
+        // one. Retain it only if it preserves every prior field and costs no extra
+        // walking between throw points. Keep the first fill if the budget expires.
+        const extra = schedule(refined, portals, data, stock, distance, 2, rules, new Set(), check);
+        const ids = new Set(extra.map(f => fieldId(f.points)));
+        if (extra.length > filled.length && filled.every(f => ids.has(fieldId(f.points))) && walk(extra) <= walk(filled)) best = extra;
+      }
+    }
     if (onExterior) {
-      const outer = appendExterior(best, refined, portals, data, stock, distance, rules, allowed, capacity, optionalCheck);
+      const outer = appendExterior(best, exteriorMesh, portals, data, stock, distance, rules, allowed, capacity, check);
 
       if (outer) onExterior(outer);
       // A perimeter-first trial can close wider external wedges before a
       // shorter competing diagonal is selected. Shares the existing budget.
-      const hull = appendExterior(best, refined, portals, data, stock, distance, rules, allowed, capacity, optionalCheck, true);
+      const hull = appendExterior(best, exteriorMesh, portals, data, stock, distance, rules, allowed, capacity, check, true);
       if (hull && (!outer || hull.length > outer.length)) {
 
         const covered = new Set(hull.flatMap(f => f.points.map(coordKey)));
@@ -627,7 +631,8 @@ export function deepFields(portals, data, allowed, available, rules, existing, c
     }
     return best;
   } catch (error) {
-    if (error !== optionalDeadline) throw error;
+    if (error !== AREA_DEADLINE || !onDeadline) throw error;
+    onDeadline();
     return best;
   }
 }

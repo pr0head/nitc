@@ -252,3 +252,18 @@ test('the 102-portal full-pool pass actually runs and a wide pass can use all 30
     assert.ok(deep.candidates[0].length > baseline.candidates[0].length);
   }
 });
+
+test('deadline during optional refinement keeps the valid plan and reports the time limit', (t) => {
+  const bounds = [p(0,0),p(0,.02),p(.02,.02),p(.02,0)];
+  const portals = Array.from({length:101}, (_,i) => ({
+    ...p(.002 + .001*Math.floor(i/11) + i*1e-8, .002 + .001*(i%11) + i*1e-8), faction:'enl',
+  }));
+  t.mock.method(performance, 'now', () => new Error().stack.includes('refineFaces') ? 100 : 0);
+  const result = planArea(bounds, {portals}, {
+    mode:'fields', rules:{outLinks:8,linkRangeBaseM:2000,faction:'enl'}, available:()=>10,
+    deep:true, baseline:{used:101,candidates:[]}, allFirst:true, deepBudget:50,
+  });
+  assert.equal(result.budgetReached,true);
+  assert.equal(result.used,101);
+  assert.ok(result.candidates[0].length > 0);
+});
