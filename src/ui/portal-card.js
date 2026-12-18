@@ -26,7 +26,7 @@ import { adaptPortalDetail, adaptEvent } from '../adapter/model.js';
 import * as G from '../game/portal.js';
 import { favorites } from '../state/favorites.js';
 import { bus, tools } from '../state/bus.js';
-import { focusResolvedPortal, portalHash } from './deep-link.js';
+import { focusResolvedPortal, portalHash, hashWith, setHash } from './deep-link.js';
 import { coarsePointer } from './toolbar.js';
 import { esc } from './esc.js';
 import { photoRewardNotice } from './photo-reward.js';
@@ -501,8 +501,19 @@ export function mountPortalCard(engine) {
     rangeLabel?.remove(); rangeLabel = null;
   }
 
+  // while the card is open the address carries #p= of its portal: the link is
+  // at hand, and a reload brings the card back
+  let openId = null;
+  const syncAddress = () => setHash(hashWith('p', openId ? portalHash(openId).slice(1) : null));
+  bus.on('syncAddress', syncAddress);
+
   function close() {
     backClosed(close);
+    // only our own #p=: a link pasted into the tab closes the card on its way
+    // in (a new history entry is a Back for the layers) and must stay
+    const own = openId && location.hash.includes(portalHash(openId).slice(1));
+    openId = null;
+    if (own) syncAddress();
     setGroupsOpen(false);
     panel.hidden = true; tapped = null; hideTip(); clearSel();
     unsheet();
@@ -520,6 +531,7 @@ export function mountPortalCard(engine) {
     panel.hidden = false; tapped = null; hideTip();
     if (hist?.id !== p.id) { histCtrl?.abort(); hist = null; }
     backOpen(close);
+    openId = p.id; syncAddress(); // on the card's own history entry
     selectPortal(p);
     // ★ and ▾ wait for the card: a link brings only an id, and a favorite
     // saved now would have no name or position. render() sets cur.

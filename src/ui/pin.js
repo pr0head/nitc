@@ -11,8 +11,9 @@
 // hide it. The address
 // keeps #ll= in step with the point, so a reload brings it back. Back closes
 // the layers opened since and returns entries holding an older #ll= of ours:
-// those are history, not a new link — owns() tells them apart, sync() puts
-// the address back in step.
+// those are history, not a new link — ownHash() in deep-link.js tells them
+// apart, sync() puts the address back in step. Its #ll= shares the address
+// with the open portal card's #p=.
 //
 // Portals whose action range (40 m) takes the point in are tied to it by a
 // dashed line with the distance — what could be done from there. Redrawn as
@@ -27,6 +28,7 @@ import { promptBox } from './dialog.js';
 import { bus } from '../state/bus.js';
 import { GAME } from '../config.js';
 import { esc } from './esc.js';
+import { hashWith, setHash } from './deep-link.js';
 
 // ring + four ticks pointing in, drawn twice: a white halo under the red so it
 // reads on any base map
@@ -51,20 +53,14 @@ export function createPin(map, getData) {
   createMapPane(map, 'nitcPinGeo', 655);
   const ov = { pane: 'nitcPinGeo', renderer: L.svg({ pane: 'nitcPinGeo' }), interactive: false };
   let marker = null, timer = null, menu = null, copiedT = null;
-  const written = new Set(); // every #ll= address this pin has stood for
   const reach = L.layerGroup().addTo(map); // lines to the portals in range
   const marks = L.layerGroup().addTo(map); // their distances
   const spot = L.layerGroup().addTo(map);  // the portal hovered in the menu
   let near = []; // [{p, m}] portals in range, nearest first
 
-  const hash = () => `#ll=${fmt(marker.getLatLng())}&z=${map.getZoom()}`;
-  const bare = () => location.pathname + location.search;
-  const link = () => location.origin + bare() + hash();
-  function keepAddress() {
-    const h = hash();
-    written.add(h);
-    history.replaceState(history.state, '', bare() + h);
-  }
+  const point = () => `ll=${fmt(marker.getLatLng())}&z=${map.getZoom()}`;
+  const link = () => location.origin + location.pathname + location.search + '#' + point();
+  const keepAddress = () => setHash(hashWith('ll', point()));
 
   function pulse(cls, ms) {
     const el = marker?.getElement();
@@ -78,7 +74,7 @@ export function createPin(map, getData) {
 
   function show(lat, lng) {
     hide(true);
-    written.add(location.hash);
+    setHash(location.hash); // the link it came from: Back to it is ours
     marker = L.marker([lat, lng], {
       pane: 'nitcPin', keyboard: false, draggable: true, autoPan: true,
       icon: L.divIcon({
@@ -222,11 +218,10 @@ export function createPin(map, getData) {
     if (quiet !== true) sync();
   }
 
-  const owns = (h) => written.has(h);
   function sync() {
     if (marker) keepAddress();
-    else if (/[#&]ll=/.test(location.hash)) history.replaceState(history.state, '', bare());
+    else if (/[#&]ll=/.test(location.hash)) setHash(hashWith('ll', null));
   }
 
-  return { show, hide, owns, sync };
+  return { show, hide, sync };
 }

@@ -12,12 +12,30 @@ function clearHash() {
   history.replaceState(history.state, '', location.pathname + location.search);
 }
 
+// The address carries the open portal card (p=) and the dropped point
+// (ll=…&z=…) side by side; each owner rewrites only its own part. An address
+// written here is tagged in its history entry: Back to such an entry is
+// history, not a new link (ownHash), and the owners put the address back in
+// step instead. A link pasted into the tab makes a fresh, untagged entry, so
+// it opens even when the same address was there before.
+const PARTS = { p: /[#&](p=[^&]*)/, ll: /[#&](ll=[^&]*(?:&z=[^&]*)?)/ };
+export function hashWith(key, value) {
+  const h = location.hash;
+  const s = Object.keys(PARTS).map((k) => (k === key ? value : PARTS[k].exec(h)?.[1])).filter(Boolean).join('&');
+  return s ? '#' + s : '';
+}
+export function setHash(h) {
+  history.replaceState({ ...history.state, nitcHash: h }, '', location.pathname + location.search + h);
+}
+export const ownHash = (h) => history.state?.nitcHash === h;
+
 // #p=<id> opens a portal after the card loader resolves its coordinates.
 // The older #p=<id>,<lat>,<lng> format moves the map immediately.
 // #agent=<nickname> opens an agent card without moving the map.
 // #ll=<lat>,<lng>[&z=<zoom>] centres on a point and drops a pin; without z
-// the current zoom is kept. Card links are consumed, so reload does not
-// reopen the card. A point stays in the address, kept in step by its pin.
+// the current zoom is kept. The link itself is consumed: the open card puts
+// #p= back while it stays open (a reload brings it back), a point keeps #ll=
+// in step through its pin. An address with both opens both.
 export function openDeepLink(engine, pin) {
   const h = location.hash;
   const agent = /^#agent=(.*)$/.exec(h);
@@ -35,7 +53,10 @@ export function openDeepLink(engine, pin) {
   if (p) {
     const id = decode(p[1]);
     if (!id) return false;
-    clearHash();
+    if (q && Math.abs(+q[1]) <= 85 && Math.abs(+q[2]) <= 180) {
+      setHash(hashWith('p', null)); // the point keeps its #ll=
+      pin.show(+q[1], +q[2]);
+    } else clearHash();
     if (p[2] === undefined) {
       bus.emit('openPortal', { portal: { id } });
       return true;

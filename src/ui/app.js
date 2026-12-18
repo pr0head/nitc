@@ -27,7 +27,7 @@ import { createMapStatus } from './map-status.js';
 import { mountComm } from './comm.js';
 import { mountNavigation } from './rotation.js';
 import { createPin } from './pin.js';
-import { openDeepLink } from './deep-link.js';
+import { openDeepLink, ownHash } from './deep-link.js';
 import { mountScore } from './score.js';
 import { mountAgentCard } from './agent-card.js';
 import { getMe } from '../api/intel.js';
@@ -111,9 +111,10 @@ export function showApp(root) {
   const linked = openDeepLink(engine, pin);
   mountNavigation(engine, { centerOnStart: firstVisit && !linked }, status);
   // a link pasted into the open tab changes only the hash: no reload. Back to
-  // an address the pin itself wrote is not a new link.
+  // an address we wrote ourselves is not a new link: the pin and the card put
+  // their parts of it back in step.
   addEventListener('hashchange', () => {
-    if (pin.owns(location.hash)) pin.sync();
+    if (ownHash(location.hash)) { pin.sync(); bus.emit('syncAddress'); }
     else openDeepLink(engine, pin);
   });
   offerUpdate();

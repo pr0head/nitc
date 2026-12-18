@@ -10,7 +10,8 @@ const stack = []; // close functions, the newest last
 let skip = 0;     // our own history.back() calls: their popstate is not a Back
 let owed = 0;     // entries for layers opened while such a call is in flight
 
-const push = () => history.pushState({ nitc: true }, '');
+// a new entry repeats the current address, and with it the tag deep-link.js puts on it
+const push = () => history.pushState({ ...history.state, nitc: true }, '');
 
 export function backOpen(close) {
   if (stack.includes(close)) return;
