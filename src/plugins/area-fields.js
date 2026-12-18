@@ -224,7 +224,7 @@ function schedule(edges, portals, data, stock, distance, style, rules, required,
 
 // A star begins with compatible spokes. Rim edges only connect neighboring
 // spokes; a missing rim leaves a gap instead of producing a ray-only route.
-export function starFields(anchor, others, data, allowed, available, rules, existing, checkpoint) {
+export function starFields(anchor, others, data, allowed, available, rules, existing, checkpoint, onBetter) {
   const bearing = p => {
     const rad = Math.PI / 180;
     const a = anchor.lat * rad, b = p.lat * rad, d = (p.lng - anchor.lng) * rad;
@@ -247,27 +247,76 @@ export function starFields(anchor, others, data, allowed, available, rules, exis
     checkpoint?.();
     for (let j=i+1; j<portals.length; j++) if (existing(portals[i],portals[j])) fixed.push(edge(i,j,true));
   }
-  const graph = [...fixed];
-  const known = new Set(fixed.map(e => e.id));
-  const add = (i,j) => {
-    [i,j] = i<j ? [i,j] : [j,i];
-    if (known.has(key(i,j)) || !allowed(portals[i],portals[j])) return;
-    if (portals.some((p,k) => k!==i && k!==j && onSpoke(portals[i],portals[j],p))) return;
-    const e = edge(i,j,false);
-    if (e.length>Math.max(capacity[i],capacity[j]) || graph.some(other=>arcsCross(e.arc,other.arc))) return;
-    graph.push(e);
-    known.add(e.id);
-  };
-  for (let i=1;i<portals.length;i++) add(0,i);
-  const rays = graph.filter(e=>e.i===0).map(e=>e.j).sort((a,b)=>a-b);
-  if (rays.length<2) return [];
-  for(let n=0;n<rays.length;n++) {
-    checkpoint?.();
-    add(rays[n],rays[(n+1)%rays.length]);
+  const fixedIds = new Set(fixed.map(e => e.id));
+  const options = new Map();
+  function newEdge(i,j) {
+    if (i>j) [i,j] = [j,i];
+    const id = key(i,j);
+    if (!options.has(id)) {
+      const a = portals[i], b = portals[j];
+      let candidate = null;
+      if (allowed(a,b) && !others.some(p => p !== a && p !== b && onSpoke(a,b,p))
+          && !(i!==0 && onSpoke(a,b,anchor))) {
+        const e = edge(i,j,false);
+        if (e.length <= Math.max(capacity[i],capacity[j]) && !fixed.some(k => arcsCross(e.arc,k.arc))) candidate = e;
+      }
+      options.set(id,candidate);
+    }
+    return options.get(id);
   }
-  const fields = schedule(graph,portals,data,stock,distance,1,rules,new Set(),checkpoint,0);
-  // Don't present incidental non-star triangles as part of this mode.
-  return fields.every(f=>f.points.includes(anchor)) ? fields : [];
+
+  const fixedRays = new Set(fixed.filter(e=>e.i===0).map(e=>e.j));
+  const spokes = [];
+  for (let i=1;i<portals.length;i++) {
+    checkpoint?.();
+    if (fixedRays.has(i) || newEdge(0,i)) spokes.push(i);
+  }
+  if (spokes.length<2) return [];
+  let best = [];
+  function trySpokes(rays) {
+    if (rays.length<2) return;
+    checkpoint?.();
+    const graph = [...fixed, ...rays.filter(i=>!fixedRays.has(i)).map(i=>newEdge(0,i))];
+    const known = new Set(fixedIds);
+    for (let n=0;n<rays.length;n++) {
+      checkpoint?.();
+      const a=rays[n], b=rays[(n+1)%rays.length], id=key(Math.min(a,b),Math.max(a,b));
+      if (known.has(id)) continue;
+      const rim = newEdge(a,b);
+      if (rim && !graph.some(e=>arcsCross(rim.arc,e.arc))) {
+        graph.push(rim);
+        known.add(id);
+      }
+    }
+    const fields = schedule(graph,portals,data,stock,distance,1,rules,new Set(),checkpoint,0);
+    // Keep the entire validated schedule or discard it; don't hide incidental fields.
+    if (fields.length > best.length && fields.every(f=>f.points.includes(anchor))) {
+      best = fields;
+      onBetter?.(best);
+    }
+  }
+
+  trySpokes(spokes);
+  const optional = spokes.filter(i=>!fixedRays.has(i));
+  if (spokes.length <= 8) {
+    // All ray subsets on small maps, bounded by 256 trials. Live rays remain even
+    // when they are not useful to the plan because we cannot remove them.
+    const all = (1 << optional.length) - 1;
+    const bits = new Map(optional.map((i,n)=>[i,1 << n]));
+    for (let mask=all-1;mask>=0;mask--) {
+      trySpokes(spokes.filter(i=>fixedRays.has(i) || (bits.get(i)&mask)));
+    }
+  } else if (best.length < spokes.length) {
+    // On larger contours, first try omitting rays that didn't contribute a field.
+    const used = new Set(best.flatMap(f=>f.points));
+    const drop = optional.filter(i=>!used.has(portals[i])).concat(optional.filter(i=>used.has(portals[i])));
+    const limit = spokes.length <= 20 ? 20 : spokes.length <= 64 ? 12 : 4;
+    for (const i of drop.slice(0,limit)) trySpokes(spokes.filter(j=>j!==i));
+    for (let n=0;n<Math.min(limit>>1,drop.length-1);n++) {
+      trySpokes(spokes.filter(j=>j!==drop[n]&&j!==drop[n+1]));
+    }
+  }
+  return best;
 }
 
 function nearbyEdges(portals) {

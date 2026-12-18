@@ -589,6 +589,7 @@ export function createAreaTool({ map, engine, container, anchor, ov, markerPane,
         return;
       }
       showMessage('В области: ' + total + '. В поиске: ' + result.used + ' из ' + result.total + ' подходящих.' +
+        (mode === 'star' && result.budgetReached ? ' Достигнут предел времени поиска.' : '') +
         ' Расстояние по прямой. Пересечения проверены по текущему снимку.');
       render();
       return improved;

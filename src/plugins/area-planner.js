@@ -163,8 +163,8 @@ export function planArea(ring, data, { available = () => 0, mode = 'layers', rul
     const result = { anchor:center, total:all.length, used:pool.length+1,
       limited:pool.length<nearby.length, candidates:[] };
     try {
-      const fields = starFields(center,pool,data,allowed,available,rules,existing,checkpoint);
-      if (fields.length) result.candidates.push(fields);
+      starFields(center,pool,data,allowed,available,rules,existing,checkpoint,
+        fields => { result.candidates = [fields]; });
     } catch (error) {
       if (error !== DEADLINE) throw error;
       result.budgetReached = true;
