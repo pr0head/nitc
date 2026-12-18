@@ -8,11 +8,13 @@ import { session } from './state/session.js';
 import { validateSession } from './api/auth.js';
 import { showLogin } from './ui/login.js';
 import { showApp } from './ui/app.js';
+import { tidyPath } from './ui/deep-link.js';
 
 const root = document.getElementById('app');
 
 // the bundle made it: stop the boot watchdog in index.html, drop its screen
 window.__nitcBooted?.();
+tidyPath();
 
 function toApp() {
   showApp(root);

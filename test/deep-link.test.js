@@ -1,20 +1,24 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { bus } from '../src/state/bus.js';
-import { openDeepLink, focusResolvedPortal, portalHash } from '../src/ui/deep-link.js';
+import { openDeepLink, focusResolvedPortal, portalHash, tidyPath } from '../src/ui/deep-link.js';
 
 const id = 'fda12da4-96c6-4ca6-ab2b-47e61877bfea';
+const origin = 'https://example.test';
 const opened = [];
 const agents = [];
 bus.on('openPortal', (event) => opened.push(event));
 bus.on('openAgent', (event) => agents.push(event));
 
-function setup(t, hash, zoom = 12) {
+function setup(t, hash, zoom = 12, pathname = '/nitc/') {
   opened.length = 0;
   agents.length = 0;
   const moves = [], pins = [], replaced = [];
   for (const [key, value] of Object.entries({
-    location: { hash, pathname: '/nitc/', search: '?test=1' },
+    location: {
+      hash, pathname, search: '?test=1',
+      get href() { return origin + this.pathname + this.search + this.hash; },
+    },
     history: { state: null, replaceState(...args) { replaced.push(args); } },
   })) {
     const previous = Object.getOwnPropertyDescriptor(globalThis, key);
@@ -38,7 +42,7 @@ function setup(t, hash, zoom = 12) {
 test('opens agent links by nickname once per visit, without moving the map', (t) => {
   const c = setup(t, '#agent=ExampleAgent');
   assert.equal(openDeepLink(c.engine, c.pin), true);
-  assert.deepEqual(c.replaced, [[null, '', '/nitc/?test=1']]);
+  assert.deepEqual(c.replaced, [[null, '', origin + '/nitc/?test=1']]);
   for (const hash of ['#agent=%D0%AF%20+%23%26p=1', '#agent=ExampleAgent']) {
     location.hash = hash;
     assert.equal(openDeepLink(c.engine, c.pin), true);
@@ -67,7 +71,7 @@ test('starts a GUID-only link without guessing coordinates before the card loads
   assert.deepEqual(opened, [{ portal: { id } }]);
   assert.deepEqual(c.moves, []);
   assert.deepEqual(c.pins, []);
-  assert.deepEqual(c.replaced, [[null, '', '/nitc/?test=1']]);
+  assert.deepEqual(c.replaced, [[null, '', origin + '/nitc/?test=1']]);
 });
 
 test('shared portal hashes contain only the ID, without coordinates', (t) => {
@@ -168,4 +172,13 @@ test('ignores malformed links without moving the map or opening a card', (t) => 
   assert.deepEqual(c.moves, []);
   assert.deepEqual(c.pins, []);
   assert.deepEqual(opened, []);
+});
+
+test('a doubled slash in the path keeps the address on the same site', (t) => {
+  const c = setup(t, `#p=${id}`, 12, '//nitc/');
+  tidyPath();
+  assert.deepEqual(c.replaced, [[null, '', '/nitc/?test=1#p=' + id]]);
+  c.replaced.length = 0;
+  assert.equal(openDeepLink(c.engine, c.pin), true);
+  assert.deepEqual(c.replaced, [[null, '', origin + '//nitc/?test=1']]);
 });

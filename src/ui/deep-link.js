@@ -8,8 +8,23 @@ function decode(value) {
   try { return decodeURIComponent(value); } catch { return ''; }
 }
 
+// The current address with another hash. Built from the full href: a path
+// with a doubled slash (//nitc/) would read as another host and throw.
+function withHash(h) {
+  const u = new URL(location.href);
+  u.hash = h;
+  return u.href;
+}
+
+// A doubled slash in the path (a hand-made bookmark) is folded back once at
+// start, so the address and the links shared from it stay clean.
+export function tidyPath() {
+  const path = location.pathname.replace(/\/{2,}/g, '/');
+  if (path !== location.pathname) history.replaceState(history.state, '', path + location.search + location.hash);
+}
+
 function clearHash() {
-  history.replaceState(history.state, '', location.pathname + location.search);
+  history.replaceState(history.state, '', withHash(''));
 }
 
 // The address carries the open portal card (p=) and the dropped point
@@ -25,7 +40,7 @@ export function hashWith(key, value) {
   return s ? '#' + s : '';
 }
 export function setHash(h) {
-  history.replaceState({ ...history.state, nitcHash: h }, '', location.pathname + location.search + h);
+  history.replaceState({ ...history.state, nitcHash: h }, '', withHash(h));
 }
 export const ownHash = (h) => history.state?.nitcHash === h;
 
