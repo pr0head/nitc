@@ -9,7 +9,8 @@ export function normalizeArea(value) {
   if (new Set(ring.map((p) => p.lat + ',' + p.lng)).size < 3) return null;
   return {
     ring: ring.map(({ lat, lng }) => ({ lat, lng })),
-    mode: value.mode === 'fields' ? 'fields' : 'layers',
+    mode: ['fields', 'star'].includes(value.mode) ? value.mode : 'layers',
+    ...(value.mode === 'star' && typeof value.anchor === 'string' && value.anchor && { anchor: value.anchor }),
     capture: value.capture === true,
     start: typeof value.start === 'string' ? value.start : '',
   };

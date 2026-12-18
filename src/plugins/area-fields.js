@@ -123,7 +123,7 @@ function reverseSchedule(graph, portals, data, available, rules, required, score
   }));
 }
 
-function schedule(edges, portals, data, stock, distance, style, rules, required, checkpoint) {
+function schedule(edges, portals, data, stock, distance, style, rules, required, checkpoint, starTarget = null) {
   edges = edges.map((e) => ({ ...e, fields: [] }));
   const fields = triangles(edges, portals).filter((f) => f.es.some((e) => !e.live));
   for (const f of fields) {
@@ -183,6 +183,7 @@ function schedule(edges, portals, data, stock, distance, style, rules, required,
       for (const [from, to] of [[e.i, e.j], [e.j, e.i]]) {
         if (covered.has(from) || outgoing[from] >= rules.outLinks) continue;
         const unavailable = e.length > capacity[from];
+        if (starTarget !== null && unavailable) continue;
         const stockPenalty = incoming[to] >= stock[to] ? 1 : 0;
         const loss = count - closing.length;
         if (checkpoint && style === 0 && pick) {
@@ -194,7 +195,8 @@ function schedule(edges, portals, data, stock, distance, style, rules, required,
         }
         const walk = last == null ? 0 : distance(last, from);
         const score = [trapped, loss, Number(unavailable), ...(
-          style === 1 ? [now.size, -closing.length, stockPenalty, walk, e.length]
+          starTarget !== null ? [now.size, -closing.length, Number(to !== starTarget), stockPenalty, walk, e.length]
+            : style === 1 ? [now.size, -closing.length, stockPenalty, walk, e.length]
             : style === 2 ? [-closing.length, now.size, walk, stockPenalty, e.length]
               : [now.size, stockPenalty, -closing.length, walk, e.length])];
         if (!pick || compare(score, pick.score) < 0) pick = { e, from, to, closing, now, score };
@@ -218,6 +220,54 @@ function schedule(edges, portals, data, stock, distance, style, rules, required,
       return fieldSide(byId.get(id), state.get(id), i);
     }),
   }));
+}
+
+// A star begins with compatible spokes. Rim edges only connect neighboring
+// spokes; a missing rim leaves a gap instead of producing a ray-only route.
+export function starFields(anchor, others, data, allowed, available, rules, existing, checkpoint) {
+  const bearing = p => {
+    const rad = Math.PI / 180;
+    const a = anchor.lat * rad, b = p.lat * rad, d = (p.lng - anchor.lng) * rad;
+    return Math.atan2(Math.sin(d) * Math.cos(b),
+      Math.cos(a) * Math.sin(b) - Math.sin(a) * Math.cos(b) * Math.cos(d));
+  };
+  const onSpoke = (a, b, p) => Math.abs(side(a, b, p)) <= EPS
+    && (p.lng - a.lng) * (p.lng - b.lng) + (p.lat - a.lat) * (p.lat - b.lat) < 0;
+  const portals = [anchor, ...others.filter(p => existing(anchor,p) || (
+    allowed(anchor,p) && !others.some(q => q !== p && onSpoke(anchor,p,q))
+  )).sort((a,b) => bearing(a) - bearing(b))];
+  if (portals.length < 3) return [];
+  const stock = portals.map(available);
+  const capacity = portals.map(p => possibleLinkRangeM(p,rules.linkRangeBaseM));
+  const distance = (i,j) => meters(portals[i],portals[j]);
+  const edge = (i,j,live) => ({i,j,live,id:key(i,j),length:distance(i,j),
+    arc:greatArc(ll(portals[i]),ll(portals[j]))});
+  const fixed = [];
+  for (let i=0; i<portals.length; i++) {
+    checkpoint?.();
+    for (let j=i+1; j<portals.length; j++) if (existing(portals[i],portals[j])) fixed.push(edge(i,j,true));
+  }
+  const graph = [...fixed];
+  const known = new Set(fixed.map(e => e.id));
+  const add = (i,j) => {
+    [i,j] = i<j ? [i,j] : [j,i];
+    if (known.has(key(i,j)) || !allowed(portals[i],portals[j])) return;
+    if (portals.some((p,k) => k!==i && k!==j && onSpoke(portals[i],portals[j],p))) return;
+    const e = edge(i,j,false);
+    if (e.length>Math.max(capacity[i],capacity[j]) || graph.some(other=>arcsCross(e.arc,other.arc))) return;
+    graph.push(e);
+    known.add(e.id);
+  };
+  for (let i=1;i<portals.length;i++) add(0,i);
+  const rays = graph.filter(e=>e.i===0).map(e=>e.j).sort((a,b)=>a-b);
+  if (rays.length<2) return [];
+  for(let n=0;n<rays.length;n++) {
+    checkpoint?.();
+    add(rays[n],rays[(n+1)%rays.length]);
+  }
+  const fields = schedule(graph,portals,data,stock,distance,1,rules,new Set(),checkpoint,0);
+  // Don't present incidental non-star triangles as part of this mode.
+  return fields.every(f=>f.points.includes(anchor)) ? fields : [];
 }
 
 function nearbyEdges(portals) {

@@ -130,3 +130,10 @@ test('field refinement runs even when the first sketch already uses every portal
   assert.equal(areaCanRefine({ used: 60, total: 100 }), true);
   assert.equal(areaCanRefine({ used: 0, total: 100, error: 'invalid' }), false);
 });
+
+test('star draft round-trips its anchor independently of the route start', () => {
+  const ring = [{lat:0,lng:0},{lat:0,lng:.01},{lat:.01,lng:0}];
+  assert.deepEqual(normalizeArea({ring,mode:'star',anchor:'hub',start:'first'}),
+    {ring,mode:'star',anchor:'hub',start:'first',capture:false});
+  assert.equal(normalizeArea({ring,mode:'fields',anchor:'hub'}).anchor, undefined);
+});
