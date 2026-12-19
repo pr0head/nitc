@@ -190,7 +190,7 @@ export function mountFieldStack(engine) {
   });
 
   bus.on('mapTap', async (at) => {
-    if (prefs.layerOpacity.fields === 0) return;
+    if (at.handled || prefs.layerOpacity.fields === 0) return; // a GPS track took the tap
     const my = ++tok;
     ctrl?.abort(); ctrl = null;
     const data = engine.getData();

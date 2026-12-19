@@ -1,0 +1,55 @@
+/* Tracking modal: recording block, conditions, import, the track list. */
+.gps-box { width: 380px; max-height: min(80vh, 680px); }
+.gps-rec { padding: 4px 5px 10px; border-bottom: 1px solid var(--line); }
+.gps-status { display: flex; align-items: center; gap: 8px; padding: 2px 0 8px; font-weight: 600; }
+.gps-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--dim); }
+.gps-dot.rec { background: var(--danger); }
+.gps-dot.paused { background: var(--warn); }
+.gps-checks { list-style: none; margin: 0 0 8px; padding: 0; }
+.gps-check { display: flex; align-items: center; gap: 8px; padding: 4px 0; min-height: 36px; }
+.gps-ci { flex: none; display: flex; }
+.gps-check.ok .gps-ci { color: var(--accent); }
+.gps-check.bad .gps-ci { color: var(--danger); }
+.gps-cl { flex: 1; min-width: 0; }
+.gps-ch { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); }
+.gps-check .ui-btn { flex: none; max-width: 50%; }
+.gps-btns { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin: 4px 0 6px; }
+.gps-btns a.ui-btn { display: inline-flex; align-items: center; text-decoration: none; }
+.gps-note { margin-top: 6px; font-size: 12px; color: var(--muted); line-height: 1.4; }
+.gps-warn { margin: 2px 0 6px; font-size: 12px; color: var(--warn); }
+.gps-imp { display: flex; justify-content: flex-end; padding: 8px 5px; border-bottom: 1px solid var(--line); }
+.gps-list { padding-top: 4px; }
+
+.gps-item .lm-row { padding-left: 6px; }
+.gps-now .lm-name { color: var(--danger); }
+.gps-sw {
+  flex: none; display: flex; width: 30px; height: 30px; margin-left: 4px; padding: 0;
+  align-items: center; justify-content: center; background: none; border: 0; border-radius: 6px; cursor: pointer;
+}
+.gps-sw > span { width: 16px; height: 16px; border: 1px solid var(--line); border-radius: 50%; }
+button.gps-sw:hover { background: var(--hover); }
+span.gps-sw { cursor: default; }
+.gps-ic {
+  flex: none; display: flex; width: 28px; height: 28px; align-items: center; justify-content: center;
+  background: none; border: 0; border-radius: 6px; color: var(--dim); cursor: pointer;
+}
+.gps-ic:hover { background: var(--hover); color: var(--text); }
+.gps-ic.on { color: var(--accent); }
+.gps-del:hover { color: var(--danger); }
+
+/* the colour picker */
+.gps-pal { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 14px; justify-items: center; }
+.gps-swatch { width: 36px; height: 36px; padding: 0; border: 2px solid var(--line); border-radius: 50%; cursor: pointer; }
+.gps-swatch.on, .gps-swatch:focus-visible { border-color: var(--text); outline: none; }
+
+/* the name of a tapped track */
+.gps-pop { padding: 8px 12px; min-width: 140px; }
+.gps-pop-t { font: 600 13px var(--font); overflow-wrap: anywhere; }
+.gps-pop-m { margin-top: 2px; font: 11px var(--font); color: var(--muted); }
+
+@media (pointer: coarse) {
+  .gps-ic, .gps-sw { width: 36px; height: 36px; }
+  .gps-sw { margin-left: 0; }
+  .gps-sw > span { width: 20px; height: 20px; }
+  .gps-item .lm-row { padding-left: 2px; padding-right: 2px; }
+}

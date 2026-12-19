@@ -5,6 +5,14 @@
     <!-- "my location" on the map; asked only when the page requests it -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <!-- track recording (TrackService): a foreground service of type location,
+         its notification, and the player's own "don't optimise NITC's battery";
+         all asked only from the map's tracking section. No background
+         location: the service starts while the map is on screen -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <queries>
         <package android:name="ru.netgress.app" />
@@ -53,7 +61,13 @@
             </intent-filter>
         </activity>
 
-        <!-- a plan handed to another app (SharedFiles): read-only, by grant -->
+        <!-- the track being recorded (TrackService): GPS with the screen off -->
+        <service
+            android:name=".TrackService"
+            android:exported="false"
+            android:foregroundServiceType="location" />
+
+        <!-- a plan or a track handed to another app (SharedFiles): read-only, by grant -->
         <provider
             android:name=".SharedFiles"
             android:authorities="io.github.pr0head.nitc.files"

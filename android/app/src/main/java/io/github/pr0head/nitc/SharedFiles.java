@@ -13,10 +13,11 @@ import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 
-// Files the map hands to other apps (a plan sent to a chat): written to the
-// cache, served read-only to whoever the share grants it to. Only the latest
-// one is kept.
+// Files the map hands to other apps (a plan or a GPX track sent to a chat):
+// written to the cache, served read-only to whoever the share grants it to.
+// Only the latest one is kept.
 public class SharedFiles extends ContentProvider {
     static final String AUTHORITY = "io.github.pr0head.nitc.files";
     private static final String DIR = "shared";
@@ -50,7 +51,8 @@ public class SharedFiles extends ContentProvider {
 
     @Override
     public String getType(Uri uri) {
-        return "application/json";
+        String name = uri.getLastPathSegment();
+        return name != null && name.toLowerCase(Locale.ROOT).endsWith(".gpx") ? "application/gpx+xml" : "application/json";
     }
 
     @Override

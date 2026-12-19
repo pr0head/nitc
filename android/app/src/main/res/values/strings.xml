@@ -1,4 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">NITC</string>
+    <!-- track recording (TrackService): the notification channel and its texts -->
+    <string name="track_channel">Запись трека</string>
+    <string name="track_recording">Идёт запись трека · %1$s</string>
+    <string name="track_paused_gps">Пауза: GPS выключен</string>
+    <string name="track_stop">Остановить</string>
+    <string name="track_interrupted">Запись трека прервана — откройте NITC</string>
 </resources>

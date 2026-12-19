@@ -17,6 +17,12 @@
 //   drawLoad    shapes              plans hands draw tools a model to show
 //   mapData     data                the map loaded a viewport (adapted)
 //   toolActivated name              a map tool took over map clicks
+//   mapTap      {lat, lng, handled?}  a tap no portal took; a handler that
+//                                   answers it sets handled, later ones skip it
+//                                   (handlers run in the order they subscribed)
+//   gpsTracksChanged                the stored GPS tracks changed (Трекинг)
+//   gpsRecChanged rec               the track recording's state or points changed
+//   locateHold                      a long press on "my location": start/stop recording
 //   legalRequired message?          the server wants the game's terms accepted
 const handlers = new Map();
 

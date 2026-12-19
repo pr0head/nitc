@@ -85,9 +85,9 @@ export function createMap(el, { onStatus, onPortalClick, onUnauthorized } = {}) 
 
   let tiles = BASE_MAPS[prefs.baseMap].build().addTo(map);
   const groups = makeGroups(map);
-  // A tap no portal takes (and no drawing tool) goes out as 'mapTap' — the
-  // field stack (ui/field-stack.js) answers it. An open draw panel with no
-  // shape tool picked leaves map taps free.
+  // A tap no portal takes (and no drawing tool) goes out as 'mapTap' — a GPS
+  // track (plugins/gps-tracks.js) or the field stack (ui/field-stack.js)
+  // answers it. An open draw panel with no shape tool picked leaves map taps free.
   let hit = null; // the tap a portal marker itself took
   groups.portals.on('click', (e) => { hit = e.originalEvent; });
   map.on('click', (e) => {

@@ -3,6 +3,8 @@ package io.github.pr0head.nitc;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ComponentName;
@@ -10,12 +12,16 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.graphics.Bitmap;
 import android.graphics.Insets;
+import android.location.LocationManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
+import android.provider.Settings;
 import android.telephony.TelephonyManager;
 import android.view.View;
 import android.view.WindowInsets;
@@ -37,6 +43,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import org.json.JSONException;
+import org.json.JSONObject;
 
 // The map in a full-screen WebView. Pages of the map (on either mirror) stay
 // inside; Android chooses the app or browser for any other link.
@@ -45,12 +53,17 @@ import java.util.Set;
 // WebView: the app lends both (NitcShell.shareFile, the file chooser).
 // The map is published on two mirrors; some networks reach only one of them,
 // so the app starts on the likelier one and moves on if the map doesn't boot.
+// Track recording (NitcTrack, TrackService): the page checks the conditions
+// and asks for each one from its tracking section — the app itself asks
+// nothing new at launch.
 public class MainActivity extends Activity {
     // the first serves Russian networks, the second everyone else
     private static final List<String> MIRRORS = Arrays.asList("pr0head.gitverse.site", "pr0head.github.io");
     private static final String PATH = "/nitc/";
     private static final String NETGRESS_PACKAGE = "ru.netgress.app";
-    private static final int REQ_LOCATION = 1, REQ_FILE = 2;
+    private static final int REQ_LOCATION = 1, REQ_FILE = 2, REQ_TRACK = 3;
+    // tells the page to check the recording conditions again
+    private static final String TRACK_EVENT_JS = "window.dispatchEvent(new Event('nitc-track'))";
     // the map's boot screen (#boot) is gone once its code runs
     private static final String BOOTED_JS =
         "!!document.getElementById('app') && !document.getElementById('boot')";
@@ -68,6 +81,10 @@ public class MainActivity extends Activity {
     private String pendingFragment;
     private boolean mirrorFailed;
     private ValueCallback<Uri[]> fileCallback;
+    // the page shown, for the bridge (its thread may not ask the WebView)
+    private volatile String pageUrl;
+    private SharedPreferences permits; // denied_<permission>: refused for good
+    private boolean asking;            // a permission dialog of ours is open
 
     @Override
     protected void onCreate(Bundle state) {
@@ -86,6 +103,16 @@ public class MainActivity extends Activity {
         s.setUserAgentString(s.getUserAgentString() + " NITC-Android/" + versionName());
 
         web.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageStarted(WebView view, String url, Bitmap favicon) {
+                pageUrl = url;
+            }
+
+            @Override
+            public void doUpdateVisitedHistory(WebView view, String url, boolean reload) {
+                pageUrl = url;
+            }
+
             @Override
             public void onReceivedError(WebView view, WebResourceRequest req, WebResourceError err) {
                 // the mirror is unreachable (DNS, refused, reset): don't wait it out.
@@ -116,6 +143,7 @@ public class MainActivity extends Activity {
                     return;
                 }
                 if (hasLocation()) { cb.invoke(origin, true, false); return; }
+                if (asking) { cb.invoke(origin, false, false); return; } // the tracking section's dialog is open
                 geoOrigin = origin;
                 geoCallback = cb;
                 requestPermissions(new String[] {
@@ -142,6 +170,8 @@ public class MainActivity extends Activity {
             }
         });
         web.addJavascriptInterface(new Shell(), "NitcShell");
+        web.addJavascriptInterface(new Track(), "NitcTrack");
+        permits = getSharedPreferences("permissions", MODE_PRIVATE);
 
         // Back: browser history first, then leave the app.
         if (Build.VERSION.SDK_INT >= 33) {
@@ -291,10 +321,123 @@ public class MainActivity extends Activity {
 
     @Override
     public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
-        if (code != REQ_LOCATION || geoCallback == null) return;
-        geoCallback.invoke(geoOrigin, hasLocation(), false);
-        geoCallback = null;
-        geoOrigin = null;
+        // remember a refusal for good (no more dialog: only the app's settings
+        // can grant it); an empty result is a dialog closed without an answer
+        SharedPreferences.Editor e = permits.edit();
+        for (int i = 0; i < perms.length && i < results.length; i++) {
+            if (results[i] == PackageManager.PERMISSION_GRANTED) e.remove("denied_" + perms[i]);
+            else if (!shouldShowRequestPermissionRationale(perms[i])) e.putBoolean("denied_" + perms[i], true);
+        }
+        e.apply();
+        if (code == REQ_TRACK) asking = false;
+        if (code == REQ_LOCATION && geoCallback != null) {
+            geoCallback.invoke(geoOrigin, hasLocation(), false);
+            geoCallback = null;
+            geoOrigin = null;
+        }
+        trackEvent();
+    }
+
+    // the page re-reads the recording conditions (a dialog answered, back from settings)
+    private void trackEvent() {
+        ui.post(() -> {
+            String u = pageUrl;
+            if (u != null && isOurs(Uri.parse(u))) web.evaluateJavascript(TRACK_EVENT_JS, null);
+        });
+    }
+
+    private boolean granted(String permission) {
+        return checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private boolean deniedForGood(String permission) {
+        return !granted(permission) && permits.getBoolean("denied_" + permission, false);
+    }
+
+    private boolean gpsOn() {
+        LocationManager lm = getSystemService(LocationManager.class);
+        return lm != null && lm.isProviderEnabled(LocationManager.GPS_PROVIDER);
+    }
+
+    // allowed for the app and for the recording's channel (and, on 13+, permitted)
+    private boolean notificationsOn() {
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        if (nm == null || !nm.areNotificationsEnabled()) return false;
+        if (Build.VERSION.SDK_INT >= 33 && !granted(Manifest.permission.POST_NOTIFICATIONS)) return false;
+        NotificationChannel ch = nm.getNotificationChannel(TrackService.CHANNEL);
+        return ch == null || ch.getImportance() != NotificationManager.IMPORTANCE_NONE;
+    }
+
+    private boolean batteryUnrestricted() {
+        PowerManager pm = getSystemService(PowerManager.class);
+        return pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
+    }
+
+    // why recording can't start, or null
+    private String trackProblem() {
+        if (!granted(Manifest.permission.ACCESS_FINE_LOCATION)) return "no_fine";
+        if (!gpsOn()) return "gps_off";
+        if (!notificationsOn()) return "no_notifications";
+        if (!batteryUnrestricted()) return "battery";
+        return null;
+    }
+
+    private void openSettings(Intent i) {
+        try {
+            startActivity(i);
+        } catch (ActivityNotFoundException ignored) {
+            // no such screen on this device
+        }
+    }
+
+    private Intent appSettings() {
+        return new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()));
+    }
+
+    // one condition, from its button in the tracking section (UI thread)
+    @SuppressLint("BatteryLife") // the player asks for it, for recording with the screen off
+    private void fixCondition(String what) {
+        if (what == null) return;
+        switch (what) {
+            case "fine":
+                if (granted(Manifest.permission.ACCESS_FINE_LOCATION)) break;
+                if (deniedForGood(Manifest.permission.ACCESS_FINE_LOCATION)) openSettings(appSettings());
+                else if (!asking && geoCallback == null) {
+                    asking = true;
+                    requestPermissions(new String[] {
+                        Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION,
+                    }, REQ_TRACK);
+                }
+                break;
+            case "notifications":
+                if (Build.VERSION.SDK_INT >= 33 && !granted(Manifest.permission.POST_NOTIFICATIONS)
+                    && !deniedForGood(Manifest.permission.POST_NOTIFICATIONS)) {
+                    if (!asking && geoCallback == null) {
+                        asking = true;
+                        requestPermissions(new String[] { Manifest.permission.POST_NOTIFICATIONS }, REQ_TRACK);
+                    }
+                } else {
+                    openSettings(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName()));
+                }
+                break;
+            case "gps":
+                openSettings(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS));
+                break;
+            case "battery":
+                try {
+                    startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                        Uri.parse("package:" + getPackageName())));
+                } catch (ActivityNotFoundException e) {
+                    openSettings(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+                }
+                break;
+            case "app":
+                openSettings(appSettings());
+                break;
+            default:
+                break;
+        }
     }
 
     @Override
@@ -310,13 +453,20 @@ public class MainActivity extends Activity {
         // a file (a plan) to the share sheet: chats, Drive, Files
         @JavascriptInterface
         public void shareFile(String name, String text) {
+            shareFileAs(name, text, "application/json");
+        }
+
+        // any file with its type (a track: application/gpx+xml)
+        @JavascriptInterface
+        public void shareFileAs(String name, String text, String mime) {
             if (text == null) return;
+            String type = mime != null && mime.matches("[a-z]+/[a-z0-9.+-]+") ? mime : "application/octet-stream";
             ui.post(() -> {
                 Uri page = web.getUrl() == null ? null : Uri.parse(web.getUrl());
                 if (page == null || !isOurs(page)) return;
                 try {
                     Uri uri = SharedFiles.write(MainActivity.this, name, text);
-                    Intent send = new Intent(Intent.ACTION_SEND).setType("application/json")
+                    Intent send = new Intent(Intent.ACTION_SEND).setType(type)
                         .putExtra(Intent.EXTRA_STREAM, uri)
                         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                     send.setClipData(ClipData.newRawUri(null, uri));
@@ -325,6 +475,102 @@ public class MainActivity extends Activity {
                     // nowhere to write or send it: the clipboard copy is still there
                 }
             });
+        }
+    }
+
+    // Track recording for the page (plugins/gps-recorder.js). Same rule as
+    // Shell: off the UI thread, nothing for a page that is not the map's (null);
+    // whatever touches the activity or the WebView goes through ui.post.
+    private final class Track {
+        private boolean ours() {
+            String u = pageUrl;
+            return u != null && isOurs(Uri.parse(u));
+        }
+
+        // {fine, gps, notifications, battery, fineDenied, notifDenied}
+        @JavascriptInterface
+        public String checks() {
+            if (!ours()) return null;
+            TrackService.createChannel(MainActivity.this);
+            try {
+                return new JSONObject()
+                    .put("fine", granted(Manifest.permission.ACCESS_FINE_LOCATION))
+                    .put("gps", gpsOn())
+                    .put("notifications", notificationsOn())
+                    .put("battery", batteryUnrestricted())
+                    .put("fineDenied", deniedForGood(Manifest.permission.ACCESS_FINE_LOCATION))
+                    .put("notifDenied", Build.VERSION.SDK_INT >= 33 && deniedForGood(Manifest.permission.POST_NOTIFICATIONS))
+                    .toString();
+            } catch (JSONException e) {
+                return null;
+            }
+        }
+
+        // 'fine' | 'gps' | 'notifications' | 'battery' | 'app'
+        @JavascriptInterface
+        public void fix(String what) {
+            if (!ours()) return;
+            ui.post(() -> { if (ours()) fixCondition(what); });
+        }
+
+        // "ok", "pending" (the last recording isn't saved by the page yet), or
+        // why not: "no_fine", "gps_off", "no_notifications", "battery"
+        @JavascriptInterface
+        public String start() {
+            if (!ours()) return null;
+            TrackStore store = TrackStore.get(MainActivity.this);
+            if (!TrackStore.OFF.equals(store.state())) return "ok";
+            String problem = trackProblem();
+            if (problem != null) return problem;
+            String began = store.begin(System.currentTimeMillis());
+            if ("pending".equals(began)) return began;
+            ui.post(() -> {
+                try {
+                    startForegroundService(new Intent(MainActivity.this, TrackService.class)
+                        .setAction(TrackService.ACTION_START));
+                } catch (IllegalStateException | SecurityException e) {
+                    store.markStopped("start_failed");
+                    trackEvent();
+                }
+            });
+            return "ok";
+        }
+
+        @JavascriptInterface
+        public void stop() {
+            if (!ours()) return;
+            // at once: from now on the service drops its fixes
+            TrackStore.get(MainActivity.this).markStopped("user");
+            ui.post(() -> {
+                try {
+                    startService(new Intent(MainActivity.this, TrackService.class).setAction(TrackService.ACTION_STOP));
+                } catch (IllegalStateException | SecurityException ignored) {
+                    // the service is not running
+                }
+            });
+        }
+
+        // {state, reason, startedAt, seg, count, distanceM}
+        @JavascriptInterface
+        public String status() {
+            return ours() ? TrackStore.get(MainActivity.this).status() : null;
+        }
+
+        // the points from index `from`, at most 5000
+        @JavascriptInterface
+        public String points(int from) {
+            return ours() ? TrackStore.get(MainActivity.this).read(from, TrackStore.READ_MAX) : null;
+        }
+
+        // the page saved the recording that started at startedAt
+        @JavascriptInterface
+        public void clear(String startedAt) {
+            if (!ours() || startedAt == null) return;
+            try {
+                TrackStore.get(MainActivity.this).clear(Long.parseLong(startedAt.trim()));
+            } catch (NumberFormatException ignored) {
+                // not a recording of ours
+            }
         }
     }
 
@@ -365,6 +611,7 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         web.onResume();
+        trackEvent(); // back from the settings, maybe with a condition changed
     }
 
     @Override

@@ -23,18 +23,19 @@ export function fileName(name) {
   return (base || 'план') + '.json';
 }
 
-// The browser's share sheet takes only some file types: JSON goes as text if not
-function shareable(txt, name) {
+// The browser's share sheet takes only some file types: tries [[name, type], …]
+// in order (JSON goes as text if not)
+function shareable(txt, tries) {
   if (!navigator.canShare) return null;
-  for (const [n, type] of [[name, 'application/json'], [name.replace(/\.json$/, '.txt'), 'text/plain']]) {
+  for (const [n, type] of tries) {
     const f = new File([txt], n, { type });
     if (navigator.canShare({ files: [f] })) return f;
   }
   return null;
 }
 
-function download(txt, name) {
-  const url = URL.createObjectURL(new Blob([txt], { type: 'application/json' }));
+function download(txt, name, type = 'application/json') {
+  const url = URL.createObjectURL(new Blob([txt], { type }));
   const a = document.createElement('a');
   a.href = url; a.download = name;
   document.body.append(a); a.click(); a.remove();
@@ -55,7 +56,7 @@ export async function exportPlanBox(txt, name) {
   const file = fileName(name);
   const long = txt.length > MESSAGE_MAX;
   const share = shell ? () => shell.shareFile(file, txt) : (() => {
-    const f = !inOldApp && phone.matches && shareable(txt, file);
+    const f = !inOldApp && phone.matches && shareable(txt, [[file, 'application/json'], [file.replace(/\.json$/, '.txt'), 'text/plain']]);
     return f ? () => navigator.share({ files: [f] }).catch((e) => { if (e.name !== 'AbortError') download(txt, file); }) : null;
   })();
   const save = !share && !inOldApp ? () => download(txt, file) : null;
@@ -87,6 +88,22 @@ export async function exportPlanBox(txt, name) {
     box.append(btns);
     return field || close;
   });
+}
+
+// Any other file (a GPX track) straight to where it goes: the app's share sheet,
+// a phone browser's share sheet, else a download. → false in an old app, which
+// can do neither.
+export function shareOrDownload(txt, name, type) {
+  if (shell) {
+    if (typeof shell.shareFileAs === 'function') shell.shareFileAs(name, txt, type);
+    else shell.shareFile(name, txt);
+    return true;
+  }
+  if (inOldApp) return false;
+  const f = phone.matches && shareable(txt, [[name, type], [name, 'application/octet-stream']]);
+  if (f) navigator.share({ files: [f] }).catch((e) => { if (e.name !== 'AbortError') download(txt, name, type); });
+  else download(txt, name, type);
+  return true;
 }
 
 // → Promise: {text, file} — the text pasted or read from a file (file: its

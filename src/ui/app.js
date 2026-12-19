@@ -17,6 +17,7 @@ import { mountLayers } from './layers.js';
 import { mountPortalCard } from './portal-card.js';
 import { mountFieldStack } from './field-stack.js';
 import { mountFavorites } from '../plugins/favorites.js';
+import { mountGpsTracks } from '../plugins/gps-tracks.js';
 import { mountPlans } from '../plugins/plans.js';
 import { mountDrawTools } from '../plugins/draw-tools.js';
 import { mountInventory } from '../plugins/inventory.js';
@@ -78,6 +79,7 @@ export function showApp(root) {
   mountPlans(engine); // before draw tools: they open the last plan
   mountDrawTools(app, engine, menu);
   mountFavorites(menu, engine);
+  mountGpsTracks(menu, engine); // before the field stack: a tap on a track is its
   mountInventory(menu, engine);
   mountPortalCard(engine);
   mountFieldStack(engine); // a tap on a field: its matryoshka
