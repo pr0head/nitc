@@ -1,6 +1,7 @@
-// New Year dress-up, 25 Dec – 8 Jan local time: a Santa hat on the logo,
+// New Year dress-up, 15 Dec – 8 Jan local time: a dark base map, a Santa hat on the logo,
 // snow caps on the floating panels, garlands of lights, the tracker's pins as
-// tree baubles, a greeting once a day, a short snowfall now and then, and a
+// tree baubles, a greeting once a day from 25 Dec on (earlier it would only
+// nag), a short snowfall now and then, and a
 // sleigh flying over when a portal or a bauble is tapped. On 31 Dec evening a
 // countdown to midnight — the player's own midnight: the device clock and
 // time zone — and fireworks in both factions' colours when it strikes.
@@ -62,8 +63,10 @@ const FIREWORK = [FACTION.res.color, FACTION.enl.color, '#ffd54a', '#fff3c4'];
 
 export function newYearSeason(d = now()) {
   const m = d.getMonth(), day = d.getDate();
-  return (m === 11 && day >= 25) || (m === 0 && day <= 8) || PREVIEW;
+  return (m === 11 && day >= 15) || (m === 0 && day <= 8) || PREVIEW;
 }
+// the greeting keeps to the holidays themselves: 25 Dec – 8 Jan
+const greetingDays = (d) => (d.getMonth() === 11 && d.getDate() >= 25) || d.getMonth() === 0 || PREVIEW;
 export const newYearOn = () => newYearSeason() && prefs.newYear;
 // the theme class goes on <html> before any screen draws (login included)
 export const applyNewYear = () => document.documentElement.classList.toggle('ny', newYearOn());
@@ -78,6 +81,9 @@ export function mountNewYear(app, engine, menu) {
   const map = engine.map;
   const still = matchMedia('(prefers-reduced-motion: reduce)');
   const moving = () => newYearOn() && !still.matches && !document.hidden;
+  // a winter night: the base map goes dark (engine.forceDark), the player's
+  // own light/dark choice stays saved for after the season
+  engine.forceDark(newYearOn());
 
   const sky = document.createElement('div');
   sky.className = 'ny-sky';
@@ -91,6 +97,7 @@ export function mountNewYear(app, engine, menu) {
     onClick: () => {
       prefs.set({ newYear: !prefs.newYear });
       applyNewYear();
+      engine.forceDark(newYearOn());
       bus.emit('newYearChanged'); // the tracker's baubles
       if (!prefs.newYear) stopAll();
       tick();
@@ -114,7 +121,7 @@ export function mountNewYear(app, engine, menu) {
     return 'С наступающим Новым годом, агент!';
   }
   const today = now().toDateString();
-  if (newYearOn() && store.get(GREETED) !== today) {
+  if (newYearOn() && greetingDays(now()) && store.get(GREETED) !== today) {
     store.set(GREETED, today);
     setTimeout(() => hello(greeting(now())), 1200);
   }

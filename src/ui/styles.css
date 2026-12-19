@@ -535,13 +535,10 @@ body:has(.pd:not([hidden])) .toolbar { right: calc(10px + min(350px, 100vw - 20p
 .mstat-foot { padding: 0 11px 10px; }
 .mstat-mark { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; }
 
-/* ---- New Year (25 Dec – 8 Jan, see ui/new-year.js) ---------------------- */
+/* ---- New Year (15 Dec – 8 Jan, see ui/new-year.js) ---------------------- */
 .ny-only { display: none; }
 .ny .ny-only { display: inline-flex; }
 .ny-hat { flex: none; }
-/* a winter night over the base map: the tiles only, portals and links keep
-   their colours; snow and fireworks need the dark to show on every map */
-.ny .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) saturate(0.55) brightness(0.8) contrast(1.08); }
 /* a hat on the N of the plate's NITC, and on the login logo */
 .who__brand { position: relative; }
 .ny-brand-hat { position: absolute; left: -7px; top: -11px; transform: rotate(-18deg); pointer-events: none; }
