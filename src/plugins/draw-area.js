@@ -21,7 +21,7 @@ const STOCK = (id) => keys.get(id)?.free ?? 0;
 const far = (a,b) => distanceM([a.lat,a.lng], [b.lat,b.lng]);
 const point = (p) => ({ lat: p.lat, lng: p.lng });
 const ERRORS = {
-  anchor: 'Выбери портал-опору внутри области.',
+  anchor: 'Выберите портал-опору внутри области.',
   vertices: 'Отметьте хотя бы три разные точки.',
   extent: 'Выберите область поменьше (до 30 км от первой вершины).',
   ring: 'Контур пересекает сам себя или не образует область.',
@@ -72,7 +72,7 @@ export function createAreaTool({ map, engine, container, anchor, ov, markerPane,
     '<button type="button" class="ui-btn" data-do="reset">Новая область</button></div>' +
     '<div class="draw-area-settings"><label>Чужие порталы <select class="ui-select" data-capture disabled><option value="keep">Оставить как есть</option>' +
     '<option value="capture">Захватить для плана</option></select></label>' +
-    '<label>Откуда начинаешь <select class="ui-select" data-start><option value="">Не задано</option></select></label>' +
+    '<label>Старт обхода <select class="ui-select" data-start><option value="">Не задано</option></select></label>' +
     '<label data-anchor-row hidden>Портал-опора <select class="ui-select" data-anchor><option value="">Выбрать портал</option></select></label></div>' +
     '<div class="draw-area-deep" hidden><button type="button" class="ui-btn" data-do="deep">Глубокий поиск</button>' +
     '<p>Дольше проверяет варианты на том же снимке карты.</p></div><div class="draw-area-results"></div></div>';
@@ -281,7 +281,7 @@ export function createAreaTool({ map, engine, container, anchor, ov, markerPane,
     if (deepJob) { stopDeep('Поиск отменён. Быстрый результат не изменился.'); return; }
     if (mode === 'star' || !request || !latest || deepDone || worker || loading || checking) return;
     if (!resultCurrent()) {
-      updateDeep('Карта изменилась. Сначала нажми «Пересчитать».');
+      updateDeep('Карта изменилась. Сначала нажмите «Пересчитать».');
       return;
     }
     const job = new Worker(new URL('./area-worker.js', import.meta.url), { type:'module' });
@@ -299,7 +299,7 @@ export function createAreaTool({ map, engine, container, anchor, ov, markerPane,
         return;
       }
       if (!resultCurrent()) {
-        stopDeep('Карта изменилась во время поиска. Нажми «Пересчитать».');
+        stopDeep('Карта изменилась во время поиска. Нажмите «Пересчитать».');
         return;
       }
       updateDeep('Проверяем порядок линковки…');
@@ -311,7 +311,7 @@ export function createAreaTool({ map, engine, container, anchor, ov, markerPane,
       }
       if (deepJob !== job) return;
       if (!current()) {
-        stopDeep('Карта изменилась во время поиска. Нажми «Пересчитать».');
+        stopDeep('Карта изменилась во время поиска. Нажмите «Пересчитать».');
         return;
       }
       deepDone = !result.budgetReached;
@@ -365,7 +365,7 @@ export function createAreaTool({ map, engine, container, anchor, ov, markerPane,
       plan.short ? 'не хватает текущей дальности' : '',
       plan.portals.some((p) => !p.level) ? 'проверьте захват порталов и наличие восьми резонаторов' : '',
     ].filter(Boolean);
-    results.innerHTML = '<p>План по снимку карты, не гарантия игры. Исходящие из-под поля не планируются. Проверь фракцию, резонаторы, моды и ключи перед выходом.</p><div class="draw-area-actions">' + options.map(({ title, candidate }, i) => {
+    results.innerHTML = '<p>План по снимку карты, не гарантия игры. Исходящие из-под поля не планируются. Проверьте фракцию, резонаторы, моды и ключи перед выходом.</p><div class="draw-area-actions">' + options.map(({ title, candidate }, i) => {
         const { plan, depth } = candidate, { missing } = summarize(plan);
         const layer = mode === 'layers' ? ' · слоёв: ' + depth : '';
         const stock = missing == null ? 'ключи: ?' : 'не хватает: ' + missing;
@@ -401,7 +401,7 @@ export function createAreaTool({ map, engine, container, anchor, ov, markerPane,
   const persistDraft = () => saveAreaDraft(contour(), { fromSavedPlan });
 
   function snapshotError({ status, wait }) {
-    if (status === 'incomplete') return 'Сервер не отдал полный снимок. Обведи меньший участок и пересчитай.';
+    if (status === 'incomplete') return 'Сервер не отдал полный снимок. Обведите меньший участок и пересчитайте.';
     if (status === 'rate') return `Лимит запросов. Повтори через ${Math.ceil(wait / 1000)} с.`;
     if (status === 'cancelled') return '';
     return 'Не удалось получить свежий снимок карты. Повтори расчёт.';
@@ -418,7 +418,7 @@ export function createAreaTool({ map, engine, container, anchor, ov, markerPane,
     if (invalid) { paint(); showMessage(ERRORS[invalid]); return; }
     let data = network ? (refresh ? null : snapshots.peek(ring)) : previous;
     if (!data) {
-      if (!network) { paint(); showMessage('Нужны свежие данные. Нажми «Пересчитать».'); return; }
+      if (!network) { paint(); showMessage('Нужны свежие данные. Нажмите «Пересчитать».'); return; }
       const current = revision;
       const controller = pending = new AbortController();
       loading = true;
@@ -440,7 +440,7 @@ export function createAreaTool({ map, engine, container, anchor, ov, markerPane,
     const support = mode === 'star' ? portals.find(p => anchorChoice.value && String(p.id) === anchorChoice.value) : null;
     if (mode === 'star' && !support) {
       paint();
-      showMessage(anchorChoice.options.length > 1 ? 'Выбери портал-опору внутри области.' : 'В области нет подходящих порталов для опоры.');
+      showMessage(anchorChoice.options.length > 1 ? 'Выберите портал-опору внутри области.' : 'В области нет подходящих порталов для опоры.');
       return;
     }
     const job = new Worker(new URL('./area-worker.js', import.meta.url), { type:'module' });
@@ -582,7 +582,7 @@ export function createAreaTool({ map, engine, container, anchor, ov, markerPane,
       if (!options.length) {
         paint();
         if (mode === 'star' && result.budgetReached) {
-          showMessage('Истекло время расчёта. Обведи меньший участок вокруг опоры.');
+          showMessage('Истекло время расчёта. Обведите меньший участок вокруг опоры.');
           return;
         }
         showMessage('Порталов: ' + total + (mode !== 'layers' ? '. Не получилось построить поле с допустимым порядком бросков.' : '. Не нашёлся план хотя бы на два слоя без пересечений.'));
@@ -685,7 +685,7 @@ export function createAreaTool({ map, engine, container, anchor, ov, markerPane,
       checking = false;
       if (choice !== options[selected] || response.status !== 'ready') {
         results.querySelector('[data-do="apply"]').disabled = false;
-        showMessage(snapshotError(response) || 'План изменился. Проверь выбранный вариант и сохрани снова.');
+        showMessage(snapshotError(response) || 'План изменился. Проверьте выбранный вариант и сохраните снова.');
         return;
       }
       current = response.data;
@@ -700,7 +700,7 @@ export function createAreaTool({ map, engine, container, anchor, ov, markerPane,
     const checked = areaCovered(ring,current) && sameTargets && analyze(shapes,fresh.data,areaRestrictions(fresh.data,GAME.outLinks));
     if (me.agent?.faction !== faction || !checked || !sameAreaFields(originalPlan,checked.plan)
       || !plan.portals.every((p) => current.portals.some((q) => p.id === q.id && p.lat === q.lat && p.lng === q.lng))) {
-      clearResult(); paint(); showMessage('Карта изменилась. Пересчитай план перед сохранением.'); return;
+      clearResult(); paint(); showMessage('Карта изменилась. Пересчитайте план перед сохранением.'); return;
     }
     persistDraft();
     apply(shapes, mode === 'star' ? 'Звезда' : mode === 'fields' ? 'Поля' : 'Накрытие', contour(), replacement, current);

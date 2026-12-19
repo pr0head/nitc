@@ -586,7 +586,7 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
         'Остальное проверьте в игре вручную.</p>' : '';
     return '<div class="lp-check">' + button + cooldown + '<p role="status">' + esc(text) +
       ' Проверка ' + new Date(current.at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }) +
-      (recent ? '. Это снимок, не допуск игры.' : '. Снимок устарел, обнови проверку.') + '</p>' + manual + details + '</div>';
+      (recent ? '. Это снимок, не допуск игры.' : '. Снимок устарел, обновите проверку.') + '</p>' + manual + details + '</div>';
   }
 
   // the panel's text as last written: a recount that changes nothing (most

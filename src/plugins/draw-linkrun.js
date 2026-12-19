@@ -329,7 +329,7 @@ export function createRun({ map, engine, ov, container, onOpenSky, onFlip, onSna
     }
     if (remainder && !remainder.steps.length && !finished) warn.push(esc('Шаг из исходного плана. Пересчёт не подтвердил, что сейчас его можно выполнить.'));
     if (!finished && hasCaptureTargets(lp.preparation, 'pending')) {
-      warn.push('Сначала проверь цели захвата. После подготовки нажми «Пересчитать остаток»: сделанные броски сохранятся.');
+      warn.push('Сначала проверьте цели захвата. После подготовки нажмите «Пересчитать остаток»: сделанные броски сохранятся.');
     }
     if (st.bad) warn.push(esc(linkBlockText(st.bad)));
     if (st.lost?.length) {
