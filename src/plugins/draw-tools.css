@@ -338,6 +338,7 @@
 .draw-area-content { min-height: 0; padding: 4px 11px 11px; overflow-y: auto; overscroll-behavior-y: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 .draw-area-actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
 .draw-area-settings { display: grid; gap: 6px; margin: 8px 0; }
+.draw-area-settings label[hidden] { display: none; }
 .draw-area-settings label { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
 .draw-area-deep:not([hidden]) { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
 .draw-area-deep p { flex: 1; min-width: 120px; margin: 0; font-size: 12px; color: var(--muted); }

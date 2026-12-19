@@ -3,11 +3,12 @@
 // прогресс и итог, чтобы расчёт не блокировал карту.
 import { planArea } from './area-planner.js';
 
-self.onmessage = ({ data: { ring, data, stock, mode, rules, deep, baseline, allFirst } }) => {
+self.onmessage = ({ data: { ring, data, stock, mode, anchor, rules, deep, baseline, allFirst } }) => {
   try {
     const plan = planArea(ring, data, {
       available: (portal) => stock.get(portal.id) ?? 0,
       mode,
+      anchor,
       rules,
       deep,
       baseline,

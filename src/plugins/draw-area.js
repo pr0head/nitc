@@ -21,6 +21,7 @@ const STOCK = (id) => keys.get(id)?.free ?? 0;
 const far = (a,b) => distanceM([a.lat,a.lng], [b.lat,b.lng]);
 const point = (p) => ({ lat: p.lat, lng: p.lng });
 const ERRORS = {
+  anchor: 'Выбери портал-опору внутри области.',
   vertices: 'Отметьте хотя бы три разные точки.',
   extent: 'Выберите область поменьше (до 30 км от первой вершины).',
   ring: 'Контур пересекает сам себя или не образует область.',
@@ -66,11 +67,13 @@ export function createAreaTool({ map, engine, container, anchor, ov, markerPane,
     '<button type="button" class="ui-btn" data-do="delete-vertex" disabled>Удалить вершину</button>' +
     '<button type="button" class="ui-btn" data-do="layers">Вложенные слои</button>' +
     '<button type="button" class="ui-btn" data-do="fields">Максимум полей</button>' +
+    '<button type="button" class="ui-btn" data-do="star">Звезда</button>' +
     '<button type="button" class="ui-btn" data-do="recalculate">Пересчитать</button>' +
     '<button type="button" class="ui-btn" data-do="reset">Новая область</button></div>' +
     '<div class="draw-area-settings"><label>Чужие порталы <select class="ui-select" data-capture disabled><option value="keep">Оставить как есть</option>' +
     '<option value="capture">Захватить для плана</option></select></label>' +
-    '<label>Откуда начинаешь <select class="ui-select" data-start><option value="">Не задано</option></select></label></div>' +
+    '<label>Откуда начинаешь <select class="ui-select" data-start><option value="">Не задано</option></select></label>' +
+    '<label data-anchor-row hidden>Портал-опора <select class="ui-select" data-anchor><option value="">Выбрать портал</option></select></label></div>' +
     '<div class="draw-area-deep" hidden><button type="button" class="ui-btn" data-do="deep">Глубокий поиск</button>' +
     '<p>Дольше проверяет варианты на том же снимке карты.</p></div><div class="draw-area-results"></div></div>';
   container.append(box);
@@ -101,6 +104,7 @@ export function createAreaTool({ map, engine, container, anchor, ov, markerPane,
   }
   const msg = box.querySelector('.draw-area-msg');
   const capture = box.querySelector('[data-capture]'), startChoice = box.querySelector('[data-start]');
+  const anchorRow = box.querySelector('[data-anchor-row]'), anchorChoice = box.querySelector('[data-anchor]');
   const results = box.querySelector('.draw-area-results');
   const deepRow = box.querySelector('.draw-area-deep');
   const deepButton = deepRow.querySelector('button');
@@ -110,7 +114,7 @@ export function createAreaTool({ map, engine, container, anchor, ov, markerPane,
   const highlight = L.layerGroup();
   const arrows = L.layerGroup();
   const handles = L.layerGroup();
-  const startMarker = L.layerGroup();
+  const startMarker = L.layerGroup(), anchorMarker = L.layerGroup();
   let raw = null, scenario = null, latest = null, faction = null;
   let vertex = -1, worker = null, revision = 0, loading = false;
   let pending = null, checking = false;
@@ -121,7 +125,7 @@ export function createAreaTool({ map, engine, container, anchor, ov, markerPane,
   });
   const resultCurrent = () => !!raw && snapshots.latest(ring, raw) === raw && me.agent?.faction === faction;
   let request = null, deepJob = null, deepDone = false;
-  let replacement = false, fromSavedPlan = false, rememberedStart = '';
+  let replacement = false, fromSavedPlan = false, rememberedStart = '', rememberedAnchor = '';
   let focusedLinks = [];
   function showArrows() {
     arrows.clearLayers();
@@ -139,10 +143,12 @@ export function createAreaTool({ map, engine, container, anchor, ov, markerPane,
     box.querySelector('[data-do="undo"]').disabled = !ring.length;
     box.querySelector('[data-do="reset"]').disabled = !ring.length;
     box.querySelector('[data-do="recalculate"]').disabled = ring.length < 3 || loading || checking || !!worker;
-    for (const value of ['layers','fields']) {
+    anchorRow.hidden = mode !== 'star';
+    anchorChoice.disabled = loading || checking || anchorChoice.options.length < 2;
+    for (const value of ['layers','fields','star']) {
       const button = box.querySelector('[data-do="' + value + '"]');
       button.disabled = ring.length < 3 || loading || checking;
-      button.setAttribute('aria-pressed', String(options.length > 0 && value === mode));
+      button.setAttribute('aria-pressed', String(value === mode && (options.length > 0 || mode === 'star')));
     }
   }
   // Пока вершин две, показываем линию; с третьей рисуем замкнутую границу,
@@ -181,6 +187,24 @@ export function createAreaTool({ map, engine, container, anchor, ov, markerPane,
       .map((p) => new Option(p.name || 'Портал', String(p.id))));
     if (starts.some((p) => String(p.id) === previous)) startChoice.value = previous;
     paintStart(starts);
+    refreshAnchor(starts);
+  }
+  function refreshAnchor(starts) {
+    anchorMarker.clearLayers();
+    if (mode !== 'star') return;
+    const player = faction ?? me.agent?.faction;
+    const eligible = starts.filter(p => p.id != null &&
+      (capture.value === 'capture' || !['res','enl'].includes(player) ||
+      !['res','enl'].includes(p.faction) || p.faction === player));
+    anchorChoice.replaceChildren(new Option('Выбрать портал',''), ...eligible
+      .sort((a,b) => (a.name || '').localeCompare(b.name || '', 'ru'))
+      .map(p => new Option(p.name || 'Портал', String(p.id))));
+    const portal = eligible.find(p => String(p.id) === rememberedAnchor);
+    if (!portal) return;
+    anchorChoice.value = rememberedAnchor;
+    anchorMarker.addLayer(L.circleMarker([portal.lat,portal.lng], {
+      ...ov, color:'#ffc16e', radius:10, weight:3, fill:false, interactive:false,
+    }));
   }
   function paintStart(starts) {
     startMarker.clearLayers();
@@ -238,7 +262,7 @@ export function createAreaTool({ map, engine, container, anchor, ov, markerPane,
     });
   }
   function canRefine() {
-    return areaCanRefine(latest);
+    return mode !== 'star' && areaCanRefine(latest);
   }
   function updateDeep(status = '') {
     deepRow.hidden = !latest || !!latest.error || (!deepDone && !deepJob && !canRefine());
@@ -255,7 +279,7 @@ export function createAreaTool({ map, engine, container, anchor, ov, markerPane,
   }
   function searchDeep(allFirst = false) {
     if (deepJob) { stopDeep('Поиск отменён. Быстрый результат не изменился.'); return; }
-    if (!request || !latest || deepDone || worker || loading || checking) return;
+    if (mode === 'star' || !request || !latest || deepDone || worker || loading || checking) return;
     if (!resultCurrent()) {
       updateDeep('Карта изменилась. Сначала нажми «Пересчитать».');
       return;
@@ -311,6 +335,7 @@ export function createAreaTool({ map, engine, container, anchor, ov, markerPane,
     deepDone = false;
     stopDeep();
     options = [];
+    anchorMarker.clearLayers();
     startMarker.clearLayers();
     drawn = null;
     results.replaceChildren();
@@ -330,6 +355,8 @@ export function createAreaTool({ map, engine, container, anchor, ov, markerPane,
       prep.map((p,i) => '<li><button type="button" class="draw-area-portal" data-prep="' + i + '">' + esc(p.name || 'Портал') +
         '</button></li>').join('') + '</ol><p>Снести и развернуть свои резонаторы. Расчёт предполагает, что эти захваты завершены до первого линка.</p></details>' : '';
     const { needs, missing } = refreshed;
+    const support = mode === 'star' ? scenario?.starts.find(p => String(p.id) === rememberedAnchor) : null;
+    const supportKeys = support ? plan.links.filter(link => String(link.to.id) === rememberedAnchor).length : 0;
     drawn = shapes;
     paintStart();
     const stockText = (k) => keys.ready || k.free || k.inCaps ? k.free + ' свободно, ' + k.inCaps + ' в капсулах' : 'остаток неизвестен';
@@ -346,11 +373,12 @@ export function createAreaTool({ map, engine, container, anchor, ov, markerPane,
           '<b>' + title + '</b><span>Порталов: ' + plan.portals.length + layer + ' · полей: ' + plan.fields +
           ' · остановок: ' + plan.order.steps.length + ' · ' + stock + '</span></button>';
       }).join('') + '</div>' +
-      '<p><b>' + (mode === 'fields' ? 'Полей: ' + plan.fields : 'Вложенных слоёв: ' + depth + ' · полей всего: ' + plan.fields) + ' · ' + plan.links.length + ' линков · ' + fmtLength(walk) + ' по прямой</b><br>' +
+      '<p><b>' + (mode !== 'layers' ? 'Полей: ' + plan.fields : 'Вложенных слоёв: ' + depth + ' · полей всего: ' + plan.fields) + ' · ' + plan.links.length + ' линков · ' + fmtLength(walk) + ' по прямой</b><br>' +
       'Ключи: нужно ' + plan.keys + (missing == null ? '; остаток по инвентарю неизвестен' : ', есть ' + (plan.keys - missing) + ', не хватает ' + missing) + '.</p>' +
       '<p>Порталы в плане: ' + plan.portals.length + ' / ' + total + '.</p>' +
       (mode === 'fields' ? '<p>Поиск пробует заполнить внутренние пустоты; некоторые могут остаться из-за препятствий, порядка бросков или лимита поиска.</p>' : '') +
       (v.exterior ? '<p>Дополнительные поля у края.</p>' : '') +
+      (support ? '<p>Опора: ' + esc(support.name || 'Портал') + ' · ключей опоры нужно: ' + supportKeys + '.</p>' : '') +
       savings + (repeated ? '<p>Повторных визитов при линковке: ' + repeated + '.</p>' : '') + captures +
       (flags.length ? '<p class="draw-area-warn">Перед выходом: ' + flags.join('; ') + '.</p>' : '') +
       '<details><summary>Ключи по порталам</summary><ul>' + needs.map((k) =>
@@ -368,7 +396,7 @@ export function createAreaTool({ map, engine, container, anchor, ov, markerPane,
     paint();
   }
   const contour = () => normalizeArea({
-    ring, mode, capture: capture.value === 'capture', start: startChoice.value || rememberedStart,
+    ring, mode, capture: capture.value === 'capture', start: startChoice.value || rememberedStart, anchor: rememberedAnchor,
   });
   const persistDraft = () => saveAreaDraft(contour(), { fromSavedPlan });
 
@@ -409,6 +437,12 @@ export function createAreaTool({ map, engine, container, anchor, ov, markerPane,
     refreshStarts(scenario.starts);
     const stock = new Map(data.portals.map((p)=>[p.id,STOCK(p.id)]));
     const { portals, links, fields } = scenario.data;
+    const support = mode === 'star' ? portals.find(p => anchorChoice.value && String(p.id) === anchorChoice.value) : null;
+    if (mode === 'star' && !support) {
+      paint();
+      showMessage(anchorChoice.options.length > 1 ? 'Выбери портал-опору внутри области.' : 'В области нет подходящих порталов для опоры.');
+      return;
+    }
     const job = new Worker(new URL('./area-worker.js', import.meta.url), { type:'module' });
     worker = job;
     showMessage();
@@ -429,11 +463,11 @@ export function createAreaTool({ map, engine, container, anchor, ov, markerPane,
       worker = null;
       showMessage('Не удалось запустить расчёт плана.');
     };
-    request = { ring:ring.map(point), data:{portals,links,fields}, stock, mode, rules:{...GAME,faction} };
+    request = { ring:ring.map(point), data:{portals,links,fields}, stock, mode, ...(support && { anchor:point(support) }), rules:{...GAME,faction} };
     job.postMessage(request);
   }
   function finish(result,data,refining = null) {
-    if (result.error) { paint(); showMessage(ERRORS[result.error]); return; }
+    if (result.error) { paint(); showMessage(ERRORS[result.error] || 'Не удалось рассчитать план.'); return; }
     if (!refining) persistDraft();
     total = scenario.starts.length;
     const allowed = areaRestrictions(data, GAME.outLinks);
@@ -458,9 +492,9 @@ export function createAreaTool({ map, engine, container, anchor, ov, markerPane,
           seq: f.sides.map((s) => s.step), ...(f.sides.some((s)=>s.live) && { live:f.sides.map((s)=>s.live || null) }) },
       })) };
     }
-    const drafts = mode === 'fields' ? [
+    const drafts = mode !== 'layers' ? [
       ...result.candidates.map((fields)=>draft(fields,0)),
-      ...(result.exterior?.length ? [{ ...draft(result.exterior,0), exterior:true }] : []),
+      ...(mode === 'fields' && result.exterior?.length ? [{ ...draft(result.exterior,0), exterior:true }] : []),
     ] : [
       ...result.extras.map(({fields,depth})=>draft(fields,depth)),
       ...result.candidates.flatMap((c) => [
@@ -501,13 +535,13 @@ export function createAreaTool({ map, engine, container, anchor, ov, markerPane,
       }
       const violations = (v) => v.plan.overLimit + v.plan.short;
       const modes = [
-        [mode === 'fields' ? 'Больше полей' : 'Больше слоёв', (a,b) => b.depth - a.depth || b.plan.fields - a.plan.fields || (a.missing ?? 0) - (b.missing ?? 0) || a.walk - b.walk],
+        [mode === 'star' ? 'Звезда' : mode === 'fields' ? 'Больше полей' : 'Больше слоёв', (a,b) => b.depth - a.depth || b.plan.fields - a.plan.fields || (a.missing ?? 0) - (b.missing ?? 0) || a.walk - b.walk],
         ['Больше порталов', (a,b) => b.plan.portals.length - a.plan.portals.length || b.plan.fields - a.plan.fields || b.depth - a.depth || a.walk - b.walk],
         ...(keys.ready ? [['Меньше добора', (a,b) => a.missing - b.missing || b.plan.fields - a.plan.fields || a.walk - b.walk]] : []),
       ];
       const nextOptions = [];
       let improved = false;
-      const visibleModes = mode === "fields" ? modes.slice(0,1) : refining ? modes.slice(0,2) : modes;
+      const visibleModes = mode !== 'layers' ? modes.slice(0,1) : refining ? modes.slice(0,2) : modes;
       for (const [title, compare] of visibleModes) {
         const byQuality = (a,b) => violations(a) - violations(b) || compare(a,b);
         const best = possible.filter((v) => !v.exterior).sort(byQuality)[0];
@@ -547,10 +581,15 @@ export function createAreaTool({ map, engine, container, anchor, ov, markerPane,
       }
       if (!options.length) {
         paint();
-        showMessage('Порталов: ' + total + (mode === 'fields' ? '. Не получилось построить поле с допустимым порядком бросков.' : '. Не нашёлся план хотя бы на два слоя без пересечений.'));
+        if (mode === 'star' && result.budgetReached) {
+          showMessage('Истекло время расчёта. Обведи меньший участок вокруг опоры.');
+          return;
+        }
+        showMessage('Порталов: ' + total + (mode !== 'layers' ? '. Не получилось построить поле с допустимым порядком бросков.' : '. Не нашёлся план хотя бы на два слоя без пересечений.'));
         return;
       }
       showMessage('В области: ' + total + '. В поиске: ' + result.used + ' из ' + result.total + ' подходящих.' +
+        (mode === 'star' && result.budgetReached ? ' Достигнут предел времени поиска.' : '') +
         ' Расстояние по прямой. Пересечения проверены по текущему снимку.');
       render();
       return improved;
@@ -558,7 +597,13 @@ export function createAreaTool({ map, engine, container, anchor, ov, markerPane,
   }
   capture.addEventListener('change', () => {
     persistDraft();
-    if (latest || worker || loading || checking) calculate(mode, { network: false });
+    if (mode === 'star') calculate(mode, { network: !raw });
+    else if (latest || worker || loading || checking) calculate(mode, { network: false });
+  });
+  anchorChoice.addEventListener('change', () => {
+    rememberedAnchor = anchorChoice.value;
+    persistDraft();
+    calculate('star', { network: !raw });
   });
   startChoice.addEventListener('change', () => {
     rememberedStart = startChoice.value;
@@ -581,7 +626,7 @@ export function createAreaTool({ map, engine, container, anchor, ov, markerPane,
     const btn = e.target.closest('button');
     if (!btn) return;
     if (btn.dataset.do === 'toggle') { setCollapsed(!content.hidden); return; }
-    if ((loading || checking) && ['layers', 'fields', 'recalculate', 'apply'].includes(btn.dataset.do)) return;
+    if ((loading || checking) && ['layers', 'fields', 'star', 'recalculate', 'apply'].includes(btn.dataset.do)) return;
     if (btn.dataset.prep != null) {
       const target = options[selected]?.candidate.prep[Number(btn.dataset.prep)];
       if (!target) return;
@@ -610,12 +655,12 @@ export function createAreaTool({ map, engine, container, anchor, ov, markerPane,
       btn.classList.add('on');
     }
     else if (btn.dataset.index != null) { highlight.clearLayers(); focusedLinks = []; showArrows(); selected = Number(btn.dataset.index); render(); }
-    else if (btn.dataset.do === 'layers' || btn.dataset.do === 'fields') calculate(btn.dataset.do);
+    else if (['layers','fields','star'].includes(btn.dataset.do)) calculate(btn.dataset.do);
     else if (btn.dataset.do === 'recalculate') calculate(mode, { refresh: true });
     else if (btn.dataset.do === 'deep') searchDeep();
     else if (btn.dataset.do === 'reset') {
       clearAreaDraft({ fromSavedPlan });
-      ring = []; vertex = -1; rememberedStart = startChoice.value = '';
+      ring = []; vertex = -1; rememberedAnchor = anchorChoice.value = ''; rememberedStart = startChoice.value = '';
       changed(); paintHandles();
     }
     else if (btn.dataset.do === 'close') close();
@@ -658,9 +703,12 @@ export function createAreaTool({ map, engine, container, anchor, ov, markerPane,
       clearResult(); paint(); showMessage('Карта изменилась. Пересчитай план перед сохранением.'); return;
     }
     persistDraft();
-    apply(shapes, mode === 'fields' ? 'Поля' : 'Накрытие', contour(), replacement, current);
+    apply(shapes, mode === 'star' ? 'Звезда' : mode === 'fields' ? 'Поля' : 'Накрытие', contour(), replacement, current);
   }
-  bus.on('mapData', () => { if (!box.hidden && !loading && !worker && !latest) refreshStarts(); });
+  bus.on('mapData', () => {
+    if (box.hidden || loading || worker || latest) return;
+    refreshStarts(mode === 'star' ? scenario?.starts : undefined);
+  });
   bus.on('keysChanged', () => { if (!box.hidden && options.length) render(); });
   return {
     show({ area = loadAreaDraft(), fromRoute = false, savedPlan = false, recalculate = false } = {}) {
@@ -671,8 +719,9 @@ export function createAreaTool({ map, engine, container, anchor, ov, markerPane,
       ring = area?.ring.map(point) || [];
       mode = area?.mode || 'layers';
       rememberedStart = area?.start || '';
+      rememberedAnchor = area?.anchor || '';
       capture.value = area?.capture ? 'capture' : 'keep';
-      preview.addTo(map); highlight.addTo(map); arrows.addTo(map); handles.addTo(map); startMarker.addTo(map);
+      preview.addTo(map); highlight.addTo(map); arrows.addTo(map); handles.addTo(map); startMarker.addTo(map); anchorMarker.addTo(map);
       const fitted = shouldFitArea(ring, map.getBounds(), { recalculate });
       if (fitted) {
         map.fitBounds(L.latLngBounds(ring), { padding: [40,40], maxZoom: 17, animate: false });
@@ -685,9 +734,9 @@ export function createAreaTool({ map, engine, container, anchor, ov, markerPane,
     hide() {
       box.hidden = true;
       place();
-      startMarker.clearLayers(); startMarker.remove();
+      startMarker.clearLayers(); startMarker.remove(); anchorMarker.clearLayers(); anchorMarker.remove();
       ring = []; vertex = -1; replacement = fromSavedPlan = false;
-      rememberedStart = startChoice.value = ''; capture.value = 'keep';
+      rememberedStart = startChoice.value = ''; rememberedAnchor = anchorChoice.value = ''; capture.value = 'keep';
       handles.clearLayers(); handles.remove(); clearResult();
       preview.clearLayers(); preview.remove(); highlight.remove(); arrows.remove();
       setCollapsed(false);

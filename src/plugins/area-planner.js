@@ -1,6 +1,6 @@
 // Подбор вложенных слоёв или полей внутри нарисованной области. Источники: контур,
 // снимок порталов, линков и полей, запас ключей и общие правила бросков Netgress.
-import { AREA_DEADLINE, denseFields, deepFields } from './area-fields.js';
+import { AREA_DEADLINE, denseFields, deepFields, starFields } from './area-fields.js';
 import { arcsCross, distanceM, geodesicPath, greatArc } from '../map/geo.js';
 import { BASE_LINK_RANGE_M, BASE_OUTGOING_LIMIT, coordKey as key, linkKey as pair } from '../game/link-rules.js';
 import { reusableAreaEdges } from './area-rules.js';
@@ -123,7 +123,7 @@ export function validateAreaRing(ring) {
 // Сначала проверяем замкнутый контур, затем строим кандидатов внутри него. Границу
 // проверяем в проекции карты, а пересечения игровых линков — на сфере.
 export function planArea(ring, data, { available = () => 0, mode = 'layers', rules = { outLinks: BASE_OUTGOING_LIMIT, linkRangeBaseM: BASE_LINK_RANGE_M }, deep = false,
-  baseline, progress, allFirst = false, deepBudget = 6000 } = {}) {
+  baseline, progress, anchor, allFirst = false, deepBudget = 6000 } = {}) {
   const error = validateAreaRing(ring);
   if (error) return { error, candidates: [], total: 0 };
   const r = ring.map(mercator);
@@ -153,6 +153,23 @@ export function planArea(ring, data, { available = () => 0, mode = 'layers', rul
         && !liveArcs.some((x) => arcsCross(x, arc)));
     }
     return memo.get(id);
+  }
+
+  if (mode === 'star') {
+    const center = finite(anchor) && all.find(p => key(p) === key(anchor));
+    if (!center) return { error:'anchor', candidates:[], total:all.length };
+    const nearby = all.filter(p=>p!==center).sort((a,b)=>dist(center,a)-dist(center,b));
+    const pool = nearby.slice(0,MAX_WIDE_PORTALS-1);
+    const result = { anchor:center, total:all.length, used:pool.length+1,
+      limited:pool.length<nearby.length, candidates:[] };
+    try {
+      starFields(center,pool,data,allowed,available,rules,existing,checkpoint,
+        fields => { result.candidates = [fields]; });
+    } catch (error) {
+      if (error !== AREA_DEADLINE) throw error;
+      result.budgetReached = true;
+    }
+    return result;
   }
 
   const rank = (a, b) => b.chain.length - a.chain.length || b.keyStock - a.keyStock || a.walk - b.walk;
