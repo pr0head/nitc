@@ -318,6 +318,13 @@ body:has(.pd:not([hidden])) .toolbar { right: calc(10px + min(350px, 100vw - 20p
 .tb-theme button { padding: 4px 7px; white-space: nowrap; }
 .tb-theme-note { margin: -2px 0 2px; color: var(--dim); font-size: 11px; text-align: right; white-space: nowrap; }
 .tb-theme-note[hidden] { display: none; }
+/* a link-like button in the line; its padding widens the tap area, the margin
+   keeps the line's height */
+.tb-theme-off {
+  padding: 10px 0; margin: -10px 0; background: none; border: 0; color: var(--accent);
+  font: inherit; text-decoration: underline dotted; text-underline-offset: 2px; cursor: pointer;
+}
+.tb-theme-off:hover { text-decoration-style: solid; }
 .tb-tune { margin-top: 0; border-top: 0; }
 .tb-tune .tb-opacity-row { grid-template-columns: 82px minmax(0, 1fr) 36px; }
 

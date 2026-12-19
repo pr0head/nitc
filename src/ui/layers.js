@@ -129,8 +129,8 @@ export function mountLayers(container, engine) {
   }
 
   // light | dark | auto, one for every base map; a seasonal theme that forces
-  // the dark map locks it and says why in a line under it (the sliders still
-  // tune the dark theme)
+  // the dark map locks it; a line under it says why and switches the seasonal
+  // theme off in place (the sliders still tune the dark theme)
   function themeRow(parent) {
     const row = document.createElement('div'); row.className = 'tb-sel';
     const lab = document.createElement('span'); lab.className = 'tb-sel-l'; lab.textContent = 'Тема';
@@ -151,12 +151,21 @@ export function mountLayers(container, engine) {
         b.setAttribute('aria-pressed', String(on));
         b.disabled = t.forced;
       }
-      seg.title = t.forced ? 'Новогодняя тема включает тёмную карту' : '';
       note.hidden = !t.forced;
+      if (t.forced) seg.setAttribute('aria-describedby', note.id);
+      else seg.removeAttribute('aria-describedby');
     };
     const note = document.createElement('div'); note.className = 'tb-theme-note';
-    note.id = 'tb-theme-note'; note.textContent = 'Сменить: выключите «Новый год» в меню';
-    seg.setAttribute('aria-describedby', note.id);
+    note.id = 'tb-theme-note'; note.textContent = 'Сменить: ';
+    const off = document.createElement('button'); off.type = 'button'; off.className = 'tb-theme-off';
+    off.textContent = 'выключите «Новый год»';
+    off.addEventListener('click', () => {
+      const focused = document.activeElement === off;
+      bus.emit('disableNewYear');
+      // the line is gone: the keyboard lands on the theme the player had
+      if (focused && note.hidden) btns.find(([mode]) => mode === engine.prefs.baseTheme)?.[1].focus();
+    });
+    note.append(off);
     paint(engine.baseTuneNow());
     bus.on('baseThemeChanged', paint);
     row.append(lab, seg); parent.append(row, note);

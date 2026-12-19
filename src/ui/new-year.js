@@ -92,17 +92,21 @@ export function mountNewYear(app, engine, menu) {
   sky.append(cv);
   app.append(sky);
 
+  // the menu switch, and the layers panel's «выключите «Новый год»»
+  function setEnabled(on) {
+    if (prefs.newYear === on) return;
+    prefs.set({ newYear: on });
+    applyNewYear();
+    engine.forceDark(newYearOn());
+    bus.emit('newYearChanged'); // the tracker's baubles
+    if (!on) stopAll();
+    tick();
+  }
   menu.add({
     icon: SNOWFLAKE, label: 'Новый год', isOn: () => prefs.newYear,
-    onClick: () => {
-      prefs.set({ newYear: !prefs.newYear });
-      applyNewYear();
-      engine.forceDark(newYearOn());
-      bus.emit('newYearChanged'); // the tracker's baubles
-      if (!prefs.newYear) stopAll();
-      tick();
-    },
+    onClick: () => setEnabled(!prefs.newYear),
   });
+  bus.on('disableNewYear', () => setEnabled(false));
 
   // ---- greeting: once a day, a moment after the map shows -----------------
   function hello(text, ms = 4000) {
@@ -123,7 +127,7 @@ export function mountNewYear(app, engine, menu) {
   const today = now().toDateString();
   if (newYearOn() && greetingDays(now()) && store.get(GREETED) !== today) {
     store.set(GREETED, today);
-    setTimeout(() => hello(greeting(now())), 1200);
+    setTimeout(() => { if (newYearOn()) hello(greeting(now())); }, 1200);
   }
 
   // ---- one canvas, one frame loop: snow, fireworks, sleigh sparkles --------
@@ -140,6 +144,7 @@ export function mountNewYear(app, engine, menu) {
   function stopAll() {
     flakes = []; sparks = []; rockets = []; snowUntil = saluteUntil = 0;
     sleigh?.el.remove(); sleigh = null;
+    app.querySelectorAll('.ny-hello').forEach((el) => el.remove());
     sky.classList.remove('night');
     ctx.clearRect(0, 0, cv.width, cv.height);
   }
