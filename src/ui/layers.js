@@ -129,7 +129,8 @@ export function mountLayers(container, engine) {
   }
 
   // light | dark | auto, one for every base map; a seasonal theme that forces
-  // the dark map locks it (the sliders still tune the dark theme)
+  // the dark map locks it and says why in a line under it (the sliders still
+  // tune the dark theme)
   function themeRow(parent) {
     const row = document.createElement('div'); row.className = 'tb-sel';
     const lab = document.createElement('span'); lab.className = 'tb-sel-l'; lab.textContent = 'Тема';
@@ -151,10 +152,14 @@ export function mountLayers(container, engine) {
         b.disabled = t.forced;
       }
       seg.title = t.forced ? 'Новогодняя тема включает тёмную карту' : '';
+      note.hidden = !t.forced;
     };
+    const note = document.createElement('div'); note.className = 'tb-theme-note';
+    note.id = 'tb-theme-note'; note.textContent = 'Сменить: выключите «Новый год» в меню';
+    seg.setAttribute('aria-describedby', note.id);
     paint(engine.baseTuneNow());
     bus.on('baseThemeChanged', paint);
-    row.append(lab, seg); parent.append(row);
+    row.append(lab, seg); parent.append(row, note);
   }
 
   // brightness, contrast and saturation of the theme in effect, over any base map
