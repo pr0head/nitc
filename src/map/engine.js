@@ -23,14 +23,17 @@ import { bus, tools } from '../state/bus.js';
 // whole map to 3395 while it is on — every overlay is drawn from lat/lng, so
 // portals, links and fields re-project with it.
 const Y = 'https://core-renderer-tiles.maps.yandex.net/tiles';
-const yScheme = () => L.tileLayer(
-  `${Y}?l=map&projection=web_mercator&x={x}&y={y}&z={z}&scale=1&lang=ru_RU`,
+const yScheme = ({ dark } = {}) => L.tileLayer(
+  `${Y}?l=map&projection=web_mercator&x={x}&y={y}&z={z}&scale=1&lang=ru_RU${dark ? '&theme=dark' : ''}`,
   { maxZoom: 21, attribution: '© Yandex' });
-const yHybrid = () => L.layerGroup([
-  L.tileLayer('https://core-sat.maps.yandex.net/tiles?l=sat&x={x}&y={y}&z={z}&scale=1&lang=ru_RU',
-    { maxZoom: 21, maxNativeZoom: 19, zIndex: 1, attribution: '© Yandex' }),
-  L.tileLayer(`${Y}?l=skl&x={x}&y={y}&z={z}&scale=1&lang=ru_RU`, { maxZoom: 21, zIndex: 2 }),
-]);
+// the labels layer has no dark scheme: a dark theme dims the photo only
+const yHybrid = () => {
+  const sat = L.tileLayer('https://core-sat.maps.yandex.net/tiles?l=sat&x={x}&y={y}&z={z}&scale=1&lang=ru_RU',
+    { maxZoom: 21, maxNativeZoom: 19, zIndex: 1, attribution: '© Yandex' });
+  const group = L.layerGroup([sat, L.tileLayer(`${Y}?l=skl&x={x}&y={y}&z={z}&scale=1&lang=ru_RU`, { maxZoom: 21, zIndex: 2 })]);
+  group.filterLayer = sat;
+  return group;
+};
 const gTile = (lyrs) => () => L.tileLayer(
   `https://mt{s}.google.com/vt/lyrs=${lyrs}&x={x}&y={y}&z={z}`,
   { subdomains: '0123', maxZoom: 21, attribution: '© Google' });
@@ -41,14 +44,18 @@ const dgis = () => L.tileLayer(
   `https://tile{s}.maps.2gis.com/tiles?x={x}&y={y}&z={z}&v=1${window.devicePixelRatio > 1 ? '&ts=online_hd' : ''}`,
   { subdomains: '0123', maxZoom: 21, maxNativeZoom: 18, attribution: '© 2ГИС' });
 
-// in panel order
+// in panel order. `dark` is how the base map turns dark: native — the
+// provider's own dark scheme (build({dark})), invert — a CSS filter flips the
+// light tiles, dim — a photo is only darkened. `tune` is the dark theme's
+// brightness/contrast/saturation, % (the light one is 100/100/100): the base
+// the player's tune of the theme scales, so 100% there means "as designed".
 const BASE_MAPS = {
-  yandex: { label: 'Yandex', build: yScheme },
-  yhyb: { label: 'Yandex гибрид', build: yHybrid, crs: L.CRS.EPSG3395 },
-  groad: { label: 'Google', build: gTile('m') },
-  ghyb: { label: 'Google гибрид', build: gTile('y') },
-  dgis: { label: '2ГИС', build: dgis },
-  osm: { label: 'OSM', build: () => L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }) },
+  yandex: { label: 'Yandex', build: yScheme, dark: 'native', tune: { b: 100, c: 100, s: 100 } },
+  yhyb: { label: 'Yandex гибрид', build: yHybrid, crs: L.CRS.EPSG3395, dark: 'dim', tune: { b: 70, c: 100, s: 90 } },
+  groad: { label: 'Google', build: gTile('m'), dark: 'invert', tune: { b: 120, c: 90, s: 70 } },
+  ghyb: { label: 'Google гибрид', build: gTile('y'), dark: 'dim', tune: { b: 80, c: 100, s: 90 } },
+  dgis: { label: '2ГИС', build: dgis, dark: 'invert', tune: { b: 110, c: 90, s: 70 } },
+  osm: { label: 'OSM', build: () => L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }), dark: 'invert', tune: { b: 110, c: 90, s: 70 } },
 };
 const crsOf = (id) => BASE_MAPS[id].crs || L.CRS.EPSG3857;
 
@@ -56,6 +63,9 @@ const crsOf = (id) => BASE_MAPS[id].crs || L.CRS.EPSG3857;
 // that just misses a portal opens the nearest one within NEAR_PX.
 const touch = matchMedia('(pointer: coarse)').matches;
 const NEAR_PX = 24;
+
+const NO_TUNE = Object.freeze({ b: 100, c: 100, s: 100 });
+const systemDark = matchMedia('(prefers-color-scheme: dark)');
 
 export function createMap(el, { onStatus, onPortalClick, onUnauthorized } = {}) {
   // preferCanvas: portals/links/fields render onto a single <canvas> instead of
@@ -83,7 +93,12 @@ export function createMap(el, { onStatus, onPortalClick, onUnauthorized } = {}) 
   map.attributionControl.setPrefix('');
   map.on('rotate', scheduleLoad);
 
-  let tiles = BASE_MAPS[prefs.baseMap].build().addTo(map);
+  // Base theme: light, dark or auto (the system's), one for every base map;
+  // forceDark (a seasonal theme) makes it dark without touching the choice.
+  let forced = false;
+  const effectiveDark = () => forced || prefs.baseTheme === 'dark' || (prefs.baseTheme === 'auto' && systemDark.matches);
+  let tilesDark = effectiveDark(); // the theme the tiles were built for
+  let tiles = BASE_MAPS[prefs.baseMap].build({ dark: tilesDark }).addTo(map);
   const groups = makeGroups(map);
   // A tap no portal takes (and no drawing tool) goes out as 'mapTap' — a GPS
   // track (plugins/gps-tracks.js) or the field stack (ui/field-stack.js)
@@ -244,9 +259,66 @@ export function createMap(el, { onStatus, onPortalClick, onUnauthorized } = {}) 
       map.options.crs = crs;
       map.setView(c, z, { reset: true });
     }
-    tiles = def.build().addTo(map); // the tile pane holds only the base map
+    tilesDark = effectiveDark();
+    tiles = def.build({ dark: tilesDark }).addTo(map); // the tile pane holds only the base map
     prefs.set({ baseMap: id });
+    applyBaseTheme();
   }
+
+  // The theme in effect and the player's tune of it (100 = as designed).
+  function baseTuneNow() {
+    const dark = effectiveDark();
+    return { mode: prefs.baseTheme, dark, forced, ...NO_TUNE, ...prefs.baseTune[dark ? 'dark' : 'light'] };
+  }
+
+  // A filter on the tile pane recolours the base map only (portals, links and
+  // fields live in other panes). A native dark scheme is a different URL; the
+  // Yandex hybrid dims its photo layer and leaves the labels as they are.
+  function applyBaseTheme() {
+    const def = BASE_MAPS[prefs.baseMap], t = baseTuneNow();
+    const base = t.dark ? def.tune : NO_TUNE;
+    const b = Math.round(base.b * t.b / 100), c = Math.round(base.c * t.c / 100), s = Math.round(base.s * t.s / 100);
+    if (def.dark === 'native' && tilesDark !== t.dark) {
+      map.removeLayer(tiles);
+      tilesDark = t.dark;
+      tiles = def.build({ dark: tilesDark }).addTo(map);
+    }
+    const flip = t.dark && def.dark === 'invert' ? 'invert(1) hue-rotate(180deg) ' : '';
+    const tone = b === 100 && c === 100 && s === 100 ? '' : `brightness(${b}%) contrast(${c}%) saturate(${s}%)`;
+    const pane = map.getPane('tilePane');
+    const target = tiles.filterLayer ? tiles.filterLayer.getContainer() : pane;
+    pane.style.filter = '';
+    target.style.filter = (flip + tone).trim();
+    bus.emit('baseThemeChanged', t);
+  }
+
+  function setBaseTheme(mode) {
+    prefs.set({ baseTheme: mode });
+    applyBaseTheme();
+  }
+
+  // The slider previews on input; the panel saves the preference on change.
+  function setBaseTune(patch) {
+    const { dark, b, c, s } = baseTuneNow();
+    prefs.baseTune[dark ? 'dark' : 'light'] = { b, c, s, ...patch };
+    applyBaseTheme();
+  }
+
+  function resetBaseTune() {
+    delete prefs.baseTune[effectiveDark() ? 'dark' : 'light'];
+    prefs.save();
+    applyBaseTheme();
+  }
+
+  function forceDark(on) {
+    forced = !!on;
+    applyBaseTheme();
+  }
+
+  const onSystemTheme = () => { if (prefs.baseTheme === 'auto') applyBaseTheme(); };
+  if (systemDark.addEventListener) systemDark.addEventListener('change', onSystemTheme);
+  else systemDark.addListener(onSystemTheme); // older iOS Safari
+  applyBaseTheme();
 
   // Merge a filter patch, persist, and re-render loaded data (no network).
   function setFilter(patch) {
@@ -295,5 +367,8 @@ export function createMap(el, { onStatus, onPortalClick, onUnauthorized } = {}) 
 
   function destroy() { clearInterval(timer); inflight?.abort(); map.remove(); }
 
-  return { map, baseMaps: BASE_MAPS, prefs, setBaseMap, setFilter, setLayerOpacity, setHighlight, setSelected, getData, getSnapshot, load, loadDetail, destroy };
+  return {
+    map, baseMaps: BASE_MAPS, prefs, setBaseMap, setBaseTheme, setBaseTune, resetBaseTune, effectiveDark, baseTuneNow, forceDark,
+    setFilter, setLayerOpacity, setHighlight, setSelected, getData, getSnapshot, load, loadDetail, destroy,
+  };
 }

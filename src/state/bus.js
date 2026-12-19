@@ -10,6 +10,8 @@
 //   highlightChanged                highlight prefs changed (area labels)
 //   filtersChanged filters          layer filters changed (agent tracker)
 //   layerOpacityChanged {row, percent}  an overlay's opacity changed
+//   baseThemeChanged tune          the base map's theme or tune changed, or another
+//                                  base map came up (engine.baseTuneNow())
 //   commEvents  events[]            COMM loaded events (adapted) — the tracker's data
 //   focusAgent  {id?, nick?}|null   show one agent's track (agent card); null = none
 //   agentFocus  agent|null          the tracker focused an agent (a phone's COMM folds)

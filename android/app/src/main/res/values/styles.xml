@@ -3,10 +3,16 @@
     <color name="bg">#FF0B0D0D</color>
     <!-- launcher tile: black, under the amber hexagon and teal N -->
     <color name="icon_bg">#FF000000</color>
-    <style name="Theme.Nitc" parent="android:Theme.Material.NoActionBar">
+    <!-- Day/night follows the system (values-night holds the dark parent): the
+         WebView takes prefers-color-scheme from this theme, so the map's «Авто»
+         base theme follows the phone. Our own look stays dark either way: the
+         window and bars keep bg, and dialogs (a <select>'s list) stay dark. -->
+    <style name="Theme.Nitc" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/bg</item>
         <item name="android:colorBackground">@color/bg</item>
         <item name="android:statusBarColor">@color/bg</item>
         <item name="android:navigationBarColor">@color/bg</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:alertDialogTheme">@android:style/Theme.Material.Dialog.Alert</item>
     </style>
 </resources>

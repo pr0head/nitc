@@ -8,6 +8,11 @@ const FILTER_ROWS = ['portals', 'links', 'fields', 'agents'];
 const OLD_ROWS = ['portals', 'links', 'fields']; // what the older shape had
 const both = () => ({ res: true, enl: true });
 
+// Base map theme and the player's tune of each theme (brightness, contrast,
+// saturation, %): one for light, one for dark, over every base map's own look.
+const BASE_THEMES = ['light', 'dark', 'auto'];
+export const TUNE_RANGE = Object.freeze({ b: [50, 150], c: [50, 150], s: [0, 200] });
+
 export const DEFAULT_LAYER_OPACITY = Object.freeze({ portals: 100, links: 80, fields: 15, agents: 100, drawings: 100 });
 
 function defaults() {
@@ -15,6 +20,8 @@ function defaults() {
   for (const r of FILTER_ROWS) show[r] = both();
   return {
     baseMap: 'yandex',
+    baseTheme: 'light',
+    baseTune: {}, // {light?: {b,c,s}, dark?: {b,c,s}} — only what the player set
     filters: { minLevel: 0, maxLevel: 8, show },
     layerOpacity: { ...DEFAULT_LAYER_OPACITY },
     // Portal/field highlight overlay (IITC-style). Arc/text values are option
@@ -33,6 +40,8 @@ function load() {
   try {
     const s = JSON.parse(localStorage.getItem(KEY) || '{}');
     if (s.baseMap) d.baseMap = s.baseMap;
+    if (BASE_THEMES.includes(s.baseTheme)) d.baseTheme = s.baseTheme;
+    if (s.baseTune) d.baseTune = loadTune(s.baseTune);
     if (s.filters) d.filters = loadFilters(s.filters, d.filters);
     for (const row of Object.keys(d.layerOpacity)) {
       const v = s.layerOpacity?.[row];
@@ -46,6 +55,16 @@ function load() {
     if (typeof s.drawLengths === 'boolean') d.drawLengths = s.drawLengths;
   } catch { /* defaults */ }
   return d;
+}
+
+function loadTune(s) {
+  const out = {};
+  const ok = (t) => t && Object.entries(TUNE_RANGE).every(([k, [lo, hi]]) => Number.isInteger(t[k]) && t[k] >= lo && t[k] <= hi);
+  for (const theme of ['light', 'dark']) {
+    const t = s[theme];
+    if (ok(t)) out[theme] = { b: t.b, c: t.c, s: t.s };
+  }
+  return out;
 }
 
 // Saved filters, current shape or the older one: per-level checkboxes + a
@@ -74,6 +93,8 @@ let state = load();
 export const prefs = {
   get all() { return state; },
   get baseMap() { return state.baseMap; },
+  get baseTheme() { return state.baseTheme; },
+  get baseTune() { return state.baseTune; },
   get filters() { return state.filters; },
   get layerOpacity() { return state.layerOpacity; },
   get highlight() { return state.highlight; },

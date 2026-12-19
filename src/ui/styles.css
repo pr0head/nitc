@@ -313,6 +313,10 @@ body:has(.pd:not([hidden])) .toolbar { right: calc(10px + min(350px, 100vw - 20p
 .tb-opacity-row input { width: 100%; height: 28px; margin: 0; accent-color: var(--accent); cursor: pointer; }
 .tb-opacity-value { color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
 .tb-opacity-reset { display: block; margin: 6px 0 0 auto; }
+/* base map theme and tune (the left column, under the base map) */
+.tb-theme button { padding: 4px 7px; white-space: nowrap; }
+.tb-tune { margin-top: 0; border-top: 0; }
+.tb-tune .tb-opacity-row { grid-template-columns: 82px minmax(0, 1fr) 36px; }
 
 @media (pointer: coarse) {
   .who__menu { height: 38px; }
@@ -431,6 +435,8 @@ body:has(.pd:not([hidden])) .toolbar { right: calc(10px + min(350px, 100vw - 20p
 }
 .seg button:hover { color: var(--text); }
 .seg button.on { background: var(--accent-bg); color: var(--accent); }
+.seg button:disabled { opacity: 0.45; cursor: default; }
+.seg button:disabled:not(.on):hover { color: var(--muted); }
 @media (pointer: coarse) { .seg button { padding: 9px 8px; } }
 
 /* ---- shared panel parts and controls (docs/ui.md) -------------------------
