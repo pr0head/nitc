@@ -251,8 +251,10 @@ export function mountNewYear(app, engine, menu) {
 
   // ---- the sleigh: a tap on a portal or a bauble ----------------------------
   let sleighAt = 0;
+  // not while a drawing tool takes portal taps as vertices; the draw panel
+  // merely open (no tool picked) opens cards, so the sleigh flies
   function fly() {
-    if (!moving() || sleigh || tools.drawMode || tools.active || Date.now() - sleighAt < SLEIGH_REST_MS) return;
+    if (!moving() || sleigh || tools.drawMode || Date.now() - sleighAt < SLEIGH_REST_MS) return;
     sleighAt = Date.now();
     const el = document.createElement('div');
     el.className = 'ny-sleigh';
