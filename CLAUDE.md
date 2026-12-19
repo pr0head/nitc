@@ -94,7 +94,8 @@ See `docs/architecture.md` for the detailed module plan and data model.
 - One visual language: follow `docs/ui.md` — tokens from `:root` only (no raw
   colours or fallbacks), the font scale 14/13/12/11 px, the shared `.ui-head`,
   `.ui-btn`, `.ui-select`, `.seg`, panels docked 8px right of the draw panel
-  (bottom sheet on an upright phone). A UI change is done only after screenshots
+  (bottom sheet on an upright phone). UI and player-doc text addresses the
+  player formally («вы»: «Нажмите», «Выберите»), never «ты» (`docs/ui.md`, «Тексты»). A UI change is done only after screenshots
   next to a neighbouring panel, on desktop and a phone in both orientations;
   review outside PRs the same way.
 - `CHANGELOG.md` is kept by the maintainer, not by PR authors: after merging an
