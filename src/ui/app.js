@@ -32,6 +32,7 @@ import { openDeepLink, ownHash } from './deep-link.js';
 import { mountScore } from './score.js';
 import { mountAgentCard } from './agent-card.js';
 import { mountNewYear, HAT, garland } from './new-year.js';
+import { mountXmSignal } from './xm-signal.js';
 import { getMe } from '../api/intel.js';
 import { adaptAgent } from '../adapter/model.js';
 import { fcol } from '../map/render.js';
@@ -90,7 +91,21 @@ export function showApp(root) {
   mountComm(app, engine, menu);
   mountScore(app, menu, () => engine.map.getCenter());
   mountAgentCard();
-  mountNewYear(app, engine, menu); // in season only
+  const xm = mountXmSignal(app);
+  mountNewYear(app, engine, menu, xm); // winter decoration is seasonal
+  if (import.meta.env.DEV && window.nySleigh) {
+    const devPreview = new URLSearchParams(location.search);
+    if (devPreview.has('xm-preview')) menu.add({ label: 'XM: запустить сани', onClick: window.nySleigh });
+    if (devPreview.has('xm-autoplay')) {
+      const onceVisible = () => {
+        if (document.hidden) return;
+        document.removeEventListener('visibilitychange', onceVisible);
+        setTimeout(() => { if (!document.hidden && document.contains(app)) window.nySleigh?.(); }, 650);
+      };
+      document.addEventListener('visibilitychange', onceVisible);
+      onceVisible();
+    }
+  }
   keys.start(); // own key set: card line, key highlight/filter, inventory
   showMe(root.querySelector('.who__me'));
 

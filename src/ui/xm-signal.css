@@ -1,0 +1,130 @@
+
+/* XM is decorative: only the painted target accepts pointers. */
+.xm-sky { position: absolute; inset: 0; overflow: hidden; z-index: 951; pointer-events: none; }
+.xm-target { appearance: none; border: 0; padding: 0; margin: 0; background: none; pointer-events: none; }
+.xm-target svg { pointer-events: none; }
+.xm-target:focus-visible { outline: 2px solid #8cf7df; outline-offset: 3px; border-radius: 6px; }
+.xm-burst { position: absolute; width: 0; height: 0; z-index: 2; }
+.xm-motes { position: absolute; width: 0; height: 0; }
+.xm-motes i {
+  position: absolute; width: var(--mote-size); height: var(--mote-size); border-radius: 50%;
+  background: #d3fff2; box-shadow: 0 0 4px #71dbc5a0;
+  animation: xm-mote 1670ms linear calc(920ms + var(--delay)) both;
+}
+@keyframes xm-mote {
+  0% { opacity: 0; transform: translate(calc(var(--dx) * .17), calc(var(--dy) * .17)) scale(.75); }
+  21% { opacity: var(--light); transform: translate(var(--dx), var(--dy)); }
+  38% { opacity: calc(var(--light) * .55); transform: translate(calc(var(--dx) + var(--drift)), calc(var(--dy) - 2px)); }
+  52% { opacity: var(--light); transform: translate(calc(var(--dx) - var(--drift)), calc(var(--dy) + 1px)); }
+  70% { opacity: calc(var(--light) * .82); transform: translate(var(--dx), var(--dy)); }
+  94% { opacity: calc(var(--light) * .9); transform: translate(var(--gather-x), var(--gather-y)) scale(.7); }
+  100% { opacity: 0; transform: translate(var(--gather-x), var(--gather-y)) scale(.2); }
+}
+
+.xm-cube, .xm-key { position: absolute; display: block; opacity: 0; }
+.xm-cube svg, .xm-key svg { display: block; width: 100%; }
+.xm-cube {
+  width: 37px; filter: drop-shadow(0 0 4px #a865c490);
+  animation: xm-cube-drop 1770ms ease-out 900ms both;
+}
+@keyframes xm-cube-drop {
+  0% { opacity: 0; transform: scale(.7); }
+  8% { opacity: 1; transform: translate(-5px, -6px) rotate(-12deg); }
+  28%, 84% { opacity: 1; transform: translate(-14px, 42px) rotate(10deg); }
+  96%, 100% { opacity: 0; transform: translate(-3px, 35px) rotate(-14deg) scale(.5); }
+}
+.xm-key {
+  width: 50px; filter: drop-shadow(0 0 5px #efbb5f99);
+  animation: xm-key-drop 1815ms ease-out 940ms both;
+}
+@keyframes xm-key-drop {
+  0% { opacity: 0; transform: scale(.6); }
+  11% { opacity: 1; transform: translate(10px, -9px) rotate(20deg); }
+  32%, 84% { opacity: 1; transform: translate(19px, 46px) rotate(-11deg); }
+  98%, 100% { opacity: 0; transform: translate(9px, 38px) scale(.5); }
+}
+.xm-thief {
+  position: absolute; width: 73px;
+  filter: drop-shadow(0 1px 3px #101714aa); animation: xm-thief 2030ms linear 940ms both;
+}
+.xm-thief svg { display: block; width: 100%; }
+@keyframes xm-thief {
+  0% { opacity: 0; transform: translate(0, 7px) scale(.86); }
+  11% { opacity: 1; transform: translate(calc(var(--run-x) * .17), calc(var(--run-y) * .17 - 7px)) rotate(-4deg); }
+  22% { opacity: 1; transform: translate(calc(var(--run-x) * .36), calc(var(--run-y) * .36)) rotate(4deg); }
+  34% { opacity: 1; transform: translate(calc(var(--run-x) * .56), calc(var(--run-y) * .56 - 8px)) rotate(-4deg); }
+  46% { opacity: 1; transform: translate(calc(var(--run-x) * .76), calc(var(--run-y) * .76)) rotate(4deg); }
+  57% { opacity: 1; transform: translate(var(--run-x), var(--run-y)) rotate(-5deg); }
+  75%, 82% { opacity: 1; transform: translate(var(--run-x), var(--run-y)) scale(.9); }
+  90% { opacity: .8; transform: translate(calc(var(--run-x) * .63), calc(var(--run-y) * .56 - 5px)) scaleX(-1); }
+  100% { opacity: 0; transform: translate(0, 5px) scale(-.75,.75); }
+}
+.xm-notice {
+  position: absolute; left: 50%; bottom: calc(76px + var(--safe-b, 0px)); z-index: 955;
+  display: grid; gap: 4px; width: max-content; max-width: calc(100% - 32px); padding: 9px 13px;
+  background: #102124f5; color: #b7d7d1; border: 1px solid #4d9b8b; border-left: 3px solid #8cf7df;
+  border-radius: 4px; box-shadow: 0 4px 20px #0008; font: 13px/1.3 system-ui, sans-serif;
+  pointer-events: none; opacity: 0; transform: translate(-50%, 4px);
+}
+.xm-notice strong { color: #b5ffee; font-size: 13px; letter-spacing: .12em; }
+.xm-notice.is-visible { opacity: 1; transform: translate(-50%, 0); transition: opacity .16s, transform .16s; }
+@media (prefers-reduced-motion: reduce) { .xm-sky, .xm-notice { display: none; } }
+
+
+/* A little postcard firework; the sleigh's parent keeps its normal flight. */
+.xm-launcher, .xm-comet, .xm-bloom { position: absolute; pointer-events: none; }
+.xm-launcher { width: 74px; transform-origin: 50% 65%; animation: xm-peek 920ms ease both; }
+.xm-launcher svg { display: block; width: 100%; }
+@keyframes xm-peek {
+  0%, 100% { opacity: 0; transform: translate(-29px, 30px) scale(.62); }
+  21%, 63% { opacity: 1; transform: translate(-29px, -20px) scale(.94); }
+}
+.xm-comet { top: 0; left: 0; width: 1px; height: 1px; }
+.xm-comet svg { display: block; overflow: visible; }
+.xm-ribbon-glow, .xm-ribbon-core {
+  fill: none; stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: 1;
+  animation: xm-ribbon-grow 455ms linear 240ms both, xm-ribbon-fade 295ms ease-out 695ms both;
+}
+.xm-ribbon-glow { stroke: #ffb84e; stroke-width: 3.8; stroke-opacity: .55; filter: drop-shadow(0 0 3px #ffae4690); }
+.xm-ribbon-core { stroke: #fff3c9; stroke-width: 1.15; stroke-opacity: .75; }
+.xm-light { animation: xm-light 510ms linear 185ms both; }
+.xm-paper-ember { fill: #ffc866; opacity: .82; filter: drop-shadow(0 0 4px #ffba45); }
+.xm-paper-ember-core { fill: #fff8e6; }
+@keyframes xm-ribbon-grow { to { stroke-dashoffset: 0; } }
+@keyframes xm-ribbon-fade { 0%, 30% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes xm-light {
+  0%, 100% { opacity: 0; }
+  8%, 90% { opacity: 1; }
+}
+.xm-bloom::before {
+  content: ''; position: absolute; width: 10px; height: 10px; border-radius: 50%;
+  left: -5px; top: -5px; background: #fbffff; box-shadow: 0 0 7px #beefff99;
+  animation: xm-core 165ms ease-out 695ms both;
+}
+@keyframes xm-core {
+  0%, 100% { opacity: 0; transform: scale(.4); }
+  31% { opacity: .9; transform: scale(1); }
+}
+.xm-bloom em {
+  position: absolute; width: var(--spark-tail); height: 2.05px; border-radius: 60% 100% 100% 60%;
+  color: #2683ff; background: linear-gradient(90deg, transparent, currentColor 62%, #e0f6ff 100%);
+  filter: drop-shadow(0 0 4px currentColor);
+  transform-origin: 0 center;
+  animation: xm-bloom 1090ms linear calc(695ms + var(--spark-delay)) both;
+}
+.xm-bloom .xm-green { color: #19eb69; background: linear-gradient(90deg, transparent, currentColor 62%, #bdffd2 100%); }
+.xm-bloom .xm-inner-spark { height: 1.5px; animation-duration: 715ms; }
+@keyframes xm-bloom {
+  0% { opacity: 0; transform: rotate(var(--spark-turn)) scaleX(.3); }
+  12% { opacity: 1; transform: translate(calc(var(--spark-dx) * .26), calc(var(--spark-dy) * .26)) rotate(var(--spark-turn)) scaleX(1.7); }
+  37% { opacity: .95; transform: translate(calc(var(--spark-dx) * .73), calc(var(--spark-dy) * .73 + 2px)) rotate(var(--spark-turn)) scaleX(.9); }
+  66% { opacity: .78; transform: translate(var(--spark-dx), calc(var(--spark-dy) + 10px)) rotate(calc(var(--spark-turn) + .42rad)) scaleX(.48); }
+  85% { opacity: .52; transform: translate(calc(var(--spark-dx) * 1.08), calc(var(--spark-dy) + 18px)) rotate(calc(var(--spark-turn) + .75rad)) scaleX(.33); }
+  100% { opacity: 0; transform: translate(calc(var(--spark-dx) * 1.14), calc(var(--spark-dy) + 24px)) rotate(calc(var(--spark-turn) + 1rad)) scaleX(.22); }
+}
+.xm-played svg { animation: xm-sleigh-flinch 345ms ease-out 690ms both; }
+@keyframes xm-sleigh-flinch {
+  0%, 100% { transform: none; }
+  27% { transform: translate(0, -6px) rotate(-5deg); }
+  58% { transform: translate(0, 2px) rotate(3deg); }
+}
