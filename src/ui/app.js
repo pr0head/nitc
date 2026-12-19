@@ -111,6 +111,7 @@ export function showApp(root) {
   // unavailable or refused, the default centre from config.
   const pin = createPin(engine.map, engine.getData);
   const linked = openDeepLink(engine, pin);
+  bus.on('markCenter', pin.mark);
   mountNavigation(engine, { centerOnStart: firstVisit && !linked }, status);
   // a link pasted into the open tab changes only the hash: no reload. Back to
   // an address we wrote ourselves is not a new link: the pin and the card put

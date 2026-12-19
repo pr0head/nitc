@@ -6,9 +6,12 @@
 //   backOpen(close)   — the layer opened; close() closes it (and must call
 //                       backClosed itself — a no-op by then)
 //   backClosed(close) — the layer closed by other means
+//   afterBack(fn)     — fn once our pending back() calls have landed: an
+//                       address written before then would be undone by them
 const stack = []; // close functions, the newest last
 let skip = 0;     // our own history.back() calls: their popstate is not a Back
 let owed = 0;     // entries for layers opened while such a call is in flight
+let waiting = []; // afterBack() callbacks
 
 // a new entry repeats the current address, and with it the tag deep-link.js puts on it
 const push = () => history.pushState({ ...history.state, nitc: true }, '');
@@ -18,6 +21,10 @@ export function backOpen(close) {
   stack.push(close);
   // pushing now would race the pending back() and lose the new entry
   if (skip) owed++; else push();
+}
+
+export function afterBack(fn) {
+  if (skip) waiting.push(fn); else fn();
 }
 
 export function backClosed(close) {
@@ -31,7 +38,12 @@ export function backClosed(close) {
 
 addEventListener('popstate', () => {
   if (skip) {
-    if (--skip === 0) for (; owed; owed--) push();
+    if (--skip === 0) {
+      for (; owed; owed--) push();
+      const fns = waiting;
+      waiting = [];
+      fns.forEach((fn) => fn());
+    }
     return;
   }
   stack.pop()?.();

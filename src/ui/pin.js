@@ -1,4 +1,5 @@
-// A point (not a portal) opened from a #ll= link, marked by a red reticle —
+// A point (not a portal) opened from a #ll= link or dropped at the map's
+// centre from the map status panel (mark()), marked by a red reticle —
 // apart from the round portals, the amber "me" and the magenta tracker. The
 // ring leaves the point itself open to see what is there; it pulses at first
 // so the eye finds it, then stays. One point at a time.
@@ -7,8 +8,8 @@
 // where it is. Only its centre takes the pointer — the ring stays clear, so
 // portals under it remain clickable. Dragging the centre moves the point (the
 // map stands still, its coordinates ride above while dragging); a tap opens a
-// small menu: copy a link to the point as it is now, or its coordinates, or
-// hide it. The address
+// small menu: copy a link to the point as it is now (on a touch screen with a
+// system share sheet: share it), or its coordinates, or hide it. The address
 // keeps #ll= in step with the point, so a reload brings it back. Back closes
 // the layers opened since and returns entries holding an older #ll= of ours:
 // those are history, not a new link — ownHash() in deep-link.js tells them
@@ -28,6 +29,7 @@ import { promptBox } from './dialog.js';
 import { bus } from '../state/bus.js';
 import { GAME } from '../config.js';
 import { esc } from './esc.js';
+import { coarsePointer } from './toolbar.js';
 import { hashWith, setHash } from './deep-link.js';
 
 // ring + four ticks pointing in, drawn twice: a white halo under the red so it
@@ -46,6 +48,7 @@ const LABEL_GAP = 12;   // px from the portal to its distance, out along the lin
 const LABEL_H = 18;     // a distance label's box, for the overlap test
 const PIN_R = 26;       // the reticle's box half-side the labels keep off
 const LIST_MAX = 12;    // rows in the menu's "in range" list
+const SHARE = coarsePointer && !!navigator.share; // a phone: the system share sheet
 
 // getData: the loaded viewport (its portals)
 export function createPin(map, getData) {
@@ -90,6 +93,16 @@ export function createPin(map, getData) {
     marker.on('click', openMenu);
     pulse('pulse', PULSE_MS);
     drawReach();
+    bus.emit('pinChange', { on: true });
+  }
+
+  // a point at the map's centre, from the map status panel: its menu opens at
+  // once, the address takes it in
+  function mark() {
+    const c = map.getCenter();
+    show(c.lat, c.lng);
+    keepAddress();
+    openMenu();
   }
 
   function drawReach() {
@@ -168,7 +181,7 @@ export function createPin(map, getData) {
 
   function openMenu() {
     const box = L.DomUtil.create('div', 'nitc-pin-menu__in');
-    box.innerHTML = '<button type="button" data-a="link">Скопировать ссылку</button>' +
+    box.innerHTML = `<button type="button" data-a="link">${SHARE ? 'Поделиться…' : 'Скопировать ссылку'}</button>` +
       '<button type="button" data-a="ll">Скопировать координаты</button>' +
       '<button type="button" data-a="hide">Скрыть</button><div class="nitc-pin-menu__list"></div>';
     listEl = box.querySelector('.nitc-pin-menu__list');
@@ -187,7 +200,8 @@ export function createPin(map, getData) {
       if (b?.dataset.a === 'hide') hide();
       else if (b?.dataset.a === 'link') {
         keepAddress(); // the zoom in the address follows the copied link
-        copy(b, link(), 'Скопируйте ссылку:');
+        if (SHARE) share(b);
+        else copy(b, link(), 'Скопируйте ссылку:');
       } else if (b?.dataset.a === 'll') copy(b, fmt(marker.getLatLng()).replace(',', ', '), 'Скопируйте координаты:');
     });
     menu = L.popup({
@@ -208,6 +222,13 @@ export function createPin(map, getData) {
     else fallback();
   }
 
+  // the share sheet; cancelling it is no error, a refusal falls back to copying
+  function share(btn) {
+    const url = link();
+    navigator.share({ url }).then(() => map.closePopup(menu),
+      (e) => { if (e.name !== 'AbortError') copy(btn, url, 'Скопируйте ссылку:'); });
+  }
+
   // quiet: a new point replaces this one, the address is the caller's
   function hide(quiet) {
     clearTimeout(timer); clearTimeout(copiedT);
@@ -215,6 +236,7 @@ export function createPin(map, getData) {
     if (!marker) return;
     marker.remove(); marker = null;
     drawReach();
+    bus.emit('pinChange', { on: false });
     if (quiet !== true) sync();
   }
 
@@ -223,5 +245,5 @@ export function createPin(map, getData) {
     else if (/[#&]ll=/.test(location.hash)) setHash(hashWith('ll', null));
   }
 
-  return { show, hide, sync };
+  return { show, mark, hide, sync };
 }

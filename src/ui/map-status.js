@@ -11,9 +11,12 @@
 // A layer cut at the per-response cap shows amber, with a note, and turns the
 // chip amber; a failed load turns it red. On loading/error the last good
 // counts stay, so the panel never blanks out.
+// Below the table: a button that drops the point (pin.js) at the map's centre,
+// to share the place — or brings the point there if it is already up.
 import { FACTION } from '../config.js';
 import { errText } from './errors.js';
-import { backOpen, backClosed } from './back.js';
+import { backOpen, backClosed, afterBack } from './back.js';
+import { bus } from '../state/bus.js';
 
 const fmtLen = (m) => (m >= 1000 ? `${+(m / 1000).toFixed(1)} км` : `${m} м`);
 
@@ -29,8 +32,18 @@ export function createMapStatus() {
   panel.innerHTML =
     '<div class="ui-head"><span class="ui-title">Карта в кадре</span>' +
     '<button type="button" class="ui-icon" title="Закрыть">&times;</button></div>' +
-    '<div class="mstat-body"></div>';
+    '<div class="mstat-body"></div>' +
+    '<div class="mstat-foot"><button type="button" class="ui-btn mstat-mark">' +
+    '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">' +
+    '<circle cx="12" cy="12" r="6"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>' +
+    '<span>Отметить центр карты</span></button></div>';
   const body = panel.querySelector('.mstat-body');
+  const mark = panel.querySelector('.mstat-mark');
+  // after the panel's Back entry is gone, or it would take the new #ll= along
+  mark.addEventListener('click', () => { setOpen(false); afterBack(() => bus.emit('markCenter')); });
+  bus.on('pinChange', ({ on }) => {
+    mark.querySelector('span').textContent = on ? 'Перенести точку в центр' : 'Отметить центр карты';
+  });
   panel.querySelector('.ui-icon').addEventListener('click', () => setOpen(false));
 
   let last = null;               // last successful load

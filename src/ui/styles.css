@@ -525,3 +525,5 @@ body:has(.pd:not([hidden])) .toolbar { right: calc(10px + min(350px, 100vw - 20p
 .mstat-note { color: var(--dim); font-size: 11px; line-height: 1.35; white-space: normal; }
 .mstat-warn { color: var(--warn); }
 .mstat-err { color: var(--danger); }
+.mstat-foot { padding: 0 11px 10px; }
+.mstat-mark { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; }
