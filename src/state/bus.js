@@ -26,6 +26,7 @@
 //   gpsRecChanged rec               the track recording's state or points changed
 //   locateHold                      a long press on "my location": start/stop recording
 //   legalRequired message?          the server wants the game's terms accepted
+//   disableNewYear                  switch off New Year dress-up from the layers panel
 //   newYearChanged                  the New Year dress-up switched (tracker baubles)
 const handlers = new Map();
 

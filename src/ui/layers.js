@@ -142,6 +142,18 @@ export function mountLayers(container, engine) {
       seg.append(b);
       return [mode, b];
     });
+    const season = document.createElement('div'); season.className = 'tb-theme-season';
+    const hint = document.createElement('span'); hint.id = 'tb-theme-season-hint';
+    hint.textContent = 'Тема задана новогодним режимом';
+    const disable = document.createElement('button'); disable.type = 'button'; disable.className = 'ui-btn';
+    disable.textContent = 'Выключить Новый год';
+    disable.addEventListener('click', () => {
+      const focused = document.activeElement === disable;
+      bus.emit('disableNewYear');
+      if (focused && season.hidden) btns.find(([mode]) => mode === engine.prefs.baseTheme)?.[1].focus();
+    });
+    season.append(hint, disable);
+
     // forced: «Тёмная» is what the map shows (the player's choice stays saved)
     const paint = (t) => {
       for (const [mode, b] of btns) {
@@ -150,11 +162,13 @@ export function mountLayers(container, engine) {
         b.setAttribute('aria-pressed', String(on));
         b.disabled = t.forced;
       }
-      seg.title = t.forced ? 'Новогодняя тема включает тёмную карту' : '';
+      season.hidden = !t.forced;
+      if (t.forced) seg.setAttribute('aria-describedby', hint.id);
+      else seg.removeAttribute('aria-describedby');
     };
     paint(engine.baseTuneNow());
     bus.on('baseThemeChanged', paint);
-    row.append(lab, seg); parent.append(row);
+    row.append(lab, seg); parent.append(row, season);
   }
 
   // brightness, contrast and saturation of the theme in effect, over any base map

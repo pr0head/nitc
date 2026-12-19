@@ -316,6 +316,10 @@ body:has(.pd:not([hidden])) .toolbar { right: calc(10px + min(350px, 100vw - 20p
 .tb-opacity-reset { display: block; margin: 6px 0 0 auto; }
 /* base map theme and tune (the left column, under the base map) */
 .tb-theme button { padding: 4px 7px; white-space: nowrap; }
+.tb-theme-season:not([hidden]) {
+  display: grid; justify-items: start; gap: 5px;
+  margin: 3px 0 7px; color: var(--muted); font-size: 12px;
+}
 .tb-tune { margin-top: 0; border-top: 0; }
 .tb-tune .tb-opacity-row { grid-template-columns: 82px minmax(0, 1fr) 36px; }
 
