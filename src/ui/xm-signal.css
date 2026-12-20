@@ -60,7 +60,7 @@
 
 /* The scanner's verdict: styled after the game's own notice, part of the joke. */
 .xm-notice {
-  position: absolute; left: 50%; bottom: calc(76px + var(--safe-b)); z-index: 1100; /* over the card, like .ny-hello */
+  position: absolute; left: 50%; bottom: calc(10px + var(--safe-b)); z-index: 1100; /* over the card, like .ny-hello */
   display: grid; gap: 4px; width: max-content; max-width: calc(100% - 32px); padding: 9px 13px;
   background: #102124f5; color: #b7d7d1; border: 1px solid #4d9b8b; border-left: 3px solid #8cf7df;
   border-radius: 4px; box-shadow: 0 4px 20px #0008; font: 13px/1.3 system-ui, sans-serif;

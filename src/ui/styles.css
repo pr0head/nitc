@@ -526,6 +526,10 @@ body:has(.lm.trk-lm:not([hidden])) .toolbar { right: calc(10px + min(350px, 100v
 /* the zoom chip in the plate (z15) and the map status panel it opens: above
    the plate, on a phone on its side to the left of it (~360px tall) */
 .nitc-nav-wrap { position: relative; }
+/* the tile credit fills the 10px below the plate, flush with it: the bottom
+   edges of the navigation plate and COMM line up */
+.leaflet-bottom.leaflet-right .nitc-nav-wrap { margin-bottom: 0; }
+.leaflet-container .leaflet-control-attribution { height: 10px; font: 10px/10px var(--font); }
 .nitc-nav .mstat-chip { width: auto; min-width: 38px; padding: 0 6px; font: 600 12px var(--font); }
 /* dims only for a load that takes a while: a quick refresh does not blink */
 .nitc-nav .mstat-chip.is-loading { color: var(--dim); transition: color .2s .6s; }
