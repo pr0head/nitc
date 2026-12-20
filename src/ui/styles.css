@@ -508,7 +508,10 @@ body:has(.pd:not([hidden])) .toolbar { right: calc(10px + min(350px, 100vw - 20p
 .nitc-nav .nitc-compass-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .nitc-compass svg { pointer-events: none; }
 .nitc-nav .nitc-locate.on { color: #ffb300; }
-.nitc-nav .nitc-locate.follow { background: #ffb300; color: #1a1200; }
+/* following: amber, also while hovered or focused (the plate's hover/focus
+   would turn it grey after the tap that switched following on) */
+.nitc-nav .nitc-locate.follow,
+.nitc-nav .nitc-locate.follow:is(:hover, :focus-visible) { background: #ffb300; color: #1a1200; }
 /* a long press records a track: no text selection or callout on the hold */
 .nitc-nav .nitc-locate { position: relative; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
 .nitc-locate svg { pointer-events: none; }
@@ -521,7 +524,8 @@ body:has(.pd:not([hidden])) .toolbar { right: calc(10px + min(350px, 100vw - 20p
    the plate, on a phone on its side to the left of it (~360px tall) */
 .nitc-nav-wrap { position: relative; }
 .nitc-nav .mstat-chip { width: auto; min-width: 38px; padding: 0 6px; font: 600 12px var(--font); }
-.nitc-nav .mstat-chip.is-loading { color: var(--dim); }
+/* dims only for a load that takes a while: a quick refresh does not blink */
+.nitc-nav .mstat-chip.is-loading { color: var(--dim); transition: color .2s .6s; }
 .nitc-nav .mstat-chip.is-warn { color: var(--warn); }
 .nitc-nav .mstat-chip.is-err { color: var(--danger); }
 .nitc-nav .mstat-chip.on { background: var(--accent-bg); color: var(--accent); }
