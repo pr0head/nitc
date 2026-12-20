@@ -11,7 +11,7 @@
 //           (a scrolling block), one line each: clock time (how long ago in
 //           the tooltip), portal, what was done there;
 //           with a mouse it docks on the right without a shade, and hovering
-//           a place rings it on the map (panned into view if hidden)
+//           a place rings it on the map without moving it.
 //   focus — one agent's trail stands out, the rest dim (from the window or
 //           the agent card); a chip on the map names them
 //           (opens their card) and clears it
@@ -204,16 +204,13 @@ export function mountTracker(container, engine) {
     if (b) { ring(null); modal.close(); setFocus(b.dataset.key === focus ? null : b.dataset.key); }
   });
 
-  // hovering a place in the window rings it; the map pans just enough to show
-  // it beside the window
+  // Hover previews a place in the current view; only a click moves the map.
   function ring(p) {
     spot.clearLayers();
     if (!p) return;
     const ll = [p.lat, p.lng];
     L.circleMarker(ll, { ...LINE, radius: 14, color: TRACK.color, weight: 3, fill: false }).addTo(spot);
     L.circleMarker(ll, { ...LINE, radius: 4, color: TRACK.color, weight: 1, fillColor: TRACK.color, fillOpacity: 1 }).addTo(spot);
-    const box = modal.el.querySelector('.lm-box').getBoundingClientRect();
-    map.panInside(ll, { paddingTopLeft: [40, 40], paddingBottomRight: [window.innerWidth - box.left + 40, 40] });
   }
   if (!coarsePointer) {
     modal.list.addEventListener('mouseover', (e) => {
