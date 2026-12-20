@@ -19,9 +19,17 @@
   background: none; border: 0; padding: 0; flex: none; width: 20px; height: 20px; color: var(--dim);
   cursor: pointer; display: flex; align-items: center; justify-content: center;
 }
-.pd-fav:hover, .pd-fav.on { color: #ffd24a; }
+.pd-fav:hover, .pd-fav.on, .pd-fav.open { color: #ffd24a; }
 .pd-fav.on polygon { fill: #ffd24a; }
 .pd-fav[hidden] { display: none !important; }
+/* the history toggle: lit while the history stands in the body */
+.pd-hist-btn {
+  background: none; border: 0; padding: 0; flex: none; width: 20px; height: 20px; color: var(--dim);
+  cursor: pointer; display: flex; align-items: center; justify-content: center;
+}
+.pd-hist-btn:hover { color: var(--text); }
+.pd-hist-btn.on { color: var(--accent); }
+.pd-hist-btn[hidden] { display: none !important; }
 .pd-close { background: none; border: 0; color: var(--muted); font-size: 20px; line-height: 1; cursor: pointer; padding: 0 2px; }
 .pd-close:hover { color: #fff; }
 
@@ -127,7 +135,7 @@
 
 @media (pointer: coarse) {
   .pd-close { font-size: 26px; padding: 0 8px; }
-  .pd-fav { width: 30px; height: 30px; }
+  .pd-fav, .pd-hist-btn { width: 30px; height: 30px; }
   .pd-rchip { height: 52px; }
 }
 /* a phone on its side: the card hangs under the layers button, down to the
@@ -144,6 +152,7 @@
   }
   .pd.pd--drag { transition: none; }
   .pd.pd--low { overflow: hidden; }
+  .pd.pd--low.pd--hist { overflow: auto; } /* the history scrolls in the low sheet too */
   .pd-head { padding-top: 16px; touch-action: none; border-radius: 14px 14px 0 0; }
   .pd-head::before { /* the grip */
     content: ''; position: absolute; top: 6px; left: 50%; width: 36px; height: 4px;
@@ -151,7 +160,8 @@
   }
 }
 
-/* history: COMM events anchored at the portal, loaded on demand */
+/* history: COMM events anchored at the portal, in place of the body */
+.pd-hh { margin-top: 2px; }
 .pd-hbtn {
   display: block; width: 100%; min-height: 32px; padding: 5px 10px;
   background: var(--input); color: var(--text); border: 1px solid var(--line); border-radius: 8px;

@@ -5,6 +5,8 @@
 //   portalClick portal              a portal dot was clicked on the map
 //   openPortal  {portal, detail?}   open the card (favorites, deep link)
 //   closePortal                     close the card (another bottom sheet opens)
+//   portalCardBox DOMRect|null      where the docked card stands (desktop); null =
+//                                   closed or a bottom sheet (the tracker docks by it)
 //   openAgent   {id?, nick?}        open an agent card (nickname click)
 //   favoritesChanged                the starred list changed
 //   highlightChanged                highlight prefs changed (area labels)

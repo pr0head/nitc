@@ -10,8 +10,12 @@
 //   click — a window: each agent there, the portal now and all places before
 //           (a scrolling block), one line each: clock time (how long ago in
 //           the tooltip), portal, what was done there;
-//           with a mouse it docks on the right without a shade, and hovering
-//           a place rings it on the map without moving it.
+//           with a mouse it docks in the portal card's place without a
+//           shade (under or beside an open card), and hovering a place
+//           rings it on the map without moving it (a place out of sight
+//           says so); a click on the row brings it into view and keeps the
+//           ring, a click on the portal's name opens the portal too, and
+//           the window stays
 //   focus — one agent's trail stands out, the rest dim (from the window or
 //           the agent card); a chip on the map names them
 //           (opens their card) and clears it
@@ -66,6 +70,31 @@ export function mountTracker(container, engine) {
   const layer = L.layerGroup().addTo(map);
   const modal = createListModal('Трекер агента', 'trk-box');
   if (!coarsePointer) modal.el.classList.add('trk-lm');
+  // With a mouse the window takes the portal card's place (tracker.css); an
+  // open card keeps it, and the window goes under the card down to the
+  // bottom-right controls when that leaves TRK_MIN_H, else to the card's left
+  // under the toolbar (which steps left of the card); with neither, over it
+  const TRK_MIN_H = 220, TRK_GAP = 8, TRK_LEFT_TOP = 60;
+  let cardBox = null;
+  function dock() {
+    if (coarsePointer) return;
+    const box = modal.el.querySelector('.lm-box');
+    modal.el.style.paddingTop = modal.el.style.paddingRight = box.style.maxHeight = box.style.width = '';
+    if (!cardBox) return;
+    const brH = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--br-h')) || 0;
+    const below = innerHeight - 20 - brH - (cardBox.bottom + TRK_GAP); // the card's own bottom margin
+    if (below >= TRK_MIN_H) {
+      // one column with the card: its edges, its width
+      modal.el.style.paddingTop = cardBox.bottom + TRK_GAP + 'px';
+      modal.el.style.paddingRight = innerWidth - cardBox.right + 'px';
+      box.style.width = cardBox.width + 'px';
+      box.style.maxHeight = below + 'px';
+    } else if (cardBox.left - TRK_GAP - (box.offsetWidth || 350) >= 16) {
+      modal.el.style.paddingTop = TRK_LEFT_TOP + 'px';
+      modal.el.style.paddingRight = innerWidth - cardBox.left + TRK_GAP + 'px';
+    }
+  }
+  bus.on('portalCardBox', (r) => { cardBox = r; dock(); }); // on window resizes too
   const spot = L.layerGroup().addTo(map); // the hovered place
   let focus = null;  // focused agent key
   let atPin = [];    // agent keys of the open window
@@ -128,7 +157,7 @@ export function mountTracker(container, engine) {
       }).on('click', () => {
         // drawing: the pin stands on a portal — let the click pick the portal
         if (tools.drawMode) { bus.emit('portalClick', { id: portal.id, name: portal.name, lat: portal.lat, lng: portal.lng }); return; }
-        atPin = group.map((a) => a.key); paintWindow(); modal.open();
+        atPin = group.map((a) => a.key); pinned = null; ring(null); paintWindow(); modal.open(); dock();
       }).addTo(layer);
     }
   }
@@ -195,16 +224,51 @@ export function mountTracker(container, engine) {
       e.preventDefault();
       const p = listedPortal(pl);
       if (!p) return;
-      ring(null); modal.close();
-      map.setView([p.lat, p.lng], Math.max(map.getZoom(), OPEN_ZOOM));
-      bus.emit('openPortal', { portal: { id: p.id, name: p.name, lat: p.lat, lng: p.lng } });
+      const portal = { id: p.id, name: p.name, lat: p.lat, lng: p.lng };
+      if (coarsePointer) { // the window covers the map there: it makes way for the card
+        ring(null); modal.close();
+        map.setView([p.lat, p.lng], Math.max(map.getZoom(), OPEN_ZOOM));
+        bus.emit('openPortal', { portal });
+        return;
+      }
+      // a mouse: the window stays (it docks under the card) with the place
+      // marked; the map moves only if the portal is out of sight — once the
+      // card and the window have settled (the next frames)
+      pinned = { key: pl.dataset.key, i: pl.dataset.i, p };
+      markPinned(); ring(p);
+      bus.emit('openPortal', { portal });
+      requestAnimationFrame(() => requestAnimationFrame(() => bringIntoView(p, OPEN_ZOOM)));
       return;
     }
     const b = e.target.closest('.trk-btn');
-    if (b) { ring(null); modal.close(); setFocus(b.dataset.key === focus ? null : b.dataset.key); }
+    if (b) { ring(null); modal.close(); setFocus(b.dataset.key === focus ? null : b.dataset.key); return; }
+    // the rest of a row (mouse): show the place — pan it into view if it is
+    // out of sight, and keep its ring; a second click lets it go
+    const row = !coarsePointer && e.target.closest('.trk-now, .trk-row');
+    const pp = row?.querySelector('.trk-p');
+    const p = pp && listedPortal(pp);
+    if (!p) return;
+    const same = pinned && pinned.key === pp.dataset.key && pinned.i === pp.dataset.i;
+    pinned = same ? null : { key: pp.dataset.key, i: pp.dataset.i, p };
+    markPinned();
+    if (!pinned) return;
+    bringIntoView(p);
+    row.classList.remove('trk-off');
+    ring(p);
   });
+  // a place out of sight (or the map zoomed out below `zoom`) → to the
+  // middle of the map left of the windows (the tracker, an open card)
+  function bringIntoView(p, zoom = 0) {
+    const z = Math.max(map.getZoom(), zoom);
+    if (z === map.getZoom() && inSight(p)) return;
+    const mr = map.getContainer().getBoundingClientRect();
+    const left = Math.min(modal.el.querySelector('.lm-box').getBoundingClientRect().left, cardBox ? cardBox.left : Infinity);
+    const c = map.project([p.lat, p.lng], z).add([mr.width / 2 - (Math.min(left, mr.right) - mr.left) / 2, 0]);
+    map.setView(map.unproject(c, z), z);
+  }
 
-  // Hover previews a place in the current view; only a click moves the map.
+  // hovering a place in the window rings it in the current view; only a
+  // click moves the map
   function ring(p) {
     spot.clearLayers();
     if (!p) return;
@@ -212,13 +276,39 @@ export function mountTracker(container, engine) {
     L.circleMarker(ll, { ...LINE, radius: 14, color: TRACK.color, weight: 3, fill: false }).addTo(spot);
     L.circleMarker(ll, { ...LINE, radius: 4, color: TRACK.color, weight: 1, fillColor: TRACK.color, fillOpacity: 1 }).addTo(spot);
   }
+  // on the map and clear of the windows over it (the tracker, an open card)
+  function inSight(p) {
+    const mr = map.getContainer().getBoundingClientRect();
+    const pt = map.latLngToContainerPoint([p.lat, p.lng]);
+    const x = mr.left + pt.x, y = mr.top + pt.y, M = 16;
+    if (x < mr.left + M || x > mr.right - M || y < mr.top + M || y > mr.bottom - M) return false;
+    const over = (r) => r && x > r.left - M && x < r.right + M && y > r.top - M && y < r.bottom + M;
+    return !over(modal.el.querySelector('.lm-box').getBoundingClientRect()) && !over(cardBox);
+  }
+  // the place clicked in the window: its ring stays while the pointer is away
+  let pinned = null; // { key, i, p }
+  function markPinned() {
+    modal.list.querySelectorAll('.trk-sel').forEach((x) => x.classList.remove('trk-sel'));
+    if (!pinned) return;
+    const a = modal.list.querySelector(`.trk-p[data-key="${CSS.escape(pinned.key)}"][data-i="${pinned.i}"]`);
+    a?.closest('.trk-now, .trk-row')?.classList.add('trk-sel');
+  }
+  // closed any way (×, Esc, Back, a pick): the ring goes with the window
+  new MutationObserver(() => { if (!modal.isOpen) { pinned = null; ring(null); } })
+    .observe(modal.el, { attributes: true, attributeFilter: ['hidden'] });
   if (!coarsePointer) {
     modal.list.addEventListener('mouseover', (e) => {
-      const a = e.target.closest('.trk-now, .trk-row')?.querySelector('.trk-p');
-      ring(a ? listedPortal(a) : null);
+      const row = e.target.closest('.trk-now, .trk-row');
+      const a = row?.querySelector('.trk-p');
+      const p = a ? listedPortal(a) : null;
+      if (row) row.classList.toggle('trk-off', !!p && !inSight(p));
+      ring(p || pinned?.p || null);
     });
-    modal.list.addEventListener('mouseleave', () => ring(null));
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') ring(null); });
+    modal.list.addEventListener('mouseout', (e) => {
+      const row = e.target.closest('.trk-now, .trk-row');
+      if (row && !row.contains(e.relatedTarget)) row.classList.remove('trk-off');
+    });
+    modal.list.addEventListener('mouseleave', () => ring(pinned?.p || null));
   }
 
   // ---- focus ----

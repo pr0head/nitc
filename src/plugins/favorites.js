@@ -7,7 +7,7 @@
 //   - search filters every group by portal name
 //   - "+ группа" and "импорт" (JSON from another NITC, or an IITC bookmarks
 //     export) at the top
-// Group membership is set from the portal card (the ▾ next to its star).
+// Group membership is set from the portal card (its star opens the picker).
 //
 // Clicking a portal re-fetches /portals/{id}, refreshes the stored copy,
 // centres the map on it and opens its card. Fetch on click, not in the
@@ -96,7 +96,7 @@ export function mountFavorites(menu, engine) {
       (g ? `<button type="button" class="lm-del" data-act="out" data-g="${g.id}" data-id="${esc(f.id)}" title="Убрать из группы">${OUT}</button>`
         : `<button type="button" class="lm-del" data-act="del" data-id="${esc(f.id)}" title="Убрать из избранного">${TRASH}</button>`) +
       '</div>').join('')
-      : '<div class="fav-empty">Пусто: добавьте порталы через ▾ у звёздочки в карточке.</div>';
+      : '<div class="fav-empty">Пусто: нажмите на звёздочку в карточке портала и выберите группу.</div>';
     return `<div class="fav-g">${head}<div class="fav-items">${rows}</div></div>`;
   }
 

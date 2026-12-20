@@ -37,13 +37,7 @@
   .fav-caret { width: 32px; height: 32px; }
 }
 
-/* portal card: group picker under the star */
-.pd-groups-btn {
-  background: none; border: 0; padding: 0 2px; flex: none; color: var(--dim); cursor: pointer;
-  display: flex; align-items: center;
-}
-.pd-groups-btn:hover, .pd-groups-btn.on { color: var(--text); }
-.pd-groups-btn[hidden] { display: none !important; }
+/* portal card: the star opens the picker — starred or not, then the groups */
 .pd-groups {
   position: absolute; right: 8px; top: calc(100% + 4px); z-index: 2; min-width: 210px; max-width: 280px; padding: 5px;
   background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 22px #000a;
@@ -59,3 +53,9 @@
 }
 .pd-gnew:focus { outline: none; border-color: var(--accent-dim); }
 .pd-gempty { padding: 4px 7px; font-size: 12px; color: var(--dim); }
+.pd-gstar { font-weight: 600; }
+.pd-gsub {
+  margin: 4px 0 0; padding: 6px 7px 2px; border-top: 1px solid var(--line);
+  font-size: 11px; letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted);
+}
+@media (pointer: coarse) { .pd-gi { min-height: 36px; } .pd-gnew { min-height: 36px; } }

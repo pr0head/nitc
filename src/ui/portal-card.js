@@ -6,10 +6,12 @@
 // Fields are not in the card — they are counted from the loaded map data
 // (engine.getData()), so they cover what the current viewport loaded.
 //
-// History (on demand): the COMM log of a tiny area around the portal, keeping
-// the events anchored at it — newest first, older pages one tap each, as deep
-// as the server keeps. A link thrown onto this portal from another is that
-// portal's event and doesn't show here.
+// History (the clock in the head): the COMM log of a tiny area around the
+// portal, keeping the events anchored at it — newest first, older pages one
+// tap each, as deep as the server keeps. A link thrown onto this portal from
+// another is that portal's event and doesn't show here. It takes the body's
+// place at the card's height of the moment and scrolls inside it, so the
+// card doesn't grow over what stands below it.
 //
 // Selection on the map: the portal's own outline turns red (engine), plus the
 // 40 m action circle and, for a fully deployed portal, its max link range
@@ -19,7 +21,7 @@ import { createMapPane } from '../map/panes.js';
 import './portal-card.css';
 import { GAME } from '../config.js';
 import { fcol, ll } from '../map/render.js';
-import { aroundPole, destination } from '../map/geo.js';
+import { aroundPole, destination, distanceM, fmtLength } from '../map/geo.js';
 import { getPortal, getActivity } from '../api/intel.js';
 import { learnMods } from '../state/mods.js';
 import { adaptPortalDetail, adaptEvent } from '../adapter/model.js';
@@ -30,7 +32,7 @@ import { focusResolvedPortal, portalHash, hashWith, setHash } from './deep-link.
 import { coarsePointer } from './toolbar.js';
 import { esc } from './esc.js';
 import { photoRewardNotice } from './photo-reward.js';
-import { STAR } from './icons.js';
+import { STAR, CLOCK } from './icons.js';
 import { agentLink } from './agent-card.js';
 import { GROUP, KIND_LABEL, MU_SIGN, fmtTime } from './events.js';
 import { errText } from './errors.js';
@@ -77,7 +79,6 @@ const ROSE = [7, 0, 1, 6, null, 2, 5, 4, 3];
 const RANGE_STEP_DEG = 2, RANGE_STEP_PX = 6;
 const RANGE_MEASURE = document.createElement('canvas').getContext('2d'); // the range label's width
 const COPY = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>';
-const CARET_DOWN = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>';
 
 const fmtK = (n) => (n >= 10000 ? Math.round(n / 1000) + 'k'
   : n >= 1000 ? (n / 1000).toFixed(1).replace(/\.0$/, '') + 'k' : String(Math.round(n)));
@@ -106,16 +107,23 @@ export function mountPortalCard(engine) {
   panel.className = 'pd'; panel.hidden = true;
   panel.innerHTML =
     '<div class="pd-head"><div class="pd-title"></div>' +
-    `<button type="button" class="pd-fav" title="В избранное">${STAR(17)}</button>` +
-    `<button type="button" class="pd-groups-btn" title="Группы избранного">${CARET_DOWN}</button>` +
+    `<button type="button" class="pd-hist-btn" title="История портала" aria-pressed="false">${CLOCK(17)}</button>` +
+    `<button type="button" class="pd-fav" title="Избранное" aria-haspopup="true" aria-expanded="false">${STAR(17)}</button>` +
     '<button type="button" class="pd-close" title="Закрыть">×</button>' +
     '<div class="pd-groups" hidden></div></div>' +
     '<div class="pd-body"></div>';
   document.body.append(panel);
+  // where the card stands, for windows docked beside it (the tracker): a
+  // hidden card measures 0, a bottom sheet doesn't count; the window's size
+  // moves the right-docked card without resizing it
+  const emitBox = () =>
+    bus.emit('portalCardBox', panel.hidden || narrow.matches ? null : panel.getBoundingClientRect());
+  new ResizeObserver(emitBox).observe(panel);
+  addEventListener('resize', emitBox);
   const titleEl = panel.querySelector('.pd-title');
   const bodyEl = panel.querySelector('.pd-body');
   const favBtn = panel.querySelector('.pd-fav');
-  const groupsBtn = panel.querySelector('.pd-groups-btn');
+  const histBtn = panel.querySelector('.pd-hist-btn');
   const groupsEl = panel.querySelector('.pd-groups');
 
   // ---- title: long names ellipsise, so mirror the text into a tooltip ----
@@ -151,26 +159,26 @@ export function mountPortalCard(engine) {
   }
   function hideTip() { tipEl.hidden = true; }
 
-  // ---- favorite toggle: reflects/flips the flag of the open portal ----
+  // ---- favorites: the star (filled when starred) opens a picker — starred
+  // or not, the groups (ticking one stars the portal), a new group ----
   let cur = null; // { id, name, lat, lng } of the open portal
   function paintFav() {
-    favBtn.hidden = groupsBtn.hidden = !cur;
+    favBtn.hidden = histBtn.hidden = !cur;
     const on = !!(cur && favorites.has(cur.id));
     favBtn.classList.toggle('on', on);
-    favBtn.title = on ? 'Убрать из избранного' : 'В избранное';
+    favBtn.title = on ? 'В избранном' : 'Избранное';
     if (!groupsEl.hidden) paintGroups();
   }
-  favBtn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    if (cur) favorites.toggle(cur);
-  });
   bus.on('favoritesChanged', paintFav);
 
-  // ---- group picker (▾): tick groups; ticking one stars the portal ----
   function paintGroups() {
     const f = cur && favorites.get(cur.id);
     const gs = favorites.groups();
-    groupsEl.innerHTML = (gs.length ? gs.map((g) =>
+    groupsEl.innerHTML =
+      `<label class="pd-gi pd-gstar"><input type="checkbox" data-star${f ? ' checked' : ''}>` +
+      '<span class="nm">В избранном</span></label>' +
+      '<div class="pd-gsub">Группы</div>' +
+      (gs.length ? gs.map((g) =>
       `<label class="pd-gi"><input type="checkbox" data-g="${g.id}"${f && f.groups.includes(g.id) ? ' checked' : ''}>` +
       `<span class="nm">${esc(g.name)}</span></label>`).join('')
       : '<div class="pd-gempty">Групп пока нет</div>') +
@@ -178,13 +186,18 @@ export function mountPortalCard(engine) {
   }
   function setGroupsOpen(open) {
     groupsEl.hidden = !open;
-    groupsBtn.classList.toggle('on', open);
+    favBtn.classList.toggle('open', open);
+    favBtn.setAttribute('aria-expanded', String(open));
     if (open) paintGroups();
+    if (open && narrow.matches && sheet === 'low') setSheet('high'); // a low sheet cuts it off
   }
-  groupsBtn.addEventListener('click', (e) => { e.stopPropagation(); setGroupsOpen(groupsEl.hidden); });
+  favBtn.addEventListener('click', (e) => { e.stopPropagation(); if (cur) setGroupsOpen(groupsEl.hidden); });
   groupsEl.addEventListener('change', (e) => {
     const box = e.target.closest('input[type="checkbox"]');
-    if (box && cur) favorites.setInGroup(cur, box.dataset.g, box.checked);
+    if (!box || !cur) return;
+    // unstarring drops the portal from every group too
+    if ('star' in box.dataset) { if (box.checked !== favorites.has(cur.id)) favorites.toggle(cur); }
+    else favorites.setInGroup(cur, box.dataset.g, box.checked);
   });
   groupsEl.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' || !e.target.closest('.pd-gnew') || !cur) return;
@@ -195,7 +208,7 @@ export function mountPortalCard(engine) {
     groupsEl.querySelector('.pd-gnew')?.focus();
   });
   document.addEventListener('click', (e) => {
-    if (!groupsEl.hidden && !groupsEl.contains(e.target) && e.target !== groupsBtn) setGroupsOpen(false);
+    if (!groupsEl.hidden && !groupsEl.contains(e.target) && !favBtn.contains(e.target)) setGroupsOpen(false);
   });
 
   // ---- body interactions: agent links, share; tips on slots and photo notice ----
@@ -276,10 +289,13 @@ export function mountPortalCard(engine) {
   // the map's height: the window less the system bars' insets, if any
   const mapH = () => map.getContainer().clientHeight;
   const highH = () => mapH() - TOP_GAP;
-  // the head and the figures grid (with the thumbnail); before the card loads, a guess
+  // the head and the figures grid (with the thumbnail); the history view has
+  // no grid and keeps the last one's; before any card loads, a guess
+  let lastLow = 0;
   function lowH() {
     const st = bodyEl.querySelector('.pd-top');
-    return Math.min(highH(), st ? st.offsetTop + st.offsetHeight + 12 : headEl.offsetHeight + 120);
+    if (st) lastLow = st.offsetTop + st.offsetHeight + 12;
+    return Math.min(highH(), lastLow || headEl.offsetHeight + 120);
   }
   function setSheetH(h) {
     panel.style.height = h + 'px';
@@ -514,7 +530,7 @@ export function mountPortalCard(engine) {
     const own = openId && location.hash.includes(portalHash(openId).slice(1));
     openId = null;
     if (own) syncAddress();
-    setGroupsOpen(false);
+    setGroupsOpen(false); leaveHist();
     panel.hidden = true; tapped = null; hideTip(); clearSel();
     unsheet();
     inflight?.abort();
@@ -530,10 +546,11 @@ export function mountPortalCard(engine) {
   async function openPortal(p, detail) {
     panel.hidden = false; tapped = null; hideTip();
     if (hist?.id !== p.id) { histCtrl?.abort(); hist = null; }
+    leaveHist(); // a new card opens on the portal itself
     backOpen(close);
     openId = p.id; syncAddress(); // on the card's own history entry
     selectPortal(p);
-    // ★ and ▾ wait for the card: a link brings only an id, and a favorite
+    // ★ waits for the card: a link brings only an id, and a favorite
     // saved now would have no name or position. render() sets cur.
     cur = null; setGroupsOpen(false); paintFav();
     setTitle(p.faction ? levelOf(p) : null, p.name, p.faction ? fcol(p.faction) : '');
@@ -611,7 +628,10 @@ export function mountPortalCard(engine) {
     paintHist();
   }
   function histRow(ev) {
-    const other = GROUP[ev.kind] === 'link' && ev.portals[1] ? ' → ' + (ev.portals[1].name || 'портал') : '';
+    // a link: its other end and its length (great circle), as in COMM
+    const [a, b] = ev.portals;
+    const other = GROUP[ev.kind] === 'link' && b ? ' → ' + (b.name || 'портал') +
+      (ll(a) && ll(b) ? ' ' + fmtLength(distanceM([a.lat, a.lng], [b.lat, b.lng])) : '') : '';
     const mu = MU_SIGN[ev.kind] ? ` ${MU_SIGN[ev.kind]}${ev.mu == null ? '?' : ev.mu.toLocaleString('ru-RU')} MU` : '';
     const what = (KIND_LABEL[ev.kind] || ev.kind) + other + mu;
     return `<div class="pd-hrow" title="${esc(`${fmtTime(ev.time)} ${ev.nick}: ${what}`)}">` +
@@ -621,8 +641,8 @@ export function mountPortalCard(engine) {
   }
   function histHtml() {
     const h = hist && hist.id === shown?.id ? hist : null;
-    let s = '<div class="pd-h">История</div>';
-    if (!h) return s + '<button type="button" class="pd-hbtn" data-h="load">Показать историю портала</button>';
+    let s = '';
+    if (!h) return '<div class="pd-muted pd-hnote">загрузка…</div>';
     if (h.items.length) s += `<div class="pd-hlist">${h.items.map(histRow).join('')}</div>`;
     if (h.state === 'loading') return s + '<div class="pd-muted pd-hnote">загрузка…</div>';
     if (h.state === 'err') {
@@ -638,11 +658,41 @@ export function mountPortalCard(engine) {
     const el = bodyEl.querySelector('.pd-hist');
     if (el) el.innerHTML = histHtml();
   }
+  // the lit clock in the head is the way back
+  const histView = () => `<div class="pd-h pd-hh">История</div><div class="pd-hist">${histHtml()}</div>`;
+
+  // the history view in place of the body: the card keeps the height it had
+  // (a short one, a neutral portal's, grows to HIST_MIN_H) and scrolls inside;
+  // on a phone the sheet keeps its own height
+  const HIST_MIN_H = 280;
+  let histMode = false;
+  function setHistMode(on) {
+    if (on === histMode || (on && !shown)) return;
+    histMode = on;
+    histBtn.classList.toggle('on', on);
+    histBtn.setAttribute('aria-pressed', String(on));
+    histBtn.title = on ? 'Вернуться к порталу' : 'История портала';
+    panel.classList.toggle('pd--hist', on);
+    if (!narrow.matches) panel.style.height = on ? Math.max(panel.offsetHeight, HIST_MIN_H) + 'px' : '';
+    panel.scrollTop = 0;
+    render(shown);
+    if (on && hist?.id !== shown.id) loadHist(false);
+  }
+  // back to the portal itself without a repaint (a new card or closing)
+  function leaveHist() {
+    if (!histMode) return;
+    histMode = false;
+    histBtn.classList.remove('on'); histBtn.setAttribute('aria-pressed', 'false');
+    histBtn.title = 'История портала';
+    panel.classList.remove('pd--hist');
+    if (!narrow.matches) panel.style.height = '';
+  }
+  histBtn.addEventListener('click', (e) => { e.stopPropagation(); setHistMode(!histMode); });
 
   // ---- render ----
   // the key line follows the key set: re-render the open card when it loads
   let shown = null;
-  bus.on('keysChanged', () => { if (shown && !panel.hidden && shown.id === cur?.id) render(shown); });
+  bus.on('keysChanged', () => { if (shown && !panel.hidden && !histMode && shown.id === cur?.id) render(shown); });
 
   function render(d) {
     shown = d;
@@ -748,11 +798,8 @@ export function mountPortalCard(engine) {
         `<img src="${import.meta.env.BASE_URL}netgress.png" width="20" height="20" alt=""></a></div>`);
     }
 
-    // history last: it grows on demand and must not push the coords out of view
-    parts.push(`<div class="pd-hist">${histHtml()}</div>`);
-
     tapped = null; hideTip(); clearReso(); // the chips are rebuilt below
-    bodyEl.innerHTML = parts.join('');
+    bodyEl.innerHTML = histMode ? histView() : parts.join('');
     bodyEl.querySelector('.pd-thumb img')?.addEventListener('error', (e) => e.target.parentElement.remove());
     if (narrow.matches && sheet === 'low') setSheet('low'); // the figures are in: fit them
   }

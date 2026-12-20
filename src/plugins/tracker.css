@@ -53,12 +53,25 @@
 /* no MU bar there: the chip drops under the identity plate instead */
 @media (max-width: 900px) { .trk-chip { top: calc(68px + var(--safe-t)); } }
 
-/* with a mouse the window docks on the right, no shade: the map stays in
-   view for the hovered places */
-.lm.trk-lm { background: none; pointer-events: none; justify-content: flex-end; align-items: flex-start; padding-top: calc(60px + var(--safe-t)); }
+/* with a mouse the window docks in the portal card's place, no shade: the
+   map stays in view for the hovered places; an open card keeps the corner
+   and tracker.js moves the window under it or to its left */
+.lm.trk-lm {
+  background: none; pointer-events: none; justify-content: flex-end; align-items: flex-start;
+  padding: calc(10px + var(--safe-t)) calc(10px + var(--safe-r)) 0 0;
+}
+.lm.trk-lm .lm-box.trk-box {
+  width: min(350px, 100vw - 20px);
+  max-height: calc(100vh - 30px - var(--safe-t) - var(--safe-b) - var(--br-h, 160px));
+}
 .trk-lm .lm-box { pointer-events: auto; }
 .trk-now, .trk-row { border-radius: 6px; margin: 0 -6px; padding-left: 6px; padding-right: 6px; }
 .trk-lm .trk-now:hover, .trk-lm .trk-row:hover { background: var(--hover); }
+.trk-lm .trk-now, .trk-lm .trk-row { cursor: pointer; }
+.trk-lm .trk-sel { background: var(--accent-bg); box-shadow: inset 2px 0 0 var(--accent); }
+/* a place out of sight: the hint stands in for what was done there */
+.trk-lm .trk-off .trk-act { font-size: 0; }
+.trk-lm .trk-off .trk-act::after { content: 'за экраном · нажмите'; font-size: 11px; color: var(--accent); }
 .trk-act { flex: 1 1 0; min-width: 3em; margin-left: auto; text-align: right; font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
 
 /* nickname over the pin (from TRACK.labelZoom); never takes clicks */
