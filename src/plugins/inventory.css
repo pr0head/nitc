@@ -19,4 +19,4 @@
   border-radius: 6px; color: var(--text); font: 13px var(--font);
 }
 .inv-search:focus { outline: none; border-color: var(--accent-dim); }
-.inv-sort button { font-weight: 400; padding: 3px 8px; }
+.inv-sort button { font-weight: 400; padding: 3px 6px; white-space: nowrap; }

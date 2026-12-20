@@ -3,9 +3,10 @@
 //              contents included; read on open, kept for a minute (no-store).
 //              Keys are left out here: they have their own tab.
 //   Ключи    — the own key set (state/keys.js) with a name search, sorted by
-//              name or by distance from the map centre (pressing the active
-//              sort again flips its direction); a click flies to the portal
-//              and opens its card
+//              name, by distance (from the player's position, else from the
+//              map centre) or by the number of keys, most first (pressing the
+//              active sort again flips its direction); a click flies to the
+//              portal and opens its card
 // "Обновить" re-reads both. Personal data: memory only.
 import './inventory.css';
 import { getInventory } from '../api/intel.js';
@@ -13,6 +14,7 @@ import { keys } from '../state/keys.js';
 import { bus } from '../state/bus.js';
 import { createListModal } from '../ui/dialog.js';
 import { esc } from '../ui/esc.js';
+import { myPosition } from '../ui/locate.js';
 
 const TTL_MS = 60000;
 const OPEN_ZOOM = 15;
@@ -64,7 +66,8 @@ function classify(kind, level) {
 const TABS = [['items', 'Предметы'], ['keys', 'Ключи']];
 
 const n = (v) => v.toLocaleString('ru-RU');
-const SORTS = [['name', 'по названию'], ['dist', 'по расстоянию']];
+const SORTS = [['name', 'название'], ['dist', 'расстояние'], ['qty', 'количество']];
+const FIRST_DESC = { qty: true }; // most keys first
 const fmtDist = (m) => (m >= 1000 ? `${n(+(m / 1000).toFixed(m >= 100000 ? 0 : 1))} км` : `${Math.round(m)} м`);
 
 export function mountInventory(menu, engine) {
@@ -160,14 +163,20 @@ export function mountInventory(menu, engine) {
 
   function keyRows() {
     const q = query.trim().toLocaleLowerCase('ru');
-    const c = engine.map.getCenter();
+    const me = myPosition(); // the player's last fix; the map centre without one
+    const c = me || engine.map.getCenter();
     let list = keys.list()
       .filter((k) => !q || k.name.toLocaleLowerCase('ru').includes(q))
       .map((k) => ({ k, d: Number.isFinite(k.lat) && Number.isFinite(k.lng) ? engine.map.distance(c, [k.lat, k.lng]) : Infinity }));
-    if (sort === 'dist') list.sort((a, b) => a.d - b.d); // keys.list() is already by name
-    if (desc) list.reverse();
+    // keys.list() is already by name, and the sort is stable: equal counts
+    // stay by name either way
+    if (sort === 'qty') list.sort((a, b) => (desc ? b.k.qty - a.k.qty : a.k.qty - b.k.qty));
+    else {
+      if (sort === 'dist') list.sort((a, b) => a.d - b.d);
+      if (desc) list.reverse();
+    }
     const head = `<div class="inv-sum">Порталов: ${n(list.length)}${q ? ` из ${n(keys.size)}` : ''}` +
-      (sort === 'dist' ? ' · расстояние от центра карты' : '') + '</div>';
+      (me ? ' · расстояние от вас' : ' · расстояние от центра карты') + '</div>';
     if (!list.length) return head + '<div class="lm-empty">Ничего не найдено.</div>';
     return head + list.map(({ k, d }) => {
       const meta = [
@@ -192,7 +201,7 @@ export function mountInventory(menu, engine) {
     const s = e.target.closest('.seg button[data-sort]');
     if (s) {
       if (s.dataset.sort === sort) desc = !desc;
-      else { sort = s.dataset.sort; desc = false; }
+      else { sort = s.dataset.sort; desc = !!FIRST_DESC[sort]; }
       s.parentNode.innerHTML = sortButtons();
       modal.list.querySelector('.inv-klist').innerHTML = keyRows();
       return;
