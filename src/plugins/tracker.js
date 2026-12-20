@@ -35,16 +35,15 @@ const OPEN_ZOOM = MAP.minPortalZoom; // a portal opens where portals are visible
 const pin = (col) =>
   '<svg width="20" height="28" viewBox="0 0 20 28"><path d="M10 27S2 16.5 2 10a8 8 0 0 1 16 0c0 6.5-8 17-8 17z" ' +
   `fill="${col}" stroke="#000" stroke-width="1.3"/><circle cx="10" cy="10" r="3.2" fill="#000" fill-opacity=".45"/></svg>`;
-// New Year: the pin becomes a tree bauble in the faction colour, its tip
-// still on the portal
-const bauble = (col) =>
-  '<svg width="22" height="28" viewBox="0 0 22 28">' +
-  `<path d="M8 19.5L11 27l3-7.5z" fill="${col}" stroke="#000" stroke-width="1.1"/>` +
-  '<circle cx="11" cy="3" r="1.6" fill="none" stroke="#ffd54a" stroke-width="1.2"/>' +
-  '<rect x="8" y="4" width="6" height="3.4" rx="1" fill="#ffd54a" stroke="#000" stroke-width=".9"/>' +
-  `<circle cx="11" cy="14.5" r="8.4" fill="${col}" stroke="#000" stroke-width="1.2"/>` +
-  '<path d="M3.4 13.6c2.5 1.6 5 1.6 7.6 0s5.1-1.6 7.6 0" fill="none" stroke="#fff" stroke-opacity=".75" stroke-width="1.3"/>' +
-  '<ellipse cx="7.8" cy="10.6" rx="2" ry="1.3" transform="rotate(-35 7.8 10.6)" fill="#fff" fill-opacity=".65"/></svg>';
+// New Year: the same pin in a Santa hat, outlined white — the season's base
+// map is dark, and a round shape would pass for the portal under it
+const hatPin = (col) =>
+  '<svg width="20" height="34" viewBox="0 0 20 34">' +
+  `<path d="M10 33S2 22.5 2 16a8 8 0 0 1 16 0c0 6.5-8 17-8 17z" fill="${col}" stroke="#fff" stroke-width="1.4"/>` +
+  '<circle cx="10" cy="16.5" r="3" fill="#000" fill-opacity=".45"/>' +
+  '<path d="M4.2 9.6C5 4.2 9 1 13.6 1.6c2 .3 3.2 2.2 3 5.2-1-1.5-2.6-1.9-3.8-1.1C11.6 6.6 11.4 8.4 11.4 9.6z" fill="#d32f2f"/>' +
+  '<rect x="3" y="8.4" width="14" height="3.6" rx="1.8" fill="#f4f8ff" stroke="#000" stroke-opacity=".35" stroke-width=".6"/>' +
+  '<circle cx="16.6" cy="6.8" r="1.9" fill="#f4f8ff" stroke="#000" stroke-opacity=".35" stroke-width=".6"/></svg>';
 const lastOf = (a) => a.places[a.places.length - 1];
 const pad = (v) => String(v).padStart(2, '0');
 const hhmm = (t) => { const d = new Date(t); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
@@ -117,10 +116,10 @@ export function mountTracker(container, engine) {
       const ny = newYearOn();
       const icon = L.divIcon({
         className: 'trk-pin',
-        html: (ny ? bauble : pin)(fcol(group[0].faction)) + (group.length > 1 ? `<span class="trk-n">${group.length}</span>` : '') +
+        html: (ny ? hatPin : pin)(fcol(group[0].faction)) + (group.length > 1 ? `<span class="trk-n">${group.length}</span>` : '') +
           (labels ? `<span class="trk-nick" style="color:${fcol(group[0].faction)}">${esc(group[0].nick)}` +
             `${group.length > 1 ? ` <i>+${group.length - 1}</i>` : ''}</span>` : ''),
-        iconSize: ny ? [22, 28] : [20, 28], iconAnchor: ny ? [11, 27] : [10, 27],
+        iconSize: ny ? [20, 34] : [20, 28], iconAnchor: ny ? [10, 33] : [10, 27],
       });
       L.marker([portal.lat, portal.lng], {
         icon, pane: 'nitcTrack', keyboard: false, zIndexOffset: mine ? 1000 : 0,

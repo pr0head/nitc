@@ -27,7 +27,7 @@
 //   locateHold                      a long press on "my location": start/stop recording
 //   legalRequired message?          the server wants the game's terms accepted
 //   disableNewYear                  switch the New Year dress-up off (layers panel)
-//   newYearChanged                  the New Year dress-up switched (tracker baubles)
+//   newYearChanged                  the New Year dress-up switched (tracker pins)
 const handlers = new Map();
 
 export const bus = {

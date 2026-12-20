@@ -1,8 +1,8 @@
 // New Year dress-up, 15 Dec – 8 Jan local time: a dark base map, a Santa hat on the logo,
-// snow caps on the floating panels, garlands of lights, the tracker's pins as
-// tree baubles, a greeting once a day from 25 Dec on (earlier it would only
+// snow caps on the floating panels, garlands of lights, the tracker's pins in Santa hats,
+// a greeting once a day from 25 Dec on (earlier it would only
 // nag), a short snowfall now and then, and a
-// sleigh flying over when a portal or a bauble is tapped. On 31 Dec evening a
+// sleigh flying over when a portal or a tracker pin is tapped. On 31 Dec evening a
 // countdown to midnight — the player's own midnight: the device clock and
 // time zone — and fireworks in both factions' colours when it strikes.
 // Looks only: no game data or rules change, no requests. One menu switch
@@ -99,7 +99,7 @@ export function mountNewYear(app, engine, menu, xm) {
     prefs.set({ newYear: on });
     applyNewYear();
     engine.forceDark(newYearOn());
-    bus.emit('newYearChanged'); // the tracker's baubles
+    bus.emit('newYearChanged'); // the tracker's hatted pins
     if (!on) { stopAll(); xm?.clearEffect(); }
     tick();
   }
@@ -257,7 +257,7 @@ export function mountNewYear(app, engine, menu, xm) {
     kick();
   }
 
-  // ---- the sleigh: a tap on a portal or a bauble ----------------------------
+  // ---- the sleigh: a tap on a portal or a tracker pin -----------------------
   let sleighAt = 0;
   function clearSleigh() {
     sleigh?.unbind?.();
