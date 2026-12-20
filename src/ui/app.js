@@ -95,7 +95,10 @@ export function showApp(root) {
   mountNewYear(app, engine, menu, xm); // winter decoration is seasonal
   if (import.meta.env.DEV && window.nySleigh) {
     const devPreview = new URLSearchParams(location.search);
-    if (devPreview.has('xm-preview')) menu.add({ label: 'XM: запустить сани', onClick: window.nySleigh });
+    if (devPreview.has('xm-preview')) {
+      menu.add({ label: 'XM: запустить сани', onClick: window.nySleigh });
+      menu.add({ label: 'XM: сбросить хаки саней', onClick: () => localStorage.removeItem('nitc.sleighHacks') });
+    }
     if (devPreview.has('xm-autoplay')) {
       const onceVisible = () => {
         if (document.hidden) return;

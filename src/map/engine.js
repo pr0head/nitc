@@ -104,14 +104,15 @@ export function createMap(el, { onStatus, onPortalClick, onUnauthorized } = {}) 
   // track (plugins/gps-tracks.js) or the field stack (ui/field-stack.js)
   // answers it. An open draw panel with no shape tool picked leaves map taps free.
   // Canvas portals have no individual DOM element. Seasonal decoration asks
-  // whether it should leave a prospective click to the normal map handler.
+  // whether it should leave a prospective click to the normal map handler:
+  // only a tap right on a marker, not the touch "nearest within NEAR_PX".
   function portalAtPointer(event) {
     if (prefs.layerOpacity.portals <= 0) return false;
     const point = map.mouseEventToContainerPoint(event);
     let found = false;
     groups.portals.eachLayer((marker) => {
       if (found || !marker.options.interactive) return;
-      const radius = Math.max(touch ? NEAR_PX : 0, marker.getRadius() + (marker.options.weight || 0) / 2);
+      const radius = marker.getRadius() + (marker.options.weight || 0) / 2;
       found = map.latLngToContainerPoint(marker.getLatLng()).distanceTo(point) <= radius;
     });
     return found;
