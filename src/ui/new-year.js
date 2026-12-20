@@ -6,7 +6,7 @@
 // countdown to midnight — the player's own midnight: the device clock and
 // time zone — and fireworks in both factions' colours when it strikes.
 // Looks only: no game data or rules change, no requests. One menu switch
-// turns all of it off; nothing here takes taps, and the moving parts stay
+// turns all of it off; only the sleigh can take taps, and moving parts stay
 // home under "reduce motion" and in a hidden tab.
 //
 // ?newyear previews it any day; ?newyear=2026-12-31T23:59:30 also sets the
@@ -14,6 +14,7 @@
 import { prefs } from '../state/prefs.js';
 import { bus, tools } from '../state/bus.js';
 import { FACTION } from '../config.js';
+import { sleighFrame, sleighProgress, sleighCatchPlan, sleighInputBusy } from './sleigh-flight.js';
 
 const q = new URLSearchParams(location.search);
 const PREVIEW = q.has('newyear');
@@ -76,7 +77,7 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, v); } catch { /* private mode */ } },
 };
 
-export function mountNewYear(app, engine, menu) {
+export function mountNewYear(app, engine, menu, xm) {
   if (!newYearSeason()) return;
   const map = engine.map;
   const still = matchMedia('(prefers-reduced-motion: reduce)');
@@ -99,7 +100,7 @@ export function mountNewYear(app, engine, menu) {
     applyNewYear();
     engine.forceDark(newYearOn());
     bus.emit('newYearChanged'); // the tracker's baubles
-    if (!on) stopAll();
+    if (!on) { stopAll(); xm?.clearEffect(); }
     tick();
   }
   menu.add({
@@ -133,7 +134,7 @@ export function mountNewYear(app, engine, menu) {
   // ---- one canvas, one frame loop: snow, fireworks, sleigh sparkles --------
   let flakes = [], sparks = [], rockets = [];
   let snowUntil = 0, saluteUntil = 0, nextRocket = 0, raf = 0, last = 0;
-  let sleigh = null; // { el, t0, y0 }
+  let sleigh = null; // { el, t0, y0, retimed? }
   const dpr = () => Math.min(2, devicePixelRatio || 1);
 
   function kick() {
@@ -143,7 +144,7 @@ export function mountNewYear(app, engine, menu) {
   }
   function stopAll() {
     flakes = []; sparks = []; rockets = []; snowUntil = saluteUntil = 0;
-    sleigh?.el.remove(); sleigh = null;
+    clearSleigh();
     app.querySelectorAll('.ny-hello').forEach((el) => el.remove());
     sky.classList.remove('night');
     ctx.clearRect(0, 0, cv.width, cv.height);
@@ -194,10 +195,12 @@ export function mountNewYear(app, engine, menu) {
 
     // the sleigh: flown here so its sparkles start where it is
     if (sleigh) {
-      const s = (t - sleigh.t0) / 5200;
-      if (s >= 1) { sleigh.el.remove(); sleigh = null; } else {
-        const x = -190 + (w + 220) * s, y = sleigh.y0 - Math.sin(s * Math.PI) * h * 0.15 + Math.sin(s * 12) * 6;
-        sleigh.el.style.transform = `translate(${x}px, ${y}px) rotate(${-6 + 8 * s}deg)`;
+      const s = sleighProgress(t, sleigh.t0, sleigh.retimed);
+      if (s >= 1) { clearSleigh(); } else {
+        const { x, y, angle } = sleighFrame(s, w, h, sleigh.y0);
+        sleigh.el.disabled = sleighInputBusy(tools) || sleigh.el.classList.contains('xm-played');
+        sleigh.el.tabIndex = !sleigh.el.disabled && x >= -14 && x < w - 24 ? 0 : -1;
+        sleigh.el.style.transform = `translate(${x}px, ${y}px) rotate(${angle}deg)`;
         for (let i = 0; i < 2; i++) {
           sparks.push({ x: x + 8 + Math.random() * 20, y: y + 42 + Math.random() * 6, vx: -20 - Math.random() * 30,
             vy: 10 + Math.random() * 30, life: 0.9, max: 0.9, c: '#ffd54a', r: 1 + Math.random() });
@@ -256,16 +259,33 @@ export function mountNewYear(app, engine, menu) {
 
   // ---- the sleigh: a tap on a portal or a bauble ----------------------------
   let sleighAt = 0;
+  function clearSleigh() {
+    sleigh?.unbind?.();
+    sleigh?.el.remove();
+    sleigh = null;
+  }
+  function sleighRear(el, offset) {
+    if (sleigh?.el !== el) return;
+    const start = performance.now();
+    const from = sleighProgress(start, sleigh.t0, sleigh.retimed);
+    const plan = sleighCatchPlan(start, from, offset, app.clientWidth, app.clientHeight, sleigh.y0);
+    sleigh.retimed = plan.retimed;
+    return plan.rear;
+  }
   // not while a drawing tool takes portal taps as vertices; the draw panel
   // merely open (no tool picked) opens cards, so the sleigh flies
   function fly() {
-    if (!moving() || sleigh || tools.drawMode || Date.now() - sleighAt < SLEIGH_REST_MS) return;
+    if (!moving() || sleigh || sleighInputBusy(tools) || Date.now() - sleighAt < SLEIGH_REST_MS) return;
     sleighAt = Date.now();
-    const el = document.createElement('div');
+    const el = document.createElement('button');
+    el.type = 'button';
+    el.tabIndex = -1;
     el.className = 'ny-sleigh';
-    el.innerHTML = SLEIGH;
+    el.innerHTML = SLEIGH.replace('</svg>',
+      '<path class="xm-impact-zone" fill="transparent" stroke="transparent" stroke-width="8" stroke-linejoin="round" d="M7 43h8l-4-10v-6h5l-2-5 3-7h10l4 4 2-4-1-6 7-5 9 2 3 4-5 2-1 6-4 3 3 6h13l6-3 5-7h4v11l-5 10 5 1-3 5-6 4H7z M100 27l14-1 7 2 3-5-3-10 6-2 5 8v5l-7 9 3 9-5 3-5-8h-8l-3 8-7-2 3-7-6-4z M135 27l14-1 7 2 3-5-3-10 6-2 5 8v5l-7 9 3 9-5 3-5-8h-8l-3 8-7-2 3-7-6-4z"/></svg>');
+    const unbind = xm?.bindTarget(el, engine, () => { el.classList.add('xm-played'); el.disabled = true; }, () => moving() && !sleighInputBusy(tools) && !el.disabled, (offset) => sleighRear(el, offset));
     sky.append(el);
-    sleigh = { el, t0: performance.now(), y0: app.clientHeight * (0.25 + Math.random() * 0.3) };
+    sleigh = { el, unbind, t0: performance.now(), y0: app.clientHeight * (0.25 + Math.random() * 0.3) };
     kick();
   }
   bus.on('portalClick', fly);

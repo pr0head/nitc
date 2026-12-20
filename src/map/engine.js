@@ -103,6 +103,20 @@ export function createMap(el, { onStatus, onPortalClick, onUnauthorized } = {}) 
   // A tap no portal takes (and no drawing tool) goes out as 'mapTap' — a GPS
   // track (plugins/gps-tracks.js) or the field stack (ui/field-stack.js)
   // answers it. An open draw panel with no shape tool picked leaves map taps free.
+  // Canvas portals have no individual DOM element. Seasonal decoration asks
+  // whether it should leave a prospective click to the normal map handler:
+  // only a tap right on a marker, not the touch "nearest within NEAR_PX".
+  function portalAtPointer(event) {
+    if (prefs.layerOpacity.portals <= 0) return false;
+    const point = map.mouseEventToContainerPoint(event);
+    let found = false;
+    groups.portals.eachLayer((marker) => {
+      if (found || !marker.options.interactive) return;
+      const radius = marker.getRadius() + (marker.options.weight || 0) / 2;
+      found = map.latLngToContainerPoint(marker.getLatLng()).distanceTo(point) <= radius;
+    });
+    return found;
+  }
   let hit = null; // the tap a portal marker itself took
   groups.portals.on('click', (e) => { hit = e.originalEvent; });
   map.on('click', (e) => {
@@ -368,7 +382,7 @@ export function createMap(el, { onStatus, onPortalClick, onUnauthorized } = {}) 
   function destroy() { clearInterval(timer); inflight?.abort(); map.remove(); }
 
   return {
-    map, baseMaps: BASE_MAPS, prefs, setBaseMap, setBaseTheme, setBaseTune, resetBaseTune, effectiveDark, baseTuneNow, forceDark,
+    map, portalAtPointer, baseMaps: BASE_MAPS, prefs, setBaseMap, setBaseTheme, setBaseTune, resetBaseTune, effectiveDark, baseTuneNow, forceDark,
     setFilter, setLayerOpacity, setHighlight, setSelected, getData, getSnapshot, load, loadDetail, destroy,
   };
 }
