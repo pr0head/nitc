@@ -8,7 +8,8 @@
 import { factionByApi } from '../config.js';
 
 const num = (v) => (typeof v === 'number' ? v : Number(v));
-const pos = (p) => (p ? { lat: num(p.latitude), lng: num(p.longitude) } : null);
+const coord = (v) => (typeof v === 'number' || (typeof v === 'string' && v.trim()) ? num(v) : NaN);
+const pos = (p) => (p ? { lat: coord(p.latitude), lng: coord(p.longitude) } : null);
 
 export function adaptPortal(p) {
   const c = pos(p.position);

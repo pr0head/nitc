@@ -32,6 +32,7 @@ import { focusResolvedPortal, portalHash, hashWith, setHash } from './deep-link.
 import { coarsePointer } from './toolbar.js';
 import { esc } from './esc.js';
 import { photoRewardNotice } from './photo-reward.js';
+import { inAndroidApp } from './android.js';
 import { STAR, CLOCK } from './icons.js';
 import { agentLink } from './agent-card.js';
 import { GROUP, KIND_LABEL, MU_SIGN, fmtTime } from './events.js';
@@ -715,7 +716,7 @@ export function mountPortalCard(engine) {
     const resos = d.resonators.filter(Boolean);
     const mods = d.mods.filter(Boolean);
     const dash = '<span class="pd-dash">—</span>';
-    const parts = [photoRewardNotice(d)];
+    const parts = [photoRewardNotice(d, { inAndroidApp })];
 
     // own keys to this portal: free ones can be spent on a link, the rest sit
     // in capsules (the breakdown in the tooltip). "—" only once the whole key

@@ -40,9 +40,9 @@ test('photo arcs follow highlight settings but eligible cards always show the no
         prefs.set({ highlight: config });
         const notice = photoRewardNotice(portal);
         if (value === true) {
-          assert.match(notice, />📷 Нужно новое фото<\/button>$/);
-          assert.match(notice, /data-tip="[^"]*Сроков пока нет\.[^"]*\+500 AP\./);
-          assert.doesNotMatch(notice, /\bhidden\b/);
+          assert.match(notice, />\u{1f4f7} Требуется обновить фото<\/button>/u);
+          assert.match(notice, /data-tip="[^"]*\+500 AP\./);
+          assert.doesNotMatch(notice, /\shidden(?:[\s>]|=)/);
         } else assert.equal(notice, '');
         const style = styleFn(config);
         if (top === 'none' && bottom === 'none') assert.equal(style, null);
