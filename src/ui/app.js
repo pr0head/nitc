@@ -1,9 +1,10 @@
 // The map view: full-screen Leaflet with floating overlays, laid out the way
 // IITC players expect: map tools on the left, information on the right.
 //   top-left    : identity plate — "☰ NITC" menu (plugins, account) + email;
-//                 always on top. Draw tools panel under it, when switched on
+//                 always on top. Beside it the plate of the open plan, under it
+//                 the plan's tools or panel (plugins/plan-dock.js)
 //   bottom-left : COMM (activity log of the visible area); expanded, it covers
-//                 the draw panel
+//                 the plan's panels
 //   top-centre  : world MU balance; under it, the agent the tracker focuses
 //   top-right   : layers button; the portal card docks in the corner and the
 //                 button moves to its left while the card is open

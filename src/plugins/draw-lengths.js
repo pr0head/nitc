@@ -1,7 +1,7 @@
 // Link lengths on the plan: every link gets its great-circle length at the
 // middle of its arc, turned along it — for reading
 // a finished plan (ranges, link amps), not for the drawing itself. Toggled by
-// the ruler in the draw panel, remembered in prefs.
+// «Длины» among the tools, remembered in prefs.
 //
 // Nested fields draw the same base again and again, and their edges fan out
 // of one or two anchors: labelled naively, they would pile up. So an edge

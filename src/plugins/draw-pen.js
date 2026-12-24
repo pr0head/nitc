@@ -15,7 +15,7 @@ import { createFavList } from './draw-favorites.js';
 import { LOOSE } from './draw-snap.js';
 import { favLabel } from '../state/favorites.js';
 
-const RED = '#ff2d2d';
+const RED = '#ff2d2d', LAST = '#5fe3c4'; // over a vertex to take back; round the portal the line goes on from
 
 // ov: {pane, renderer}; marks: the pane of the markers; reach(): px around a vertex
 // a tap hits it; loose: the keys of vertices without a portal; shapes(): the plan's;
@@ -92,7 +92,8 @@ export function createPen({ map, ov, marks, dock, snap, names, loose, reach, col
     if (at.length > 1) {
       L.polyline(geodesicPath(at.map((p) => [p.lat, p.lng])), { ...drawingInk(color()), weight: 2, dashArray: '4,4', interactive: false, ...ov }).addTo(temp);
     }
-    at.forEach((p, i) => L.marker(p, {
+    if (tool === 'line') L.circleMarker(at[0], { radius: 13, color: LAST, weight: 3, fill: false, interactive: false, ...ov }).addTo(temp);
+    at.forEach((p, i) => (tool === 'tri' || loose.has(coordKey(p))) && L.marker(p, {
       interactive: false, keyboard: false, pane: marks,
       icon: L.divIcon({
         className: 'draw-vtx' + (added && i === at.length - 1 ? ' draw-vtx-new' : '') + (loose.has(coordKey(p)) ? ' draw-vtx-loose' : ''),

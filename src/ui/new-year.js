@@ -272,8 +272,8 @@ export function mountNewYear(app, engine, menu, xm) {
     sleigh.retimed = plan.retimed;
     return plan.rear;
   }
-  // not while a drawing tool takes portal taps as vertices; the draw panel
-  // merely open (no tool picked) opens cards, so the sleigh flies
+  // not while a drawing tool takes portal taps as vertices; a plan
+  // merely on screen (no tool in hand) opens cards, so the sleigh flies
   function fly() {
     if (!moving() || sleigh || sleighInputBusy(tools) || Date.now() - sleighAt < SLEIGH_REST_MS) return;
     sleighAt = Date.now();

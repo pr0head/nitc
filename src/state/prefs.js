@@ -34,7 +34,7 @@ function defaults() {
     rotationLocked: false,
     draw: false, // the open plan is on screen («Планы» in the plate menu)
     planPlace: 'draw', // the place of it last open: draw | sky | ground | run
-    drawLengths: false, // link lengths on the plan (draw panel ruler)
+    drawLengths: false, // link lengths on the plan («Длины»)
     newYear: true, // the New Year dress-up, while it is in season (plate menu)
   };
 }
