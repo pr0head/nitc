@@ -587,6 +587,10 @@ test('fields that don\'t close: told at the step while a better order has them, 
   assert.deepEqual([last.total.fields, last.total.of, lostIn(last, s), shortText(last)], [1, 2, 1, 'часть полей замыкается с одной стороны']);
   const best = planSteps(run([from(A, B, 1), from(E, A, 2), from(E, B, 2), from(C, A, 3), from(C, B, 3)], data));
   assert.deepEqual([best.total.fields, best.total.of, shortText(best), best.steps.map((x) => lostIn(best, x))], [2, 2, '', [0, 0, 0]]);
+  // one over the other on one side: no order closes them all, so none is told as lost
+  const [G, M, N, T] = [at('G', 0, 14), at('M', 3.5, 7), at('N', 1.5, 7), at('T', 9, 7)], whole = [[A, M], [G, M], [T, M], [A, N], [G, N], [M, N], [A, G], [G, T], [T, A]];
+  const mesh = planSteps(run(whole.map((x) => line(...x)), world([A, G, M, N, T])));
+  assert.deepEqual([mesh.total.fields, mesh.total.of, mesh.steps.some((x) => x.lost.length > 0), mesh.steps.map((x) => lostIn(mesh, x))], [6, 6, true, mesh.steps.map(() => 0)]);
   // left out by the player: it counts in what there could be
   const { route } = skipLinks(run([line(A, B), line(B, C), line(C, A)], data), planSteps(run([line(A, B), line(B, C), line(C, A)], data)), [linkKey(A, B)]);
   const less = planSteps(run([line(A, B), line(B, C), line(C, A)], data, { route }));
@@ -601,4 +605,14 @@ test('what stands: a field the map shows counts, one it would show and doesn\'t 
   assert.equal(count({ whole: () => 5, since: (id) => (id === linkKey(C, A) ? 6 : 1) }), 1); // since then one more link, in a cut load
   assert.equal(count({}), 1); // the map around isn't loaded: they may have it
   assert.equal(planSteps({ shapes: [tri(A, B, C)], faction: 'res', data: world([A, B, C], { links, whole: () => 1 }) }).total.fields, 0);
+});
+
+test('fields of a drawing: the player\'s directions and roles count if more close by them; what stood before the plan doesn\'t', () => {
+  const [P, Q, R, S] = [at('P', 18.3, 15), at('Q', 15.9, 7.7), at('R', 5.5, 20.9), at('S', 0.1, 26.1)], pairs = [[Q, P], [R, S], [P, R], [S, Q], [R, Q], [S, P]];
+  const plain = pairs.map((x) => line(...x)), own = pairs.map((x, i) => line(...x, { dir: [i === 3 || i === 4 ? -1 : 1] })), thrower = with_(null, (open, note) => open.roles.set(note(Q), 'out'));
+  // each of them asked again too: one isn't taken for another
+  assert.deepEqual([plain, own, plain, own].map((x) => fieldsOf(x)), [3, 4, 3, 4]);
+  assert.deepEqual([thrower, null, thrower].map((x) => fieldsOf(plain, x)), [4, 3, 4]);
+  const live = (...v) => ({ ...tri(...v), nitc: { live: [1, 1, 1] } });
+  assert.deepEqual([[live(A, B, C)], [live(A, B, C), line(A, D), line(D, B)], [tri(A, B, C), line(A, D), line(D, B)]].map((x) => fieldsOf(x)), [0, 1, 2]);
 });

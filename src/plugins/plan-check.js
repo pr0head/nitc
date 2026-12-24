@@ -119,7 +119,7 @@ export function checkText(s) {
   switch (s.state) {
     case 'none': return 'План ещё не проверен';
     case 'busy': return 'Проверяю план…';
-    case 'full': return `Проверено в ${clock(s.at)}` + (s.wait ? `. ${waitText(s.wait)}` : '');
+    case 'full': return `Проверено в ${clock(s.at)}` + (s.wait ? `. ${pauseText(s)}` : '');
     case 'failed': return `${WHY[s.why] ?? 'Проверить не удалось'}.` + (s.shownAt ? ` Показаны данные на ${clock(s.shownAt)}` : '');
     case 'wait': return pauseText(s);
     default: {

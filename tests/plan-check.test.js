@@ -168,7 +168,7 @@ test('a whole check in a pause: when it may be repeated', async () => {
   const t = setup();
   await t.go();
   t.wait = 39_000;
-  assert.deepEqual([t.says()[0], t.status().wait], ['Проверено в 14:05. Повторить можно через 39 с', 39_000]);
+  assert.deepEqual([t.says()[0], t.status().wait], ['Проверено в 14:05. Лимит запросов. Повторить можно через 39 с', 39_000]);
 });
 
 test('no request by hand while the limit holds', async () => {
