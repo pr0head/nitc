@@ -33,6 +33,7 @@ function chain(seed) {
   const gone = new Set();    // ids of plans deleted here
   const origin = new Map();  // our plan → the 1.7.7 plan it is a copy of
   const stamps = new Map();  // the 1.7.7 plans as last written there
+  const refused = new Set(); // 1.7.7 plans, as they were, whose plan here was deleted
 
   const oldPlans = () => disk.json(OLD_KEY)?.plans ?? [];
   const seen = () => disk.json('nitc.plans.old')?.seen ?? {};
@@ -69,8 +70,7 @@ function chain(seed) {
       if (stamps.get(p.id) === stampOf(p)) continue;
       stamps.set(p.id, stampOf(p));
       // edited and undone before anyone looked: as it was when it was deleted here
-      const [home, taken] = seen()[p.id] ?? [];
-      const undone = taken === stampOf(p) && !world.plan(home);
+      const undone = refused.has(p.id + stampOf(p));
       for (const n of linesOf([p])) if (undone) theirs.delete(n); else theirs.add(n);
       for (const id of gone) if (id === p.id || origin.get(id) === p.id) gone.delete(id);
     }
@@ -116,6 +116,7 @@ function chain(seed) {
       // an entry of 1.7.7 changed and not yet taken brings the plan back by right
       const marks = seen();
       const news = oldPlans().some((r) => (r.id === p.id || origin.get(p.id) === r.id) && marks[r.id]?.[1] !== stampOf(r));
+      for (const [id, [home, stamp]] of Object.entries(marks)) if (home === p.id) refused.add(id + stamp);
       t.plans.remove(p.id);
       t.marks.forget(p.id);
       if (!news) gone.add(p.id);

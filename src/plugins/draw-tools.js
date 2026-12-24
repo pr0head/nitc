@@ -32,7 +32,8 @@
 // and edit — the format is unchanged.
 //
 // Geometry belongs to a plan: every save is announced as 'drawChanged' and the
-// plans module persists it; a plan switch hands shapes back via 'drawLoad'.
+// plans module persists it; a plan switch hands shapes back via 'drawLoad'. With
+// no plan open, the first finished shape asks for one.
 // Export copies the plan on screen and offers it as a file; import (text or a
 // file, draw-share.js) files what it reads as a new plan.
 //
@@ -67,7 +68,7 @@ import { STAR } from '../ui/icons.js';
 import { createFavPicker } from './draw-favorites.js';
 import { createCrossCheck } from './draw-crosses.js';
 import { createDrawColor, drawingInk } from './draw-color.js';
-import { cleanNitc, DEF_COLOR } from './plan-format.js';
+import { cleanNitc, DEF_COLOR, fullName, planCounts } from './plan-format.js';
 import { createLengths } from './draw-lengths.js';
 import { createSnap, keyOf, LOOSE, planArcs } from './draw-snap.js';
 import { loadAreaDraft, normalizeArea } from './area-session.js';
@@ -140,10 +141,10 @@ export function mountDrawTools(container, engine, menu) {
 
   const history = createDrawHistory(keyOf);
   let drag = null;
-  const before = (message) => history.snapshot(model, plans.active(), loose, message);
+  const before = (message) => history.snapshot(model, loose, message);
   const remember = (message) => history.push(before(message));
   const save = () => bus.emit('drawChanged', model);
-  // a plan switch (or a cleared plan) replaces the model wholesale;
+  // a plan switch (or its new version) replaces the model wholesale;
   // setTool(null) drops a half-drawn shape and redraws
   bus.on('drawLoad', (arr) => {
     model = Array.isArray(arr) ? arr : [];
@@ -235,7 +236,7 @@ export function mountDrawTools(container, engine, menu) {
     model = entry.model;
     loose.clear();
     for (const key of entry.loose) loose.add(key);
-    plans.restoreDrawing(model, entry.plan);
+    save();
     settleLoose();
     redraw();
     flash(entry.message, false);
@@ -255,7 +256,11 @@ export function mountDrawTools(container, engine, menu) {
   const secDraw = section();
   toolBtn(secDraw, 'line', I.line, 'Линия (2 точки) — повторный клик отменяет', () => toggleTool('line'));
   toolBtn(secDraw, 'triangle', I.tri, 'Треугольник (3 точки) — повторный клик отменяет', () => toggleTool('triangle'));
-  toolBtn(secDraw, 'area', '<b>⬠</b>', 'План по произвольной области', () => toggleTool('area'));
+  toolBtn(secDraw, 'area', '<b>⬠</b>', 'План по произвольной области', () => {
+    // a cleared plan has no ground tab to change its area from: open it here
+    const area = tool !== 'area' && !model.length && normalizeArea(plans.active()?.area);
+    if (area) setTool('area', { area, savedPlan: true }); else toggleTool('area');
+  });
   toolBtn(secDraw, null, STAR(16), 'Вершины из избранного', () => picker.open());
   const favBtn = secDraw.lastChild; favBtn.hidden = true; // only with line/triangle on
   toolBtn(secDraw, 'clone', I.clone, 'Клон: нажмите вершину — копия встанет на ближайший свободный портал за ней', () => toggleTool('clone'));
@@ -327,8 +332,7 @@ export function mountDrawTools(container, engine, menu) {
     tools.activate('draw'); // closes any other open map tool
     active = true; panel.hidden = false; prefs.set({ draw: true });
     backOpen(deactivate); // Back leaves the drawing mode
-    // A just-emptied drawing remains undoable even if the panel was closed.
-    if (!history.available) model = plans.openLast();
+    model = plans.openLast(); // the same drawing if it is still open: its undo stays
     layer.addTo(map); crosses.show(); lengths.show(); redraw();
   }
   function deactivate() {
@@ -402,7 +406,7 @@ export function mountDrawTools(container, engine, menu) {
     pts.forEach((_, i) => { if (settle(pts, i)) half = true; });
     for (const key of settled) loose.delete(key);
     if (half) updateTemp();
-    if (shapes) { save(); redraw(); }
+    if (shapes) { bus.emit('drawSettled', model); redraw(); }
   }
   bus.on('mapData', settleLoose);
   // the placed vertex under a screen point (as big a target as a handle), or -1
@@ -517,10 +521,19 @@ export function mountDrawTools(container, engine, menu) {
     }).addTo(temp));
   }
   function cancelDraw() { pts = []; ptIds = []; temp?.remove(); temp = null; }
-  function finalize() {
-    remember(tool === 'line' ? 'Добавление линии отменено' : 'Добавление треугольника отменено');
-    model.push({ type: tool === 'line' ? 'polyline' : 'polygon', color, latLngs: pts.map((p) => ({ lat: p.lat, lng: p.lng })) });
-    cancelDraw(); save(); redraw();
+  async function finalize() {
+    const line = tool === 'line';
+    const shape = { type: line ? 'polyline' : 'polygon', color, latLngs: pts.map((p) => ({ lat: p.lat, lng: p.lng })) };
+    cancelDraw();
+    if (!plans.active()) {
+      const ok = await confirmBox(`Нет открытого плана. Создать новый и добавить в него ${line ? 'эту линию' : 'этот треугольник'}?`, 'Создать');
+      if (!active) return;
+      if (!ok) { flash(`${line ? 'Линия не добавлена' : 'Треугольник не добавлен'}: план не создан`); return; }
+      if (!plans.active()) plans.start({ shapes: model, quiet: true });
+    }
+    remember(line ? 'Добавление линии отменено' : 'Добавление треугольника отменено');
+    model.push(shape);
+    save(); redraw();
   }
 
   // ---- render ----
@@ -661,7 +674,7 @@ export function mountDrawTools(container, engine, menu) {
         else set(r.p);
         if (moved.some(({ s, vi }, i) => s.latLngs[vi].lat !== positions[i].lat || s.latLngs[vi].lng !== positions[i].lng))
           history.push(entry);
-        save(); redraw(); // redraw, not just save: the area label is a separate marker
+        save(); redraw(); // redraw even with nothing moved: the handle goes back to its vertex
       });
       h.addTo(editLayer);
     }
@@ -765,11 +778,11 @@ export function mountDrawTools(container, engine, menu) {
     plans.add({ shapes, name, auto: !name });
   }
   async function clearAll() {
-    if (!model.length) return;
-    // emptying a plan removes it, name and all — say so before it happens
     const p = plans.active();
-    const msg = p ? `Очистить все рисунки? План «${p.name}» будет удалён из списка.` : 'Очистить все рисунки?';
-    if (!(await confirmBox(msg, 'Очистить')) || !active || plans.active()?.id !== p?.id || !model.length) return;
+    if (!p || !model.length) return;
+    const msg = `Очистить рисунок? Из плана «${fullName(p)}» исчезнут все линки: ${planCounts(model).links}. ` +
+      'Сам план, его параметры и заметка останутся.';
+    if (!(await confirmBox(msg, 'Очистить')) || !active || plans.active()?.id !== p.id || !model.length) return;
     remember('Рисунок восстановлен');
     model = []; save(); redraw();
   }

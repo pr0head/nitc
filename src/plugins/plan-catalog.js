@@ -100,8 +100,7 @@ function renderList() {
   room.firstChild.textContent = `Не поместились планы из прежней версии: ${plans.waiting}`;
   if (!items.length) {
     modal.list.innerHTML = '<div class="lm-empty">Планов пока нет.<br><br>' +
-      'Нарисуйте линию или поле — они сохранятся сюда сами. ' +
-      'Кнопка <b>Новый план</b> в панели рисования начинает пустой план.</div>';
+      'Нажмите <b>Новый план</b> в панели рисования.</div>';
     return;
   }
   modal.list.innerHTML = items.map((p) => {

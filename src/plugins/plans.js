@@ -4,6 +4,9 @@
 // named, listed, switchable, deletable, and it remembers the map position it was
 // worked at, so switching takes you back to where it lives.
 //
+// A plan appears only when it is made and goes only when it is deleted: emptied,
+// it keeps its name, type and settings.
+//
 // The draw tools own the live geometry: they work on the open plan's shapes and
 // emit 'drawChanged' on every edit; this module keeps the plan and hands geometry
 // back with 'drawLoad'. Storage is state/plan-store.js, the windows are
@@ -123,15 +126,7 @@ export function createPlans({ store = createPlanStore(), bus = appBus, now = () 
   // ---- the draw tools ----
   bus.on('drawChanged', (shapes) => {
     const p = activePlan();
-    if (!shapes?.length) {
-      if (!p) return;
-      store.remove(p.id);
-      active = null; drawn = '[]';
-      store.openId(null);
-      changed();
-      return;
-    }
-    if (!p) { plans.start({ shapes, quiet: true }); return; }
+    if (!p) return;
     const text = JSON.stringify(shapes);
     p.shapes = shapes;
     if (text === drawn) return;
@@ -145,7 +140,6 @@ export function createPlans({ store = createPlanStore(), bus = appBus, now = () 
   function leave() {
     const p = activePlan();
     if (!p) return;
-    if (!p.shapes.length) { store.remove(p.id); active = null; return; }
     p.view = view();
     save(p, { auto: true, quiet: true });
   }
@@ -291,22 +285,22 @@ export function createPlans({ store = createPlanStore(), bus = appBus, now = () 
       p.past = mergePast(p.past, [revOf(p)]);
       save(p, { quiet: true });
     },
+    // a copy in the list, the open plan stays open
+    duplicate(id) {
+      const p = store.get(id);
+      if (!p) return;
+      const { type, note, view: at, shapes, area } = structuredClone(p);
+      const copy = make({ type, name: uniqueName(`${p.name} (копия)`, names()), auto: false, note, view: at, shapes, area });
+      store.hold(copy);
+      save(copy);
+      notice('Копия добавлена в каталог');
+    },
     remove(id) {
       if (!store.get(id)) return;
       store.remove(id);
       if (id === active) { setOpen(null); show(); } // leave the map where it is, just empty
       changed();
       plans.retry();
-    },
-    // An undo can bring back the plan removed by deleting its last shape.
-    // If it still exists, keep later renames and other plan metadata.
-    restoreDrawing(shapes, previous) {
-      if (previous && !store.get(previous.id)) {
-        store.hold({ ...previous, shapes });
-        active = previous.id;
-        store.openId(active);
-      }
-      bus.emit('drawChanged', shapes);
     },
 
     syncOld,

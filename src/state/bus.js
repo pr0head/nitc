@@ -18,6 +18,7 @@
 //   focusAgent  {id?, nick?}|null   show one agent's track (agent card); null = none
 //   agentFocus  agent|null          the tracker focused an agent (a phone's COMM folds)
 //   drawChanged shapes              the player changed the drawing
+//   drawSettled shapes              its free vertices took their portals by themselves
 //   drawLoad    shapes              plans hands draw tools a model to show
 //   plansChanged                    the list of plans or one of them changed
 //   planForked  {from, to, moved}   a plan went on under a new id; moved: the
