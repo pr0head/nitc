@@ -174,12 +174,12 @@ function coverOf(links, cost) {
   return best.ids;
 }
 
-export function createCrossCheck({ map, engine, ov, markerPane, btn, container, anchor, save, onArea }) {
+export function createCrossCheck({ map, engine, ov, markerPane, btn, container, dock, save, onArea }) {
   const layer = L.layerGroup();
   const rings = L.layerGroup();
-// { map, engine, ov: {pane, renderer}, btn, container, anchor, save } →
-// { show, hide, update(model) }; btn is the badge, anchor the draw panel the
-// crossings panel docks by, save() stores the model (a link turned by hand)
+// { map, engine, ov: {pane, renderer}, btn, container, dock, save } →
+// { show, hide, update(model) }; btn is the badge, dock (plan-dock.js) stands
+// the panel, save() stores the model (a link turned by hand)
   let on = false, model = [], empty = true;
   let points = [], blocking = [], selfPts = [], why = [], offer = [];
   let ringsOn = false;
@@ -197,7 +197,7 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
 
   const routeSnapshot = createRouteSnapshot();
   let planData = null, planBlocked = new Set();
-  const run = createRun({ map, engine, ov, container, onOpenSky: () => { setTab('cross'); open(); },
+  const run = createRun({ map, engine, ov, container, dock, onOpenSky: () => { setTab('cross'); open(); },
     onSnapshot: (data) => compute(data, false),
     onFlip: (e) => flip(e),
   });
@@ -410,6 +410,7 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
     '<button type="button" data-tab="plan">Земля</button></div>' +
     '<button type="button" class="dx-close" title="Закрыть">×</button></div><div class="dx-area lr-area" role="group" aria-label="Область плана" hidden></div><div class="dx-body"></div>';
   container.append(panel);
+  dock.add(panel);
   L.DomEvent.disableClickPropagation(panel);
   L.DomEvent.disableScrollPropagation(panel);
   const body = panel.querySelector('.dx-body');
@@ -441,19 +442,6 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
     body.scrollTop = 0;
   }
 
-  // beside the draw panel; an upright phone's sheet sizes itself in CSS
-  function place() {
-    panel.style.left = narrow.matches ? '' : anchor.offsetLeft + anchor.offsetWidth + 8 + 'px';
-    panel.style.top = narrow.matches ? '' : anchor.offsetTop + 'px';
-
-    // down to just above the compact COMM, which shares the bottom-left
-    panel.style.maxHeight = narrow.matches ? '' : `calc(100% - ${anchor.offsetTop}px - var(--comm-compact-h, 0px) - 20px)`;
-
-    // the rest of the layout keeps clear of the sheet (as of the portal card's)
-    document.documentElement.style.setProperty('--sheet-h', narrow.matches && isOpen() ? panel.offsetHeight + 'px' : '0px');
-  }
-  addEventListener('resize', () => { if (isOpen()) place(); });
-
   function open(data) {
     compute(data, true, true);
     if (empty) return;
@@ -472,7 +460,6 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
   function close(keepRings) {
     if (panel.hidden) return;
     panel.hidden = true; backClosed(close);
-    place();
     run.sheet(false);
     if (keepRings !== true) { ringsOn = false; focus = null; pfocus = null; rings.clearLayers(); ringsDrawn = null; }
     badge();
@@ -480,22 +467,11 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
   panel.querySelector('.dx-close').addEventListener('click', close);
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && isOpen()) close(); });
 
-  // the map's part the panel leaves free, in container pixels
-  function free() {
-    const m = map.getContainer().getBoundingClientRect();
-    const r = panel.getBoundingClientRect();
-    const f = { l: 16, t: 70, r: m.width - 16, b: m.height - 16 };
-    if (!isOpen()) return f;
-    if (narrow.matches) f.b = Math.min(f.b, r.top - m.top - 12);
-    else f.l = Math.max(f.l, r.right - m.left + 16);
-    return f;
-  }
-
   // points into the free part, at this zoom if they fit (a zoom-in would load
   // other links), zoomed out just enough if they don't
   function bringIn(pts) {
     if (!pts.length) return;
-    const m = map.getContainer(), f = free();
+    const m = map.getContainer(), f = dock.free();
     if (f.r - f.l < 40 || f.b - f.t < 40) return;
     map.fitBounds(L.latLngBounds(pts), {
       paddingTopLeft: [f.l, f.t], paddingBottomRight: [m.clientWidth - f.r, m.clientHeight - f.b], maxZoom: map.getZoom(),
@@ -596,7 +572,6 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
   let shownHtml = null;
   function fill(html) {
     if (html !== shownHtml) { body.innerHTML = html; shownHtml = html; }
-    place();
   }
 
   function paint() {

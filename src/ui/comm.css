@@ -77,5 +77,5 @@
    the compact feed (an expanded one covers them) */
 @media (max-width: 560px) {
   .comm { width: auto; right: 10px; }
-  .leaflet-bottom.leaflet-right { bottom: calc(var(--comm-compact-h, 0px) + 10px); }
+  .leaflet-bottom.leaflet-right { bottom: calc(max(var(--comm-compact-h, 0px), var(--dock-h, 0px)) + 10px); }
 }

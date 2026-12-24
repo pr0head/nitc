@@ -63,6 +63,7 @@ import { esc } from '../ui/esc.js';
 import { backOpen, backClosed } from '../ui/back.js';
 import { STAR } from '../ui/icons.js';
 import { createFavPicker } from './draw-favorites.js';
+import { createPlanDock } from './plan-dock.js';
 import { createCrossCheck } from './draw-crosses.js';
 import { createDrawColor, drawingInk } from './draw-color.js';
 import { DEF_COLOR, fullName, planCounts } from './plan-format.js';
@@ -262,7 +263,8 @@ export function mountDrawTools(container, engine, menu) {
     flash(entry.message, false);
   }
 
-  const crosses = createCrossCheck({ map, engine, ov: OV, markerPane: PANE, btn: crossBtn, container, anchor: panel,
+  const dock = createPlanDock({ container, anchor: panel });
+  const crosses = createCrossCheck({ map, engine, ov: OV, markerPane: PANE, btn: crossBtn, container, dock,
     save: () => save(), onArea: (action) => {
       const area = action === 'restore' ? loadAreaDraft()
         : action === 'create' ? null : normalizeArea(plans.active()?.area);
@@ -308,7 +310,7 @@ export function mountDrawTools(container, engine, menu) {
     areaLoad.then(({ createAreaTool }) => {
       if (areaRequest !== request) return;
       area = createAreaTool({
-        map, engine, container, anchor: panel, ov: OV, markerPane: PANE, getColor: () => color,
+        map, engine, container, dock, ov: OV, markerPane: PANE, getColor: () => color,
         apply: (shapes, anchor, area, replacement, snapshot) => {
           plans.addCalculated(shapes, area, anchor);
           if (replacement) crosses.continuePlan(snapshot); else crosses.openPlan(snapshot);

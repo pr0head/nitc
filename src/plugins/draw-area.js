@@ -50,11 +50,7 @@ function summarize(plan) {
   return { needs, missing };
 }
 
-// a panel beside the draw tools (anchor), as the crossings one; an upright
-// phone's bottom sheet, sized in CSS
-const narrow = matchMedia('(max-width: 560px)');
-
-export function createAreaTool({ map, engine, container, anchor, ov, markerPane, getColor, apply, close }) {
+export function createAreaTool({ map, engine, container, dock, ov, markerPane, getColor, apply, close }) {
   const box = document.createElement('div');
   box.className = 'draw-area-box';
   box.hidden = true;
@@ -77,20 +73,7 @@ export function createAreaTool({ map, engine, container, anchor, ov, markerPane,
     '<div class="draw-area-deep" hidden><button type="button" class="ui-btn" data-do="deep">Глубокий поиск</button>' +
     '<p>Дольше проверяет варианты на том же снимке карты.</p></div><div class="draw-area-results"></div></div>';
   container.append(box);
-  // beside the draw panel; the sheet keeps the rest of the layout clear of it
-  let sheet = false;
-  function place() {
-    box.style.left = narrow.matches ? '' : anchor.offsetLeft + anchor.offsetWidth + 8 + 'px';
-    box.style.top = narrow.matches ? '' : anchor.offsetTop + 'px';
-
-    // down to just above the compact COMM, as the crossings panel
-    box.style.maxHeight = narrow.matches ? '' : `calc(100% - ${anchor.offsetTop}px - var(--comm-compact-h, 0px) - 20px)`;
-    const on = narrow.matches && !box.hidden;
-    if (on || sheet) document.documentElement.style.setProperty('--sheet-h', on ? box.offsetHeight + 'px' : '0px');
-    sheet = on;
-  }
-  addEventListener('resize', () => { if (!box.hidden) place(); });
-  new ResizeObserver(() => { if (!box.hidden) place(); }).observe(box);
+  dock.add(box);
   L.DomEvent.disableClickPropagation(box);
   L.DomEvent.disableScrollPropagation(box);
   const content = box.querySelector('.draw-area-content');
@@ -100,7 +83,6 @@ export function createAreaTool({ map, engine, container, anchor, ov, markerPane,
     toggle.textContent = collapsed ? '▴' : '▾';
     toggle.title = collapsed ? 'Развернуть' : 'Свернуть';
     toggle.setAttribute('aria-expanded', String(!collapsed));
-    if (!box.hidden) place();
   }
   const msg = box.querySelector('.draw-area-msg');
   const capture = box.querySelector('[data-capture]'), startChoice = box.querySelector('[data-start]');
@@ -715,7 +697,6 @@ export function createAreaTool({ map, engine, container, anchor, ov, markerPane,
   return {
     show({ area = loadAreaDraft(), fromRoute = false, savedPlan = false, recalculate = false } = {}) {
       box.hidden = false;
-      place();
       replacement = fromRoute;
       fromSavedPlan = savedPlan;
       ring = area?.ring.map(point) || [];
@@ -735,7 +716,6 @@ export function createAreaTool({ map, engine, container, anchor, ov, markerPane,
     },
     hide() {
       box.hidden = true;
-      place();
       startMarker.clearLayers(); startMarker.remove(); anchorMarker.clearLayers(); anchorMarker.remove();
       ring = []; vertex = -1; replacement = fromSavedPlan = false;
       rememberedStart = startChoice.value = ''; rememberedAnchor = anchorChoice.value = ''; capture.value = 'keep';

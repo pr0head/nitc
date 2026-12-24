@@ -7,7 +7,7 @@
 }
 .draw-panel[hidden] { display: none !important; }
 /* never past the screen (or an upright phone's portal sheet): the rest scrolls */
-.draw-panel { box-sizing: border-box; max-height: calc(100dvh - 72px - var(--safe-t) - var(--safe-b) - var(--sheet-h, 0px)); overflow-y: auto; overscroll-behavior-y: contain; }
+.draw-panel { box-sizing: border-box; max-height: calc(100dvh - 72px - var(--safe-t) - var(--safe-b) - max(var(--sheet-h, 0px), var(--dock-h, 0px))); overflow-y: auto; overscroll-behavior-y: contain; }
 .draw-sec { display: flex; flex: 0 0 auto; flex-direction: column; gap: 4px; }
 .draw-btn {
   width: 30px; height: 30px; display: flex; align-items: center; justify-content: center;
@@ -147,7 +147,6 @@
     position: fixed; left: var(--safe-l); right: var(--safe-r); bottom: var(--safe-b); width: auto; max-width: none;
     max-height: 45dvh; border-width: 1px 0 0; border-radius: 14px 14px 0 0; background: var(--panel);
   }
-  body:has(.dx-panel:not([hidden])) .leaflet-bottom.leaflet-right { bottom: calc(var(--sheet-h, 0px) + 10px); }
 }
 /* the row in focus: its ring pulses, its crossings stand out */
 .dx-pulse { animation: dx-pulse 1.1s ease-in-out infinite; }
@@ -265,7 +264,6 @@
     position: fixed; left: var(--safe-l); right: var(--safe-r); bottom: var(--safe-b); transform: none; width: auto; max-width: none;
     max-height: 45dvh; border-width: 1px 0 0; border-radius: 14px 14px 0 0; background: var(--panel);
   }
-  body:has(.lr-bar:not([hidden])) .leaflet-bottom.leaflet-right { bottom: calc(var(--sheet-h, 0px) + 10px); }
 }
 .lp-run { display: flex; gap: 6px; margin: 4px 6px 8px; }
 .lp-run .lp-unpin { margin: 0; }
@@ -365,5 +363,4 @@
     position: fixed; top: auto; left: var(--safe-l); right: var(--safe-r); bottom: var(--safe-b); width: auto;
     max-height: 45dvh; border-width: 1px 0 0; border-radius: 14px 14px 0 0; background: var(--panel);
   }
-  body:has(.draw-area-box:not([hidden])) .leaflet-bottom.leaflet-right { bottom: calc(var(--sheet-h, 0px) + 10px); }
 }

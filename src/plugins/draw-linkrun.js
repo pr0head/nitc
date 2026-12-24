@@ -61,7 +61,7 @@ export function resetDone() {
   planMarks.forget(plans.active()?.id);
   bus.emit('linkRunReset');
 }
-export function createRun({ map, engine, ov, container, onOpenSky, onFlip, onSnapshot }) {
+export function createRun({ map, engine, ov, container, dock, onOpenSky, onFlip, onSnapshot }) {
   const layer = L.layerGroup();
   let on = false, lp = null, idx = 0, blocked = new Set();
   let folded = false;
@@ -82,6 +82,7 @@ export function createRun({ map, engine, ov, container, onOpenSky, onFlip, onSna
   const bar = document.createElement('div');
   bar.className = 'lr-bar'; bar.hidden = true;
   container.append(bar);
+  dock.add(bar, { beside: false });
   L.DomEvent.disableClickPropagation(bar);
   L.DomEvent.disableScrollPropagation(bar);
 
@@ -356,19 +357,8 @@ export function createRun({ map, engine, ov, container, onOpenSky, onFlip, onSna
       `<button type="button" class="lr-reload" title="Загрузить карту и COMM сейчас"${reloading ? ' disabled' : ''}>${reloading ? 'Обновляется…' : '↻ Обновить'}</button>` +
       '<button type="button" class="lr-next" title="Следующий шаг"' + (idx < s.length - 1 ? '' : ' disabled') + '>›</button></div>');
     bar.classList.toggle('folded', folded);
-    place();
     paintMap(st);
   }
-  // the rest of the layout keeps clear of the plate on an upright phone (the
-  // panel's sheet sets the same while it is up: only what the plate set is
-  // taken back)
-  let owns = false;
-  function place() {
-    const show = narrow.matches && on && !bar.hidden;
-    if (show) { document.documentElement.style.setProperty('--sheet-h', bar.offsetHeight + 'px'); owns = true; }
-    else if (owns) { document.documentElement.style.setProperty('--sheet-h', '0px'); owns = false; }
-  }
-  addEventListener('resize', () => { if (on) place(); });
 
   function paintMap(st) {
     layer.clearLayers();
@@ -453,7 +443,6 @@ export function createRun({ map, engine, ov, container, onOpenSky, onFlip, onSna
     clearRemainder();
     on = false; bar.hidden = true; backClosed(stop);
     layer.clearLayers(); map.removeLayer(layer);
-    place();
   }
 
   // a recount (a map load, an edit): the plan anew, its progress, the plate
@@ -471,7 +460,6 @@ export function createRun({ map, engine, ov, container, onOpenSky, onFlip, onSna
 
   function updateVisibility() {
     bar.hidden = !on || editingArea || (narrow.matches && panelOpen);
-    if (bar.hidden && panelOpen) owns = false; else place();
   }
   function sheet(open) { panelOpen = open; updateVisibility(); }
   function areaEditor(open) { editingArea = open; updateVisibility(); if (on) paint(); }
