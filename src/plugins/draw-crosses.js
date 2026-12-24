@@ -248,7 +248,18 @@ export function createCrossCheck({ map, engine, ov, markerPane, dock, goTo, onAr
     return { id: plans.active()?.id, ring: planArea()?.ring ?? [], portals: [...own, ...capture] };
   }
   let due = false; // a place that needs the check has opened
-  const cardOf = (id) => cachedPortal(id, PORTAL_MAX_AGE)?.data.planning ?? null;
+  function cardOf(id) {
+    const card = cachedPortal(id, PORTAL_MAX_AGE);
+    return card?.data.planning ? { ...card.data.planning, at: card.at } : null;
+  }
+  const cardsOf = (ids, maxAge, signal = new AbortController().signal) => collectPortalDetails(ids, {
+    peek: (id) => cachedPortal(id, maxAge),
+    read: async (id) => {
+      const data = await getPortal(id, signal, { probe: false });
+      return data ? { data, at: Date.now() } : null;
+    },
+    cooldown: planPause, signal,
+  });
   const items = () => (inv && Date.now() - invAt < ITEMS_MS ? inv : null);
   const problems = () => planProblems({ now, data: planData, level: me.agent?.level, card: cardOf, stock: keys.stock(STOCK_MS), items: inv, self: selfPts.length });
   const check = createPlanCheck({
@@ -260,14 +271,7 @@ export function createCrossCheck({ map, engine, ov, markerPane, dock, goTo, onAr
     recount: () => { if (needsCheck()) compute(); },
     wants: () => (now ? { keys: now.throws.length > 0, cards: cardsWanted(now, planData), items: !items() && wantsItems(problems()) } : { cards: [] }),
     keys,
-    cards: async (ids, signal) => (await collectPortalDetails(ids, {
-      peek: (id) => cachedPortal(id, PORTAL_MAX_AGE),
-      read: async (id) => {
-        const data = await getPortal(id, signal, { probe: false });
-        return data ? { data, at: Date.now() } : null;
-      },
-      cooldown: planPause, signal,
-    })).size,
+    cards: async (ids, signal, again) => (await cardsOf(ids, again ? 0 : PORTAL_MAX_AGE, signal)).size,
     items: loadItems,
     pause: planPause, agent: () => me.agent, shownAt: () => loadedAt,
     onChange: showCheck,

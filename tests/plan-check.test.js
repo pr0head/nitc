@@ -14,7 +14,7 @@ function setup(over = {}) {
     zone: async (points, options) => { t.log.push(options.refresh ? 'zone!' : 'zone'); return t.zone(points, options); },
     recount: () => {}, wants: () => t.want,
     keys: { reload: async () => { t.log.push('keys'); if (!t.keysFail) t.stockAt = t.now; }, stock: () => (t.stockAt > 0 ? { at: t.stockAt } : null), wait: () => t.keysWait },
-    cards: async (ids) => { t.log.push('cards ' + ids); return t.cardsFail ? 0 : ids.length; },
+    cards: async (ids, signal, again) => { t.log.push((again ? 'cards! ' : 'cards ') + ids); return t.cardsFail ? 0 : ids.length; },
     items: async () => { t.log.push('items'); if (t.itemsFail) throw new Error('down'); },
     pause: { remaining: () => t.wait, canStart: () => !t.wait, note() {} },
     agent: () => t.agent, shownAt: () => t.now - 4 * 60_000, onChange() {}, now: () => t.now,
@@ -87,6 +87,12 @@ test('by itself once in two minutes, a failed one too; at a step in ten; at once
     t.now += 601_000;
     assert.equal(await t.go({ step: true }), true);
   }
+});
+
+test('by hand the cards are read anew too', async () => {
+  const t = setup({ want: { cards: [1, 2] } });
+  await t.go(); await t.go({ hand: true });
+  assert.deepEqual(t.log, ['zone', 'cards 1,2', 'zone!', 'cards! 1,2']);
 });
 
 test('left halfway it is dropped and does not count; another plan starts anew', async () => {

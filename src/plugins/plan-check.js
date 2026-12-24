@@ -17,7 +17,7 @@ export const STOCK_MS = 600_000;        // the keys count that long
 
 // zone(points, {refresh, signal}) → as the loader of area-snapshot.js; recount(data):
 // the steps anew, with what it brought; wants() → {keys, cards: [portal ids], items}: what the plan needs now;
-// keys: state/keys.js; cards(ids, signal) → how many came; items(signal): throws if
+// keys: state/keys.js; cards(ids, signal, again) → how many came, again: not from what is kept; items(signal): throws if
 // they didn't; pause: api/budget.js; agent() → {faction, level} or null; shownAt(): the
 // time of the last load of the map
 export function createPlanCheck({ zone, recount, wants, keys, cards, items, pause, agent, shownAt = () => 0, onChange, now = () => Date.now() }) {
@@ -53,7 +53,7 @@ export function createPlanCheck({ zone, recount, wants, keys, cards, items, paus
       };
       await Promise.all([
         part('keys', first.keys, async () => { await keys.reload({ maxAge: KEYS_MS }); return (keys.stock(STOCK_MS)?.at ?? -Infinity) > my.at - KEYS_MS; }),
-        part('cards', first.cards.length, async () => (await cards(first.cards, signal)) >= first.cards.length),
+        part('cards', first.cards.length, async () => (await cards(first.cards, signal, refresh)) >= first.cards.length),
       ]);
       if (over()) return;
       if (first.cards.length) recount();

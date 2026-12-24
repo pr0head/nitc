@@ -13,7 +13,7 @@ const tri = (...v) => ({ type: 'polygon', latLngs: v.map(({ lat, lng }) => ({ la
 const from = (a, b, step) => line(a, b, { dir: [1], ...(step && { step: [step] }) });
 const link = (a, b, faction = 'enl') => ({ id: a.id + b.id, a, b, faction });
 const field = (v, faction = 'enl') => ({ id: v.map((p) => p.id).join(''), v, faction });
-const world = (portals, over = {}) => ({ portals, corners: [], links: [], fields: [], names: new Map(), ...over });
+const world = (portals, over = {}) => ({ portals, corners: [], links: [], fields: [], names: new Map(), whole: () => 1, ...over });
 const keys = (free = {}, caps = {}, spent = {}) => ({ free: (id) => free[id] ?? 0, caps: (id) => caps[id] ?? 0, left: (id) => Math.max(0, (free[id] ?? 0) + (caps[id] ?? 0) - (spent[id] ?? 0)) });
 const plenty = { free: () => 99, caps: () => 0, left: () => 99 };
 const look = (shapes, data, { route, thrown, faction = 'res', ...over } = {}) => {
@@ -78,6 +78,12 @@ test('П outgoing: the slots of the card, else eight less the links on the map; 
   assert.deepEqual(row(8, world([H, ...points]), { card: card(16, 9), items: new Map([['softbank_very_rare', 2]]) }), { need: 8, free: 7, sbul: 1, have: 2 });
   // links already thrown take their slots
   assert.deepEqual(row(8, world([H, ...points]), { thrown: [linkKey(H, points[0])], card: card(8, 3) }), { need: 7, free: 5, sbul: 1, have: null });
+  // what was thrown since the card, and what fell: the map has shown all of it later
+  const told = (time, used) => (id) => (id === 'H' ? { ...card(8, used)(id), at: time } : null), whole = () => 20;
+  const up = points.slice(0, 2).map((p) => link(H, p, 'res'));
+  assert.deepEqual(row(9, world([H, ...points], { links: up, whole }), { card: told(10, 0) }), { need: 7, free: 6, sbul: 1, have: null });
+  assert.deepEqual(row(9, world([H, ...points], { links: up, whole }), { card: told(10, 8) }), { need: 7, free: 6, sbul: 1, have: null });
+  assert.deepEqual(row(9, world([H, ...points], { links: up, whole }), { card: told(30, 4) }), { need: 7, free: 4, sbul: 1, have: null }); // two of them the map lacks
 });
 
 test('П the range of one agent, L1 to L8', () => {
@@ -141,6 +147,7 @@ test('П what isn\'t known: portals, the inventory, vertices without a portal', 
   assert.deepEqual(codes(look([tri(A, B, C)], world([A, B, C], { links: [link(A, B, 'res'), link(B, C, 'res'), link(C, A, 'res')] }), { stock: null })), []);
   const loose = look([tri(A, B, at('nowhere', 9.5, 5.5))], world([A, B]));
   assert.deepEqual([codes(loose), loose[0].portals.length], [['loose'], 1]);
+  assert.deepEqual(codes(look([tri(A, B, at('nowhere', 9.5, 5.5))], world([A, B], { whole: () => 0 }))), []); // nobody has looked there
 });
 
 const taken = (faction, over) => { const s = tri(A, B, C); s.nitc = { capture: [{ id: 'T', name: 'Башня', lat: 55.72, lng: 37.61 }] }; return look([s], world([A, B, C, ...(faction ? [{ ...at('T', 20, 10, faction), lat: 55.72, lng: 37.61 }] : [])]), over); };

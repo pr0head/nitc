@@ -37,12 +37,12 @@ export function cardsWanted(now, data) {
 }
 
 // now: planSteps(); data: the map (plan-sight.js); level: the agent's, 0: not known;
-// card(id) → `planning` of a fresh card or null; stock: the keys (state/keys.js) or
+// card(id) → `planning` of a fresh card and `at`, its time, or null; stock: the keys (state/keys.js) or
 // null; items: Map kind → how many, or null; self: how many times the plan crosses itself
 // → [{code, …}] in the order they are shown; ok: nothing is wrong, only worth knowing
 export function planProblems({ now, data, level = 0, card = () => null, stock = null, items = null, self = 0 }) {
   const out = [], { throws, plan } = now;
-  const have = (kind) => (items ? items.get(kind) || 0 : null);
+  const have = (kind) => (items ? items.get(kind) || 0 : null), whole = (key) => data.whole?.(key) ?? 0;
   if (self) out.push({ code: 'self', n: self });
 
   // what is in the way; fields that fall with the same portal are one thing
@@ -80,7 +80,9 @@ export function planProblems({ now, data, level = 0, card = () => null, stock = 
     const ours = now.side(p) === 'mine', told = ours && p.id ? card(p.id) : null;
     const num = (v) => (v == null || !Number.isFinite(+v) ? null : +v);
     const slots = [num(told?.outgoing_limit), num(told?.outgoing_links)];
-    const free = Math.max(0, !ours ? GAME.outLinks : slots.includes(null) ? GAME.outLinks - (standing.get(p.key) || 0) : slots[0] - slots[1]);
+    // the card counts the links of its time, the map those of now, once it has shown them all
+    const up = standing.get(p.key) || 0, used = whole(p.key) > (told?.at ?? Infinity) ? up : Math.max(slots[1], up);
+    const free = Math.max(0, !ours ? GAME.outLinks : slots.includes(null) ? GAME.outLinks - up : slots[0] - used);
     const more = links.length - free, sbul = more > 0 ? Math.ceil(more / GAME.sbulOutLinks) : 0;
     const bank = mods.filter((m) => m.type === 'softbank');
     if (sbul) Object.assign(row(p), { ok: false, out: { need: links.length, free, sbul, have: items && bank.length ? bank.reduce((s, m) => s + have(m.kind), 0) : null } });
@@ -120,7 +122,7 @@ export function planProblems({ now, data, level = 0, card = () => null, stock = 
     for (const c of plan.capture) if (!told.has(coordKey(c)) && !ends.has(coordKey(c))) dark.push({ ...c, key: coordKey(c) });
     if (dark.length) out.push({ code: 'unseen', portals: dark });
   }
-  const loose = plan.portals.filter((p) => !p.onPortal);
+  const loose = plan.portals.filter((p) => !p.onPortal && whole(p.key)); // elsewhere there may be one
   if (loose.length) out.push({ code: 'loose', portals: loose });
   if (throws.length && !stock) out.push({ code: 'stock' });
   return out;
