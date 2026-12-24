@@ -50,7 +50,8 @@ import { keys } from '../state/keys.js';
 import { routeCheck } from './route-check.js';
 import { greatArc, arcsCross, geodesicPath } from '../map/geo.js';
 import { esc } from '../ui/esc.js';
-import { linkPlan, planHtml, planArrows, planNumbers, flipLink, unpinAll, moveStep } from './draw-linkplan.js';
+import { linkPlan, planHtml, planArrows, planNumbers, unpinAll, moveStep } from './draw-linkplan.js';
+import { flipLink } from './link-plan.js';
 import { createRun, doneLinks, emptyHtml, resetDone } from './draw-linkrun.js';
 import { plans } from './plans.js';
 import { areaButtons, loadAreaDraft, normalizeArea } from './area-session.js';
@@ -264,7 +265,7 @@ export function createCrossCheck({ map, engine, ov, markerPane, dock, save, goTo
     if (place === 'run' && updateRun) run.see(data, observed);
     const { walk } = run, walked = walk.on && walk.planId === plans.active()?.id;
     lp = (place === 'ground' || place === 'run') && !empty
-      ? linkPlan(model, data, walked ? walk.thrown : doneLinks(), walked ? walk.hold : undefined) : null;
+      ? linkPlan(model, data, { thrown: walked ? walk.thrown : doneLinks(), hold: walked ? walk.hold : undefined, route: plans.active()?.route }) : null;
     const blockedIds = planBlocked = new Set(lp?.links.filter((e) => crossed.has(spot(e.a, e.b))).map((e) => e.id));
     if (updateRun && place === 'run') run.update(lp, blockedIds, data, observed);
     if (pfocus && !lp?.portals.some((p) => p.key === pfocus)) pfocus = null;

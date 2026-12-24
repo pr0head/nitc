@@ -9,6 +9,10 @@
 // rest are lost, so an order should close the nested fields one by one (a
 // matryoshka: the base first, then the points from the inside out).
 //
+// The player may say where to begin and where to finish: the step of `start` is
+// the first (without one, the walk begins from there), until something is thrown;
+// the step of `end` waits until no other is left.
+//
 // The automatic order walks the portals: next is one not under a closed
 // field, whose links close no field over a portal still to come and lose no
 // field; of those, the one whose links are shared by the most fields still
@@ -47,10 +51,11 @@ function throwLinks(links, done, fields) {
 // thrown: the links marked as thrown, in the order of the marks; they stand, seen on
 // the map or not, and their steps go first (after the numbered ones), so that
 // throwing in order moves nothing of what is left.
+// start, end: portal keys.
 // Returns { steps, manual, lost }. Each step lists its portal, links,
 // distance, fields made or lost, and any block from an enclosing field; marks:
 // the marks alone say so, no such field is on the map.
-export function orderSteps(r, data, thrown = []) {
+export function orderSteps(r, data, thrown = [], { start = null, end = null } = {}) {
   const { fields, initial, covered: seen } = linkWorld(r,data);
   const known = new Map(r.links.map((e) => [e.id, e]));
   const marked = [...thrown].filter((id) => known.has(id));
@@ -94,9 +99,19 @@ export function orderSteps(r, data, thrown = []) {
   }
   rest = rest.filter((s) => !steps.includes(s));
   let last = steps.at(-1)?.portal || null;
+  if (start && !steps.length && !r.links.some((e) => initial.has(e.id))) {
+    const first = rest.find((s) => s.portal.key === start);
+    if (first) {
+      steps.push(first);
+      for (const e of first.links) done.add(e.id);
+      rest = rest.filter((s) => s !== first);
+    }
+    last = r.portals.find((p) => p.key === start) || null;
+  }
   while (rest.length) {
     const left = new Set(rest.map((s) => s.portal));
-    const free = rest.filter((s) => !covered.has(s.portal.key) && !under.get(s.portal).some(closed));
+    const able = rest.length > 1 && end !== start ? rest.filter((s) => s.portal.key !== end) : rest;
+    const free = able.filter((s) => !covered.has(s.portal.key) && !under.get(s.portal).some(closed));
     const safe = free.filter((s) => {
       const ids = new Set(s.links.map((e) => e.id));
 
@@ -108,7 +123,7 @@ export function orderSteps(r, data, thrown = []) {
     // fields this step would lose
     const loses = (s) => throwLinks(s.links, new Set(done), fields).lost.length;
     const whole = safe.filter((s) => !loses(s));
-    const pool = whole.length ? whole : safe.length ? safe : free.length ? free : rest;
+    const pool = whole.length ? whole : safe.length ? safe : free.length ? free : able;
     const score = (s) => [
       // a link shared by many open fields counts as their square: the base of
       // nested fields goes before any of its points (one link in two fields
