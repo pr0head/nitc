@@ -316,7 +316,7 @@ export function createPlans({ store = createPlanStore(), bus = appBus, now = () 
       const copy = make({ type, name: uniqueName(`${p.name} (копия)`, names()), auto: false, note, view: at, shapes, area });
       store.hold(copy);
       save(copy);
-      notice('Копия добавлена в каталог');
+      notice(isUnsaved(copy.id) ? 'Копия добавлена в каталог, но не сохранена: нет места' : 'Копия добавлена в каталог');
     },
     remove(id) {
       if (!store.get(id)) return;

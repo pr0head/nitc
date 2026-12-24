@@ -102,11 +102,13 @@ async function sendPlan(id) {
 // Said once: again only after everything has been kept in between
 let told = false, waitingTold = false;
 
-async function saveFailed({ id }) {
+function saveFailed({ id }) {
   if (told) return;
   told = true;
+  if (plans.hasOld) makeRoom(plans.get(id)); else notSaved(id);
+}
+async function notSaved(id) {
   const plan = plans.get(id);
-  if (plans.hasOld) { makeRoom(plan); return; }
   const answer = await choiceBox({
     title: 'Не сохранено',
     text: 'В браузере нет места, или он не разрешает хранить данные. План останется на экране, пока открыта страница. ' +
@@ -130,8 +132,11 @@ async function makeRoom(unsaved) {
   if (!go || !plans.hasOld) return;
   if (!await exportPlanBox(plans.oldText(), 'Старые планы NITC', ['Старые планы скопированы в буфер', 'Скопируйте старые планы:'])) return;
   if (!await confirmBox('Старые планы сохранены? Их копия в браузере будет удалена. Планы в каталоге останутся.', 'Освободить место')) return;
+  told = true; // what is still unsaved after it is told of below
   const left = plans.freeOld();
-  if (left) alertBox(`Места всё равно не хватает. Не поместились планы: ${left}. Они остались в браузере. Удалите ненужные планы или треки и попробуйте ещё раз.`);
+  if (left) await alertBox(`Места всё равно не хватает. Не поместились планы: ${left}. Они остались в браузере. Удалите ненужные планы или треки и попробуйте ещё раз.`);
+  const [still] = plans.unsaved;
+  if (still) notSaved(still.id); else told = planMarks.failed;
 }
 
 const onLeave = (e) => { e.preventDefault(); e.returnValue = ''; };

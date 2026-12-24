@@ -102,8 +102,9 @@ export async function receivePlan(engine, { color, shown }) {
     if (!now || revOf(now) !== rev || compareVersions(now, plan) !== how) continue;
     if (answer === 'open') { shown(); plans.select(id); return; }
     plans.replace(id, plan);
-    if (plans.active()?.id === id) shown();
-    bus.emit('planNotice', `План «${fullName(now)}» ${how === 'newer' ? 'обновлён' : 'заменён'}`);
+    shown(); // the line about it stands on the map
+    bus.emit('planNotice', `План «${fullName(now)}» ${how === 'newer' ? 'обновлён' : 'заменён'}` +
+      (plans.unsaved.includes(now) ? ', но не сохранён: нет места' : ''));
     return;
   }
   shown();

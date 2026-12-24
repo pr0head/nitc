@@ -221,3 +221,11 @@ test('fields of a plan unknown to this version survive a write over another tab\
   b.draw((m) => m.push(lineNo(3)));
   assert.deepEqual([world.stored().length, count(world, id), world.plan(id).steps], [1, 2, [1, 2]]);
 });
+
+test('a copy that did not fit is not said to be in place', () => {
+  const { world, b, id } = two();
+  world.disk.setLimit(world.disk.size() + 5);
+  b.plans.duplicate(id);
+  assert.match(b.notices.at(-1), /не сохранена/);
+  assert.deepEqual([b.plans.unsaved.length, b.failures], [1, 1]);
+});
