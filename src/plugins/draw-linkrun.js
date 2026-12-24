@@ -295,7 +295,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, snapshots, 
     if (!box) return;
     const quiet = !checked || (checked.state === 'full' && checked.fresh);
     const html = quiet ? '' : `<span role="status">${esc(checkText(checked))}</span>` +
-      (checked.state === 'busy' ? '' : `<button type="button" class="ui-btn lr-again"${checked.state === 'rate' ? ' disabled' : ''}>Проверить ещё раз</button>`);
+      (checked.state === 'busy' ? '' : `<button type="button" class="ui-btn lr-again"${checked.wait ? ' disabled' : ''}>Проверить ещё раз</button>`);
     box.hidden = quiet;
     if (box.innerHTML !== html) box.innerHTML = html;
   }

@@ -122,6 +122,7 @@ export function planProblems({ now, data, level = 0, card = () => null, stock = 
     for (const c of plan.capture) if (!told.has(coordKey(c)) && !ends.has(coordKey(c))) dark.push({ ...c, key: coordKey(c) });
     if (dark.length) out.push({ code: 'unseen', portals: dark });
   }
+  if (!now.faction && throws.length) out.unshift({ code: 'agent' });
   const loose = plan.portals.filter((p) => !p.onPortal && whole(p.key)); // elsewhere there may be one
   if (loose.length) out.push({ code: 'loose', portals: loose });
   if (throws.length && !stock) out.push({ code: 'stock' });

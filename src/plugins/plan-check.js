@@ -18,9 +18,9 @@ export const STOCK_MS = 600_000;        // the keys count that long
 // zone(points, {refresh, signal}) → as the loader of area-snapshot.js; recount(data):
 // the steps anew, with what it brought; wants() → {keys, cards: [portal ids], items}: what the plan needs now;
 // keys: state/keys.js; cards(ids, signal, again) → how many came, again: not from what is kept; items(signal): throws if
-// they didn't; pause: api/budget.js; agent() → {faction, level} or null; shownAt(): the
+// they didn't; pause: api/budget.js; agent() → {faction, level} or null, who(): asks who it is; shownAt(): the
 // time of the last load of the map
-export function createPlanCheck({ zone, recount, wants, keys, cards, items, pause, agent, shownAt = () => 0, onChange, now = () => Date.now() }) {
+export function createPlanCheck({ zone, recount, wants, keys, cards, items, pause, agent, who = async () => {}, shownAt = () => 0, onChange, now = () => Date.now() }) {
   let last = null; // {id, at, busy, controller, seen, zone: status, missing}
   let timer;
 
@@ -38,9 +38,13 @@ export function createPlanCheck({ zone, recount, wants, keys, cards, items, paus
       seen: new Set(), zone: null, missing: new Set(), blind: !agent()?.faction }; // blind: whose the agent is wasn't known
     const over = () => last !== my || signal.aborted;
     onChange();
+    // the start of the app may have failed to learn it
+    const told = my.blind && pause.canStart() ? who().catch((error) => pause.note(error)) : null;
     let got;
     try { got = await zone([...plan.ring, ...plan.portals], { refresh, signal }); } catch { got = { status: 'failed' }; }
+    await told;
     if (over()) return;
+    my.blind = !agent()?.faction;
     my.zone = got.status;
     if (got.data) { mark(my, got.data); recount(got.data); }
     if (got.status !== 'rate') {
@@ -87,12 +91,14 @@ export function createPlanCheck({ zone, recount, wants, keys, cards, items, paus
     },
     // → {state: 'none' | 'busy' | 'full' | 'part' | 'failed' | 'rate', at, fresh, seen, of, missing: [names], wait: ms, shownAt}
     status(plan) {
-      const missing = new Set(last?.missing), who = agent();
-      if (!who?.faction || last?.blind) missing.add('faction'); else if (!who.level) missing.add('level');
+      const missing = new Set(last?.missing), player = agent();
+      if (!player?.faction || last?.blind) missing.add('faction'); else if (!player.level) missing.add('level');
+      // loaded since, by somebody's hand
+      if (last && (keys.stock(STOCK_MS)?.at ?? -Infinity) > last.at - KEYS_MS) missing.delete('keys');
       if (!last || last.id !== plan?.id) return { state: 'none', at: 0, fresh: false, seen: 0, of: plan?.portals.length ?? 0, missing: [], wait: 0 };
       const seen = plan.portals.filter((p) => last.seen.has(p.key)).length, of = plan.portals.length;
       const whole = seen === of && !missing.size;
-      const wait = whole || last.busy ? 0 : Math.max(pause.remaining(), missing.has('keys') ? keys.wait() : 0);
+      const wait = last.busy ? 0 : Math.max(pause.remaining(), missing.has('keys') ? keys.wait() : 0);
       const state = last.busy ? 'busy' : whole ? 'full' : wait ? 'rate' : last.zone === 'failed' && seen < of ? 'failed' : 'part';
       return { state, at: last.at, fresh: now() - last.at < FRESH_MS, seen, of, missing: [...missing], wait, shownAt: shownAt() };
     },
@@ -102,14 +108,14 @@ export function createPlanCheck({ zone, recount, wants, keys, cards, items, paus
 // ---- in words ----------------------------------------------------------------
 const clock = (at) => new Date(at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
 const LACK = { keys: 'об инвентаре', items: 'об инвентаре', cards: 'о порталах', faction: 'о вашей фракции', level: 'о вашем уровне' };
-const waitText = (ms) => (ms > 90_000 ? `${Math.ceil(ms / 60_000)} мин` : `${Math.ceil(ms / 1000)} с`);
+const waitText = (ms) => 'Повторить можно через ' + (ms > 90_000 ? `${Math.ceil(ms / 60_000)} мин` : `${Math.ceil(ms / 1000)} с`);
 export function checkText(s) {
   switch (s.state) {
     case 'none': return 'План ещё не проверен';
     case 'busy': return 'Проверяю план…';
-    case 'full': return `Проверено в ${clock(s.at)}`;
+    case 'full': return `Проверено в ${clock(s.at)}` + (s.wait ? `. ${waitText(s.wait)}` : '');
     case 'failed': return 'Проверить не удалось.' + (s.shownAt ? ` Показаны данные на ${clock(s.shownAt)}` : '');
-    case 'rate': return `Лимит запросов. Повторить можно через ${waitText(s.wait)}`;
+    case 'rate': return `Лимит запросов. ${waitText(s.wait)}`;
     default: {
       const lack = [...new Set(s.missing.map((m) => LACK[m]))], no = lack.length ? `нет данных ${lack.join(', ')}` : '';
       if (s.seen === s.of) return `Проверено не всё: ${no}`;

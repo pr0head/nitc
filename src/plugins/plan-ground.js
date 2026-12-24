@@ -168,7 +168,7 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
   function paintCheck() {
     const s = it.status;
     setBlock('check', `<span role="status">${esc(checkText(s))}</span>` + (s.state === 'busy' ? '' :
-      btn('check', s.state === 'none' ? 'Проверить' : 'Проверить ещё раз', s.state === 'rate' ? ' disabled' : '')));
+      btn('check', s.state === 'none' ? 'Проверить' : 'Проверить ещё раз', s.wait ? ' disabled' : '')));
   }
 
   function sumHtml() {
@@ -210,6 +210,8 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
   const between = (h) => `${quoted(h.ends[0])} – ${quoted(h.ends[1])}`;
   const lies = (p) => plural(p.n, 'портал', 'портала', 'порталов') + ' плана';
   const WORDS = {
+    agent: () => line('Не знаем вашу фракцию: что снести, что захватить и где не хватит ключей, не посчитать', 'pg-warn') +
+      (it.status.state === 'busy' ? line('Загружаем ваш профиль…') : row(btn('check', 'Повторить', it.status.wait ? ' disabled' : ''))),
     self: (p) => line(`План пересекает сам себя: ${plural(p.n, 'раз', 'раза', 'раз')}. Из двух линков построится один`, 'pg-warn') + row(btn('draw', 'Исправить в «Рисунке»')),
     link: (p) => line(esc(`Линк ${between(p.hurdles[0])} пересекает ${linksText(p.n)} плана${stepAt(p)}`), 'pg-warn') + hurdleRow(p),
     field: (p) => line(esc((p.hurdles.length > 1 ? `${fieldsText(p.hurdles.length)} ${one(p.hurdles.length) ? 'накрывает' : 'накрывают'}` : 'Поле накрывает') + ` ${lies(p)}${stepAt(p)}`), 'pg-warn') + hurdleRow(p),

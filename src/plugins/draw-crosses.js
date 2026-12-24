@@ -275,7 +275,7 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
     keys,
     cards: async (ids, signal, again) => (await cardsOf(ids, again ? 0 : PORTAL_MAX_AGE, signal)).size,
     items: loadItems,
-    pause: planPause, agent: () => me.agent, shownAt: () => loadedAt,
+    pause: planPause, agent: () => me.agent, who: me.load, shownAt: () => loadedAt,
     onChange: showCheck,
   });
   // the portals to take down are often far off the map loaded
@@ -298,7 +298,13 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
   }
   // back in sight; the seconds of the limit
   document.addEventListener('visibilitychange', () => { if (!document.hidden) look(); });
-  setInterval(() => { if (needsCheck() && now && !document.hidden && check.status(checked()).state === 'rate') showCheck(); }, 1000);
+  let waited = false;
+  setInterval(() => {
+    if (!needsCheck() || !now || document.hidden) return;
+    const { wait } = check.status(checked());
+    if (wait || waited) showCheck();
+    waited = wait > 0;
+  }, 1000);
 
   // A portal dragged: what the whole recount costs is left for its drop. Only the
   // crosses of its links go along, looked up among the others

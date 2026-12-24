@@ -17,7 +17,7 @@ function setup(over = {}) {
     cards: async (ids, signal, again) => { t.log.push((again ? 'cards! ' : 'cards ') + ids); return t.cardsFail ? 0 : ids.length; },
     items: async () => { t.log.push('items'); if (t.itemsFail) throw new Error('down'); },
     pause: { remaining: () => t.wait, canStart: () => !t.wait, note() {} },
-    agent: () => t.agent, shownAt: () => t.now - 4 * 60_000, onChange() {}, now: () => t.now,
+    agent: () => t.agent, who: async () => { t.log.push('me'); if (t.me) t.agent = t.me; else throw new Error('down'); }, shownAt: () => t.now - 4 * 60_000, onChange() {}, now: () => t.now,
   });
   t.go = async (o) => { const on = t.check.look(t.plan, o); for (let i = 0; i < 5; i++) await turn(); return on; };
   t.status = () => t.check.status(t.plan);
@@ -136,6 +136,30 @@ test('whose the agent is came later: the check is not whole, and runs again', as
   assert.equal(t.status().state, 'part');
   assert.equal(await t.go(), true);
   assert.equal(t.status().state, 'full');
+});
+
+test('whose the agent is is asked for by the check, and it is whole then', async () => {
+  const t = setup({ agent: null, me: { faction: 'res', level: 8 }, want: { cards: [] } });
+  await t.go();
+  assert.deepEqual([t.log, t.status().state], [['me', 'zone'], 'full']);
+  const held = setup({ agent: null, wait: 1000, zone: () => ({ status: 'rate' }) });
+  await held.go();
+  assert.deepEqual(held.log, ['zone']);
+});
+
+test('the keys loaded since by hand are not missing any more', async () => {
+  const t = setup({ keysFail: true });
+  await t.go();
+  assert.equal(t.says()[0], 'Проверено не всё: нет данных об инвентаре');
+  t.stockAt = t.now + 5000;
+  assert.equal(t.says()[0], 'Проверено в 14:05');
+});
+
+test('a whole check in a pause: when it may be repeated', async () => {
+  const t = setup();
+  await t.go();
+  t.wait = 39_000;
+  assert.deepEqual([t.says()[0], t.status().wait], ['Проверено в 14:05. Повторить можно через 39 с', 39_000]);
 });
 
 test('no request by hand while the limit holds', async () => {

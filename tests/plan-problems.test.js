@@ -142,7 +142,7 @@ test('П keys: portals of three throws and more, what is in capsules, what is mi
 test('П what isn\'t known: portals, the inventory, vertices without a portal', () => {
   const bare = { ...B, resoCount: null, level: 0 };
   assert.deepEqual(codes(look([tri(A, B, C)], world([A, C], { corners: [bare] }))), ['unseen']);
-  assert.deepEqual(codes(look([tri(A, B, C)], world([A, C], { corners: [bare] }), { faction: null })), []);
+  assert.deepEqual(codes(look([tri(A, B, C)], world([A, C], { corners: [bare] }), { faction: null })), ['agent']);
   assert.deepEqual(codes(look([tri(A, B, C)], world([A, B, C]), { stock: null })), ['stock']);
   assert.deepEqual(codes(look([tri(A, B, C)], world([A, B, C], { links: [link(A, B, 'res'), link(B, C, 'res'), link(C, A, 'res')] }), { stock: null })), []);
   const loose = look([tri(A, B, at('nowhere', 9.5, 5.5))], world([A, B]));
@@ -156,7 +156,7 @@ test('П portals to take before: known ones are steps, one not seen is a problem
   assert.deepEqual(codes(taken('res')), []);
   const [row] = taken(null);
   assert.deepEqual([row.code, row.portals.map((p) => p.name)], ['unseen', ['Башня']]);
-  assert.deepEqual(codes(taken(null, { faction: null })), []);
+  assert.deepEqual(codes(taken(null, { faction: null })), ['agent']);
 });
 
 test('П the geometry lost with the portals to take is counted off; the rest of it stays', () => {
