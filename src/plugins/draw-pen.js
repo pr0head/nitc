@@ -29,6 +29,7 @@ export function createPen({ map, ov, marks, dock, snap, names, loose, reach, col
   const half = () => points().length > 0;
 
   function put(p) {
+    dock.retract(); // from here on the undo is of this vertex
     if (tool === 'line') {
       const got = chainTap(chain, p, shapes());
       chain = got.chain;

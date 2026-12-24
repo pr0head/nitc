@@ -12,7 +12,7 @@
   top: var(--plan-top); left: 10px; z-index: 995; width: 360px; max-width: calc(100% - 20px);
   max-height: calc(100% - var(--plan-top) - var(--comm-compact-h, 0px) - 20px); display: flex; flex-direction: column;
 }
-.plan-dock .ui-title[hidden], .plan-dock-x[hidden] { display: none; }
+.plan-dock-x[hidden] { display: none; }
 .plan-dock.folded .ui-head { cursor: pointer; }
 .plan-dock.folded .ui-head:last-child, .plan-dock.folded .plan-dock-body { border-bottom: 0; }
 .plan-dock-body { display: flex; flex-direction: column; min-height: 0; }
@@ -29,7 +29,8 @@
   font-size: 12px; line-height: 1.35; color: var(--muted);
 }
 .plan-strip { top: var(--plan-top); z-index: 991; width: max-content; max-width: 340px; }
-.plan-note { top: var(--plan-top); left: 10px; z-index: 1001; max-width: min(340px, calc(100% - 20px)); }
+.plan-note { top: var(--plan-top); left: 10px; z-index: 1001; width: max-content; max-width: min(340px, calc(100% - 20px)); }
+.plan-note p { flex-wrap: wrap; }
 .plan-strip :is(button, input, .ps-list, .draw-nest), .plan-said button { pointer-events: auto; }
 .ps-text[hidden], .ps-list[hidden], .ps-row[hidden] { display: none; }
 .ps-say b { display: block; color: var(--text); font-size: 13px; }
@@ -50,8 +51,8 @@
 .ps-fav i { flex: none; color: var(--dim); font-size: 11px; font-style: normal; }
 .ps-fav.on, .ps-fav.on i { color: var(--accent); }
 .ps-fav:disabled { opacity: 0.6; cursor: default; }
-.plan-strip.tiny { top: 4px; bottom: auto; z-index: 1101; }
-.plan-strip.tiny :is(.ps-text, .plan-said) { display: none; }
+.plan-strip.tiny { top: 4px; bottom: auto; z-index: 1201; } /* over the main menu */
+.plan-strip.tiny :is(.ps-text, .plan-said, .found .fav-gh) { display: none; }
 @media (pointer: coarse) { .ps-list .fav-search { font-size: 16px; min-height: 38px; } }
 .plan-said p { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0; color: var(--text); overflow-wrap: anywhere; }
 .plan-said p.err { color: var(--danger); }

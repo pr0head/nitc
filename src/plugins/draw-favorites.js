@@ -42,6 +42,7 @@ export function createFavList({ dock, state, onPick, onToggle }) {
     if (!favorites.list().length) { box.innerHTML = '<div class="lm-empty">Избранного пока нет.</div>'; return; }
     const { line, points } = state(), at = points.map(coordKey), last = points.at(-1);
     const q = input.value.trim().toLocaleLowerCase('ru');
+    box.classList.toggle('found', !!q); // all the groups are open then
     const match = (f) => !q || favLabel(f).toLocaleLowerCase('ru').includes(q);
     const sections = favorites.groups().map((g) => ({ key: g.id, name: g.name, items: favorites.inGroup(g.id).filter(match) }));
     sections.push({ key: NONE, name: 'Без группы', items: favorites.ungrouped().filter(match) });
@@ -76,7 +77,7 @@ export function createFavList({ dock, state, onPick, onToggle }) {
     }
     const f = favorites.get(e.target.closest('.ps-fav:not(:disabled)')?.dataset.id);
     if (!f) return;
-    input.blur();
+    input.blur(); input.value = ''; // the next vertex has another name
     onPick(f);
     render();
   });

@@ -141,7 +141,7 @@
 }
 .lp-unpin { width: auto; margin: 6px 9px; }
 .lp-card:hover, .lp-unpin:hover { border-color: var(--accent); }
-.lp-go { padding: 0; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
+.lp-go { vertical-align: top; padding: 0; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
 .lp-go:hover { color: #fff; }
 .lp-meta .lp-alt { display: block; white-space: normal; color: var(--muted); }
 /* where the card stands beside the panel it opens by itself */
@@ -174,11 +174,13 @@
 .lp-start { margin: 4px 6px 8px; width: calc(100% - 12px); color: var(--accent); }
 .lr-body { display: flex; flex-direction: column; }
 .lr-scroll { min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
-.lr-head { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; }
-.plan-dock > .lr-head:has(.lr-none) { display: none; } /* no steps: the dock's title says it */
-.plan-dock > .lr-head { flex: none; padding: 8px 11px; border-bottom: 1px solid var(--line); }
+.lr-head { display: flex; flex: none; align-items: center; gap: 8px; padding: 8px 11px; border-bottom: 1px solid var(--line); }
+.lr-head:has(.lr-none) { display: none; } /* no steps: the dock's title says it */
 .lr-n { padding: 1px 6px; border-radius: 5px; background: #ffe14a; color: #000; font-size: 12px; white-space: nowrap; }
-.lr-name { flex: 1; min-width: 0; font-weight: 700; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lr-name {
+  flex: 1; min-width: 0; font-weight: 700; font-size: 14px; line-height: 1.3; overflow: hidden; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+}
 .lr-count { color: var(--muted); font-size: 11px; white-space: nowrap; }
 .lr-links { padding: 4px 6px; }
 .lr-link {
@@ -193,7 +195,7 @@
 .lr-meta { padding: 0 11px 6px; color: var(--muted); }
 .lr-meta a { color: var(--accent); }
 .lr-warn { margin: 0; padding: 0 11px 6px 27px; color: var(--warn); line-height: 1.45; }
-.lr-sky { padding: 0; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
+.lr-sky { vertical-align: top; padding: 0; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
 .lr-nav { flex: none; display: flex; gap: 6px; padding: 6px; border-top: 1px solid var(--line); }
 .lr-nav button {
   min-height: 38px; background: var(--input); border: 1px solid var(--line); border-radius: 7px; color: var(--text);

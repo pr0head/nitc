@@ -16,6 +16,7 @@ import { cardFits, roomBy } from './plan-state.js';
 
 const low = matchMedia('(max-height: 500px) and (min-width: 561px)'); // a phone on its side
 const touch = matchMedia('(pointer: coarse)');
+const TINY = 340; // less than this over the keyboard: only the field and the list, over the top row
 const EDGE = 10, GAP = 8, WIDE = 360, LOW = 330;
 const FOLD = 'nitc.lp.fold'; // the linking stays folded between visits
 
@@ -62,10 +63,7 @@ export function createPlanDock({ container, map }) {
     if (now) now.el.hidden = false;
     title.textContent = now?.title ?? '';
     for (const c of contents.values()) if (c.lead && c !== now) c.lead.remove();
-    if (now?.lead) { // the line that stays when folded: a phone has it for a title
-      if (narrow.matches) title.after(now.lead); else head.after(now.lead);
-    }
-    title.hidden = !!now?.lead && narrow.matches;
+    if (now?.lead) head.after(now.lead); // the line that stays when folded
     dock.classList.toggle('folded', shutFold);
     fold.textContent = shutFold ? '▴' : '▾';
     fold.title = shutFold ? 'Развернуть' : 'Свернуть';
@@ -83,6 +81,8 @@ export function createPlanDock({ container, map }) {
     if (what && ms) timers[slot] = setTimeout(() => say(slot, null), ms);
     place();
   }
+  // an undo offered with a message is of that one edit: what comes next takes it back
+  function retract() { if (said.flash?.button) say('flash', null); }
   let shownIn = null, shownWhat = '';
   function speak(where) {
     const now = [said.notice, said.flash].filter(Boolean), print = JSON.stringify(now);
@@ -122,9 +122,10 @@ export function createPlanDock({ container, map }) {
   function keyboard() {
     const kb = covered(), seen = innerHeight - kb;
     vars.setProperty('--kb-h', kb + 'px');
-    strip.classList.toggle('tiny', typing && seen < 200);
+    const tiny = typing && seen < TINY;
+    strip.classList.toggle('tiny', tiny);
     // what is left over the keyboard under the top row, or all of it
-    strip.style.maxHeight = typing ? seen - (seen < 200 ? 12 : 84) + 'px' : '';
+    strip.style.maxHeight = typing ? seen - (tiny ? 12 : 84) + 'px' : '';
   }
   let hold = false;
   function place() {
@@ -145,6 +146,9 @@ export function createPlanDock({ container, map }) {
     speak(where);
     note.hidden = where !== note || !talk;
     const chip = container.querySelector('.trk-chip:not([hidden])');
+    // beside the tools, if they stand there, up to the card
+    note.style.left = tools.hidden || upright ? '' : beside + 'px';
+    note.style.maxWidth = tools.hidden || upright || card == null ? '' : card - beside - GAP + 'px';
     note.style.top = !note.hidden && chip?.offsetTop < 120 ? chip.offsetTop + chip.offsetHeight + GAP + 'px' : '';
     dock.classList.toggle('no-card', !fitsCard());
     keyboard();
@@ -203,7 +207,7 @@ export function createPlanDock({ container, map }) {
     // a list is open in the strip; its field has the focus
     tall(on) { strip.classList.toggle('tall', on); place(); },
     typing(on) { typing = on && touch.matches; place(); },
-    say, place, free, setFold,
+    say, retract, place, free, setFold,
     get cardFits() { return fitsCard(); },
     // a point into the middle of the free part, whichever way the map is turned
     center({ lat, lng }, zoom = map.getZoom()) {

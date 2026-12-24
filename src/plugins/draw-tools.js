@@ -91,6 +91,7 @@ export function mountDrawTools(container, engine, menu) {
   // one edit of the drawing: the shapes it leaves, and the way back; moved: as in draw-history.js
   function edit(message, next, moved) {
     watch = crosses.own.length;
+    dock.retract();
     history.record(model, loose, message, next, moved);
     model = next; save(); redraw();
   }
@@ -149,7 +150,7 @@ export function mountDrawTools(container, engine, menu) {
   const crosses = createCrossCheck({ map, engine, ov: OV, markerPane: PANE, dock, save, goTo,
     onCounts(n) {
       counts = n; screen.counts(n); hint();
-      if (watch != null && n.own > watch) flash('Линки плана пересеклись: построится только один', { button: { label: 'Отменить', onClick: undo } });
+      if (watch != null && n.own > watch && screen.state.place === 'draw') flash('Линки плана пересеклись: построится только один', { button: { label: 'Отменить', onClick: undo } });
       watch = null;
     },
     onArea(action) {
@@ -240,7 +241,8 @@ export function mountDrawTools(container, engine, menu) {
   // ---- the plan shown and hidden ----
   const screen = createPlanScreen({
     container, menu, dock, undo, clear: clearAll, getColor: () => color,
-    onState(state, was, { tap, data, options }) {
+    onState(state, was, { type, tap, data, options }) {
+      if (!state.shown || state.place !== was.place || type === 'loaded') dock.retract();
       if (state.shown !== was.shown) (state.shown ? attach : detach)();
       dock.open(!state.shown ? null : state.tool === 'params' ? 'params' : state.place);
       if (state.tool !== tool || options) setTool(state.tool, options);
