@@ -28,14 +28,17 @@ import { convertOld, readOld, stampOf, stepOld } from './plan-legacy.js';
 import { mergePast, stitch } from './plan-merge.js';
 import { normalizeArea } from './area-session.js';
 
-const FIELDS = new Set(['v', 'id', 'type', 'name', 'auto', 'note', 'created', 'updated', 'view', 'shapes', 'area', 'past']);
+const FIELDS = new Set(['v', 'id', 'type', 'name', 'auto', 'note', 'created', 'updated', 'view', 'shapes', 'area', 'past', 'route']);
 const TYPE_OF = { star: 'star', fields: 'max', layers: 'nest' };
 const FORKED = ' (из другой вкладки)';
+// the drawing without the numbers of the steps: those follow the route
+const lines = (p) => JSON.stringify([p.shapes.map(({ nitc, ...s }) => { const { step, seq, ...rest } = nitc || {}; return [s, rest]; }), p.area]);
 const FILE_PLANS = 500; // added from one file at a time: the rest come with the next import of it
 
 export function createPlans({ store = createPlanStore(), bus = appBus, now = () => Date.now() } = {}) {
   let map = null, active = null;
   let drawn = '[]'; // the open plan's shapes as last kept or shown: a save with nothing new is told by it
+  let held = false; // the open plan's route was changed with an edit of the drawing about to come
   let waiting = 0; // old plans that did not fit and stay where they were
 
   const activePlan = () => (active ? store.get(active) : null);
@@ -48,7 +51,7 @@ export function createPlans({ store = createPlanStore(), bus = appBus, now = () 
     return { lat: c.lat, lng: c.lng, zoom: map.getZoom() };
   }
   function setOpen(id) {
-    active = id;
+    active = id; held = false;
     store.openId(id);
     drawn = JSON.stringify(activePlan()?.shapes ?? []);
   }
@@ -84,12 +87,15 @@ export function createPlans({ store = createPlanStore(), bus = appBus, now = () 
       active = null;
       show();
       notice('План удалён в другой вкладке');
-    } else if (JSON.stringify([ours.shapes, ours.area]) === JSON.stringify([theirs.shapes, theirs.area])) {
-      theirs.shapes = ours.shapes; // the draw tools hold this very array
-    } else {
-      show();
-      notice(from === 'old' ? 'План изменён в прежней версии NITC' : 'План изменён в другой вкладке');
+      return;
     }
+    const steps = JSON.stringify([ours.route, ours.shapes]) !== JSON.stringify([theirs.route, theirs.shapes]);
+    if (lines(ours) === lines(theirs)) {
+      if (!steps) { theirs.shapes = ours.shapes; return; } // the draw tools hold this very array
+      drawn = JSON.stringify(theirs.shapes);
+      bus.emit('routeChanged');
+    } else show();
+    notice(from === 'old' ? 'План изменён в прежней версии NITC' : 'План изменён в другой вкладке');
   }
 
   // our edit meets a version not seen before: if only one of the two has changed,
@@ -131,8 +137,8 @@ export function createPlans({ store = createPlanStore(), bus = appBus, now = () 
     if (!p) return;
     const text = JSON.stringify(shapes);
     p.shapes = shapes;
-    if (text === drawn) return;
-    drawn = text;
+    if (text === drawn && !held) return;
+    drawn = text; held = false;
     p.updated = now();
     p.view = view();
     save(p);
@@ -261,8 +267,9 @@ export function createPlans({ store = createPlanStore(), bus = appBus, now = () 
       if (p.auto && file.auto && file.name && file.name !== p.name) {
         p.name = uniqueName(file.name, store.all().filter((q) => q !== p && q.type === p.type).map((q) => q.name));
       }
-      const { note, area, updated } = file;
-      Object.assign(p, { note, area, updated, shapes: stitch(file.shapes, p.shapes), past: mergePast(p.past, file.past, [revOf(file)]) });
+      const { note, area, updated } = file, { shapes, route } = stitch(file, p);
+      Object.assign(p, { note, area, updated, shapes, past: mergePast(p.past, file.past, [revOf(file)]) });
+      if (route) p.route = route; else delete p.route;
       if (id === active) show();
       save(p);
     },
@@ -270,6 +277,22 @@ export function createPlans({ store = createPlanStore(), bus = appBus, now = () 
     addCalculated(shapes, contour, anchor = '') {
       const area = normalizeArea(contour), type = area ? TYPE_OF[area.mode] : 'own';
       openNew(make({ type, name: uniqueName(autoName({ now: now(), anchor }), names(type)), shapes, area }));
+    },
+    // The player's changes to the steps of the open plan; shapes: the drawing, if
+    // the change is in it too. One write and 'routeChanged'. save: false — part of
+    // an edit of the drawing, which the next 'drawChanged' saves
+    setRoute(route, { shapes, save: write = true } = {}) {
+      const p = activePlan();
+      if (!p) return;
+      if (!write) held ||= (route ?? null) !== (p.route ?? null);
+      if (route) p.route = route; else delete p.route;
+      if (shapes) p.shapes = shapes;
+      if (!write) return;
+      drawn = JSON.stringify(p.shapes);
+      p.updated = now();
+      p.view = view();
+      save(p);
+      bus.emit('routeChanged');
     },
     // The name and the note, what is left out or not changed stays; an empty name
     // is not taken. shown: a copy of the plan as the player saw it while writing.
@@ -301,8 +324,8 @@ export function createPlans({ store = createPlanStore(), bus = appBus, now = () 
     duplicate(id) {
       const p = store.get(id);
       if (!p) return;
-      const { type, note, view: at, shapes, area } = structuredClone(p);
-      const copy = make({ type, name: uniqueName(`${p.name} (копия)`, names()), auto: false, note, view: at, shapes, area });
+      const { type, note, view: at, shapes, area, route } = structuredClone(p);
+      const copy = make({ type, name: uniqueName(`${p.name} (копия)`, names()), auto: false, note, view: at, shapes, area, ...(route && { route }) });
       store.hold(copy);
       save(copy);
       notice(isUnsaved(copy.id) ? 'Копия добавлена в каталог, но не сохранена: нет места' : 'Копия добавлена в каталог');
@@ -374,7 +397,7 @@ export function createPlans({ store = createPlanStore(), bus = appBus, now = () 
     const p = activePlan();
     if (!p) return;
     p.shapes = shapes;
-    drawn = JSON.stringify(shapes);
+    drawn = JSON.stringify(shapes); held = false;
     save(p, { auto: true });
   });
   bus.on('gpsTracksChanged', () => { if (store.unsaved.length || waiting) plans.retry(); });

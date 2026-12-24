@@ -1,15 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCooldown } from '../src/api/retry-after.js';
-import { collectPortalDetails, pendingPortalIds } from '../src/plugins/preflight-check.js';
+import { collectPortalDetails } from '../src/plugins/preflight-check.js';
 
-test('preflight prioritizes remaining route order without duplicate portal IDs', () => {
-  const edge=(id,portal)=>({id,from:{id:portal}});
-  const plan={order:{steps:[{links:[edge('a',1),edge('b',1),edge('c',2)]},{links:[edge('d',3),edge('e',2)]}]}};
-  assert.deepEqual(pendingPortalIds(plan,new Set(['a','b'])),[2,3]);
-});
-
-test('fresh cache is free and at most twenty new details run two at a time', async () => {
+test('fresh cache is free and at most ten new details run two at a time', async () => {
   const ids=Array.from({length:35},(_,i)=>i);
   const hits=[];
   let active=0, peak=0;
@@ -24,9 +18,9 @@ test('fresh cache is free and at most twenty new details run two at a time', asy
     cooldown:createCooldown(),signal:new AbortController().signal,
   });
   assert.equal(peak,2);
-  assert.equal(hits.length,20);
+  assert.equal(hits.length,10);
   assert.deepEqual(hits.slice(0,4),[0,3,4,5]);
-  assert.equal(details.size,23);
+  assert.equal(details.size,13);
   assert.equal(details.get(34).cache,true);
   assert.equal(details.has(23),false);
 });

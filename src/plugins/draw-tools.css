@@ -66,7 +66,7 @@
 @media (pointer: coarse) {
   .draw-btn { width: 40px; height: 40px; }
   .draw-handle::after { width: 14px; height: 14px; margin: -9px 0 0 -9px; }
-  .plan-dock :is(.lp-to, .lp-flip, .lp-card, .lp-unpin, .lr-reset, .lr-turn, .lp-view button) { min-height: 36px; }
+  .plan-dock :is(.lp-to, .lr-reset, .lr-turn, .lr-sky) { min-height: 36px; }
 }
 
 /* a phone on its side: two buttons a row; an upright one: a row in the sheet */
@@ -104,62 +104,17 @@
 @keyframes dx-pulse { 50% { stroke-opacity: 0.3; stroke-width: 7px; } }
 .draw-x--focus { z-index: 10000 !important; }
 .draw-x--focus svg { transform: scale(1.45); transform-origin: 50% 50%; }
-/* the ground (draw-linkplan.js) */
-.lp-sum b { color: var(--text); }
-.lp-meta span { white-space: nowrap; }
-.lp-keys { color: var(--accent); font-weight: 600; }
-.lp-ok { color: var(--muted); }
-.lp-maybe { color: var(--warn); }
-.lp-bad { color: var(--danger); font-weight: 600; }
-.lp-anchor { margin-right: 5px; color: var(--accent); font-size: 11px; }
+/* the links and the steps on the map (draw-linkplan.js) */
 .lp-arrow { display: flex; align-items: center; justify-content: center; background: none; border: 0; pointer-events: none; }
 .lp-arrow.leaflet-interactive { pointer-events: auto; cursor: pointer; }
 .lp-arrow svg { display: block; }
 /* over the link it sits on, wherever the map is panned (see .map-lbl) */
 .leaflet-marker-icon.lp-arrow { z-index: 1000000000 !important; }
-/* the picked portal's links, under its row: each can be turned */
-.lm-item:has(.lp-links) { flex-wrap: wrap; }
-.lp-links { flex-basis: 100%; padding: 0 6px 8px 9px; }
-.lp-link { display: flex; align-items: center; gap: 7px; min-height: 36px; border-top: 1px solid var(--line); }
-.lp-way { width: 14px; font-weight: 700; color: var(--accent); text-align: center; }
-.lp-link .lp-way[title^="входящий"] { color: var(--muted); }
 .lp-to {
-  flex: 1; min-width: 0; min-height: 32px; padding: 0; background: none; border: 0; color: var(--text); font: inherit;
-  text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  padding: 0; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer;
+  text-decoration: underline dotted; text-underline-offset: 3px;
 }
-.lp-to:hover { color: var(--accent); text-decoration: underline; }
-.lp-len { color: var(--dim); font-size: 11px; white-space: nowrap; }
-.lp-flip {
-  min-width: 36px; min-height: 32px; background: var(--input); border: 1px solid var(--line); border-radius: 6px;
-  color: var(--text); font: 600 15px var(--font); cursor: pointer;
-}
-.lp-flip:hover { border-color: var(--accent); }
-.lp-link.pin .lp-flip { border-color: #ff2d2d; }
-.lp-card, .lp-unpin {
-  display: block; width: 100%; margin-top: 6px; min-height: 34px; padding: 6px 9px; background: var(--input);
-  border: 1px solid var(--line); border-radius: 6px; color: var(--text); font: 600 12px var(--font); cursor: pointer;
-}
-.lp-unpin { width: auto; margin: 6px 9px; }
-.lp-card:hover, .lp-unpin:hover { border-color: var(--accent); }
-.lp-go { vertical-align: top; padding: 0; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
-.lp-go:hover { color: #fff; }
-.lp-meta .lp-alt { display: block; white-space: normal; color: var(--muted); }
-/* where the card stands beside the panel it opens by itself */
-.plan-dock:not(.no-card) .lp-card { display: none; }
-/* the link plan's order (draw-linkorder.js) */
-.lp-view { margin: 4px 6px 6px; }
-.lp-n {
-  display: inline-block; min-width: 20px; margin-right: 6px; padding: 1px 4px; border-radius: 5px;
-  background: var(--input); color: var(--text); font-size: 11px; text-align: center;
-}
-.lp-step.bad .lp-n { background: var(--danger); color: #fff; }
-.lp-move { display: flex; gap: 2px; padding-right: 4px; }
-.lp-move button {
-  min-width: 32px; min-height: 36px; background: var(--input); border: 1px solid var(--line); border-radius: 6px;
-  color: var(--text); font: 600 14px var(--font); cursor: pointer;
-}
-.lp-move button:disabled { opacity: 0.3; cursor: default; }
-.lp-move button:not(:disabled):hover { border-color: var(--accent); }
+.lp-to:hover { color: var(--accent); }
 .lp-num { background: none; border: 0; pointer-events: none; }
 .lp-num b {
   position: absolute; left: 1px; bottom: 1px; min-width: 16px; padding: 0 3px; border-radius: 8px 8px 8px 2px;
@@ -167,11 +122,88 @@
 }
 .lp-num.bad b { background: #ff2d2d; color: #fff; }
 .dx-refresh { display: flex; align-items: center; gap: 10px; margin: 0 0 4px; }
-.dx-refresh .dx-reload { margin: 4px 0 4px 6px; }
-.dx-reload:disabled { opacity: 0.6; cursor: default; }
+.dx-refresh .dx-reload { margin: 4px 0 4px 6px; color: var(--accent); }
 .dx-age { color: var(--dim); font-size: 11px; }
+/* the ground (plan-ground.js) */
+.pg-body { min-height: 0; padding: 9px 11px 11px; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent; line-height: 1.45; }
+.pg-body h4 { margin: 14px 0 4px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.pg-body p { margin: 3px 0; overflow-wrap: anywhere; }
+.pg-sum, .pg-order > p, .pg-clear { color: var(--muted); }
+.pg-check { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; margin-top: 7px; color: var(--muted); }
+.pg-check[hidden], .pg-body[hidden], .pg-body > [hidden] { display: none; }
+.pg-check > span { flex: 1 1 150px; }
+.pg-item { padding: 6px 0 9px; border-bottom: 1px solid var(--line); color: var(--muted); }
+.pg-item:last-child { border-bottom: 0; }
+.pg-warn { color: var(--warn); }
+.pg-fine { color: var(--accent); }
+.pg-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.pg-row:empty { display: none; }
+.pg-look > .ui-btn { margin: 6px 0; }
+.pg-pick { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 12px; }
+.pg-pick select { flex: 1; min-width: 0; }
+.pg-name { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.pg-name > span { flex: none; }
+.pg-to {
+  min-width: 0; min-height: 28px; padding: 0; background: none; border: 0; color: var(--text); font: 600 13px var(--font); text-align: left;
+  cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-decoration: underline dotted; text-underline-offset: 3px;
+}
+.pg-to:hover { color: var(--accent); }
+.pg-role { margin-top: 6px; }
+.pg-role button { flex: 1; }
+.pg-edges { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 8px 0; }
+.pg-edges label { display: grid; gap: 3px; font-size: 12px; color: var(--muted); }
+.pg-edges select { width: 100%; }
+/* a step: its number, what is done there, «Перенести»; the list of places and the
+   open row under it, all across */
+.pg-step { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; border-top: 1px solid var(--line); }
+.pg-open {
+  flex: 1; min-width: 0; min-height: 44px; display: flex; align-items: center; gap: 9px; padding: 5px 0; background: none; border: 0;
+  color: var(--text); font: 13px/1.35 var(--font); text-align: left; cursor: pointer;
+}
+.pg-n { flex: none; min-width: 26px; padding: 2px 4px; border-radius: 6px; background: var(--step); color: var(--panel); font: 700 12px/18px var(--font); text-align: center; box-sizing: border-box; }
+.pg-step.bad .pg-n { background: var(--danger); }
+.pg-step.done .pg-n { background: var(--done); }
+.pg-n.in { background: var(--input); color: var(--muted); }
+.pg-what { min-width: 0; }
+.pg-what > * { display: block; overflow-wrap: anywhere; }
+.pg-what > b { font-weight: 600; text-decoration: underline dotted; text-underline-offset: 3px; }
+.pg-what > span { font-size: 11px; color: var(--muted); }
+.pg-what > .pg-warn { color: var(--warn); }
+.pg-open:hover b { color: var(--accent); }
+.pg-step.on > .pg-open b { color: var(--accent); }
+.pg-step.done .pg-what > b { color: var(--muted); }
+.pg-step > .ui-btn { flex: none; }
+.pg-places { flex: 1 0 100%; min-width: 0; margin-bottom: 7px; }
+.pg-more { flex: 1 0 100%; min-width: 0; padding-bottom: 8px; color: var(--muted); font-size: 12px; }
+.pg-link { display: flex; align-items: center; gap: 8px; min-height: 36px; border-top: 1px solid var(--line); }
+.pg-way { width: 14px; font-weight: 700; color: var(--muted); text-align: center; }
+.pg-way.out { color: var(--accent); }
+.pg-far {
+  flex: 1; min-width: 0; min-height: 32px; padding: 0; background: none; border: 0; color: var(--text); font: 13px var(--font); text-align: left;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+span.pg-far { line-height: 32px; }
+button.pg-far { cursor: pointer; }
+button.pg-far:hover { color: var(--accent); text-decoration: underline; }
+.pg-len { color: var(--dim); font-size: 11px; white-space: nowrap; }
+.pg-body .pg-flip { min-width: 40px; font-size: 14px; }
+.pg-link.pin .pg-flip { border-color: var(--danger); }
+.pg-card { width: 100%; margin-top: 6px; }
+/* where the card stands beside the panel it opens by itself */
+.plan-dock:not(.no-card) .pg-card { display: none; }
+.pg-fold { display: block; width: 100%; min-height: 32px; margin-top: 8px; padding: 0; background: none; border: 0; color: var(--muted); font: 600 13px var(--font); text-align: left; cursor: pointer; }
+.pg-fold:hover { color: var(--text); }
+.pg-thing { margin-top: 0; font-weight: 400; font-size: 12px; overflow-wrap: anywhere; }
+.pg-part { padding: 0 0 8px 14px; }
+.pg-go { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.pg-go .primary { flex: 1; }
+.pg-body .dx-area { margin-top: 12px; padding: 9px 0 0; border-top: 1px solid var(--line); border-bottom: 0; }
+@media (pointer: coarse) {
+  .pg-body :is(.pg-to, .pg-far, .pg-fold, .pg-role button), .lr-check .ui-btn { min-height: 36px; }
+  span.pg-far { line-height: 36px; }
+  .plan-dock .ui-select { font-size: 16px; } /* less and an iPhone zooms the page in */
+}
 /* the linking (draw-linkrun.js): one step */
-.lp-start { margin: 4px 6px 8px; width: calc(100% - 12px); color: var(--accent); }
 .lr-body { display: flex; flex-direction: column; }
 .lr-scroll { min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 .lr-head { display: flex; flex: none; align-items: center; gap: 8px; padding: 8px 11px; border-bottom: 1px solid var(--line); }
@@ -182,6 +214,7 @@
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
 }
 .lr-count { color: var(--muted); font-size: 11px; white-space: nowrap; }
+.lr-check { margin: 0; padding: 6px 11px 0; }
 .lr-links { padding: 4px 6px; }
 .lr-link {
   display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 0 5px; background: none; border: 0;
@@ -205,10 +238,6 @@
 .lr-reload { flex: 1; color: var(--accent) !important; }
 .lr-nav button:disabled { opacity: 0.35; cursor: default; }
 .lr-nav button:not(:disabled):hover { border-color: var(--accent); }
-.lp-run { display: flex; gap: 6px; margin: 4px 6px 8px; }
-.lp-run .lp-unpin { margin: 0; }
-.lp-run .lp-start { flex: 1; width: auto; }
-.lp-n.ok { background: #3fca4a; color: #000; }
 .lr-fin { display: flex; align-items: center; gap: 8px; padding: 6px 11px 0; color: var(--muted); }
 .lr-fin .lr-reset {
   margin-left: auto; min-height: 32px; padding: 4px 9px; background: var(--input); border: 1px solid var(--line);
@@ -227,23 +256,17 @@
 }
 .dn-btns .dn-ok { border-color: var(--accent); }
 .dn-btns button:disabled { opacity: 0.5; cursor: default; }
-.lp-n.lp-in { background: var(--input); color: var(--muted); border: 1px solid var(--line); }
-.lp-idle { flex-wrap: wrap; }
-.lp-idle .lp-throw { margin: 0 9px 8px auto; }
 .lr-turn {
   margin-left: 6px; min-height: 30px; padding: 3px 8px; background: var(--input); border: 1px solid var(--accent);
   border-radius: 6px; color: var(--text); font: 600 12px var(--font); cursor: pointer;
 }
-.lp-idle .lm-row { flex: 1 0 100%; }
 
 :root { --draw-area-outline: #20262b; }
 .draw-area-outline { stroke: var(--draw-area-outline); }
 .draw-area-start path {
   fill: #ffc16e; stroke: var(--draw-area-outline); stroke-width: 2px; stroke-linejoin: round;
 }
-.lp-check { margin-bottom: 8px; padding: 6px; border: 1px solid var(--line); border-radius: 6px; }
-.lp-check p { margin: 4px 0; }
-.lp-check ul, .lr-deferred ul { padding-left: 18px; margin: 4px 0; }
+.lr-deferred ul { padding-left: 18px; margin: 4px 0; }
 .lr-replan { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px; }
 .lr-area { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
 

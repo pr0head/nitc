@@ -2,6 +2,7 @@
 // Which is newer is told by the revisions already exchanged (`past`), never by
 // the clocks of two phones. No DOM and no map here.
 import { PAST_MAX, planParts, revOf, round6, sentParts } from './plan-format.js';
+import { mapRoute } from './plan-route.js';
 
 // the revisions exchanged, the latest last, each once
 export const mergePast = (...lists) => {
@@ -28,11 +29,15 @@ export function planDiff(ours, file) {
   const pa = points(a.shapes), pb = points(b.shapes);
   const from = planParts(a.shapes), to = planParts(b.shapes);
   const same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
+  // the numbers in the shapes are a copy of the route's order: then only the
+  // directions are the links' own news
+  const route = !same(a.route, b.route), what = (e) => (route ? e.from : e);
   return {
     portals: { added: missing(pb, pa).map((k) => pb.get(k)), removed: missing(pa, pb).map((k) => pa.get(k)) },
     links: { from: from.links.size, to: to.links.size, added: missing(to.links, from.links).length, removed: missing(from.links, to.links).length },
     fields: { from: from.fields.size, to: to.fields.size },
-    order: [...to.links].some(([id, e]) => from.links.has(id) && !same(e, from.links.get(id))),
+    order: [...to.links].some(([id, e]) => from.links.has(id) && !same(what(e), what(from.links.get(id)))),
+    route,
     area: !same(a.area, b.area),
     note: a.note !== b.note,
   };
@@ -58,17 +63,16 @@ export function diffLines(diff, nameOf) {
   }
   if (fields.from !== fields.to) out.push(`Полей: ${change(fields)}`);
   if (diff.order) out.push('Изменены направления или порядок бросков');
+  if (diff.route) out.push('Изменены шаги: порядок, остановки или пропуски');
   if (diff.area) out.push('Изменены область или параметры');
   if (diff.note) out.push('Изменена заметка');
   return out.length ? out : ['Линки те же, изменены цвета или другие детали'];
 }
 
-// The file's shapes on our exact points: what was sent is rounded to 6 decimals,
-// and the marks of the thrown links go by 7 (game/link-rules.js)
-export function stitch(shapes, ours) {
-  const exact = points(ours);
-  return shapes.map((s) => ({ ...s, latLngs: s.latLngs.map((p) => {
-    const { lat, lng } = exact.get(spot(p)) ?? p;
-    return { lat, lng };
-  }) }));
+// The file's shapes and route on our exact points: what was sent is rounded to 6
+// decimals, and the marks of the thrown links go by 7 (game/link-rules.js)
+export function stitch({ shapes, route }, ours) {
+  const exact = new Map([...(ours.route?.at ?? []).map((p) => [spot(p), p]), ...points(ours.shapes)]);
+  const at = (p) => { const { lat, lng } = exact.get(spot(p)) ?? p; return { lat, lng }; };
+  return { shapes: shapes.map((s) => ({ ...s, latLngs: s.latLngs.map(at) })), route: mapRoute(route, at) };
 }

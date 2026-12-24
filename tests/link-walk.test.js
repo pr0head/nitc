@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createWalk } from '../src/plugins/link-walk.js';
 import { orderSteps } from '../src/plugins/draw-linkorder.js';
 import { addShapes, movePortal, removeLinks, restore } from '../src/plugins/draw-links.js';
-import { linkBlockText } from '../src/plugins/capture-preview.js';
+import { linkBlockText } from '../src/plugins/plan-steps.js';
 import { coordKey, linkKey } from '../src/game/link-rules.js';
 import { linkPlan } from './fixtures/link-plan.js';
 import { flip } from './fixtures/ground.js';
@@ -284,4 +284,129 @@ test('В15 throwing in order never rearranges what is left', () => {
     }
   }
   assert.ok(checks > 500, String(checks));
+});
+
+// ---- whose the links are ----
+const id = linkKey;
+// a walk that knows the agent's faction: each step → [changed, the marks]
+function ownRun(team, marks = []) {
+  let saved = marks, last = null;
+  const t = { team, link: (a, b, faction) => ({ a, b, faction }) };
+  const walk = createWalk({ load: () => saved, save: (_, ids) => { saved = ids; }, team: () => t.team });
+  walk.start('a', PLAN(), 5);
+  t.see = (observedAt, over) => { last = { observedAt, links: [], fields: [], ...over }; return t.again(); };
+  t.again = () => { const { got } = walk.seeMap(last); return [got, saved]; };
+  t.comm = (event, faction) => { const { got } = walk.seeComm([{ ...event, faction }]); return [got, saved]; };
+  return t;
+}
+
+test('Д8 another faction\'s link in the place of ours makes no mark, and takes away the one there was', () => {
+  const t = ownRun('res');
+  assert.deepEqual(t.see(10, { links: [t.link(A, B, 'enl')] }), [false, []]);
+  assert.deepEqual(t.see(11, { links: [t.link(A, B, 'res')] }), [true, [id(A, B)]]);
+  assert.deepEqual(t.see(12, { links: [t.link(A, B, 'enl')] }), [true, []]);
+  t.see(11.5, { links: [t.link(A, B, 'res')] }); // an older load brings nothing back
+  assert.deepEqual(t.comm(create(11.8, A, B), 'res'), [false, []]);
+  assert.deepEqual(t.comm(create(13, A, B), 'enl'), [false, []]);
+  assert.deepEqual(t.comm(create(14, A, B), 'res'), [true, [id(A, B)]]);
+  // a side of a field, ours and not
+  assert.deepEqual(t.see(20, { fields: [{ v: [A, B, P1], faction: 'enl' }] }), [true, []]);
+  assert.deepEqual(t.see(21, { fields: [{ v: [A, B, P1], faction: 'res' }] })[1].length, 3);
+});
+
+test('Д8 the portal of a link was taken: its mark goes, and an old word doesn\'t return it', () => {
+  const t = ownRun('res');
+  t.see(10, { links: [t.link(A, B, 'res'), t.link(A, P1, 'res'), t.link(B, P1, 'res')] });
+  // seen not ours, the links not seen
+  assert.deepEqual(t.see(20, { portals: [{ ...P1, faction: 'enl' }, { ...A, faction: 'res' }] }), [true, [id(A, B)]]);
+  assert.deepEqual(t.comm(create(15, A, P1), 'res'), [false, [id(A, B)]]);
+  // ours again: the links are to be thrown again
+  assert.deepEqual(t.see(30, { portals: [{ ...P1, faction: 'res' }] }), [false, [id(A, B)]]);
+  // neutralized in COMM, taken by us at once: no line tells that the links are gone
+  assert.deepEqual(t.comm({ kind: 'neutralize', time: 40, portals: [{ ...A }] }, 'enl'), [true, []]);
+  assert.deepEqual(t.comm({ kind: 'neutralize', time: 41, portals: [{ ...B }] }, 'enl'), [false, []]);
+  assert.deepEqual(t.comm({ kind: 'capture', time: 42, portals: [{ ...A }] }, 'res'), [false, []]);
+  assert.deepEqual(t.see(50, { links: [t.link(A, B, 'res')] })[1], [id(A, B)]);
+  // an event older than the load that showed the link
+  assert.deepEqual(t.comm(destroy(45, A, B), 'enl'), [false, [id(A, B)]]);
+  assert.deepEqual(t.comm(destroy(51, A, B), 'enl'), [true, []]);
+  // a load that shows the link itself: whatever it says of the portal, the link is there
+  t.see(60, { links: [t.link(A, B, 'res')] });
+  assert.deepEqual(t.see(61, { links: [t.link(A, B, 'res')], corners: [{ ...A, faction: 'enl' }] }), [false, [id(A, B)]]);
+});
+
+test('Д8 the marks kept from before are older than any load; an unknown faction marks and takes nothing', () => {
+  const t = ownRun('res', [id(A, B), id(A, P1)]);
+  assert.deepEqual(t.see(1, { portals: [{ ...P1, faction: 'neu' }] }), [true, [id(A, B)]]);
+  const u = ownRun(null, [id(A, B)]);
+  assert.deepEqual(u.see(10, { links: [u.link(A, P1, 'res'), u.link(A, B, 'enl')], portals: [{ ...A, faction: 'enl' }] }), [false, [id(A, B)]]);
+  assert.deepEqual(u.comm(create(11, A, P1), 'res'), [false, [id(A, B)]]);
+  u.team = 'res'; // it has come: the same load tells now
+  assert.deepEqual(u.again(), [true, [id(A, P1)]]);
+});
+
+test('a walk that has just begun goes to the first step the check has brought, a later one stays at its portal', () => {
+  const w = createWalk({ load: () => [], save() {} });
+  const step = (key, to) => ({ portal: { key }, links: [{ id: `${key}|${to}`, from: { key }, to: { key: to } }] });
+  w.start('p', [], 0);
+  const was = [step('b', 'x'), step('c', 'x')], now = [step('a', 'x'), ...was];
+  w.show(was, 0);
+  assert.equal(w.choose(now, true), 0);
+  assert.equal(w.choose(now), 1);
+});
+
+const BOX = { w: 29.9, s: 49.9, e: 30.1, n: 50.1 };
+const load = (observedAt, links = [], over = {}) => ({ ...map(observedAt), bbox: BOX, lod: { min_link_length_m: 0 }, truncated: null, portals: [], corners: [],
+  links: links.map(([a, b, faction = 'res']) => ({ a, b, faction })), ...over });
+const owned = (stored, clock = 100_000) => {
+  const walk = createWalk({ load: () => stored.map(([a, b]) => linkKey(a, b)), save: () => {}, team: () => 'res' });
+  walk.start('a', PLAN(), clock);
+  return { walk, names: () => [...walk.thrown].map((x) => x.split('|').map(nameOf).sort().join('')).sort() };
+};
+
+test('a marked link a load should have shown and did not has fallen', () => {
+  const kept = [[A, B], [P1, A]];
+  // a part of the map, a cut answer, short links left out, a load of unknown bounds: nothing is said
+  for (const over of [{ bbox: { w: 31, s: 50, e: 32, n: 51 } }, { truncated: { links: true } }, { truncated: { fields: true } }, { lod: { min_link_length_m: 5000 } }, { bbox: null }]) {
+    const { walk, names } = owned(kept);
+    assert.equal(walk.seeMap(load(200_000, [], over)).got, false, JSON.stringify(over));
+    assert.deepEqual(names(), ['AB', 'AP1']);
+  }
+  const { walk, names } = owned(kept);
+  assert.equal(walk.seeMap(load(200_000, [[A, B]])).got, true);
+  assert.deepEqual(names(), ['AB']);
+});
+
+test('a link COMM has just told of may be late on the map, not for long', () => {
+  const { walk, names } = owned([]);
+  walk.seeComm([{ ...create(200_000, A, B), faction: 'res' }]);
+  walk.seeMap(load(210_000)); assert.deepEqual(names(), ['AB']);
+  walk.seeMap(load(240_000)); assert.deepEqual(names(), []);
+  walk.seeMap(load(250_000, [[A, B]])); assert.deepEqual(names(), ['AB']);
+  walk.seeMap(load(251_000)); assert.deepEqual(names(), []);
+  const other = owned([]);
+  other.walk.seeComm([{ ...create(200_000, A, B), faction: 'res' }]);
+  other.walk.seeMap(load(205_000, [[A, B]]));
+  other.walk.seeMap(load(210_000)); assert.deepEqual(other.names(), []); // the map had it already: it isn't late
+});
+
+test('what was heard before the walk counts too: a captured portal, a link in the place of ours, ours standing', () => {
+  const { walk, names } = owned([[A, B], [P1, A], [P1, B]]);
+  const heard = () => 50_000;
+  assert.equal(walk.know({ portals: [{ ...P1, faction: 'enl' }], corners: [], links: [{ a: A, b: B, faction: 'res' }], fields: [] }, heard), true);
+  assert.deepEqual(names(), ['AB']);
+  assert.equal(walk.know({ portals: [], corners: [], links: [{ a: A, b: B, faction: 'enl' }, { a: B, b: T1, faction: 'res' }], fields: [] }, heard), true);
+  assert.deepEqual(names(), ['BT1']);
+  assert.equal(walk.know({ portals: [], corners: [], links: [{ a: B, b: T1, faction: 'res' }], fields: [] }, heard), false);
+});
+
+test('a key is spent by a throw, not by a link found standing', () => {
+  const { walk } = owned([]);
+  walk.seeMap(load(200_000, [[A, B]]));
+  assert.deepEqual(walk.spent(), []);
+  walk.seeMap(load(201_000, [[A, B], [P1, A]])); // absent a moment ago
+  assert.deepEqual(walk.spent().map(([id]) => id), [linkKey(P1, A)]);
+  walk.seeComm([{ ...create(202_000, P1, B), faction: 'res' }]);
+  assert.deepEqual(walk.spent().map(([id]) => id), [linkKey(P1, B)]);
+  assert.deepEqual(walk.spent(), []);
 });

@@ -16,8 +16,9 @@ const TYPE_OF = { star: 'star', fields: 'max', layers: 'nest' };
 const COPY = ' (из прежней версии)';
 
 // A plan's or an entry's content as it is stored. What goes in must never
-// change: every old plan would then look edited.
-export const stampOf = ({ name, note, area, shapes }) => hashOf(JSON.stringify([name, note || '', area ?? null, shapes]));
+// change: every old plan would then look edited. A route is there only if set.
+export const stampOf = ({ name, note, area, shapes, route }) =>
+  hashOf(JSON.stringify([name, note || '', area ?? null, shapes, ...(route ? [route] : [])]));
 
 // raw → {records (raw entries worth taking), active, broken, skipped}
 // broken: not a store we can read; skipped: entries or shapes left out as invalid

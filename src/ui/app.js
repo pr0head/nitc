@@ -34,8 +34,6 @@ import { mountScore } from './score.js';
 import { mountAgentCard } from './agent-card.js';
 import { mountNewYear, HAT, garland } from './new-year.js';
 import { mountXmSignal } from './xm-signal.js';
-import { getMe } from '../api/intel.js';
-import { adaptAgent } from '../adapter/model.js';
 import { fcol } from '../map/render.js';
 import { createMenu } from './menu.js';
 import { confirmBox } from './dialog.js';
@@ -182,11 +180,12 @@ function watchLegal() {
 
 // The plate shows the agent — nickname in faction colour and level — once
 // /me answers; until then (or if it fails) the login email stays.
-async function showMe(el) {
-  let me;
-  try { me = adaptAgent(await getMe()); } catch { return; }
-  meState.agent = me; // the draw tools' crossings: whose portals need a virus
-  if (!me.nick) return;
+function showMe(el) {
+  bus.on('agentLoaded', () => paintMe(el, meState.agent));
+  meState.load().catch(() => {});
+}
+function paintMe(el, me) {
+  if (!me.nick || el.classList.contains('who__me--link')) return;
   el.innerHTML = `<b style="color:${fcol(me.faction)}">${esc(me.nick)}</b> <span class="who__lvl">L${me.level}</span>`;
   // the plate's own name opens the agent's own card
   el.classList.add('who__me--link');

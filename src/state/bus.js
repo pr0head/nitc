@@ -8,6 +8,7 @@
 //   portalCardBox DOMRect|null      where the docked card stands (desktop); null =
 //                                   closed or a bottom sheet (the tracker docks by it)
 //   openAgent   {id?, nick?}        open an agent card (nickname click)
+//   agentLoaded                     whose the map is, is known (state/me.js)
 //   favoritesChanged                the starred list changed
 //   highlightChanged                highlight prefs changed (area labels)
 //   filtersChanged filters          layer filters changed (agent tracker)
@@ -20,6 +21,8 @@
 //   drawChanged shapes              the player changed the drawing
 //   drawSettled shapes              its free vertices took their portals by themselves
 //   drawLoad    shapes              plans hands draw tools a model to show
+//   routeChanged                    the steps of the open plan changed (plan-route.js),
+//                                   and maybe what is pinned to its links with them
 //   plansChanged                    the list of plans or one of them changed
 //   planForked  {from, to, moved}   a plan went on under a new id; moved: the
 //                                   open one did, else a copy appeared beside it

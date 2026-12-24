@@ -4,33 +4,43 @@
 //
 // Reloaded at start, every few minutes while the tab is visible, and on demand
 // (inventory window). Each page is one request from the shared budget, so the
-// walk is capped.
+// walk is capped, and starts only if as many pages as the last time fit.
+//
+// A link noticed since the last whole load may have taken a key: left() counts it
+// off until a load begun after it is in.
 import { getKeys } from '../api/intel.js';
 import { bus } from './bus.js';
+import { planPause } from '../api/budget.js';
 import { preflightCooldown } from '../api/retry-after.js';
 
 const MAX_PAGES = 40; // 40 × 128 = 5120 portals with keys
 const REFRESH_MS = 5 * 60 * 1000;
+const PROGRESS_MS = 2 * 60 * 1000; // between the loads for the links thrown
 
 let byId = new Map(); // portal id → { id, name, lat, lng, qty, free, inCaps }
 let state = 'idle';   // idle | loading | ready | partial | error
 let loadedAt = 0;
 let running = null;
+let pages = 1;        // of the last load
+let full = null;      // the last whole load: {at, n, index}
 let revision = 0;
-const stale = new Map(); // portal ID → revision when progress was observed
+const noticed = new Map(); // link → {ids: the portals a key may be gone of, at: revision}
 let progressRefresh = false;
 let progressTimer = null;
+let progressAt = -Infinity;
 
-// Coalesce one batch of progress. Never join a walk that already started:
-// its first pages may predate the change, even if it finishes later.
+// Coalesce one batch of progress, a load in two minutes at most. Never join a walk
+// that already started: its first pages may predate the change, even if it
+// finishes later.
 function queueProgressRefresh() {
   if (!progressRefresh || running || progressTimer != null) return;
   progressTimer = setTimeout(() => {
     progressTimer = null;
     if (running) return; // the current walk schedules again when it settles
-    if (!preflightCooldown.canStart()) { queueProgressRefresh(); return; }
+    if (!planPause.canStart(pages)) { queueProgressRefresh(); return; }
+    progressAt = Date.now();
     keys.reload();
-  }, Math.max(100, preflightCooldown.remaining()));
+  }, Math.max(100, planPause.remaining(pages), progressAt + PROGRESS_MS - Date.now()));
 }
 
 const num = (v) => (typeof v === 'number' ? v : Number(v)) || 0;
@@ -40,6 +50,7 @@ async function walk() {
   const visited = new Set();
   let cursor = '';
   for (let page = 0; page < MAX_PAGES; page++) {
+    pages = page + 1;
     if (!preflightCooldown.canStart() || visited.has(cursor))
       return page ? { index: next, complete: false } : null;
     visited.add(cursor);
@@ -69,23 +80,23 @@ export const keys = {
   get state() { return state; },
   get ready() { return state === 'ready'; },
   get loadedAt() { return loadedAt; },
-  snapshot(maxAge) {
-    if (!loadedAt || Date.now() - loadedAt >= maxAge) return null;
-    const index = byId, at = loadedAt, complete = state === 'ready';
-    return { at, complete, free: (id) => index.get(id)?.free ?? (complete ? 0 : null) };
+  // The last whole load, if it is not older: {at, n: its number, free(id), caps(id),
+  // left(id): both without the keys the links noticed since may have taken}
+  stock(maxAge) {
+    if (!full || Date.now() - full.at >= maxAge) return null;
+    const { at, n, index } = full, spent = new Map();
+    for (const { ids } of noticed.values()) for (const id of ids) spent.set(id, (spent.get(id) || 0) + 1);
+    const free = (id) => index.get(id)?.free ?? 0, caps = (id) => index.get(id)?.inCaps ?? 0;
+    return { at, n, free, caps, left: (id) => Math.max(0, free(id) + caps(id) - (spent.get(id) || 0)) };
   },
-  routeSnapshot(maxAge) {
-    const snapshot = keys.snapshot(maxAge);
-    if (!snapshot) return null;
-    const pending = new Set(stale.keys());
-    return { ...snapshot, stale: (id) => pending.has(id),
-      free: (id) => pending.has(id) ? null : snapshot.free(id) };
-  },
-  invalidateRouteCounts(ids) {
-    const portals = [...new Set(ids)].filter((id) => id != null);
-    if (!portals.length) return;
+  // how long until a load may start
+  wait: () => planPause.remaining(pages),
+  // links seen thrown: [[link, the portals whose key it may have taken], …]
+  notice(links) {
+    const news = links.map(([id, ids]) => [id, ids.filter((p) => p != null)]).filter(([, ids]) => ids.length);
+    if (!news.length) return;
     revision += 1;
-    for (const id of portals) stale.set(id, revision);
+    for (const [id, ids] of news) noticed.set(id, { ids: [...new Set(ids)], at: revision });
     progressRefresh = true;
     queueProgressRefresh();
   },
@@ -97,7 +108,7 @@ export const keys = {
   reload({ maxAge = 0 } = {}) {
     if (loadedAt && Date.now() - loadedAt < maxAge) return Promise.resolve();
     if (running) return running;
-    if (!preflightCooldown.canStart()) return Promise.resolve();
+    if (!planPause.canStart(pages)) return Promise.resolve();
     const startedRevision = revision;
     progressRefresh = false;
     if (progressTimer != null) clearTimeout(progressTimer);
@@ -107,7 +118,8 @@ export const keys = {
       if (!result) { if (!loadedAt) state = 'idle'; return; }
       byId = result.index; state = result.complete ? 'ready' : 'partial'; loadedAt = Date.now();
       if (result.complete) {
-        for (const [id, changed] of stale) if (changed <= startedRevision) stale.delete(id);
+        full = { at: loadedAt, n: (full?.n ?? 0) + 1, index: byId };
+        for (const [id, { at }] of noticed) if (at <= startedRevision) noticed.delete(id);
       }
     }).catch((error) => {
       preflightCooldown.note(error);

@@ -21,7 +21,7 @@ export const FACTION = {
 export const factionByApi = (f) =>
   f === 'blue' ? FACTION.res : f === 'green' ? FACTION.enl : FACTION.neu;
 
-// Map / networking tuning. Honors the API budget (120 req/min/user).
+// Map / networking tuning. Honors the API budget (60 req/min/user).
 export const MAP = {
   center: [55.7558, 37.6173], // Moscow
   zoom: 15,
@@ -54,6 +54,7 @@ export const GAME = {
   ap: { resonator: 75, link: 187, field: 750 }, // AP for destroying each
   apMake: { link: 313, field: 1250 },          // AP for creating each
   outLinks: 8,           // outgoing links per portal, before SoftBank mods
+  sbulOutLinks: 8,       // more of them with each SoftBank Ultra Link
   modsPerAgent: 2,        // mods one agent may deploy on a portal
   // range mods for link planning, where no portal card is at hand (classic
   // values; a spec seen on a card replaces its type+rarity, state/mods.js)

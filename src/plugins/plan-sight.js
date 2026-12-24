@@ -1,0 +1,173 @@
+// What is known of the map around the open plan, kept from one load to the next: a
+// load shows a part of the map, often without the short links, and what the plan
+// has to reckon with must not come and go as the map moves. No DOM here.
+//
+// Kept are the links that cross a link of the plan or stand on its portals, the
+// fields over its portals or standing on them, whose the portals are and how many
+// resonators they have. The map adds an object, COMM only takes it away: it tells of
+// a link's end, and all links and fields go with a portal taken down. The later word
+// counts: a load older than the event doesn't bring the object back, an event
+// older than the load that showed it doesn't take it away. A load without the object
+// takes it away only if it should have shown it (canShow).
+import { arcsCross, distanceM, greatArc } from '../map/geo.js';
+import { coordKey, fieldTest, latLng, linkKey, pointSetKey, validPoint } from '../game/link-rules.js';
+import { areaCovered } from './area-session.js';
+import { eachSide } from './plan-format.js';
+
+const LOADS = 8; // recent loads, looked through again when the plan gets new links
+const arcOf = (a, b) => greatArc(latLng(a), latLng(b));
+const inside = (p, b) => p.lat >= b.s && p.lat <= b.n && p.lng >= b.w && p.lng <= b.e;
+// whether the load has all the links as long as {a, b}, and those with an end in it
+const hasLinksOf = ({ a, b }, data) => !!data.bbox && !data.truncated?.links && distanceM(latLng(a), latLng(b)) > (data.lod?.min_link_length_m || 0);
+export const showsLink = (e, data) => hasLinksOf(e, data) && [e.a, e.b].some((p) => inside(p, data.bbox));
+
+export function createSight() {
+  let planId = null, drawn = '', arcs = [], own = new Set(); // the plan's links and portals (keys)
+  let portals = new Map(), links = new Map(), fields = new Map(); // key → {it, at}
+  let gone = new Map(), taken = new Map(); // link or field, portal → the time COMM saw it go
+  let loads = [], crossings = new Map();   // link → its crossings with the plan, [lat, lng]
+  let zone = null;                         // the last load of all the plan's surroundings: looked through whatever has come since
+  let wholes = new Map();                  // portal → the time of the last load with nothing left out around it
+  let names = new Map();                   // the portals of the kept links and fields → name
+  let world = null;
+
+  const crossed = (a, b) => {
+    const key = linkKey(a, b);
+    if (!crossings.has(key)) { const arc = arcOf(a, b); crossings.set(key, arcs.map((x) => arcsCross(arc, x)).filter(Boolean)); }
+    return crossings.get(key);
+  };
+  const sides = (v) => v.map((p, i) => [p, v[(i + 1) % v.length]]);
+  const near = (a, b) => own.has(coordKey(a)) || own.has(coordKey(b)) || crossed(a, b).length > 0;
+  const pointOf = (key) => { const [lat, lng] = key.split(',').map(Number); return { lat, lng }; };
+  const points = () => [...own].map(pointOf);
+  const over = (v) => points().filter(fieldTest(v));
+  // whose ends COMM saw taken down, or itself destroyed, after the time
+  const ended = (key, ps, at) => (gone.get(key) ?? 0) > at || ps.some((p) => (taken.get(coordKey(p)) ?? 0) > at);
+  // the link is no more: neither are the fields on it
+  function dropLink(key, at) {
+    links.delete(key);
+    for (const [id, f] of fields) if (f.at <= at && sides(f.it.v).some(([a, b]) => linkKey(a, b) === key)) fields.delete(id);
+  }
+
+  function read(data) {
+    const at = data.observedAt ?? 0;
+    world = null;
+    // an end of a link seen from afar tells whose the portal is, not its resonators
+    for (const p of [...(data.corners || []), ...(data.portals || [])]) {
+      if (!validPoint(p) || !own.has(coordKey(p))) continue;
+      const key = coordKey(p), was = portals.get(key);
+      if (was && was.at > at) { if (p.name) was.it = { ...p, faction: was.it.faction, level: was.it.level, resoCount: was.it.resoCount }; continue; }
+      const same = was?.it.faction === p.faction && p.resoCount == null;
+      portals.set(key, { it: same ? was.it : { ...(p.name == null && was && { name: was.it.name }), ...p }, at });
+    }
+    for (const key of own) if (at > (wholes.get(key) ?? 0) && areaCovered([pointOf(key)], data)) wholes.set(key, at);
+    const shown = new Set(), closed = new Set();
+    for (const l of data.links) {
+      if (!validPoint(l.a) || !validPoint(l.b)) continue;
+      const key = linkKey(l.a, l.b);
+      shown.add(key);
+      if (at < (links.get(key)?.at ?? 0) || ended(key, [l.a, l.b], at) || !near(l.a, l.b)) continue;
+      links.set(key, { it: l, at });
+    }
+    for (const f of data.fields || []) {
+      if (f.v?.length !== 3 || !f.v.every(validPoint)) continue;
+      const key = pointSetKey(f.v), edges = sides(f.v);
+      closed.add(key);
+      if (at < (fields.get(key)?.at ?? 0) || ended(key, f.v, at) || edges.some(([a, b]) => (gone.get(linkKey(a, b)) ?? 0) > at)) continue;
+      if (!edges.some(([a, b]) => near(a, b)) && !over(f.v).length) continue;
+      fields.set(key, { it: f, at });
+    }
+    for (const [key, { it, at: was }] of links) if (was < at && !shown.has(key) && sight.canShow(it, data)) dropLink(key, at);
+    for (const [key, { it, at: was }] of fields) if (was < at && !closed.has(key) && sight.canShow(it, data)) fields.delete(key);
+    const ends = new Set([...links.values(), ...fields.values()].flatMap(({ it }) => it.v ?? [it.a, it.b]).map(coordKey));
+    for (const p of data.portals || []) if (p.name && validPoint(p) && ends.has(coordKey(p))) names.set(coordKey(p), p.name);
+  }
+
+  const whole = (key) => wholes.get(key) ?? 0;
+
+  const sight = {
+    get planId() { return planId; },
+    // The plan looked after; another drawing of it keeps what is known
+    watch(id, shapes) {
+      if (id !== planId) {
+        planId = id; drawn = '';
+        portals = new Map(); links = new Map(); fields = new Map(); gone = new Map(); taken = new Map(); loads = []; zone = null; wholes = new Map(); names = new Map();
+      }
+      const ends = new Map();
+      eachSide(shapes, (key, s, i) => ends.set(key, [s.latLngs[i], s.latLngs[(i + 1) % s.latLngs.length]]));
+      const capture = shapes.flatMap((s) => s.nitc?.capture ?? []).map(coordKey);
+      const text = [...ends.keys(), ...capture].join(' ');
+      if (text === drawn) return;
+      drawn = text; world = null;
+      arcs = [...ends.values()].map(([a, b]) => arcOf(a, b));
+      own = new Set([...ends.keys()].flatMap((key) => key.split('|')).concat(capture));
+      crossings = new Map();
+      [...new Set([...loads, zone])].filter(Boolean).sort((a, b) => (a.observedAt ?? 0) - (b.observedAt ?? 0)).forEach(read);
+    },
+
+    // A load of the map, whole or cut. around: it was asked for all the plan
+    take(data, around = false) {
+      if (!data?.links || planId == null) return;
+      if (around) zone = data;
+      if (loads.includes(data)) return;
+      if (!around) loads = [...loads, data].sort((a, b) => (a.observedAt ?? 0) - (b.observedAt ?? 0)).slice(-LOADS);
+      read(data);
+    },
+
+    // Events of COMM. A thrown link stands on two portals of its owner, complete
+    // ones: it is told of the portals only, the link itself comes with the map
+    hear(events) {
+      let news = false;
+      for (const { kind, time, portals: ps = [], faction } of events) {
+        const told = ps.filter(validPoint);
+        const portal = (p, facts) => {
+          const key = coordKey(p), was = portals.get(key);
+          if (!own.has(key) || (was && was.at >= time)) return;
+          portals.set(key, { it: { id: p.id, name: p.name, lat: p.lat, lng: p.lng, ...was?.it, ...facts }, at: time });
+          news = true;
+        };
+        if ((kind === 'capture' || kind === 'neutralize') && told.length) {
+          const [p] = told, key = coordKey(p);
+          portal(p, kind === 'capture' ? { faction, level: 1, resoCount: 1 } : { faction: 'neu', level: 0, resoCount: 0 });
+          if ((taken.get(key) ?? 0) >= time) continue;
+          taken.set(key, time);
+          for (const [id, l] of links) if (l.at < time && [l.it.a, l.it.b].some((q) => coordKey(q) === key)) { links.delete(id); news = true; }
+          for (const [id, f] of fields) if (f.at < time && f.it.v.some((q) => coordKey(q) === key)) { fields.delete(id); news = true; }
+        } else if (kind === 'link_destroy' && told.length === 2) {
+          const key = linkKey(...told);
+          gone.set(key, Math.max(time, gone.get(key) ?? 0));
+          const count = links.size + fields.size;
+          if ((links.get(key)?.at ?? 0) < time) dropLink(key, time);
+          news ||= links.size + fields.size !== count;
+        } else if (kind === 'field_destroy' && told.length === 3) {
+          const key = pointSetKey(told);
+          gone.set(key, Math.max(time, gone.get(key) ?? 0));
+          if ((fields.get(key)?.at ?? Infinity) < time) { fields.delete(key); news = true; }
+        } else if (kind === 'link_create' && told.length === 2) {
+          for (const p of told) portal(p, { faction, resoCount: 8 });
+        }
+      }
+      if (news) world = null;
+      return news;
+    },
+
+    // whether the load should have shown the link {a, b} or the field {v}
+    canShow(it, data) {
+      const box = data.bbox;
+      if (!box) return false;
+      if (it.v) return !data.truncated?.fields && [...it.v, ...over(it.v)].some((p) => inside(p, box));
+      return showsLink(it, data) || hasLinksOf(it, data) && crossed(it.a, it.b).some(([lat, lng]) => inside({ lat, lng }, box));
+    },
+
+    // → what is known, as a load of the map: the same object until it changes. whole(key):
+    // when a load last had all there is around the plan's portal, 0: never
+    world() {
+      const all = [...portals.values()].map((e) => e.it), full = (p) => p.resoCount != null;
+      return world ??= { portals: all.filter(full), corners: all.filter((p) => !full(p)),
+        links: [...links.values()].map((e) => e.it), fields: [...fields.values()].map((e) => e.it), names, whole };
+    },
+    // when a portal of the plan was last heard of, 0: never
+    seenAt: (key) => portals.get(key)?.at ?? 0,
+  };
+  return sight;
+}

@@ -4,6 +4,7 @@
 import { API_BASE } from '../config.js';
 import { session } from '../state/session.js';
 import { bus } from '../state/bus.js';
+import { budget } from './budget.js';
 import { retryAfterSeconds } from './retry-after.js';
 
 // Raised for every non-2xx (and network) failure, carrying a stable `code`
@@ -59,6 +60,7 @@ async function request(method, path, { body, signal, auth = true, etag = false, 
   if (cached) headers['If-None-Match'] = cached.etag;
 
   let res;
+  if (headers.Authorization) budget.note();
   try {
     res = await fetch(url, {
       method,
