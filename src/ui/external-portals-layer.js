@@ -41,9 +41,10 @@ export function mountExternalPortals(container, engine, { lookup = fetchExternal
   const budget = createExternalBudget();
   const wrapper = document.createElement('section');
   wrapper.className = 'tb-external';
-  wrapper.innerHTML = '<label class="tb-external-toggle"><input type="checkbox"> Нет в Netgress</label>' +
+  wrapper.innerHTML = '<div class="tb-external-options" role="group" aria-label="Слой «Нет в Netgress»">' +
+    '<label class="tb-external-toggle"><input type="checkbox"> Нет в Netgress</label>' +
+    '<label class="tb-external-photo-only"><input type="checkbox"> Только с фото</label></div>' +
     '<div class="tb-external-body" hidden><p class="tb-external-legend"></p>' +
-    '<label class="tb-external-photo-only"><input type="checkbox"> Только с фото</label>' +
     '<button type="button" class="ui-btn">Обновить вручную</button>' +
     '<p class="tb-external-status" role="status"></p></div>';
   container.append(wrapper);
@@ -80,6 +81,7 @@ export function mountExternalPortals(container, engine, { lookup = fetchExternal
   }
   function paint() {
     body.hidden = !toggle.checked;
+    photosOnly.disabled = !toggle.checked;
     if (!toggle.checked || disposed) return;
     button.disabled = !enabled() || !ready() || !!current || !nextBox(false);
     const coverage = visibleArea ? (moving ? 'По последней сверке.' :

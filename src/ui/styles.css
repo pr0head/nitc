@@ -639,9 +639,15 @@ body:has(.lm.trk-lm:not([hidden])) .toolbar { right: calc(10px + min(350px, 100v
 .app:has(.ny-count:not([hidden])) .ny-hello { top: calc(112px + var(--safe-t)); }
 
 .tb-external { padding: 3px 0; font-size: 12px; }
-.tb-external-toggle { display: flex; align-items: center; gap: 7px; min-height: 36px; cursor: pointer; }
+.tb-col:has(.tb-external-options) { min-width: 240px; }
+.tb-external-options { display: flex; flex-wrap: nowrap; align-items: center; gap: 0 12px; }
+@media (max-width: 290px) {
+  .tb-col:has(.tb-external-options) { min-width: 0; }
+  .tb-external-options { flex-wrap: wrap; }
+}
+.tb-external-toggle, .tb-external-photo-only { display: flex; align-items: center; gap: 7px; min-height: 36px; cursor: pointer; }
 .tb-external-toggle input, .tb-external-photo-only input { accent-color: var(--accent); }
-.tb-external-photo-only { display: flex; align-items: center; gap: 7px; min-height: 30px; cursor: pointer; }
+.tb-external-photo-only:has(input:disabled) { opacity: .45; cursor: default; }
 .tb-external-body { display: grid; gap: 6px; max-width: 24rem; }
 .tb-external-body[hidden] { display: none; }
 .tb-external-body p { margin: 0; color: var(--muted); line-height: 1.4; }
