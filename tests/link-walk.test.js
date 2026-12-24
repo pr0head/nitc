@@ -383,7 +383,11 @@ test('a link COMM has just told of may be late on the map, not for long', () => 
   walk.seeMap(load(210_000)); assert.deepEqual(names(), ['AB']);
   walk.seeMap(load(240_000)); assert.deepEqual(names(), []);
   walk.seeMap(load(250_000, [[A, B]])); assert.deepEqual(names(), ['AB']);
-  walk.seeMap(load(251_000)); assert.deepEqual(names(), []); // the map had it already: there is no lateness
+  walk.seeMap(load(251_000)); assert.deepEqual(names(), []);
+  const other = owned([]);
+  other.walk.seeComm([{ ...create(200_000, A, B), faction: 'res' }]);
+  other.walk.seeMap(load(205_000, [[A, B]]));
+  other.walk.seeMap(load(210_000)); assert.deepEqual(other.names(), []); // the map had it already: it isn't late
 });
 
 test('what was heard before the walk counts too: a captured portal, a link in the place of ours, ours standing', () => {
