@@ -40,14 +40,15 @@ export const wayText = (w) => `${plural(w.agents, 'агент', 'агента', 
 // has room for one more outgoing (turning a vertex's link onto an anchor
 // would only swap which one walks)
 export const canTurn = (e) => !!(e.from.anchor && e.to.anchor && e.to.out < GAME.outLinks);
-// the numbers of the steps by their portals, none for the finished ones;
-// troubled(step): something in it can't be done
-export function planNumbers(steps, into, pane, troubled) {
+// something in the step can't be done or comes to nothing. now: planSteps()
+export const troubled = (now, st) => !st.done && (!!st.bad || st.lost?.length > 0 || now.total.bad.some((b) => b.step === st));
+// the numbers of the steps by their portals, none for the finished ones
+export function planNumbers(now, into, pane, steps = now.steps) {
   for (const st of steps) {
     if (st.done) continue;
     L.marker([st.portal.lat, st.portal.lng], {
       interactive: false, keyboard: false, pane,
-      icon: L.divIcon({ className: 'lp-num' + (troubled(st) ? ' bad' : ''), iconSize: [0, 0], html: `<b>${st.n}</b>` }),
+      icon: L.divIcon({ className: 'lp-num' + (troubled(now, st) ? ' bad' : ''), iconSize: [0, 0], html: `<b>${st.n}</b>` }),
     }).addTo(into);
   }
 }

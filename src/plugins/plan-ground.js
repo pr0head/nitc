@@ -15,7 +15,7 @@ import { GAME, MAP } from '../config.js';
 import { geodesicPath } from '../map/geo.js';
 import { linkRangeM } from '../game/link-rules.js';
 import { esc } from '../ui/esc.js';
-import { ampsText, planArrows, planNumbers, wayText } from './draw-linkplan.js';
+import { ampsText, planArrows, planNumbers, troubled, wayText } from './draw-linkplan.js';
 import { edgesOf, dropArrows, dropOrder, keepOrder, priceOf, returnLinks, rolesOf, setEdge, setRaze, setRole, skipLinks, turnLink } from './plan-edits.js';
 import { checkText, clearText } from './plan-check.js';
 import { changeText, fieldsText, keysText, linkBlockText, nameOf, pathText, planSteps, taskText } from './plan-steps.js';
@@ -132,7 +132,7 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
   }
   function draw(layer) {
     planArrows(it.now.plan, map, layer, pane, (e) => { const l = it.now.plan.links.find((x) => x.id === e.id); if (l) turn(l); });
-    planNumbers(it.now.steps, layer, pane, troubled);
+    planNumbers(it.now, layer, pane);
     const s = stepOf(open), p = s?.portal ?? portalOf(open);
     if (p) L.circleMarker([p.lat, p.lng], { radius: 16, color: RING, weight: 4, fill: false, interactive: false, className: 'dx-pulse', ...ov }).addTo(layer);
     for (const h of trace ? it.now.hurdles.filter((x) => trace.has(x.id)) : []) {
@@ -140,10 +140,9 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
       L.polyline(geodesicPath(h.field ? [...pts, pts[0]] : pts), { color: TRACE, weight: 3, opacity: 0.9, dashArray: '7,6', interactive: false, className: 'dx-pulse', ...ov }).addTo(layer);
     }
   }
-  const troubled = (s) => s.lost.length > 0 && s.todo.length > 0 || it.now.total.bad.some((b) => b.step === s);
   // what the drawing depends on
   const drawn = () => [open, trace && [...trace].join(), it.now.plan.links.map((e) => e.id + '>' + e.from.key + (e.pin ? '!' : '')).join(),
-    it.now.steps.map((s) => (s.done ? '' : s.n) + '@' + s.portal.key + (troubled(s) ? '!' : '')).join()].join(';');
+    it.now.steps.map((s) => (s.done ? '' : s.n) + '@' + s.portal.key + (troubled(it.now, s) ? '!' : '')).join()].join(';');
 
   // ---- the panel ----
   const setBlock = (name, html) => { const b = blocks[name]; if (b.html !== html) { b.el.innerHTML = b.html = html; b.el.hidden = !html; } };
@@ -288,7 +287,7 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
     const next = s.late && it.now.steps.slice(s.n).find((x) => !x.stop);
     const notes = [s.bad && !s.done && linkBlockText(s.bad), next && `Стояла позже, чем нужно: перенесена перед шагом ${next.n}`].filter(Boolean);
     const may = !s.done && s.todo.length === s.links.length;
-    return `<div class="pg-step${on ? ' on' : ''}${s.done ? ' done' : ''}${troubled(s) ? ' bad' : ''}"><button type="button" class="pg-open" data-act="open" data-s="${esc(id)}" aria-expanded="${on}"><span class="pg-n">${s.done ? '✓' : s.n}</span>` +
+    return `<div class="pg-step${on ? ' on' : ''}${s.done ? ' done' : ''}${troubled(it.now, s) ? ' bad' : ''}"><button type="button" class="pg-open" data-act="open" data-s="${esc(id)}" aria-expanded="${on}"><span class="pg-n">${s.done ? '✓' : s.n}</span>` +
       `<span class="pg-what"><b>${esc(nameOf(p))}</b><span>${esc(meta)}</span>${notes.map((t) => `<span class="pg-warn">${esc(t)}</span>`).join('')}</span></button>` +
       (may && moving !== id ? btn('move', 'Перенести', ` data-s="${esc(id)}"`) : '') + (moving === id ? placesHtml(s) : '') + (on ? detailsHtml(p) : '') + '</div>';
   }

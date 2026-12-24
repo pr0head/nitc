@@ -181,7 +181,8 @@ export function planSteps(input) {
     fields: data.fields.filter((f) => f.v?.length === 3 && f.v.every(validPoint) && stays(f.v, pointSetKey(f.v))),
   };
   const todo = new Set(throws.map((e) => e.id));
-  const up = marked.filter((id) => ids.has(id) && !todo.has(id));
+  // what stands without a mark gets one as soon as the linking opens: the order is the same before that
+  const up = [...new Set([...marked, ...seenLinks.map((q) => q.key)])].filter((id) => ids.has(id) && !todo.has(id));
   const order = orderSteps(plan, after, up, { start: open.start, end: open.end });
   const world = linkWorld(plan, after);
   const standing = new Set(plan.links.filter((e) => !todo.has(e.id)).map((e) => e.id));

@@ -310,7 +310,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, snapshots, 
     for (const e of st.links) if (!walk.thrown.has(e.id)) line(e, { color: RING, weight: 4, opacity: 0.95, dashArray: '10,7' });
     const nx = steps()[nextOpen(idx + 1)];
     if (nx && nx !== st) L.circleMarker([nx.portal.lat, nx.portal.lng], { radius: 12, color: RING, weight: 2, dashArray: '4,4', fill: false, interactive: false, ...ov }).addTo(layer);
-    planNumbers(remainder?.steps.length ? steps().map((x) => ({ ...x, done: stepDone(x) })) : now.steps, layer, markerPane, (x) => x.lost?.length > 0 || !!x.todo?.some((e) => now.barred.has(e.id)) || !!x.bad);
+    planNumbers(now, layer, markerPane, remainder?.steps.length ? steps().map((x) => ({ ...x, done: stepDone(x) })) : undefined);
     L.circleMarker([st.portal.lat, st.portal.lng], { radius: 16, color: RING, weight: 4, fill: false, interactive: false, className: 'dx-pulse', ...ov }).addTo(layer);
   }
   // the panel as last written: a recount that changes nothing leaves it alone

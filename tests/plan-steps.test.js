@@ -146,6 +146,14 @@ test('Ш4 the list walked on the spot: every throw can be made, in the end every
   }
 });
 
+test('Ш5 what stands on the map counts as thrown before it is marked: opening the linking changes no step', () => {
+  for (let seed = 1; seed <= 500; seed++) {
+    const { input } = randomWar(rng(seed)), said = (x) => planSteps(x).steps.map((s) => [s.portal.key, s.done, s.tasks.map(taskText), s.links.map((e) => e.id)]);
+    const up = input.data.links.filter((l) => l.faction === 'res').map((l) => linkKey(l.a, l.b));
+    assert.deepEqual(said({ ...input, thrown: [] }), said({ ...input, thrown: up }), 'seed ' + seed);
+  }
+});
+
 test('Ш5 no tasks in the finished steps, none lost, no empty stops; the throws in their own order', () => {
   for (let seed = 1; seed <= 1500; seed++) {
     const { input } = randomWar(rng(seed)), got = planSteps(input), tell = 'seed ' + seed;
