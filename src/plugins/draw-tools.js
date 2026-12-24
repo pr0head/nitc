@@ -88,11 +88,10 @@ export function mountDrawTools(container, engine, menu) {
   const names = createPortalNames(engine);
   const history = createDrawHistory(keyOf);
   const save = () => bus.emit('drawChanged', model);
-  // one edit of the drawing: the shapes it leaves, and the way back; moved: {from,
-  // to} of a carried portal
+  // one edit of the drawing: the shapes it leaves, and the way back; moved: as in draw-history.js
   function edit(message, next, moved) {
     watch = crosses.own.length;
-    history.push({ ...history.snapshot(model, loose, message), after: structuredClone(next), moved });
+    history.record(model, loose, message, next, moved);
     model = next; save(); redraw();
   }
   function undo() {
@@ -101,8 +100,7 @@ export function mountDrawTools(container, engine, menu) {
     if (!entry) { pen.cancel(); hint(); return; }
     select.nest.close();
     model = restore(entry, model);
-    loose.clear();
-    for (const key of entry.loose) loose.add(key);
+    history.release(entry, loose, pen.points);
     save();
     settleLoose();
     redraw(); pen.draw(); pen.list.render();

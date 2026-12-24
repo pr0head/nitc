@@ -23,7 +23,7 @@ const CLICK_PX = 6;  // a mouse that moved less has clicked
 const FIELD_PX = 60; // how far out a field's vertex waits for its portal
 
 // ov, marks, loose, shapes(): as in draw-pen.js; touch(): a finger, not a mouse;
-// edit(message, shapes, moved): a new version of the plan (draw-tools.js);
+// edit(message, shapes, moved): a new version of the plan (draw-tools.js), moved: {from, to, free};
 // carry(key, to): the plan as it is dragged, no `to`: as it was; repaint(): the
 // colours, for the picked links; undo(): the last edit back
 export function createSelect({ map, ov, marks, dock, strip, snap, names, loose, touch, shapes, edit, carry, repaint, undo, flash, changed }) {
@@ -126,11 +126,9 @@ export function createSelect({ map, ov, marks, dock, strip, snap, names, loose, 
     const r = click ? { same: true } : snap.drop(at, handleSize() / 2, from, geometry().portals.map(({ key: k }) => where(k)));
     if (r.same) { carry(null); if (click) tapped(L.latLng(from)); return; }
     const to = r.p ? { lat: r.p.lat, lng: r.p.lng } : at;
-    loose.delete(key);
-    if (r.free) loose.add(coordKey(to));
     if (portal === key) portal = coordKey(to);
     const a = names.at(from)?.name, b = !r.free && names.at(to)?.name;
-    edit('Вершина возвращена на место', movePortal(shapes(), key, to), { from, to });
+    edit('Вершина возвращена на место', movePortal(shapes(), key, to), { from, to, free: r.free });
     flash(`Вершина перенесена${a && b ? `: ${a} → ${b}` : ''}${r.free ? `. ${r.msg}` : ''}`, { err: false, button: back });
   }
 

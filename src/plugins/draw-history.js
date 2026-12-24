@@ -9,6 +9,22 @@ export function createDrawHistory(keyOf, limit = 50) {
       const keys = new Set(model.flatMap((shape) => shape.latLngs.map(keyOf)));
       return { model: structuredClone(model), loose: new Set([...loose].filter((key) => keys.has(key))), message };
     },
+    // One edit and all it does to the free vertices, in this order: the way back
+    // remembers them as they were. moved: {from, to, free} of a carried portal,
+    // free: it stands on none now
+    record(model, loose, message, next, moved) {
+      this.push({ ...this.snapshot(model, loose, message), after: structuredClone(next), moved: moved && { from: moved.from, to: moved.to } });
+      if (!moved) return;
+      loose.delete(keyOf(moved.from));
+      if (moved.free) loose.add(keyOf(moved.to));
+    },
+    // the free vertices of an entry back; held: the points of a half-drawn shape,
+    // which is not in the plan and so in no entry
+    release(entry, loose, held = []) {
+      const kept = held.map(keyOf).filter((key) => loose.has(key));
+      loose.clear();
+      for (const key of [...entry.loose, ...kept]) loose.add(key);
+    },
     push(entry) {
       entries.push(entry);
       if (entries.length > limit) entries.shift();

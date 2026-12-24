@@ -127,6 +127,7 @@ export function createPen({ map, ov, marks, dock, snap, names, loose, reach, col
     use(t) { cancel(); tool = t; if (!drawing()) list.close(); at = null; trace(); },
     tap, cancel, draw, list,
     get half() { return half(); },
+    get points() { return points(); },
     // the mouse over the map (null: away)
     hover(latlng) {
       if (!drawing()) return;
