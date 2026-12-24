@@ -102,7 +102,7 @@ export function createPlanCheck({ zone, recount, wants, keys, cards, items, paus
       const whole = seen === of && !missing.size;
       const pages = missing.has('keys') ? keys.wait() : 0; // a long inventory needs more room in the minute
       const wait = last.busy ? 0 : Math.max(pause.remaining(), pages), why = !wait ? last.why : pages > pause.remaining() ? 'limit' : pause.why();
-      const state = last.busy ? 'busy' : whole ? 'full' : wait ? 'wait' : last.zone === 'failed' && seen < of ? 'failed' : 'part';
+      const state = last.busy ? 'busy' : whole ? 'full' : wait ? 'wait' : ['failed', 'rate'].includes(last.zone) && seen < of ? 'failed' : 'part';
       return { state, at: last.at, fresh: now() - last.at < FRESH_MS, seen, of, missing: [...missing], wait, why, shownAt: shownAt() };
     },
   };

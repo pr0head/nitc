@@ -52,6 +52,8 @@ test('each state and its words, with no problems found', async () => {
   await rate.go();
   assert.deepEqual(rate.says(), ['Лимит запросов. Повторить можно через 40 с', 'Среди загруженного проблем нет']);
   assert.deepEqual(rate.log, ['zone']);
+  rate.wait = 0;
+  assert.equal(rate.says()[0], 'Проверить не удалось. Показаны данные на 14:01');
   const pages = setup({ keysFail: true, keysWait: 50_000 });
   await pages.go();
   assert.deepEqual([pages.status().state, pages.says()[0]], ['wait', 'Лимит запросов. Повторить можно через 50 с']);

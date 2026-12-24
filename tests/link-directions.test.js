@@ -35,9 +35,9 @@ test('over the limit links are turned, those the linking goes by last, but not t
   const thrown = star(10);
   directLinks(thrown.links, thrown.portals, { ...rules, hold, stands: (id) => id !== 'p3' });
   assert.deepEqual(from(thrown.links).map((k, i) => (k === 'hub' ? '' : i)).join(''), '3');
-  const some = star(10);
+  const some = overloaded(10);
   directLinks(some.links, some.portals, { ...rules, hold: new Map(some.links.slice(0, 8).map((e) => [e.id, 'hub'])) });
-  assert.deepEqual(from(some.links).slice(8), ['p8', 'p9']);
+  assert.deepEqual(turned(some.links), ['p8', 'p9']);
   const pinned = star(10, { pin: true });
   directLinks(pinned.links, pinned.portals, rules);
   assert.equal(pinned.hub.out, 10);

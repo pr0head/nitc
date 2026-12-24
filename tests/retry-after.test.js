@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCooldown, retryAfterSeconds } from '../src/api/retry-after.js';
+import { budget, planPause } from '../src/api/budget.js';
 
 test('reads delay seconds and HTTP dates', () => {
   const now = Date.parse('2026-12-06T18:00:00Z');
@@ -45,4 +46,13 @@ test('what the pause is for: the limit, an error of the server, no connection; a
   assert.deepEqual(said(), ['limit', 40]);
   now = 40_000;
   assert.deepEqual(said(), [null, 0]);
+});
+
+test('what the planning waits for: an error, no connection, or the limit, the longest of them', () => {
+  planPause.note({ status: 500 });
+  assert.equal(planPause.why(), 'server');
+  planPause.note({ code: 'network', retryAfter: 40 });
+  assert.equal(planPause.why(), 'network');
+  for (let i = 0; i < 60; i++) budget.note();
+  assert.equal(planPause.why(), 'limit');
 });
