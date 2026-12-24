@@ -8,7 +8,7 @@
   background: var(--panel-bg); border: 1px solid var(--line); border-radius: 10px;
   box-shadow: 0 4px 20px #0007; font-size: 12px;
 }
-/* expanded: from under the identity plate down, over the draw panel */
+/* expanded: from under the identity plate down, over the plan's panels */
 .comm--open { width: 460px; top: 62px; }
 .comm-head { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
 .comm-title { font-weight: 700; letter-spacing: 0.08em; color: var(--accent); margin-right: auto; }
@@ -77,5 +77,5 @@
    the compact feed (an expanded one covers them) */
 @media (max-width: 560px) {
   .comm { width: auto; right: 10px; }
-  .leaflet-bottom.leaflet-right { bottom: calc(var(--comm-compact-h, 0px) + 10px); }
+  .leaflet-bottom.leaflet-right { bottom: calc(max(var(--comm-compact-h, 0px), var(--dock-h, 0px) + var(--strip-h, 0px)) + 10px); }
 }

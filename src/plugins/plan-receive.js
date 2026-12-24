@@ -38,6 +38,13 @@ const ASK = {
   }),
 };
 
+// a plan picked by the player: open it on screen, even the one open already
+export function showPlan(id) {
+  const same = plans.active()?.id === id;
+  plans.select(id);
+  if (plans.active()?.id === id) bus.emit('planShow', { id, same });
+}
+
 // a file with the plans of NITC 1.7.7
 function receiveOld(text) {
   const { added, same, left, more, big } = plans.importOld(text);
@@ -52,6 +59,7 @@ function receiveOld(text) {
 async function addPlan(plan, skipped) {
   const taken = plan.name && plans.list().some((p) => p.name === plan.name && (!plan.auto || p.type === plan.type));
   const id = plans.add(plan);
+  bus.emit('planShow', { id, added: true });
   if (skipped) await alertBox(`Пропущено фигур: ${skipped}`);
   if (!taken || !plans.get(id)) return; // another tab may have deleted it meanwhile
   const shown = { ...plans.get(id) };
@@ -95,12 +103,12 @@ export async function receivePlan(engine, { color, shown }) {
     const how = compareVersions(ours, plan), rev = revOf(ours);
     const answer = await choiceBox({ ...ASK[how](fullName(ours)), list: how === 'same' ? [] : diffLines(planDiff(ours, plan), nameOf) });
     if (!answer) return;
-    if (answer === 'separate') { shown(); plans.add(plan, { separate: true }); return; }
+    if (answer === 'separate') { shown(); bus.emit('planShow', { id: plans.add(plan, { separate: true }), added: true }); return; }
     // another tab may have changed the plan while the question stood
     plans.refresh(id);
     const now = plans.get(id);
     if (!now || revOf(now) !== rev || compareVersions(now, plan) !== how) continue;
-    if (answer === 'open') { shown(); plans.select(id); return; }
+    if (answer === 'open') { shown(); showPlan(id); return; }
     plans.replace(id, plan);
     shown(); // the line about it stands on the map
     bus.emit('planNotice', `План «${fullName(now)}» ${how === 'newer' ? 'обновлён' : 'заменён'}` +

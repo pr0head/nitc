@@ -1,0 +1,128 @@
+/* The panels of the planning (plan-dock.js): the tools and the dock on the left
+   under the plan's plate, the hint strip beside the tools; on an upright phone a
+   sheet at the bottom with the strip above it. An expanded COMM (z 1000) covers
+   them. */
+.plan-tools, .plan-dock, .plan-strip, .plan-note { position: absolute; box-sizing: border-box; font-size: 13px; line-height: 1.4; color: var(--text); }
+.plan-tools[hidden], .plan-dock[hidden], .plan-strip[hidden], .plan-note[hidden] { display: none; }
+.plan-tools, .plan-dock {
+  background: var(--panel-bg); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 6px 26px #000a;
+}
+.plan-tools { top: var(--plan-top); left: 10px; z-index: 990; max-height: calc(100% - var(--plan-top) - 10px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.plan-dock {
+  top: var(--plan-top); left: 10px; z-index: 995; width: 360px; max-width: calc(100% - 20px);
+  max-height: calc(100% - var(--plan-top) - var(--comm-compact-h, 0px) - 20px); display: flex; flex-direction: column;
+}
+.plan-dock-x[hidden] { display: none; }
+.plan-dock.folded .ui-head { cursor: pointer; }
+.plan-dock.folded .ui-head:last-child, .plan-dock.folded .plan-dock-body { border-bottom: 0; }
+.plan-dock-body { display: flex; flex-direction: column; min-height: 0; }
+.plan-dock.folded .plan-dock-body { display: none; }
+.plan-dock.folded > :nth-last-child(2) { border-bottom: 0; }
+.plan-dock-body > * { min-height: 0; }
+.plan-dock-body > [hidden] { display: none; }
+
+/* the strip: what the tool expects next, with its actions; the map under its
+   text takes the taps */
+.plan-strip, .plan-note {
+  padding: 7px 10px; pointer-events: none;
+  background: var(--panel-bg); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 4px 16px #0008;
+  font-size: 12px; line-height: 1.35; color: var(--muted);
+}
+.plan-strip { top: var(--plan-top); z-index: 991; width: max-content; max-width: 340px; }
+.plan-note { top: var(--plan-top); left: 10px; z-index: 1001; width: max-content; max-width: min(340px, calc(100% - 20px)); }
+.plan-note p { flex-wrap: wrap; }
+.plan-strip :is(button, input, .ps-list, .draw-nest), .plan-said button { pointer-events: auto; }
+.ps-text[hidden], .ps-list[hidden], .ps-row[hidden] { display: none; }
+.ps-say b { display: block; color: var(--text); font-size: 13px; }
+.ps-say { overflow-wrap: anywhere; }
+.ps-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
+/* with the favorites under the text */
+.plan-strip.tall { display: flex; flex-direction: column; width: 340px; max-height: min(460px, calc(100% - var(--plan-top) - var(--comm-compact-h, 0px) - 20px)); }
+.plan-strip.tall > :not(.ps-list) { flex: none; }
+.ps-list { display: flex; flex-direction: column; min-height: 0; margin-top: 8px; }
+.ps-list .fav-search { flex: none; min-height: 34px; }
+.ps-list .fav-groups { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.ps-fav {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 4px 8px; background: none; border: 0;
+  border-radius: 7px; color: var(--text); font: 13px var(--font); text-align: left; cursor: pointer;
+}
+.ps-fav:hover { background: var(--hover); }
+.ps-fav span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ps-fav i { flex: none; color: var(--dim); font-size: 11px; font-style: normal; }
+.ps-fav.on, .ps-fav.on i { color: var(--accent); }
+.ps-fav:disabled { opacity: 0.6; cursor: default; }
+.plan-strip.tiny { top: 4px; bottom: auto; z-index: 1201; } /* over the main menu */
+.plan-strip.tiny :is(.ps-text, .plan-said, .found .fav-gh) { display: none; }
+@media (pointer: coarse) { .ps-list .fav-search { font-size: 16px; min-height: 38px; } }
+.plan-said p { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0; color: var(--text); overflow-wrap: anywhere; }
+.plan-said p.err { color: var(--danger); }
+.plan-said button {
+  flex: none; min-height: 28px; padding: 0 4px; background: none; border: 0; color: var(--accent);
+  font: 600 12px var(--font); cursor: pointer;
+}
+.plan-strip .plan-said:not(:last-child) { margin-bottom: 4px; }
+.plan-dock .plan-said { flex: none; padding: 6px 11px; border-bottom: 1px solid var(--line); font-size: 12px; }
+.plan-dock.folded .plan-said { border-bottom: 0; }
+.plan-said[hidden] { display: none; }
+@media (pointer: coarse) { .plan-said button { min-height: 36px; padding: 0 8px; } }
+
+/* a phone on its side: the tools in two columns, the strip at the bottom */
+@media (max-height: 500px) and (min-width: 561px) {
+  .plan-dock { width: 330px; max-height: calc(100% - var(--plan-top) - 8px); }
+  .plan-strip { top: auto; bottom: 10px; }
+  .ps-text { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+  .ps-say { flex: 1 1 200px; max-width: max-content; } /* a short text takes no more than it needs, its buttons stay beside it */
+  .ps-row { flex: none; max-width: 100%; margin: 0; }
+  .ps-text:has(button:nth-child(3)) .ps-say span { display: none; } /* one line with its buttons */
+  .plan-strip.tall:not(.tiny) { top: var(--plan-top); bottom: calc(8px + var(--kb-h, 0px)); width: 300px; max-height: none; }
+  .planning .leaflet-bottom.leaflet-right { bottom: var(--strip-h, 0px); }
+}
+/* an upright phone: one sheet at the bottom */
+@media (max-width: 560px) {
+  .plan-dock {
+    position: fixed; top: auto; left: var(--safe-l); right: var(--safe-r); bottom: var(--safe-b); width: auto; max-width: none;
+    max-height: 48dvh; border-width: 1px 0 0; border-radius: 14px 14px 0 0; background: var(--panel);
+  }
+  .plan-dock > .ui-head { gap: 6px; padding: 4px 5px 4px 6px; }
+  .plan-dock.folded > .ui-head { border-bottom: 0; }
+  .plan-dock-body > .plan-tools {
+    position: static; width: 100%; max-height: none; background: none; border: 0; border-radius: 0; box-shadow: none;
+  }
+  .plan-strip { top: auto; left: 10px; right: 10px; bottom: calc(var(--dock-h, 0px) + var(--kb-h, 0px) + 8px); width: auto; max-width: none; }
+  .plan-strip.tall { width: auto; max-height: 44dvh; }
+}
+
+/* the tracker's chip: over the map controls while a plan takes the top left */
+@media (min-width: 561px) {
+  .planning .trk-chip { top: auto; left: auto; right: 10px; bottom: calc(var(--br-h, 50px) + 8px); max-width: calc(100% - 430px); transform: none; }
+  .planning .app:has(.mstat:not([hidden])) .trk-chip { display: none; }
+}
+@media (max-height: 500px) and (min-width: 561px) {
+  .planning .trk-chip { bottom: calc(var(--br-h, 50px) + var(--strip-h, 0px) + 8px); }
+}
+@media (min-width: 561px) and (max-width: 1100px) { .planning .ny-count { display: none; } }
+.planning .xm-notice { bottom: calc(10px + var(--safe-b) + var(--dock-h, 0px)); }
+
+/* the four places: words or icons, with what waits there */
+.plan-places { flex: none; }
+.plan-places button { position: relative; display: flex; align-items: center; justify-content: center; gap: 5px; min-height: 32px; white-space: nowrap; }
+.plan-places svg { flex: none; display: none; }
+.plan-places b { color: var(--danger); font: 700 11px var(--font); }
+.plan-places b.own { color: var(--own); }
+.plan-places b:empty { display: none; }
+.plan-places.icons button { width: 38px; padding: 0; }
+.plan-places.icons svg { display: block; }
+.plan-places.icons span { display: none; }
+.plan-places.icons b { position: absolute; top: 1px; right: 2px; font-size: 10px; line-height: 12px; }
+/* no room in the row: the first items of the plan's menu */
+.plan-menu .plan-places { flex-direction: column; gap: 0; padding: 0 0 5px; margin-bottom: 5px; background: none; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; }
+.plan-menu .plan-places button { justify-content: flex-start; gap: 10px; min-height: 38px; padding: 6px 9px; font: 13px var(--font); color: var(--text); }
+.plan-menu .plan-places button.on { color: var(--accent); }
+.plan-menu .plan-places svg { display: block; }
+.pb-place { flex: none; line-height: 0; color: var(--accent); }
+.pb-place:empty { display: none; }
+@media (pointer: coarse) { .plan-places button { min-height: 36px; } }
+
+/* a plan without links has nothing for the place */
+.plan-empty { padding: 14px 11px; color: var(--muted); }
+.plan-empty p { margin: 0 0 8px; }

@@ -6,7 +6,7 @@ import { bus } from '../state/bus.js';
 import { planMarks } from '../state/plan-marks.js';
 import { plans } from './plans.js';
 import { exportPlanBox } from './draw-share.js';
-import { receivePlan } from './plan-receive.js';
+import { receivePlan, showPlan } from './plan-receive.js';
 import {
   cleanText, dayText, fullName, linksText, NAME_MAX, NOTE_MAX, overLimit, planCounts, plural, timeText,
   TYPES, writePlan,
@@ -22,7 +22,7 @@ export function openPlans({ color } = {}) { drawColor = color; renderList(); mod
 
 // the ways to make a plan, a card each
 const CARDS = [
-  { type: 'own', about: 'Рисуете линки сами', icon: '<path d="M4 32L16 8 30 24 42 6"/>', make: () => plans.start() },
+  { type: 'own', about: 'Рисуете линки сами', icon: '<path d="M4 32L16 8 30 24 42 6"/>', make: () => { plans.start(); bus.emit('planShow', { id: plans.active().id, made: true }); } },
 ];
 export async function newPlan() {
   const make = await choiceBox({
@@ -47,7 +47,8 @@ export async function newPlan() {
   make();
 }
 
-export async function editText(id) {
+// focus: the field to start in
+export async function editText(id, focus = 'name') {
   const now = plans.get(id);
   if (!now) return;
   const p = { ...now }; // another tab may change it while the window stands
@@ -75,14 +76,14 @@ export async function editText(id) {
       body.append(type);
       note = field(body, 'textarea', 'Заметка для команды', p.note, NOTE_MAX);
       note.rows = 4;
-      return name;
+      return focus === 'note' ? note : name;
     },
     buttons: [{ label: 'Сохранить', value: text, primary: true }, { label: 'Отмена', value: null }],
   });
   if (got) plans.setText(id, got, p);
 }
 
-async function sendPlan(id) {
+export async function sendPlan(id) {
   const big = plans.get(id);
   const over = big && overLimit(big.shapes);
   if (over) {
@@ -216,6 +217,6 @@ export function mountPlans(engine) {
     if (!id) return;
     if (e.target.closest('.lm-del')) deletePlan(id);
     else if (e.target.closest('.plan-send')) sendPlan(id);
-    else if (e.target.closest('.lm-row')) { modal.close(); plans.select(id); }
+    else if (e.target.closest('.lm-row')) { modal.close(); showPlan(id); }
   });
 }

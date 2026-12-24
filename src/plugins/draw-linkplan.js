@@ -33,6 +33,7 @@ import { distanceM, geodesicPath, midpoint } from '../map/geo.js';
 import { keyOf } from './draw-snap.js';
 import { rangeMods } from '../state/mods.js';
 import { orderSteps } from './draw-linkorder.js';
+import { directLinks } from './link-directions.js';
 import { capturePreview, hasCaptureTargets, linkBlockText } from './capture-preview.js';
 import { reusableAreaEdges } from './area-rules.js';
 import { esc } from '../ui/esc.js';
@@ -45,7 +46,7 @@ const plural = (n, one, few, many) => {
   const d = n % 10, h = n % 100;
   return n + ' ' + (d === 1 && h !== 11 ? one : d >= 2 && d <= 4 && (h < 12 || h > 14) ? few : many);
 };
-const fmtLen = (m) => (m >= 1000 ? (m / 1000).toFixed(m >= 100000 ? 0 : 1) + ' км' : Math.round(m) + ' м');
+export const fmtLen = (m) => (m >= 1000 ? (m / 1000).toFixed(m >= 100000 ? 0 : 1) + ' км' : Math.round(m) + ' м');
 const fmtNum = (n) => n.toLocaleString('ru-RU');
 // the fewest level-8 agents whose resonators make a portal of this mean level
 const AGENTS = (() => {
@@ -136,8 +137,10 @@ function reach(p, len) {
 // portals seen in any load, by spot: a plan vertex off screen keeps its name
 // and level (the last ones seen)
 const known = new Map();
-// model: the draw tools' shapes; data: the loaded map → the plan, built
-export function linkPlan(model, data) {
+// model: the draw tools' shapes; data: the loaded map → the plan, built.
+// thrown: the links marked as thrown, in the order of the marks; hold: link → the
+// portal it is thrown from, directions the linking goes by already (link-walk.js)
+export function linkPlan(model, data, thrown, hold) {
   for (const p of data.corners || []) if (Number.isFinite(p.lat) && !known.get(keyOf(p))?.name) known.set(keyOf(p), p);
   for (const p of data.portals) if (Number.isFinite(p.lat)) known.set(keyOf(p), p);
 
@@ -193,29 +196,8 @@ export function linkPlan(model, data) {
       }
     }
   }
-  // directions: toward the busier end; reach and the outgoing limit correct it
   const links = [...edges.values()];
-  for (const e of links) {
-    if (e.pin) {
-      e.from = e.pin; e.to = e.pin === e.a ? e.b : e.a; e.from.out++; e.to.inc++;
-      continue;
-    }
-    const ours = (p) => holdOf(p) === 'mine';
-    const aFirst = e.a.deg !== e.b.deg ? e.a.deg < e.b.deg
-      : ours(e.a) !== ours(e.b) ? !ours(e.a) : e.a.key < e.b.key;
-    let [from, to] = aFirst ? [e.a, e.b] : [e.b, e.a];
-    if (reach(from, e.len) === false && reach(to, e.len) !== false) [from, to] = [to, from];
-    e.from = from; e.to = to; from.out++; to.inc++;
-  }
-  for (let guard = links.length * 2; guard > 0; guard--) {
-    const over = [...portals.values()].find((p) => p.out > GAME.outLinks && links.some((e) => !e.pin && e.from === p && e.to.out < GAME.outLinks && reach(e.to, e.len) !== false));
-    if (!over) break;
-    const e = links.filter((x) => !x.pin && x.from === over && x.to.out < GAME.outLinks && reach(x.to, x.len) !== false)
-      .sort((x, y) => x.to.out - y.to.out)[0];
-    e.from.out--; e.to.inc--;
-    [e.from, e.to] = [e.to, e.from];
-    e.from.out++; e.to.inc++;
-  }
+  directLinks(links, [...portals.values()], { hold, ours: (p) => holdOf(p) === 'mine', reach, limit: GAME.outLinks });
   for (const e of links) e.from.longest = Math.max(e.from.longest, e.len);
 
   const list = [...portals.values()].sort((x, y) => y.inc - x.inc || y.out - x.out || y.longest - x.longest);
@@ -241,7 +223,7 @@ export function linkPlan(model, data) {
     short: list.filter((p) => p.reach === false).length,
     loose: list.filter((p) => !p.onPortal).length,
   };
-  r.order = orderSteps(r,data);
+  r.order = orderSteps(r, data, thrown);
   r.preparation = capturePreview(r, data, me.agent?.faction);
   return r;
 }
@@ -315,9 +297,9 @@ export function planHtml(r, focusKey, unfocus, cross, view = 'portals', done = n
   if (r.preparation) parts.push(preparationHtml(r.preparation));
   const warn = [];
   const go = (t) => `<button type="button" class="lp-go" data-go="cross">${esc(t)} →</button>`;
-  if (cross?.links) warn.push(go(`План пересекают ${plural(cross.links, 'линк', 'линка', 'линков')} — сначала их нужно убрать (вкладка «Небо»)`));
+  if (cross?.links) warn.push(go(`План пересекают ${plural(cross.links, 'линк', 'линка', 'линков')} — сначала их нужно убрать («Небо»)`));
   if (cross?.self) warn.push(go(`План пересекает сам себя: ${plural(cross.self, 'раз', 'раза', 'раз')} — один из линков не построить`));
-  if (cross?.partial && !cross.links && !cross.self) warn.push(go('Пересечения проверены не полностью (вкладка «Небо»)'));
+  if (cross?.partial && !cross.links && !cross.self) warn.push(go('Пересечения проверены не полностью («Небо»)'));
   if (r.overLimit) warn.push(esc(`${plural(r.overLimit, 'портал', 'портала', 'порталов')} с исходящими сверх ${GAME.outLinks} — нужен SoftBank Ultra Link`));
   if (r.short) warn.push(esc(`${plural(r.short, 'портал', 'портала', 'порталов')} не добивают по уровню на карте — нужно поднять уровень или поставить Link Amp`));
   const bad = r.order.steps.filter((x) => x.bad).length;

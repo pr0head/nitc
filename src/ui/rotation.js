@@ -39,6 +39,7 @@ export function mountNavigation(engine, locateOptions, mapStatus) {
   mountLocate(engine, bar, locateOptions);
   const plus = button('Приблизить','+', (e) => map.zoomIn(map.options.zoomDelta * (e.shiftKey ? 3 : 1)));
   const minus = button('Отдалить','−', (e) => map.zoomOut(map.options.zoomDelta * (e.shiftKey ? 3 : 1)));
+  for (const b of [plus, minus]) b.className = 'nitc-zoom';
   const zoomState = () => {
     plus.disabled = map.getZoom() >= map.getMaxZoom();
     minus.disabled = map.getZoom() <= map.getMinZoom();

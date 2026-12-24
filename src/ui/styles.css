@@ -13,6 +13,7 @@
   --input: #0b0f10;
   --accent-bg: #123a32; /* active/selected rows and tools */
   --warn: #ffb86b;      /* cautions: check before going out */
+  --own: #ffe14a;       /* the plan against itself, as its cross on the map */
   --font: -apple-system, system-ui, "Segoe UI", Roboto, Arial, sans-serif;
 }
 

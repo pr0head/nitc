@@ -31,6 +31,40 @@ test('automatic snaps update pending historical vertices without adding an undo 
   assert.equal(history.available, false);
 });
 
+test('a snap reaches what an edit left and where it carried a portal', () => {
+  const history = createDrawHistory(key), at = p(1.001, 1);
+  history.push({ ...history.snapshot([], new Set(), 'edit'), after: [line(1), line(2)], moved: { from: p(3, 3), to: p(1, 1) } });
+  history.settle(key(p(1, 1)), at);
+  const entry = history.pop();
+  assert.deepEqual([entry.after[0].latLngs, entry.after[1], entry.moved], [[at, p(1, 2)], line(2), { from: p(3, 3), to: at }]);
+});
+
+test('a free vertex carried and undone is free again and takes its portal', () => {
+  const history = createDrawHistory(key), from = p(1, 1), to = p(5, 5), at = p(1.001, 1);
+  for (const free of [false, true]) {
+    const model = [line(1), line(2)], next = [{ ...line(1), latLngs: [to, p(1, 2)] }, line(2)];
+    const loose = new Set([key(from), key(p(2, 2))]);
+    history.record(model, loose, 'carried', next, { from, to, free });
+    assert.deepEqual([...loose].sort(), [key(p(2, 2)), ...(free ? [key(to)] : [])]);
+    const entry = history.pop();
+    history.release(entry, loose);
+    assert.deepEqual([...loose].sort(), [key(from), key(p(2, 2))]);
+    // with an earlier edit left, the snap that follows reaches it as well
+    history.record([line(1)], loose, 'earlier', model);
+    history.settle(key(from), at);
+    const earlier = history.pop();
+    assert.deepEqual([earlier.model[0].latLngs[0], earlier.after[0].latLngs[0]], [at, at]);
+  }
+});
+
+test('undo of a link keeps the free start of its chain free', () => {
+  const history = createDrawHistory(key), start = p(1, 1), next = p(1, 2);
+  const loose = new Set([key(start), key(next)]);
+  history.record([], loose, 'line', [line(1)]);
+  history.release(history.pop(), loose, [start]);
+  assert.deepEqual([...loose], [key(start)]);
+});
+
 test('snap propagation does not create duplicate vertices; switching can drop all history', () => {
   const history = createDrawHistory(key);
   const model = [line(1)];

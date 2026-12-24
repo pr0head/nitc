@@ -102,7 +102,7 @@ export function createMap(el, { onStatus, onPortalClick, onUnauthorized } = {}) 
   const groups = makeGroups(map);
   // A tap no portal takes (and no drawing tool) goes out as 'mapTap' — a GPS
   // track (plugins/gps-tracks.js) or the field stack (ui/field-stack.js)
-  // answers it. An open draw panel with no shape tool picked leaves map taps free.
+  // answers it. A plan on screen with no tool in hand leaves map taps free.
   // Canvas portals have no individual DOM element. Seasonal decoration asks
   // whether it should leave a prospective click to the normal map handler:
   // only a tap right on a marker, not the touch "nearest within NEAR_PX".

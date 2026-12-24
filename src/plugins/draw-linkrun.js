@@ -1,5 +1,5 @@
-// Link run: the plan's steps (draw-linkorder.js) walked on the ground. A
-// plate at the bottom shows one step: its portal, the links to throw from it
+// Link run: the plan's steps (draw-linkorder.js) walked on the ground, the
+// «Линковка» place. It shows one step: its portal, the links to throw from it
 // (each ticked once thrown), the fields it closes, how far it is and the
 // route there, and what stands in its way. The map rings the step's portal,
 // marks its links still to throw, the next portal, and every link done.
@@ -10,19 +10,23 @@
 // loads the map and COMM now instead of at the next tick; progress can be
 // reset whole.
 // Each step brings the map to its portal, at a zoom showing every portal.
-// When the step's links are all done the plate moves on to the next step
+// When the step's links are all done the panel moves on to the next step
 // not done. Since it is all read from the map, the sky with the same plan
 // sees the same progress, no talk needed.
 //
-// The plate folds to its head line (step, portal, count; a dot when there
-// is a warning) so it leaves a phone's map alone; a tap unfolds it. Folded
-// or not is remembered.
+// The run starts on entering the place and lasts while the plan is open: with
+// another place open or the plan hidden it goes on unseen, only taking marks,
+// and the plan may be edited meanwhile (link-walk.js keeps the marks and finds
+// the step to come back to). The map moves only while the place is open.
+//
+// The line of the step (its number, portal, count; a dot when there is a
+// warning) stays when the panel is folded.
 //
 // Done links are kept per plan (state/plan-marks.js), so a reload or a plan
 // switch keeps the count.
 //
-// Warnings on the plate: a link on the map crossing a link of this step
-// (take it down first: the sky tab), and portals of this step held by the
+// Warnings on the panel: a link on the map crossing a link of this step
+// (take it down first: the sky), and portals of this step held by the
 // other faction.
 import L from 'leaflet';
 import { bus } from '../state/bus.js';
@@ -36,14 +40,12 @@ import { plans } from './plans.js';
 import { normalizeArea } from './area-session.js';
 import { createAreaSnapshotLoader, isCompleteAreaSnapshot } from './area-snapshot.js';
 import { preflightCooldown } from '../api/retry-after.js';
-import { linkKey } from '../game/link-rules.js';
 import { distanceM, geodesicPath } from '../map/geo.js';
 import { myPosition } from '../ui/locate.js';
-import { backOpen, backClosed } from '../ui/back.js';
-import { narrow } from '../ui/phone.js';
 import { esc } from '../ui/esc.js';
-import { notReady, canTurn } from './draw-linkplan.js';
+import { notReady, canTurn, fmtLen } from './draw-linkplan.js';
 import { hasCaptureTargets, linkBlockText } from './capture-preview.js';
+import { createWalk } from './link-walk.js';
 
 const RING = '#ff8c1a';
 const DONE = '#3fca4a';
@@ -52,7 +54,6 @@ const plural = (n, one, few, many) => {
   const d = n % 10, h = n % 100;
   return n + ' ' + (d === 1 && h !== 11 ? one : d >= 2 && d <= 4 && (h < 12 || h > 14) ? few : many);
 };
-const fmtLen = (m) => (m >= 1000 ? (m / 1000).toFixed(m >= 100000 ? 0 : 1) + ' км' : Math.round(m) + ' м');
 const nameOf = (p) => p.name || `${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}`;
 
 // the done links of the plan on screen (for the steps list), and their reset
@@ -61,13 +62,15 @@ export function resetDone() {
   planMarks.forget(plans.active()?.id);
   bus.emit('linkRunReset');
 }
-export function createRun({ map, engine, ov, container, onOpenSky, onFlip, onSnapshot }) {
+// goTo(place): the player is sent to another place; onSnapshot(data): recount with
+// the area's own map; onFlip(edge): a link turned; recount(): the steps anew
+export function createRun({ map, engine, ov, dock, goTo, onFlip, onSnapshot, recount }) {
   const layer = L.layerGroup();
-  let on = false, lp = null, idx = 0, blocked = new Set();
-  let folded = false;
-  try { folded = localStorage.getItem('nitc.lp.fold') === '1'; } catch {}
-  let done = new Set(), planId = null;
-  let reloading = false, panelOpen = false, editingArea = false, partialViewport = false;
+  const el = document.createElement('div'), lead = document.createElement('div');
+  el.className = 'lr-body'; lead.className = 'lr-head';
+  const walk = createWalk({ load: (id) => planMarks.get(id), save: (id, ids) => planMarks.save(id, ids) });
+  let shown = false, lp = null, idx = 0, blocked = new Set();
+  let reloading = false, partialViewport = false, edited = false, entering = false;
   let remainder = null, version = 0, working = false, report = '';
   let detailRequest = null;
   const snapshots = createAreaSnapshotLoader({
@@ -75,119 +78,54 @@ export function createRun({ map, engine, ov, container, onOpenSky, onFlip, onSna
     fetchDetail: (bbox, zoom, signal) => engine.loadDetail(bbox, zoom, signal),
     cooldown: preflightCooldown,
   });
-  const fingerprint = (plan) => plan?.order.steps.map((step) =>
-    step.links.map((link) => `${link.id}>${link.from.key}`).join(',')).join(';');
-  let startedAt = 0; // COMM counts from here (see 'commEvents')
+  dock.add('run', { el, title: 'Линковка', lead });
 
-  const bar = document.createElement('div');
-  bar.className = 'lr-bar'; bar.hidden = true;
-  container.append(bar);
-  L.DomEvent.disableClickPropagation(bar);
-  L.DomEvent.disableScrollPropagation(bar);
-
-  function keep() {
-    planMarks.save(planId, [...done]);
-    bus.emit('linkRunProgress'); // the steps list ticks along
-  }
-  let progressFrom = 0, progressData = null;
-  function adopt() {
-    const id = plans.active()?.id || null;
-    if (id === planId) return;
-    clearRemainder();
-    planId = id;
-    progressFrom = 0;
-    progressData = null;
-    done = new Set(planMarks.get(id));
-  }
-  // the plan walked goes on under a new id: so does the walk. Its marks may be
-  // only here, if another tab deleted the plan with them
-  bus.on('planForked', ({ from, to, moved }) => {
-    if (!on || !moved || planId !== from) return;
-    planId = to;
-    keep();
-  });
   const steps = () => remainder?.steps.length ? remainder.steps : lp?.order.steps || [];
-  const stepDone = (st) => st.links.every((e) => done.has(e.id));
+  const stepDone = (st) => st.links.every((e) => walk.thrown.has(e.id));
   const nextOpen = (from) => {
     const s = steps();
     for (let k = 0; k < s.length; k++) { const i = (from + k) % s.length; if (!stepDone(s[i])) return i; }
     return -1;
   };
-  function markDone(id, links, affected) {
-    if (done.has(id)) return false;
-    const edge = links.get(id);
-    if (!edge) return false;
-    done.add(id);
-    // The map/COMM can observe another player or the reverse direction.
-    // Invalidate both ends without guessing whose key was used.
-    affected.add(edge.from.id);
-    affected.add(edge.to.id);
-    return true;
-  }
-  // links seen on the map are done
-  function fromMap(d = engine.getData()) {
-    if (!lp || d === progressData || (d.observedAt ?? 0) < progressFrom) return false;
-    progressData = d;
-    progressFrom = d.observedAt ?? 0;
-    const links = new Map(lp.links.map((e) => [e.id, e]));
-    const affected = new Set();
-    let got = false;
-    const see = (a, b) => {
-      if (!a || !b || !Number.isFinite(a.lat) || !Number.isFinite(b.lat)) return;
-      const id = linkKey(a, b);
-      if (markDone(id, links, affected)) got = true;
-    };
-    for (const l of d.links) see(l.a, l.b);
-    for (const f of d.fields) if (f.v.length === 3) { see(f.v[0], f.v[1]); see(f.v[1], f.v[2]); see(f.v[2], f.v[0]); }
-    keys.invalidateRouteCounts(affected);
+
+  // ---- the marks, whatever place is open ----
+  // The map/COMM can observe another player or the reverse direction: both ends
+  // of a link lose their key counts, without guessing whose key was used
+  function took({ got, portals }) {
+    if (portals.length) keys.invalidateRouteCounts(new Set(portals.filter(Boolean)));
     return got;
   }
-
+  const see = (data) => walk.on && !!data && took(walk.seeMap(data));
+  bus.on('mapData', (data) => { if (!shown && see(data)) bus.emit('linkRunProgress'); });
+  bus.on('commEvents', (events) => { if (walk.on && took(walk.seeComm(events))) bus.emit('linkRunProgress'); });
+  bus.on('drawChanged', walk.edit);
+  bus.on('drawSettled', walk.edit);
+  bus.on('drawLoad', (shapes) => {
+    if (walk.on && plans.active()?.id !== walk.planId) stop(); else walk.edit(shapes);
+  });
+  // the plan walked goes on under a new id: so does the walk. Its marks may be
+  // only here, if another tab deleted the plan with them
+  bus.on('planForked', ({ from, to, moved }) => { if (moved && walk.on && walk.planId === from) walk.rename(to); });
   // progress reset (here or from the steps list): back to the first step
   bus.on('linkRunReset', () => {
     clearRemainder();
-    done = new Set(); planId = plans.active()?.id || null;
-    if (on) go(0);
+    if (!walk.on) return;
+    walk.reset(); idx = 0;
+    if (shown) { recount(); go(0); }
   });
-  // COMM: a plan link made or destroyed
-  // Only events since the run started: a new area brings COMM's history, and
-  // an old link_create may be of a link long gone (a neutralized portal drops
-  // its links without a destroy line). What stands from before, the map shows.
-  bus.on('commEvents', (evs) => {
-    if (!on || !lp) return;
-    const links = new Map(lp.links.map((e) => [e.id, e]));
-    const affected = new Set();
-    let got = false;
-    for (const ev of evs) {
-      if (ev.time < startedAt) continue;
-      if ((ev.kind !== 'link_create' && ev.kind !== 'link_destroy') || ev.portals.length < 2) continue;
-      const id = linkKey(ev.portals[0], ev.portals[1]);
-      if (!links.has(id)) continue;
-      if (ev.kind === 'link_create' && markDone(id, links, affected)) got = true;
-      if (ev.kind === 'link_destroy' && done.has(id)) { done.delete(id); got = true; }
-    }
-    keys.invalidateRouteCounts(affected);
-    if (got) progressed();
-  });
-  // something got done: move on once the step is, then show
-  function progressed() {
-    keep();
-    const st = steps()[idx];
-    if (st && stepDone(st)) {
-      const n = nextOpen(idx);
-      if (n >= 0 && n !== idx) { go(n); return; }
-    }
-    paint();
-  }
 
-  bus.on('keysChanged', () => { if (on && !bar.hidden) paint(); });
+  bus.on('keysChanged', () => { if (shown && lp) paint(); });
 
   function clearRemainder() {
+    abandon();
+    remainder = null;
+    report = '';
+  }
+  // a recount of the rest in flight is dropped, one already made stays
+  function abandon() {
     detailRequest?.abort();
     detailRequest = null;
-    remainder = null;
     working = false;
-    report = '';
     version++;
   }
 
@@ -208,7 +146,7 @@ export function createRun({ map, engine, ov, container, onOpenSky, onFlip, onSna
     if (area) {
       const controller = detailRequest = new AbortController();
       const response = await snapshots.load(area.ring, { signal: controller.signal });
-      if (!on || token !== version || detailRequest !== controller || plans.active()?.id !== planId) return;
+      if (!shown || token !== version || detailRequest !== controller || plans.active()?.id !== walk.planId) return;
       detailRequest = null;
       if (response.status === 'ready') {
         data = response.data;
@@ -222,7 +160,7 @@ export function createRun({ map, engine, ov, container, onOpenSky, onFlip, onSna
       }
     } else {
       try { await engine.load(); } catch {}
-      if (!on || token !== version) return;
+      if (!shown || token !== version) return;
       data = engine.getData();
       if (data === before) data = null;
     }
@@ -232,14 +170,14 @@ export function createRun({ map, engine, ov, container, onOpenSky, onFlip, onSna
       paint();
       return;
     }
-    if (fromMap(data)) keep();
+    see(data);
     partialViewport = isPartialArea(data);
     if (partialViewport) {
       report = 'Для пересчёта нужен полный снимок области. Маршрут не изменён.';
       paint();
       return;
     }
-    const next = remainingRoute(lp, done, data, GAME.outLinks, blocked);
+    const next = remainingRoute(lp, walk.thrown, data, GAME.outLinks, blocked);
     if (!next.steps.length && !next.deferred.length) {
       clearRemainder();
       paint();
@@ -254,7 +192,7 @@ export function createRun({ map, engine, ov, container, onOpenSky, onFlip, onSna
 
   function remainderHtml(finished) {
     if (finished) return '';
-    const deferred=remainder?.deferred.filter(({e})=>!done.has(e.id)) || [];
+    const deferred=remainder?.deferred.filter(({e})=>!walk.thrown.has(e.id)) || [];
     const scan='<div class="lr-replan"><button type="button" class="ui-btn lr-recalc"'+(working?' disabled':'')+'>'+
       (working?'Обновляю карту…':'Пересчитать остаток')+'</button>'+
       (remainder?'<button type="button" class="ui-btn lr-original">Исходный порядок</button>':'')+
@@ -275,10 +213,10 @@ export function createRun({ map, engine, ov, container, onOpenSky, onFlip, onSna
   }
 
   function paint() {
-    if (!on) return;
-    const s = steps();
-    if (!s.length) { stop(); return; }
+    const s = steps(), done = walk.thrown;
+    if (!s.length) { empty(); return; }
     idx = Math.min(idx, s.length - 1);
+    walk.show(s, idx);
     const st = s[idx];
     const p = st.portal;
     const allLinks = lp.links.length, nDone = lp.links.filter((e) => done.has(e.id)).length;
@@ -296,10 +234,10 @@ export function createRun({ map, engine, ov, container, onOpenSky, onFlip, onSna
     const me0 = myPosition();
     const away = me0 ? distanceM(me0, [p.lat, p.lng]) : null;
     if (away != null) meta.push(`${fmtLen(away)} от вас`);
-    const walk = away != null && away <= WALK_M;
+    const onFoot = away != null && away <= WALK_M;
     const inventory = keys.routeSnapshot(10 * 60_000);
     if (!finished && !inventory?.complete) meta.push('Остаток ключей неизвестен');
-    meta.push(`<a href="https://yandex.ru/maps/?rtext=~${p.lat.toFixed(6)},${p.lng.toFixed(6)}&rtt=${walk ? 'pd' : 'auto'}" target="_blank" rel="noopener">маршрут</a>`);
+    meta.push(`<a href="https://yandex.ru/maps/?rtext=~${p.lat.toFixed(6)},${p.lng.toFixed(6)}&rtt=${onFoot ? 'pd' : 'auto'}" target="_blank" rel="noopener">маршрут</a>`);
 
     const warn = [];
     const crossed = st.links.filter((e) => blocked.has(e.id) && !done.has(e.id));
@@ -339,142 +277,149 @@ export function createRun({ map, engine, ov, container, onOpenSky, onFlip, onSna
     const ahead = s.slice(idx + 1).filter((x) => x.links.some((e) => blocked.has(e.id) && !done.has(e.id))).length;
     if (ahead) warn.push(esc(`Дальше: ${plural(ahead, 'шаг', 'шага', 'шагов')} с пересечениями`));
 
-    bar.innerHTML =
-      `<div class="lr-head"><b class="lr-n">${finished ? '✓' : `${st.n}/${s.length}`}</b>` +
+    lead.innerHTML = `<b class="lr-n">${finished ? '✓' : `${st.n}/${s.length}`}</b>` +
       `<span class="lr-name">${finished ? 'План построен' : esc(nameOf(p))}</span>` +
-      `<span class="lr-count">${nDone}/${allLinks}</span>` +
-      (folded && warn.length && !finished ? '<b class="lr-dot" title="Есть предупреждения"></b>' : '') +
-      `<button type="button" class="lr-fold" title="${folded ? 'Развернуть' : 'Свернуть'}">${folded ? '▴' : '▾'}</button>` +
-      '<button type="button" class="lr-x" title="Закончить">×</button></div>' +
+      (warn.length && !finished ? '<b class="lr-dot" title="Есть предупреждения"></b>' : '') +
+      `<span class="lr-count" title="Брошено линков">${nDone}/${allLinks}</span>`;
+    const html = (edited ? '<p class="lr-deferred" role="status">План изменён, остаток пересчитан</p>' : '') +
       (partialViewport && !finished
         ? '<p class="lr-deferred" role="status">Карта загружена не полностью. Короткие линки могут быть не видны. Прогресс сохранён.</p>'
-        : '') + (folded ? '' :
+        : '') +
       (finished ? `<div class="lr-fin">Шаг ${st.n}/${s.length} · ${esc(nameOf(p))}<button type="button" class="lr-reset">Сбросить прогресс</button></div>` : '') +
-      `<div class="lr-links">${rows}</div><div class="lr-meta">${meta.join(' · ')}</div>` +
+      `<div class="lr-links">${rows}</div><div class="lr-meta"><span class="lr-got">готово ${nDone} из ${allLinks} · </span>${meta.join(' · ')}</div>` +
       (warn.length && !finished ? `<ul class="lr-warn">${warn.map((w) => `<li>${w}</li>`).join('')}</ul>` : '') +
-      remainderHtml(finished) + '<div class="lr-nav"><button type="button" class="lr-prev" title="Предыдущий шаг"' + (idx ? '' : ' disabled') + '>‹</button>' +
+      remainderHtml(finished);
+    const nav = '<button type="button" class="lr-prev" title="Предыдущий шаг"' + (idx ? '' : ' disabled') + '>‹</button>' +
       `<button type="button" class="lr-reload" title="Загрузить карту и COMM сейчас"${reloading ? ' disabled' : ''}>${reloading ? 'Обновляется…' : '↻ Обновить'}</button>` +
-      '<button type="button" class="lr-next" title="Следующий шаг"' + (idx < s.length - 1 ? '' : ' disabled') + '>›</button></div>');
-    bar.classList.toggle('folded', folded);
-    place();
+      '<button type="button" class="lr-next" title="Следующий шаг"' + (idx < s.length - 1 ? '' : ' disabled') + '>›</button>';
+    write(`<div class="lr-scroll">${html}</div><div class="lr-nav">${nav}</div>`);
     paintMap(st);
   }
-  // the rest of the layout keeps clear of the plate on an upright phone (the
-  // panel's sheet sets the same while it is up: only what the plate set is
-  // taken back)
-  let owns = false;
-  function place() {
-    const show = narrow.matches && on && !bar.hidden;
-    if (show) { document.documentElement.style.setProperty('--sheet-h', bar.offsetHeight + 'px'); owns = true; }
-    else if (owns) { document.documentElement.style.setProperty('--sheet-h', '0px'); owns = false; }
-  }
-  addEventListener('resize', () => { if (on) place(); });
 
   function paintMap(st) {
     layer.clearLayers();
     const area = planArea();
-    if (area && !editingArea) L.polygon(area.ring, { ...ov, color:'#ffc16e', weight:2,
+    if (area) L.polygon(area.ring, { ...ov, color:'#ffc16e', weight:2,
       dashArray:'5 5', fillOpacity:0.04, interactive:false, className:'lr-area-outline', }).addTo(layer);
     const line = (e, o) => L.polyline(geodesicPath([[e.from.lat, e.from.lng], [e.to.lat, e.to.lng]]), { interactive: false, ...ov, ...o }).addTo(layer);
-    for (const e of lp.links) if (done.has(e.id)) line(e, { color: DONE, weight: 3, opacity: 0.9 });
-    for (const e of st.links) if (!done.has(e.id)) line(e, { color: RING, weight: 4, opacity: 0.95, dashArray: '10,7' });
+    for (const e of lp.links) if (walk.thrown.has(e.id)) line(e, { color: DONE, weight: 3, opacity: 0.9 });
+    for (const e of st.links) if (!walk.thrown.has(e.id)) line(e, { color: RING, weight: 4, opacity: 0.95, dashArray: '10,7' });
     const nx = steps()[nextOpen(idx + 1)];
     if (nx && nx !== st) L.circleMarker([nx.portal.lat, nx.portal.lng], { radius: 12, color: RING, weight: 2, dashArray: '4,4', fill: false, interactive: false, ...ov }).addTo(layer);
     L.circleMarker([st.portal.lat, st.portal.lng], { radius: 16, color: RING, weight: 4, fill: false, interactive: false, className: 'dx-pulse', ...ov }).addTo(layer);
   }
+  // the panel as last written: a recount that changes nothing leaves it alone
+  let written = '';
+  function write(html) {
+    if (html === written) return;
+    const top = el.querySelector('.lr-scroll')?.scrollTop;
+    el.innerHTML = written = html;
+    if (top) el.querySelector('.lr-scroll').scrollTop = top;
+  }
+  function empty() {
+    layer.clearLayers();
+    lead.innerHTML = '<span class="lr-name lr-none">Линковка</span>';
+    write(emptyHtml());
+  }
+
+  // ---- the map ----
+  // every move of it for the linking: none while the place is not open
+  function move(how) { if (shown) how(); }
   function fitArea() {
     const area = planArea();
     if (!area) return false;
-    map.fitBounds(L.latLngBounds(area.ring), { padding: [40,40], maxZoom: 17, animate: false });
+    move(() => dock.fit(area.ring, { pad: 24, animate: false }));
     return true;
   }
+  const toStep = () => {
+    const p = steps()[idx]?.portal;
+    if (p) move(() => dock.center(p, Math.max(map.getZoom(), MAP.minPortalZoom)));
+  };
   // to step i, the map on its portal at a zoom with every portal shown
   function go(i) {
-    idx = i; paint();
-    const p = steps()[idx]?.portal;
-    if (p) map.setView([p.lat, p.lng], Math.max(map.getZoom(), MAP.minPortalZoom));
+    idx = i; edited = false;
+    walk.show(steps(), i, true);
+    paint(); toStep();
   }
 
-  bar.addEventListener('click', (e) => {
+  el.addEventListener('click', (e) => {
     const t = e.target;
-    if (t.closest('.lr-x')) { stop(); return; }
+    if (t.closest('.plan-empty button')) { goTo('draw'); return; }
     const key = t.closest('[data-prep-portal]')?.dataset.prepPortal;
     if (key) {
       const portal = lp?.portals.find((p) => p.key === key);
-      if (portal) map.setView([portal.lat, portal.lng], Math.max(map.getZoom(), MAP.minPortalZoom));
+      if (portal) move(() => dock.center(portal, Math.max(map.getZoom(), MAP.minPortalZoom)));
       return;
     }
     const turn = t.closest('.lr-turn');
-    if (turn) { const l = lp?.links.find((x) => x.id === turn.dataset.e); if (l) onFlip?.(l); return; }
-
-    // the fold button, or anywhere on a folded plate's head: fold/unfold
-    if (t.closest('.lr-fold') || (folded && t.closest('.lr-head'))) {
-      folded = !folded;
-      try { localStorage.setItem('nitc.lp.fold', folded ? '1' : '0'); } catch {}
-      paint(); return;
-    }
+    if (turn) { const l = lp?.links.find((x) => x.id === turn.dataset.e); if (l) onFlip(l); return; }
     if (t.closest('.lr-recalc')) { recalculate(); return; }
     if (t.closest('.lr-original')) {
       clearRemainder(); const n=nextOpen(0); go(n>=0?n:0); return;
     }
     if (t.closest('.lr-fit')) {
-      const area=lp.links.filter((e)=>!done.has(e.id)).flatMap((e)=>[[e.from.lat,e.from.lng],[e.to.lat,e.to.lng]]);
-      if(area.length) map.fitBounds(area,{padding:[40,40],maxZoom:17});
+      const area=lp.links.filter((e)=>!walk.thrown.has(e.id)).flatMap((e)=>[e.from,e.to]);
+      move(() => dock.fit(area, { pad: 24 }));
       return;
     }
-    if (t.closest('.lr-sky')) { onOpenSky?.(); return; }
+    if (t.closest('.lr-sky')) { goTo('sky'); return; }
     if (t.closest('.lr-prev')) { go(Math.max(0, idx - 1)); return; }
     if (t.closest('.lr-next')) { go(Math.min(steps().length - 1, idx + 1)); return; }
     if (t.closest('.lr-reload')) {
       reloading = true; paint();
       engine.load(); bus.emit('commPoll');
-      setTimeout(() => { if (reloading) { reloading = false; paint(); } }, 15000); // no answer: let it be pressed again
+      setTimeout(() => { if (reloading) { reloading = false; if (shown) paint(); } }, 15000); // no answer: let it be pressed again
       return;
     }
     if (t.closest('.lr-reset')) { resetDone(); return; }
   });
 
-  function start(plan, i, data, blockedIds) {
-    clearRemainder();
-    lp = plan; blocked = blockedIds; adopt();
-    if (data && !isPartialArea(data)) progressFrom = Math.max(progressFrom, data.observedAt ?? 0);
-    if (!on) { on = true; startedAt = Date.now(); layer.addTo(map); backOpen(stop); }
-    updateVisibility();
-    const current = data ?? engine.getData();
-    partialViewport = isPartialArea(current);
-    fromMap(current);
-    keep();
-    const n = i != null ? i : nextOpen(0);
-    if (i == null && fitArea()) { idx = Math.max(0,n); paint(); }
-    else go(Math.max(0,n));
-  }
   function stop() {
-    if (!on) return;
     clearRemainder();
-    on = false; bar.hidden = true; backClosed(stop);
-    layer.clearLayers(); map.removeLayer(layer);
-    place();
+    walk.stop(); lp = null; idx = 0;
   }
 
-  // a recount (a map load, an edit): the plan anew, its progress, the plate
-  function update(plan, blockedIds, data, observed) {
-    if (!on) return;
-    partialViewport = isPartialArea(observed ?? data);
-    if (fingerprint(lp)!==fingerprint(plan)) clearRemainder();
-    lp = plan; blocked = blockedIds || new Set();
-    reloading = false; // a recount follows each map load
-    adopt();
-    const progress = fromMap(data);
-    if ((observed !== data && fromMap(observed)) || progress) { progressed(); return; }
-    paint();
-  }
-
-  function updateVisibility() {
-    bar.hidden = !on || editingArea || (narrow.matches && panelOpen);
-    if (bar.hidden && panelOpen) owns = false; else place();
-  }
-  function sheet(open) { panelOpen = open; updateVisibility(); }
-  function areaEditor(open) { editingArea = open; updateVisibility(); if (on) paint(); }
-
-  return { start, stop, update, sheet, areaEditor, active: () => on };
+  return {
+    walk,
+    // The place opens. shapes: the plan's; tap: the player came to it, the map may
+    // move. The plan itself comes with the recount that follows (update)
+    enter(shapes, tap) {
+      const id = plans.active()?.id ?? null, first = !walk.on || walk.planId !== id;
+      if (first) { stop(); walk.start(id, shapes, Date.now()); }
+      shown = entering = true; layer.addTo(map);
+      return () => { // once it is here
+        entering = false;
+        if (!tap || !lp) return;
+        if (first) { if (!fitArea()) toStep(); }
+        else if (steps()[idx] && !dock.sees(steps()[idx].portal)) toStep();
+      };
+    },
+    // another place, or the plan hidden: marks only
+    park() {
+      if (!shown) return;
+      shown = false; edited = false; reloading = false;
+      abandon();
+      layer.clearLayers(); map.removeLayer(layer);
+    },
+    // a recount (a map load, a mark, an edit): the map's news first, they set the
+    // order; then the plan anew, and the step the player was at.
+    // observed: the map load itself, where data is the area's own snapshot
+    see(data, observed) { see(data); if (observed !== data) see(observed); },
+    update(plan, blockedIds, data, observed = data) {
+      const was = steps()[idx]?.portal.key;
+      partialViewport = isPartialArea(observed);
+      if (walk.changed()) { clearRemainder(); edited = true; }
+      lp = plan; blocked = blockedIds || new Set();
+      reloading = false; // a recount follows each map load
+      if (!lp) { idx = 0; empty(); return; }
+      const known = (p) => p.resos != null;
+      if (me.agent?.faction) walk.holdOn(lp.links, (e) => known(e.a) && known(e.b));
+      idx = walk.choose(steps());
+      const now = steps()[idx]?.portal.key;
+      paint();
+      if (!entering && was && now !== was) toStep();
+    },
+  };
 }
+
+export const emptyHtml = () => '<div class="plan-empty"><p>В плане пока нет линков.</p><button type="button" class="ui-btn">К рисунку</button></div>';

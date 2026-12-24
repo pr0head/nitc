@@ -82,7 +82,8 @@ test('leaving the page is asked about for an unsaved edit, not for old plans wai
   world.disk.setLimit(world.disk.size() + 1500);
   const t = world.openNew();
   assert.ok(t.plans.waiting > 0);
-  assert.deepEqual(t.plans.unsaved, []);
+  assert.deepEqual([t.plans.unsaved, t.plans.active()], [[], null]); // no plan opens by itself
+  t.plans.select(t.plans.list()[0].id);
   t.draw((m) => { for (let i = 0; i < 30; i++) m.push(lineNo(i)); });
   assert.equal(t.plans.unsaved.length, 1);
 });

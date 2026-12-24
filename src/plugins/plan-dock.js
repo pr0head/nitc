@@ -1,0 +1,236 @@
+// Where the planning stands on the map: the tools, the hint strip and the dock —
+// the one panel of the open place (or of «Параметры»), under one head. On a wide
+// screen the dock is a column on the left; on an upright phone a sheet at the
+// bottom, with the tools in it. --dock-h and --strip-h are what they take from the
+// bottom, and the rest of the page keeps clear of it. Styles: plan-dock.css.
+//
+// A portal card takes the room first: the dock hides while the card leaves no
+// place for the whole of it, the strip gets narrower (plan-state.js, roomBy).
+//
+// What happened to the plan is said here too, where the player looks: under the
+// head of the dock, atop the strip, or at the top of the map when neither shows.
+import './plan-dock.css';
+import { bus } from '../state/bus.js';
+import { narrow } from '../ui/phone.js';
+import { cardFits, roomBy } from './plan-state.js';
+
+const low = matchMedia('(max-height: 500px) and (min-width: 561px)'); // a phone on its side
+const touch = matchMedia('(pointer: coarse)');
+const TINY = 340; // less than this over the keyboard: only the field and the list, over the top row
+const EDGE = 10, GAP = 8, WIDE = 360, LOW = 330;
+const FOLD = 'nitc.lp.fold'; // the linking stays folded between visits
+
+export function createPlanDock({ container, map }) {
+  const vars = document.documentElement.style;
+  const make = (cls, html = '') => {
+    const el = document.createElement('div');
+    el.className = cls; el.hidden = true; el.innerHTML = html;
+    container.append(el);
+    return el;
+  };
+  const SAID = '<div class="plan-said" role="status" hidden></div>';
+  const tools = make('plan-tools');
+  const strip = make('plan-strip', SAID);
+  const dock = make('plan-dock', '<div class="ui-head"><b class="ui-title"></b>' +
+    '<button type="button" class="ui-icon ui-fold"></button><button type="button" class="ui-icon plan-dock-x" title="Закрыть" aria-label="Закрыть">×</button></div>' +
+    SAID + '<div class="plan-dock-body"></div>');
+  const note = make('plan-note', SAID);
+  const head = dock.querySelector('.ui-head'), title = dock.querySelector('.ui-title'), body = dock.querySelector('.plan-dock-body');
+  const fold = dock.querySelector('.ui-fold');
+
+  // key → {el, title, lead}: the tools and «Параметры», which come later, at least by name
+  const bare = document.createElement('div');
+  const contents = new Map([['draw', { el: bare, title: 'Рисунок' }], ['params', { el: bare, title: 'Параметры' }]]);
+  let key = null, filled = false, shut = () => {};
+  const folded = new Set();
+  try { if (localStorage.getItem(FOLD) === '1') folded.add('run'); } catch {}
+
+  function setFold(on) {
+    if (on) folded.add(key); else folded.delete(key);
+    if (key === 'run') try { localStorage.setItem(FOLD, on ? '1' : '0'); } catch {}
+    paint(); place();
+  }
+  head.addEventListener('click', (e) => {
+    if (e.target.closest('.plan-dock-x')) shut();
+    // the fold button, or anywhere on a folded head
+    else if (e.target.closest('.ui-fold') || (folded.has(key) && !e.target.closest('button'))) setFold(!folded.has(key));
+  });
+
+  // the content of the open place under the head
+  function paint() {
+    const now = contents.get(key), shutFold = folded.has(key);
+    for (const c of contents.values()) if (c.el !== now?.el) c.el.hidden = true;
+    if (now) now.el.hidden = false;
+    title.textContent = now?.title ?? '';
+    for (const c of contents.values()) if (c.lead && c !== now) c.lead.remove();
+    if (now?.lead) head.after(now.lead); // the line that stays when folded
+    dock.classList.toggle('folded', shutFold);
+    fold.textContent = shutFold ? '▴' : '▾';
+    fold.title = shutFold ? 'Развернуть' : 'Свернуть';
+    fold.setAttribute('aria-label', fold.title);
+    fold.setAttribute('aria-expanded', String(!shutFold));
+    dock.querySelector('.plan-dock-x').hidden = key !== 'params' || !narrow.matches;
+  }
+
+  // ---- what is said ----
+  const said = { notice: null, flash: null }, timers = {};
+  // {text, err, button: {label, onClick}} for ms; null takes it back
+  function say(slot, what, ms = 0) {
+    clearTimeout(timers[slot]);
+    said[slot] = what;
+    if (what && ms) timers[slot] = setTimeout(() => say(slot, null), ms);
+    place();
+  }
+  // an undo offered with a message is of that one edit: what comes next takes it back
+  function retract() { if (said.flash?.button) say('flash', null); }
+  let shownIn = null, shownWhat = '';
+  function speak(where) {
+    const now = [said.notice, said.flash].filter(Boolean), print = JSON.stringify(now);
+    if (where === shownIn && print === shownWhat) return;
+    if (shownIn && shownIn !== where) shownIn.querySelector('.plan-said').hidden = true;
+    shownIn = where; shownWhat = print;
+    const box = where.querySelector('.plan-said');
+    box.hidden = !now.length;
+    box.replaceChildren(...now.map(({ text, err, button }) => {
+      const row = document.createElement('p'), line = document.createElement('span');
+      line.textContent = text;
+      row.append(line);
+      row.classList.toggle('err', !!err);
+      if (button) {
+        const b = document.createElement('button');
+        b.type = 'button'; b.textContent = button.label;
+        b.addEventListener('click', button.onClick);
+        row.append(b);
+      }
+      return row;
+    }));
+  }
+
+  // ---- where ----
+  // the left edge of the open portal card or of the tracker's window
+  function cardLeft() {
+    const at = [...document.querySelectorAll(narrow.matches ? '.pd:not([hidden])' : '.pd:not([hidden]), .trk-lm:not([hidden]) .lm-box')]
+      .map((el) => el.getBoundingClientRect().left);
+    return at.length ? Math.min(...at) - container.getBoundingClientRect().left : null;
+  }
+  const right = (el) => el.offsetLeft + el.offsetWidth;
+  const dockWidth = () => (low.matches ? LOW : WIDE);
+  const tall = () => strip.classList.contains('tall'); // with a list open
+  // the keyboard over the page: a browser may leave the page as high as it was
+  let typing = false;
+  const covered = () => (typing && visualViewport ? Math.max(0, innerHeight - visualViewport.height - visualViewport.offsetTop) : 0);
+  function keyboard() {
+    const kb = covered(), seen = innerHeight - kb;
+    vars.setProperty('--kb-h', kb + 'px');
+    const tiny = typing && seen < TINY;
+    strip.classList.toggle('tiny', tiny);
+    // what is left over the keyboard under the top row, or all of it
+    strip.style.maxHeight = typing ? seen - (tiny ? 12 : 84) + 'px' : '';
+  }
+  let hold = false;
+  function place() {
+    if (hold) return;
+    hold = true;
+    const upright = narrow.matches, card = cardLeft();
+    if (upright !== (tools.parentNode === body)) { if (upright) body.append(tools); else container.append(tools); paint(); }
+    tools.hidden = key !== 'draw' && (key !== 'params' || upright);
+    const beside = upright ? 0 : right(tools) + GAP, left = key === 'params' && !upright ? beside : EDGE;
+    const room = roomBy({ narrow: upright, card, width: container.clientWidth, dock: left + dockWidth(), strip: beside, most: low.matches && !tall() ? Infinity : undefined });
+    dock.hidden = key == null || (key === 'draw' && !upright) || !room.dock || (typing && upright);
+    dock.style.left = upright ? '' : left + 'px';
+    const talk = !!(said.notice || said.flash);
+    strip.hidden = key !== 'draw' || !room.strip || !(filled || talk);
+    strip.style.left = upright ? '' : beside + 'px';
+    strip.style.maxWidth = upright ? '' : room.strip + 'px';
+    const where = key != null && room.dock && key !== 'draw' ? dock : strip.hidden ? note : strip;
+    speak(where);
+    note.hidden = where !== note || !talk;
+    const chip = container.querySelector('.trk-chip:not([hidden])');
+    // beside the tools, if they stand there, up to the card
+    note.style.left = tools.hidden || upright ? '' : beside + 'px';
+    note.style.maxWidth = tools.hidden || upright || card == null ? '' : card - beside - GAP + 'px';
+    note.style.top = !note.hidden && chip?.offsetTop < 120 ? chip.offsetTop + chip.offsetHeight + GAP + 'px' : '';
+    dock.classList.toggle('no-card', !fitsCard());
+    keyboard();
+    measure();
+    hold = false;
+  }
+  function measure() {
+    vars.setProperty('--dock-h', (narrow.matches ? dock.offsetHeight : 0) + 'px');
+    const under = narrow.matches || (low.matches && !tall());
+    vars.setProperty('--strip-h', (under && strip.offsetHeight ? strip.offsetHeight + GAP + covered() : 0) + 'px');
+  }
+  // whether a portal card would stand beside the dock as it is now
+  const fitsCard = () => cardFits({ narrow: narrow.matches, width: container.clientWidth, dock: EDGE + dockWidth() });
+
+  addEventListener('resize', () => { paint(); place(); });
+  visualViewport?.addEventListener('resize', () => { if (typing) place(); });
+  bus.on('portalCardBox', place);
+  const sized = new ResizeObserver(measure);
+  sized.observe(dock); sized.observe(strip);
+  requestAnimationFrame(() => { // the rest of the page is there by now
+    const seen = new MutationObserver(place);
+    for (const el of document.querySelectorAll('.pd, .trk-lm, .trk-chip')) seen.observe(el, { attributes: true, attributeFilter: ['hidden'] });
+    place();
+  });
+
+  // the map's part left free, in its pixels
+  function free() {
+    const m = container.getBoundingClientRect(), card = cardLeft();
+    const f = { l: 16, t: tools.offsetParent && !narrow.matches ? tools.offsetTop : 70, r: (narrow.matches ? null : card) ?? m.width, b: m.height - 16 };
+    f.r -= 16;
+    const box = (el) => (el?.offsetHeight ? el.getBoundingClientRect() : null);
+    const d = box(dock), s = box(strip), t = box(tools), sheet = narrow.matches ? box(document.querySelector('.pd')) : null;
+    if (narrow.matches || (low.matches && s && !tall())) f.b = Math.min(f.b, (s ?? d ?? sheet ?? { top: m.bottom }).top - m.top - 12);
+    if (!narrow.matches) f.l = Math.max(f.l, ...[d, t, tall() && s].filter(Boolean).map((r) => r.right - m.left + 16));
+    return f;
+  }
+  // points into the free part, or into all of the map when next to nothing is free
+  function fit(points, { maxZoom = 17, pad = 0, ...options } = {}) {
+    if (!points.length) return;
+    // a zoom under way would end where it was going, whatever is asked meanwhile
+    if (map._animatingZoom) { map.once('moveend', () => fit(points, { maxZoom, pad, ...options })); return; }
+    const size = map.getSize(), now = free();
+    const f = now.r - now.l < 40 || now.b - now.t < 40 ? { l: 16, t: 70, r: size.x - 16, b: size.y - 16 } : now;
+    map.fitBounds(points.map((p) => (Array.isArray(p) ? p : [p.lat, p.lng])), {
+      paddingTopLeft: [f.l + pad, f.t + pad], paddingBottomRight: [size.x - f.r + pad, size.y - f.b + pad], maxZoom, ...options,
+    });
+  }
+
+  return {
+    tools, strip, dock,
+    // key: a place or 'params'; lead: a line of its own that stays when folded
+    add(name, content) {
+      contents.set(name, content); content.el.hidden = true;
+      if (content.el.parentNode !== body) body.append(content.el);
+      if (name === key) paint();
+    },
+    // what is open: a key, 'draw' for the tools, null with the plan hidden
+    open(name) {
+      if (name !== key && name === 'params') folded.delete(name);
+      key = name; paint(); place();
+    },
+    // the places in the head of the sheet
+    lead(node) { if (node.parentNode !== head) head.prepend(node); },
+    onClose(fn) { shut = fn; },
+    // whether the strip has something to say by itself
+    fill(on) { filled = on; place(); },
+    // a list is open in the strip; its field has the focus
+    tall(on) { strip.classList.toggle('tall', on); place(); },
+    typing(on) { typing = on && touch.matches; place(); },
+    say, retract, place, free, fit, setFold,
+    get cardFits() { return fitsCard(); },
+    // a point into the middle of the free part, whichever way the map is turned
+    center({ lat, lng }, zoom = map.getZoom()) {
+      const f = free(), size = map.getSize(), mid = size.divideBy(2);
+      // the same step on screen is the same in projected pixels at any zoom
+      const now = map.getZoom(), at = (p) => map.project(map.containerPointToLatLng(p), now);
+      const shift = f.r - f.l < 80 || f.b - f.t < 80 ? null : at([(f.l + f.r) / 2, (f.t + f.b) / 2]).subtract(at(mid));
+      map.setView(shift ? map.unproject(map.project([lat, lng], zoom).subtract(shift), zoom) : [lat, lng], zoom);
+    },
+    sees({ lat, lng }) {
+      const p = map.latLngToContainerPoint([lat, lng]), f = free();
+      return p.x >= f.l - 16 && p.x <= f.r + 16 && p.y >= f.t - 16 && p.y <= f.b + 16;
+    },
+  };
+}

@@ -1,0 +1,51 @@
+/* The top row while a plan is on screen (plan-screen.js): the main menu, the
+   plan's plate, the layers button. Everything under it starts at --plan-top. */
+:root { --plan-top: 60px; --plan-row: 42px; }
+@media (pointer: coarse) { :root { --plan-top: 64px; --plan-row: 46px; } }
+
+.plan-bar {
+  position: absolute; top: 10px; z-index: 1100; height: var(--plan-row);
+  display: flex; align-items: center; gap: 4px; padding: 0 4px;
+  background: var(--panel-bg); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 4px 20px #0007;
+}
+.plan-bar[hidden] { display: none; }
+.pb-name {
+  display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; height: 34px; padding: 0 8px;
+  background: none; border: 0; border-radius: 7px; color: var(--text); font: 14px var(--font); text-align: left; cursor: pointer;
+}
+.pb-name[hidden] { display: none; }
+.pb-name:hover, .pb-name[aria-expanded=true] { background: var(--hover); }
+.pb-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pb-text em, .pb-text i { font-style: normal; color: var(--muted); }
+.pb-text i { white-space: pre; }
+.pb-tight .pb-text em { display: none; } /* what is left is for the name */
+.pb-caret { flex: none; line-height: 0; color: var(--muted); }
+/* a dot while a plan is kept only in memory */
+.pb-unsaved .pb-caret { position: relative; }
+.pb-unsaved .pb-caret::after { content: ''; position: absolute; top: -5px; right: -5px; width: 7px; height: 7px; border-radius: 50%; background: var(--danger); }
+.pb-x { flex: none; }
+.plan-menu { min-width: min(230px, 100%); }
+.plan-menu .menu-item { min-height: 34px; }
+.plan-menu .menu-item:disabled { opacity: 0.45; cursor: default; }
+@media (pointer: coarse) { .pb-name { height: 38px; } .plan-menu .menu-item { min-height: 38px; } }
+
+.planning .who { height: var(--plan-row); max-width: min(60vw, 260px); }
+.planning .score { display: none; }
+.planning .menu-item.menu-narrow { display: flex !important; }
+.planning .menu-sep.menu-narrow { display: block !important; }
+.planning .comm--open { top: var(--plan-top); }
+/* ☰ alone */
+.plan-short .who { padding-right: 5px; }
+.plan-short .who__brand, .plan-short .who__me { display: none; }
+@media (pointer: coarse) { .plan-short .who__menu { width: 36px; padding: 0; justify-content: center; } }
+
+@media (max-width: 560px), (max-height: 500px) {
+  .planning .nitc-nav .nitc-zoom, .planning .nitc-nav .mstat-chip:not(.is-warn, .is-err) { display: none; }
+}
+/* an upright phone: the type over the name */
+@media (max-width: 560px) {
+  .pb-text { line-height: 16px; font-size: 13px; }
+  .pb-text em { display: block; font-size: 11px; line-height: 13px; }
+  .pb-text i { display: none; }
+  .pb-text b { display: block; overflow: hidden; text-overflow: ellipsis; }
+}

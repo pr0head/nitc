@@ -11,6 +11,8 @@ const plan = (extra) => ({ v: 2, id: 'pmbabcd1234', type: 'own', name: 'Кафе
 const TYPE = { layers: 'nest', fields: 'max', star: 'star' };
 const kinds = Object.values(OLD).map((old) => plan({ ...old, type: TYPE[old.area?.mode] ?? 'own', note: 'Берём ключи\nу моста', past: ['abc1'] }));
 const read = (p) => readPlan(typeof p === 'string' ? p : writePlan(p), { now: NOW });
+// of `kinds`, as NITC with the first numbered plans counted them
+const REVS = ['fi8u7ss47l', '19bzwt0osd6', '4le83253he', 'kx183omsx4', '1hl6ruk5qca', 'drpjxl7zso', 'oqh14jaiif', '1xnkx26iq09', 'f9c26weybi'];
 const edited = (p, fn) => { const arr = JSON.parse(writePlan(p)); fn(arr); return JSON.stringify(arr); };
 
 test('counts a shared side once and leaves out the links that stood before', () => {
@@ -61,6 +63,9 @@ test('NITC 1.7.7 reads a sent plan: its shapes, name and directions', () => {
       assert.equal(s.nitc?.capture?.length, p.shapes[i].nitc?.capture?.length);
     });
   }
+  // it knows nothing of the colours of the sides and shows the shape's own
+  const inked = importJson({ text: writePlan(plan({ shapes: [tri(A, B, C, { nitc: { ink: ['#fff', null, null], dir: [1, null, null] } })] })), file: '' });
+  assert.deepEqual([inked.shapes[0].color, inked.shapes[0].nitc.dir], ['#5fe3c4', [1, null, null]]);
   const bare = JSON.parse(writePlan(plan({ shapes: [{ type: 'polyline', latLngs: [A, B] }] })));
   assert.equal(bare[0].color, DEF_COLOR); // or it would take the receiver's tool colour
 });
@@ -125,6 +130,23 @@ test('a vertex that repeats the one before goes with its side, what is pinned st
   // such a side in a plan of one's own does not spoil it for the receiver
   const own = plan({ shapes: [tri(A, B, C), { type: 'polyline', color: 'red', latLngs: [A, near] }] });
   assert.deepEqual([read(own).ok, revOf(read(own).plan)], [true, revOf(own)]);
+});
+
+test('the colours of the sides survive sending; broken ones are dropped', () => {
+  const inked = plan({ shapes: [tri(A, B, C, { nitc: { ink: ['#b563d6', null, '#ffffff80'], dir: [1, null, null] } }), line(A, D)] });
+  const got = read(inked).plan;
+  assert.deepEqual(got.shapes[0].nitc, { dir: [1, null, null], ink: ['#b563d6', null, '#ffffff80'] });
+  assert.deepEqual([revOf(got), revOf(inked) === revOf(plan({ shapes: [tri(A, B, C, { nitc: { dir: [1, null, null] } }), line(A, D)] }))], [revOf(inked), false]);
+  for (const ink of [['#fff', '#fff'], ['#fff', null, 'red;top:0'], [null, null, null], '#fff', [7, null, null]]) {
+    assert.equal(read(plan({ shapes: [tri(A, B, C, { nitc: { ink } })] })).plan.shapes[0].nitc, undefined, JSON.stringify(ink));
+  }
+  const near = { lat: A.lat + 1e-9, lng: A.lng };
+  const path = read(JSON.stringify([{ type: 'polyline', latLngs: [A, near, B, C], nitc: { dir: [0, 1, 0], ink: ['red', null, 'blue'] } }])).plan.shapes[0];
+  assert.deepEqual(path.nitc, { dir: [1, 0], ink: [null, 'blue'] });
+});
+
+test('the revision of a plan without such colours is the one it has always had', () => {
+  assert.deepEqual(kinds.map(revOf), REVS);
 });
 
 test('a broken shape refuses a numbered plan and is skipped in one without a number', () => {

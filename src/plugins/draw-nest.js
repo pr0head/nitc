@@ -83,11 +83,10 @@ export function nestChains(A, B, C, portals, arcs) {
 
 // The tool's box: the two answers, a preview of the picked one, "Добавить".
 // → { show(shape, vi, chains), close(), isOpen }
-export function createNestBox({ map, pane, container, place, onApply, onCancel }) {
+export function createNestBox({ map, pane, container, onToggle, onApply }) {
   const box = document.createElement('div');
   box.className = 'draw-nest'; box.hidden = true;
   container.append(box);
-  L.DomEvent.disableClickPropagation(box);
   const preview = L.layerGroup();
   let cur = null; // { s, A, B, C, opts: [{chain, drop}], pick }
 
@@ -124,7 +123,7 @@ export function createNestBox({ map, pane, container, place, onApply, onCancel }
     cur.pick = +e.target.value; paint(); draw();
   });
   box.addEventListener('click', (e) => {
-    if (e.target.closest('.dn-cancel')) { close(); onCancel(); }
+    if (e.target.closest('.dn-cancel')) close();
     else if (e.target.closest('.dn-ok')) { const c = cur, o = c.opts[c.pick]; close(); onApply(c.s, c.C, o); }
   });
 
@@ -138,9 +137,9 @@ export function createNestBox({ map, pane, container, place, onApply, onCancel }
       opts.push({ title: keep ? 'Дальше за вершиной' : 'С другой вершиной', chain: free, depth: free.length, add: free.filter((p) => !isC(p) && !exists(p)), drop: !keep });
     }
     cur = { s, A, B, C, opts, pick: opts.length > 1 && !opts[0].add.length ? 1 : 0 };
-    box.hidden = false; paint(); place(box); draw();
+    box.hidden = false; paint(); draw(); onToggle(true);
   }
-  function close() { cur = null; box.hidden = true; draw(); }
+  function close() { if (!cur) return; cur = null; box.hidden = true; draw(); onToggle(false); }
   return { show, close, get isOpen() { return !!cur; } };
 }
 

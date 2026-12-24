@@ -1,5 +1,7 @@
 // Persisted UI preferences: base map, overlays and controls. localStorage only,
 // per-viewer convenience — safe to come back empty (private mode, cleared data).
+import { cleanPlace } from '../plugins/plan-state.js';
+
 const KEY = 'nitc.prefs';
 
 // Overlay filters: a portal level range (0 = unclaimed) and a type × faction
@@ -30,8 +32,9 @@ function defaults() {
     // COMM panel: event group filter, faction toggles, expanded or compact
     comm: { kind: 'all', res: true, enl: true, open: false },
     rotationLocked: false,
-    draw: false, // draw tools switched on (plate menu)
-    drawLengths: false, // link lengths on the plan (draw panel ruler)
+    draw: false, // the open plan is on screen («Планы» in the plate menu)
+    planPlace: 'draw', // the place of it last open: draw | sky | ground | run
+    drawLengths: false, // link lengths on the plan («Длины»)
     newYear: true, // the New Year dress-up, while it is in season (plate menu)
   };
 }
@@ -53,6 +56,7 @@ function load() {
     if (s.comm) Object.assign(d.comm, s.comm);
     if (typeof s.rotationLocked === 'boolean') d.rotationLocked = s.rotationLocked;
     if (typeof s.draw === 'boolean') d.draw = s.draw;
+    d.planPlace = cleanPlace(s.planPlace);
     if (typeof s.drawLengths === 'boolean') d.drawLengths = s.drawLengths;
     if (typeof s.newYear === 'boolean') d.newYear = s.newYear;
   } catch { /* defaults */ }
@@ -104,6 +108,7 @@ export const prefs = {
   get comm() { return state.comm; },
   get rotationLocked() { return state.rotationLocked; },
   get draw() { return state.draw; },
+  get planPlace() { return state.planPlace; },
   get newYear() { return state.newYear; },
   get drawLengths() { return state.drawLengths; },
   set(patch) {
