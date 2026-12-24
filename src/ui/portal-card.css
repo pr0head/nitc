@@ -34,11 +34,26 @@
 .pd-close:hover { color: #fff; }
 
 .pd-body { padding: 9px 11px; }
+/* "needs a new photo" plate; the old-photo button on its right, its state below */
+.pd-photo-update {
+  display: flex; align-items: stretch; margin-bottom: 8px;
+  background: var(--input); border-radius: 6px;
+}
 .pd-photo-reward {
-  display: block; width: 100%; min-height: 36px; margin-bottom: 8px; padding: 5px 8px;
-  border: 0; border-radius: 6px; background: var(--input); color: var(--text);
+  flex: 1; min-width: 0; min-height: 36px; padding: 5px 8px;
+  border: 0; border-radius: 6px; background: transparent; color: var(--text);
   font: 600 12px var(--font); text-align: left; cursor: help;
 }
+.pd-photo-reference {
+  display: flex; align-items: center; flex: none; min-height: 36px; padding: 5px 8px;
+  border: 0; border-left: 1px solid var(--line); border-radius: 0 6px 6px 0; background: transparent;
+  color: var(--accent); font: 600 12px var(--font); white-space: nowrap; cursor: pointer;
+}
+.pd-photo-reference:hover:not([aria-disabled]) { text-decoration: underline; }
+.pd-photo-reference[aria-disabled] { color: var(--muted); cursor: default; }
+.pd-photo-update > :focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.pd-photo-status { color: var(--muted); margin: -4px 0 6px; font-size: 12px; }
+.pd-photo-status:empty { display: none; }
 /* photo thumbnail beside the stats; a tap opens it full size */
 .pd-top { display: flex; gap: 10px; align-items: flex-start; margin: 2px 0; }
 .pd-top .pd-stats { flex: 1; min-width: 0; margin: 0; }
@@ -55,6 +70,8 @@
 }
 .pd-lb[hidden] { display: none !important; }
 .pd-lb img { max-width: 100%; max-height: 100%; border-radius: 8px; box-shadow: 0 6px 26px #000a; }
+.pd-lb img[hidden] { display: none; }
+.pd-lb-status { color: var(--text); background: var(--panel); padding: 8px; border-radius: 6px; }
 .pd-lb-x {
   position: absolute; top: calc(10px + var(--safe-t)); right: calc(10px + var(--safe-r));
   width: 40px; height: 40px; background: #0008; border: 0; border-radius: 20px;

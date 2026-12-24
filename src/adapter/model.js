@@ -8,7 +8,8 @@
 import { factionByApi } from '../config.js';
 
 const num = (v) => (typeof v === 'number' ? v : Number(v));
-const pos = (p) => (p ? { lat: num(p.latitude), lng: num(p.longitude) } : null);
+const coord = (v) => (typeof v === 'number' || (typeof v === 'string' && v.trim()) ? num(v) : NaN);
+const pos = (p) => (p ? { lat: coord(p.latitude), lng: coord(p.longitude) } : null);
 
 export function adaptPortal(p) {
   const c = pos(p.position);
@@ -25,10 +26,21 @@ export function adaptPortal(p) {
   };
 }
 
+function isPortalPhotoPlaceholder(value) {
+  if (!value) return false;
+  try {
+    const url = new URL(value, 'https://netgress.ru/');
+    return url.origin === 'https://netgress.ru' && !url.username && !url.password &&
+      url.pathname === '/assets/netgress-portals/00000000-0000-4000-8000-000000000000.png';
+  } catch { return false; }
+}
+
 // /portals/{id} → summary + card data. Resonators (8) and mods (4) are placed
 // by their `slot`; an empty slot is null. Resonator slot 0 = north, clockwise
 // in 45° steps. Owner names are nicknames (text), null when unset.
 export function adaptPortalDetail(j) {
+  // the "no photo" picture Netgress serves in place of a removed photo is not a photo
+  const rawPhoto = typeof j.photo_url === 'string' ? j.photo_url.trim() : '';
   const resonators = new Array(8).fill(null);
   for (const r of j.resonators || []) {
     if (!r || !(r.slot >= 0 && r.slot < 8)) continue;
@@ -46,7 +58,7 @@ export function adaptPortalDetail(j) {
   }
   return {
     ...adaptPortal(j),
-    photoUrl: j.photo_url || '',
+    photoUrl: isPortalPhotoPlaceholder(rawPhoto) ? '' : rawPhoto,
     owner: j.owner || null,
     resonators,
     mods,
