@@ -4,7 +4,8 @@ import { directLinks } from '../src/plugins/link-directions.js';
 import { orderSteps } from '../src/plugins/draw-linkorder.js';
 import { planLinks } from '../src/plugins/link-plan.js';
 import { changeRoute } from '../src/plugins/plan-route.js';
-import { coverOf, keepOrder, planSteps, priceOf, skipLinks, taskText } from '../src/plugins/plan-steps.js';
+import { coverOf, planSteps, taskText } from '../src/plugins/plan-steps.js';
+import { keepOrder, priceOf, skipLinks } from '../src/plugins/plan-edits.js';
 import { coordKey as key, linkKey } from '../src/game/link-rules.js';
 import { directLinks as directBefore } from './fixtures/directions-before.js';
 import { orderSteps as orderBefore } from './fixtures/order-before.js';
@@ -184,6 +185,26 @@ test('Ш6 all tasks of a portal together; the resonators where they are needed f
   // a portal of ours losing its resonators keeps its links
   const got = planSteps(run([tri(A, B, C)], world([part(A, 3), B, C], { links: [link(A, B, 'res')] })));
   assert.equal(got.standing.has(linkKey(A, B)), true);
+});
+
+test('Ш6 grey portals and incomplete ones, at both ends of a link; keys on the way', () => {
+  const none = () => 0, K = at('K', 4, 5);
+  // a grey source is taken at its own step, a grey target before the first throw onto it
+  assert.deepEqual(show(planSteps(run([from(A, B)], world([neu(A), B])))), ['A: захватить, →B']);
+  assert.deepEqual(show(planSteps(run([from(A, B, 1), from(B, C, 2)], world([A, neu(B), C]), { stock: (id) => (id === 'B' ? 0 : null) }))),
+    ['B: захватить, взять 1 ключ', 'A: →B', 'B: →C']);
+  // one that only takes links needs all its resonators as well; of an unseen one nothing is said
+  const [stop, ...rest] = planSteps(run([from(A, B, 1), from(A, C, 1)], world([A, neu(B)], { corners: [{ id: 'C', lat: C.lat, lng: C.lng }] }))).steps;
+  assert.deepEqual([stop.portal.name, stop.tasks.map(({ kind, capture, deploy }) => ({ kind, capture, deploy })), rest.length], ['B', [{ kind: 'own', capture: true, deploy: true }], 1]);
+  assert.deepEqual(show(planSteps(run([from(part(A, 4), B)], world([part(A, 4), B])))), ['A: поставить 8 резонаторов, →B']);
+  assert.deepEqual(show(planSteps(run([from(A, B)], world([A, part(B, 4)])))), ['B: поставить 8 резонаторов', 'A: →B']);
+  // a visit there is before the key is short is used for it, and the links thrown don't count
+  const onto = [from(A, K, 1), from(K, D, 2), from(B, K, 3), from(C, K, 4)];
+  assert.deepEqual(show(planSteps(run(onto, world([A, B, C, D, K]), { thrown: [linkKey(A, K)], stock: (id) => (id === 'K' ? 1 : null) }))),
+    ['A: →K', 'K: взять 1 ключ, →D', 'B: →K', 'C: →K']);
+  // the keys aren't known: that is not none
+  assert.ok(planSteps(run(onto, world([A, B, C, D, K]))).steps.every((s) => !s.tasks.length));
+  assert.deepEqual(planSteps(run(onto, world([A, B, C, D, K]), { stock: none })).steps[0].tasks.map(taskText), ['взять 3 ключа']);
 });
 
 const cover = (n) => Array.from({ length: n }, (_, i) => field([at('W', -10, -20, 'enl'), at('V', -10, 40, 'enl'), at('T' + i, 40 + i, 5, 'enl')]));

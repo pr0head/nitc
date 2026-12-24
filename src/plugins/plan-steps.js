@@ -23,7 +23,7 @@ import { coordKey, fieldBank, fieldSize, fieldTest, latLng, linkKey, pointSetKey
 import { linkWorld } from './link-world.js';
 import { orderSteps } from './draw-linkorder.js';
 import { holdOf, planLinks } from './link-plan.js';
-import { changeRoute, openRoute, orderOf, pinOrder, thingKey } from './plan-route.js';
+import { openRoute, orderOf } from './plan-route.js';
 import { plural } from './plan-format.js';
 
 const far = (a, b) => distanceM(latLng(a), latLng(b));
@@ -391,27 +391,6 @@ export function planSteps(input) {
       .map((x) => ({ step: x, tasks: x.tasks.filter((t) => t.kind !== 'keys' || s.todo.some((e) => t.ids.has(e.id))) })).filter((x) => x.tasks.length),
   };
 }
-
-// ---- the player's changes ----------------------------------------------------
-// Each → {shapes, route}: what to keep in the plan. The order written is the very one
-// its price was counted by.
-const spotOf = ({ id, name, lat, lng, outside }) => (outside ? { id, name, lat, lng } : { lat, lng });
-export const keepOrder = ({ shapes, route = null }, steps) => {
-  const next = pinOrder(shapes, route, steps.map((s) => ({ p: spotOf(s.portal), to: s.links.map((e) => spotOf(e.to)) })));
-  // the list says where to begin and to finish
-  return { ...next, route: changeRoute(next.route, (open) => { open.start = null; open.end = null; }) };
-};
-// the links left out, the rest thrown in the order there is
-export function skipLinks(input, now, ids) {
-  const gone = new Set(ids), steps = now.steps.map((s) => ({ ...s, links: s.links.filter((e) => !gone.has(e.id)) }))
-    .filter((s) => s.stop || s.links.length);
-  const { shapes, route } = keepOrder(input, steps);
-  return { shapes, route: changeRoute(route, (open, note) => {
-    for (const e of now.plan.links) if (gone.has(e.id)) open.skip.add(thingKey([e.a, e.b].map((p) => note(spotOf(p)))));
-  }) };
-}
-// what the change gives or takes, in fields
-export const priceOf = (input, now, change) => planSteps({ ...input, ...change }).total.fields - now.total.fields;
 
 // ---- in words ----------------------------------------------------------------
 export const nameOf = (p) => p.name || `${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}`;

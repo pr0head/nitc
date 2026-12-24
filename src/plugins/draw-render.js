@@ -13,6 +13,7 @@ import { linksOf } from './draw-links.js';
 import { keyOf } from './draw-snap.js';
 
 const FILL = 0.08; // a polygon's fill at full «Рисунки» opacity
+const LEFT = { opacity: 0.35, dashArray: '6,7' }; // a link left out
 
 // ov: the vector pane of the drawing, pane: its labels'; loose: the free vertices (keys)
 export function createRender({ map, ov, pane, loose }) {
@@ -36,7 +37,8 @@ export function createRender({ map, ov, pane, loose }) {
   return {
     show() { layer.addTo(map); },
     hide() { map.removeLayer(layer); },
-    draw(model) {
+    // left: the links the player has left out (their keys)
+    draw(model, left = new Set()) {
       layer.clearLayers(); fills = []; lines = []; areaLabels = [];
       const free = new Map();
       for (const s of model) {
@@ -55,8 +57,8 @@ export function createRender({ map, ov, pane, loose }) {
         }).addTo(layer);
         areaLabels.push({ marker, lls });
       }
-      for (const e of linksOf(model).values()) {
-        lines.push({ e, el: L.polyline(path([e.a, e.b]), { ...drawingInk(e.color), weight: 2, interactive: false, ...ov }).addTo(layer) });
+      for (const [id, e] of linksOf(model)) {
+        lines.push({ e, el: L.polyline(path([e.a, e.b]), { ...drawingInk(e.color), ...(left.has(id) && LEFT), weight: 2, interactive: false, ...ov }).addTo(layer) });
       }
       for (const v of free.values()) {
         L.marker([v.lat, v.lng], { interactive: false, keyboard: false, pane,

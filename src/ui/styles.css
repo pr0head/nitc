@@ -14,6 +14,8 @@
   --accent-bg: #123a32; /* active/selected rows and tools */
   --warn: #ffb86b;      /* cautions: check before going out */
   --own: #ffe14a;       /* the plan against itself, as its cross on the map */
+  --step: #ffe14a;      /* the number of a step, as on the map */
+  --done: #3fca4a;      /* a finished one */
   --font: -apple-system, system-ui, "Segoe UI", Roboto, Arial, sans-serif;
 }
 

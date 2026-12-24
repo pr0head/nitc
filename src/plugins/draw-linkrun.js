@@ -25,26 +25,24 @@
 // Done links are kept per plan (state/plan-marks.js), so a reload or a plan
 // switch keeps the count.
 //
-// Warnings on the panel: a link on the map crossing a link of this step
-// (take it down first: the sky), and portals of this step held by the
-// other faction.
+// Warnings on the panel: what the throws of this step need first, here or at another
+// portal, and what is in their way that nobody takes down (plan-steps.js).
 import L from 'leaflet';
 import { bus } from '../state/bus.js';
 import { keys } from '../state/keys.js';
 import { me } from '../state/me.js';
 import { planMarks } from '../state/plan-marks.js';
-import { routeVisits, staleKeyTargets, visitText } from './route-visits.js';
 import { GAME, MAP } from '../config.js';
 import { remainingRoute } from './route-rest.js';
 import { plans } from './plans.js';
 import { normalizeArea } from './area-session.js';
-import { createAreaSnapshotLoader, isCompleteAreaSnapshot } from './area-snapshot.js';
-import { planPause } from '../api/budget.js';
+import { isCompleteAreaSnapshot } from './area-snapshot.js';
 import { distanceM, geodesicPath } from '../map/geo.js';
 import { myPosition } from '../ui/locate.js';
 import { esc } from '../ui/esc.js';
-import { notReady, canTurn, fmtLen } from './draw-linkplan.js';
-import { hasCaptureTargets, linkBlockText } from './capture-preview.js';
+import { canTurn, fmtLen, planNumbers } from './draw-linkplan.js';
+import { linkBlockText, taskText } from './plan-steps.js';
+import { checkText, STOCK_MS } from './plan-check.js';
 import { createWalk } from './link-walk.js';
 
 const RING = '#ff8c1a';
@@ -62,23 +60,25 @@ export function resetDone() {
   planMarks.forget(plans.active()?.id);
   bus.emit('linkRunReset');
 }
-// goTo(place): the player is sent to another place; onSnapshot(data): recount with
-// the area's own map; onFlip(edge): a link turned; recount(): the steps anew
-export function createRun({ map, engine, ov, dock, goTo, onFlip, onSnapshot, recount }) {
+// goTo(place): the player is sent to another place; snapshots: the loader of the plan's
+// area; onSnapshot(data): recount with the area's own map; onFlip(edge): a link
+// turned; onStep(), onCheck(): the player is at another step, asks for the check;
+// recount(): the steps anew
+export function createRun({ map, engine, ov, markerPane, dock, goTo, snapshots, onFlip, onSnapshot, onStep, onCheck, recount }) {
   const layer = L.layerGroup();
   const el = document.createElement('div'), lead = document.createElement('div');
   el.className = 'lr-body'; lead.className = 'lr-head';
   const walk = createWalk({ load: (id) => planMarks.get(id), save: (id, ids) => planMarks.save(id, ids),
     team: () => me.agent?.faction ?? null });
-  let shown = false, lp = null, idx = 0, blocked = new Set();
-  let reloading = false, partialViewport = false, edited = false, entering = false;
+  // now: the steps of the plan with their tasks (plan-steps.js), lp: its links; the panel
+  // walks the steps with throws, numbered as in the whole list
+  let shown = false, now = null, lp = null, idx = 0, blocked = new Set(), checked = null;
+  let reloading = false, edited = false, entering = false;
+  // the walk has just begun and the plan isn't checked yet: what the check brings may
+  // put another step first. Over with the first mark or the player's own move
+  let early = false, tapped = false;
   let remainder = null, version = 0, working = false, report = '';
   let detailRequest = null;
-  const snapshots = createAreaSnapshotLoader({
-    readViewport: () => engine.getSnapshot(),
-    fetchDetail: (bbox, zoom, signal) => engine.loadDetail(bbox, zoom, signal),
-    cooldown: planPause,
-  });
   dock.add('run', { el, title: 'Линковка', lead });
 
   const steps = () => remainder?.steps.length ? remainder.steps : lp?.order.steps || [];
@@ -93,15 +93,18 @@ export function createRun({ map, engine, ov, dock, goTo, onFlip, onSnapshot, rec
   // whose key a link took isn't known: it is counted off until the inventory is in
   function took({ got }) {
     keys.notice(walk.spent());
+    if (got) early = false;
     return got;
   }
   const see = (data) => walk.on && !!data && took(walk.seeMap(data));
   bus.on('mapData', (data) => { if (!shown && see(data)) bus.emit('linkRunProgress'); });
   bus.on('commEvents', (events) => { if (walk.on && took(walk.seeComm(events))) bus.emit('linkRunProgress'); });
-  bus.on('drawChanged', walk.edit);
-  bus.on('drawSettled', walk.edit);
+  const edit = (shapes) => walk.edit(shapes, plans.active()?.route);
+  bus.on('drawChanged', edit);
+  bus.on('drawSettled', edit);
+  bus.on('routeChanged', () => edit(plans.active()?.shapes ?? []));
   bus.on('drawLoad', (shapes) => {
-    if (walk.on && plans.active()?.id !== walk.planId) stop(); else walk.edit(shapes);
+    if (walk.on && plans.active()?.id !== walk.planId) stop(); else edit(shapes);
   });
   // the plan walked goes on under a new id: so does the walk. Its marks may be
   // only here, if another tab deleted the plan with them
@@ -151,8 +154,8 @@ export function createRun({ map, engine, ov, dock, goTo, onFlip, onSnapshot, rec
       if (response.status === 'ready') {
         data = response.data;
         const updated = onSnapshot(data);
-        data = updated.plan ? updated.data : null;
-        if (updated.plan) { lp = updated.plan; blocked = updated.blockedIds; }
+        data = updated.now ? updated.data : null;
+        if (updated.now) { now = updated.now; lp = now.plan; blocked = updated.blockedIds; }
       } else if (response.status === 'incomplete') {
         failure = 'Для расчёта нужен полный снимок области. Прогресс не изменён.';
       } else if (response.status === 'rate') {
@@ -171,8 +174,7 @@ export function createRun({ map, engine, ov, dock, goTo, onFlip, onSnapshot, rec
       return;
     }
     see(data);
-    partialViewport = isPartialArea(data);
-    if (partialViewport) {
+    if (isPartialArea(data)) {
       report = 'Для пересчёта нужен полный снимок области. Маршрут не изменён.';
       paint();
       return;
@@ -235,57 +237,47 @@ export function createRun({ map, engine, ov, dock, goTo, onFlip, onSnapshot, rec
     const away = me0 ? distanceM(me0, [p.lat, p.lng]) : null;
     if (away != null) meta.push(`${fmtLen(away)} от вас`);
     const onFoot = away != null && away <= WALK_M;
-    const inventory = keys.routeSnapshot(10 * 60_000);
-    if (!finished && !inventory?.complete) meta.push('Остаток ключей неизвестен');
+    if (!finished && !keys.stock(STOCK_MS)) meta.push('Остаток ключей неизвестен');
     meta.push(`<a href="https://yandex.ru/maps/?rtext=~${p.lat.toFixed(6)},${p.lng.toFixed(6)}&rtt=${onFoot ? 'pd' : 'auto'}" target="_blank" rel="noopener">маршрут</a>`);
 
     const warn = [];
-    const crossed = st.links.filter((e) => blocked.has(e.id) && !done.has(e.id));
-    if (crossed.length) warn.push(`<button type="button" class="lr-sky">${esc(crossed.length === 1 ? `Линк на ${nameOf(crossed[0].to)} пересекает линк на карте` : `${plural(crossed.length, 'линк', 'линка', 'линков')} шага пересекают линки на карте`)} — сначала убрать →</button>`);
-
-    // the portal and the targets of links still to throw, not ready for them
-    const visit = routeVisits(s, { done, faction: me.agent?.faction, prepare: !partialViewport,
-      freeKeys: inventory?.complete ? inventory.free : undefined }).get(st);
-    for (const portal of staleKeyTargets(st, done, inventory)) {
-      warn.push(esc(`${nameOf(portal)}: остаток ключей неизвестен до обновления инвентаря`));
+    const todo = st.links.filter((e) => !done.has(e.id));
+    for (const h of now.hurdles.filter((x) => (x.others || !x.from.length) && x.over.some((id) => todo.some((e) => e.id === id)))) {
+      const what = h.field ? 'поле' : `линк «${nameOf(h.ends[0])}» – «${nameOf(h.ends[1])}»`;
+      warn.push(`<button type="button" class="lr-sky">${esc(h.others ? `Ждём, пока другие снимут ${what}` : h.mine ? `Мешает ваш${h.field ? 'е' : ''} ${what}` : `Мешает ${what}`)} →</button>`);
     }
-    for (const action of visit.before) {
-      warn.push('Сначала зайти: <button type="button" class="lp-to" data-prep-portal="' + esc(action.portal.key) +
-        '">' + esc(nameOf(action.portal)) + '</button> · ' + esc(visitText(action)));
+    // what this step's throws need: in it, and in the steps before it
+    const number = (s0) => (remainder ? '' : ` (шаг ${s0.n})`);
+    const here = [];
+    for (const { step, tasks } of now.before({ todo })) {
+      const what = tasks.map(taskText).join(', ');
+      if (step.portal.key === p.key) { here.push(what); continue; }
+      const back = todo.find((e) => e.to.key === step.portal.key && canTurn(e));
+      warn.push(`Сначала: ${esc(what)} <button type="button" class="lp-to" data-prep-portal="${esc(step.portal.key)}">«${esc(nameOf(step.portal))}»</button>${number(step)}` +
+        // a base link onto a portal not ours: thrown from there, once it is taken
+        (back && tasks.some((t) => t.kind === 'own') ? ` <button type="button" class="lr-turn" data-e="${esc(back.id)}" title="Развернуть линк: тот портал станет шагом">Кинуть оттуда</button>` : ''));
     }
-    for (const action of visit.here) warn.push('На этой остановке: ' + esc(visitText(action)));
-    const prep = visit.here.some((action) => action.capture || action.deploy) ? '' : notReady(p, true);
-    if (prep && !stepDone(st)) warn.push(esc(`${nameOf(p)}: ${prep}`));
-    for (const e of st.links.filter((x) => !done.has(x.id))) {
-      const t = notReady(e.to, false);
-      if (!t || warn.some((w) => w.startsWith(esc(nameOf(e.to)) + ':'))) continue;
-
-      // a base link onto a portal not ours: thrown from there, once it is taken
-      warn.push(esc(`${nameOf(e.to)}: ${t}`) + (canTurn(e)
-        ? ` <button type="button" class="lr-turn" data-e="${esc(e.id)}" title="Развернуть линк: тот портал станет шагом">Кинуть оттуда</button>` : ''));
+    if (here.length) warn.unshift('На этом шаге: ' + esc(here.join(', ')));
+    for (const q of [p, ...todo.map((e) => e.to)].filter((x, i, all) => all.indexOf(x) === i)) {
+      if (now.faction && todo.length && q.onPortal && now.side(q) == null) warn.push(esc(`Портал «${nameOf(q)}» не проверен`));
     }
     if (remainder && !remainder.steps.length && !finished) warn.push(esc('Шаг из исходного плана. Пересчёт не подтвердил, что сейчас его можно выполнить.'));
-    if (!finished && hasCaptureTargets(lp.preparation, 'pending')) {
-      warn.push('Сначала проверьте цели захвата. После подготовки нажмите «Пересчитать остаток»: сделанные броски сохранятся.');
-    }
     if (st.bad) warn.push(esc(linkBlockText(st.bad)));
     if (st.lost?.length) {
       const lost = plural(st.lost.length, 'поле', 'поля', 'полей');
-      warn.push(esc(`${lost} на этом шаге не образуется.` +
-        (lp.preparation ? ' Пересчитайте остаток после подготовки.' : '')));
+      warn.push(esc(`${lost} на этом шаге не образуется.`));
     }
-    const ahead = s.slice(idx + 1).filter((x) => x.links.some((e) => blocked.has(e.id) && !done.has(e.id))).length;
+    const ahead = s.slice(idx + 1).filter((x) => x.links.some((e) => now.barred.has(e.id) && !done.has(e.id))).length;
     if (ahead) warn.push(esc(`Дальше: ${plural(ahead, 'шаг', 'шага', 'шагов')} с пересечениями`));
 
-    lead.innerHTML = `<b class="lr-n">${finished ? '✓' : `${st.n}/${s.length}`}</b>` +
+    const total = remainder?.steps.length ? s.length : now.steps.length;
+    lead.innerHTML = `<b class="lr-n">${finished ? '✓' : `${st.n}/${total}`}</b>` +
       `<span class="lr-name">${finished ? 'План построен' : esc(nameOf(p))}</span>` +
       (warn.length && !finished ? '<b class="lr-dot" title="Есть предупреждения"></b>' : '') +
       `<span class="lr-count" title="Брошено линков">${nDone}/${allLinks}</span>`;
     const html = (edited ? '<p class="lr-deferred" role="status">План изменён, остаток пересчитан</p>' : '') +
-      (partialViewport && !finished
-        ? '<p class="lr-deferred" role="status">Карта загружена не полностью. Короткие линки могут быть не видны. Прогресс сохранён.</p>'
-        : '') +
-      (finished ? `<div class="lr-fin">Шаг ${st.n}/${s.length} · ${esc(nameOf(p))}<button type="button" class="lr-reset">Сбросить прогресс</button></div>` : '') +
+      (finished ? '' : '<div class="lr-check pg-check"></div>') +
+      (finished ? `<div class="lr-fin">Шаг ${st.n}/${total} · ${esc(nameOf(p))}<button type="button" class="lr-reset">Сбросить прогресс</button></div>` : '') +
       `<div class="lr-links">${rows}</div><div class="lr-meta"><span class="lr-got">готово ${nDone} из ${allLinks} · </span>${meta.join(' · ')}</div>` +
       (warn.length && !finished ? `<ul class="lr-warn">${warn.map((w) => `<li>${w}</li>`).join('')}</ul>` : '') +
       remainderHtml(finished);
@@ -293,7 +285,19 @@ export function createRun({ map, engine, ov, dock, goTo, onFlip, onSnapshot, rec
       `<button type="button" class="lr-reload" title="Загрузить карту и COMM сейчас"${reloading ? ' disabled' : ''}>${reloading ? 'Обновляется…' : '↻ Обновить'}</button>` +
       '<button type="button" class="lr-next" title="Следующий шаг"' + (idx < s.length - 1 ? '' : ' disabled') + '>›</button>';
     write(`<div class="lr-scroll">${html}</div><div class="lr-nav">${nav}</div>`);
+    paintCheck();
     paintMap(st);
+  }
+
+  // the check of the plan: nothing to say while a whole one is fresh
+  function paintCheck() {
+    const box = el.querySelector('.lr-check');
+    if (!box) return;
+    const quiet = !checked || (checked.state === 'full' && checked.fresh);
+    const html = quiet ? '' : `<span role="status">${esc(checkText(checked))}</span>` +
+      (checked.state === 'busy' ? '' : `<button type="button" class="ui-btn lr-again"${checked.state === 'rate' ? ' disabled' : ''}>Проверить ещё раз</button>`);
+    box.hidden = quiet;
+    if (box.innerHTML !== html) box.innerHTML = html;
   }
 
   function paintMap(st) {
@@ -306,6 +310,7 @@ export function createRun({ map, engine, ov, dock, goTo, onFlip, onSnapshot, rec
     for (const e of st.links) if (!walk.thrown.has(e.id)) line(e, { color: RING, weight: 4, opacity: 0.95, dashArray: '10,7' });
     const nx = steps()[nextOpen(idx + 1)];
     if (nx && nx !== st) L.circleMarker([nx.portal.lat, nx.portal.lng], { radius: 12, color: RING, weight: 2, dashArray: '4,4', fill: false, interactive: false, ...ov }).addTo(layer);
+    planNumbers(remainder?.steps.length ? steps().map((x) => ({ ...x, done: stepDone(x) })) : now.steps, layer, markerPane, (x) => x.lost?.length > 0 || !!x.todo?.some((e) => now.barred.has(e.id)) || !!x.bad);
     L.circleMarker([st.portal.lat, st.portal.lng], { radius: 16, color: RING, weight: 4, fill: false, interactive: false, className: 'dx-pulse', ...ov }).addTo(layer);
   }
   // the panel as last written: a recount that changes nothing leaves it alone
@@ -337,9 +342,9 @@ export function createRun({ map, engine, ov, dock, goTo, onFlip, onSnapshot, rec
   };
   // to step i, the map on its portal at a zoom with every portal shown
   function go(i) {
-    idx = i; edited = false;
+    idx = i; edited = early = false;
     walk.show(steps(), i, true);
-    paint(); toStep();
+    paint(); toStep(); onStep();
   }
 
   el.addEventListener('click', (e) => {
@@ -347,12 +352,13 @@ export function createRun({ map, engine, ov, dock, goTo, onFlip, onSnapshot, rec
     if (t.closest('.plan-empty button')) { goTo('draw'); return; }
     const key = t.closest('[data-prep-portal]')?.dataset.prepPortal;
     if (key) {
-      const portal = lp?.portals.find((p) => p.key === key);
+      const portal = now?.steps.find((x) => x.portal.key === key)?.portal;
       if (portal) move(() => dock.center(portal, Math.max(map.getZoom(), MAP.minPortalZoom)));
       return;
     }
     const turn = t.closest('.lr-turn');
     if (turn) { const l = lp?.links.find((x) => x.id === turn.dataset.e); if (l) onFlip(l); return; }
+    if (t.closest('.lr-again')) { onCheck(); return; }
     if (t.closest('.lr-recalc')) { recalculate(); return; }
     if (t.closest('.lr-original')) {
       clearRemainder(); const n=nextOpen(0); go(n>=0?n:0); return;
@@ -376,7 +382,7 @@ export function createRun({ map, engine, ov, dock, goTo, onFlip, onSnapshot, rec
 
   function stop() {
     clearRemainder();
-    walk.stop(); lp = null; idx = 0;
+    walk.stop(); now = lp = null; idx = 0;
   }
 
   return {
@@ -385,7 +391,8 @@ export function createRun({ map, engine, ov, dock, goTo, onFlip, onSnapshot, rec
     // move. The plan itself comes with the recount that follows (update)
     enter(shapes, tap) {
       const id = plans.active()?.id ?? null, first = !walk.on || walk.planId !== id;
-      if (first) { stop(); walk.start(id, shapes, Date.now()); }
+      if (first) { stop(); walk.start(id, shapes, Date.now(), plans.active()?.route); early = true; }
+      tapped = tap;
       shown = entering = true; layer.addTo(map);
       return () => { // once it is here
         entering = false;
@@ -404,19 +411,20 @@ export function createRun({ map, engine, ov, dock, goTo, onFlip, onSnapshot, rec
     // a recount (a map load, a mark, an edit): the map's news first, they set the
     // order; then the plan anew, and the step the player was at
     see,
-    update(plan, blockedIds, observed) {
+    status(status) { checked = status; if (shown && lp) paintCheck(); },
+    update(next, blockedIds, status) {
       const was = steps()[idx]?.portal.key;
-      partialViewport = isPartialArea(observed);
       if (walk.changed()) { clearRemainder(); edited = true; }
-      lp = plan; blocked = blockedIds || new Set();
+      now = next; lp = next?.plan ?? null; blocked = blockedIds || new Set(); checked = status;
       reloading = false; // a recount follows each map load
       if (!lp) { idx = 0; empty(); return; }
       const known = (p) => p.resos != null;
       if (me.agent?.faction) walk.holdOn(lp.links, (e) => known(e.a) && known(e.b));
-      idx = walk.choose(steps());
-      const now = steps()[idx]?.portal.key;
+      idx = walk.choose(steps(), early);
+      const at = steps()[idx]?.portal.key;
       paint();
-      if (!entering && was && now !== was) toStep();
+      if (!entering && was && at !== was && (tapped || !early)) toStep();
+      if (!['none', 'busy'].includes(status.state)) early = false;
     },
   };
 }

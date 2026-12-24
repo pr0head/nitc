@@ -19,7 +19,7 @@ import { linksOf } from './draw-links.js';
 
 // what the player has decided about the links, and nothing the app chooses:
 // the automatic direction and order change with the map
-export const printOf = (links) => [...links.values()].map((e) => [e.id, e.from, e.step, e.seq].join('>')).sort().join(' ');
+export const printOf = (links, route) => [...links.values()].map((e) => [e.id, e.from, e.step, e.seq].join('>')).sort().join(' ') + (route ? JSON.stringify(route) : '');
 
 // load(planId) → the ids of the marked links; save(planId, ids); team() → the
 // agent's faction, null: not known; without it every link is taken for ours
@@ -90,9 +90,9 @@ export function createWalk({ load, save, team }) {
     get thrown() { return thrown; },
     // directions of the plan as it was last on screen; of an edited one, none
     get hold() { return print === shown ? hold : new Map(); },
-    start(id, shapes, at) {
+    start(id, shapes, at, route) {
       planId = id; startedAt = at;
-      links = linksOf(shapes); print = shown = printOf(links);
+      links = linksOf(shapes); print = shown = printOf(links, route);
       thrown = new Set(load(id));
       seen = null; seenAt = 0; fallen = new Set(); list = []; open = null; hold.clear();
       since.clear(); dropped.clear();
@@ -102,13 +102,13 @@ export function createWalk({ load, save, team }) {
     rename(id) { planId = id; keep(); },
     // Another drawing of the same plan. A link that is new in it may stand on the map already: only those are looked
     // up in the old snapshot, or it would return the mark of a fallen link
-    edit(shapes) {
+    edit(shapes, route) {
       if (planId == null) return;
       const was = links;
       links = linksOf(shapes);
       const added = new Set([...links.keys()].filter((id) => !was.has(id) && !fallen.has(id)));
       if (seen && added.size) mark(standing(seen, added), seenAt);
-      print = printOf(links);
+      print = printOf(links, route);
     },
     // → whether the plan is another than the last time asked, that is when it was
     // last on screen: an edit undone meanwhile has changed nothing
@@ -178,14 +178,14 @@ export function createWalk({ load, save, team }) {
       const same = open && !opened && open.key === at.key;
       open = { i, ...at, done: same ? open.done : isDone(steps[i]) };
     },
-    // → the number of the step to show among the new steps:
+    // → the number of the step to show among the new steps, anew: as if none were open:
     // the same portal's, while there is something to throw from it or the player
     // had opened it done; else the one its portal was carried to; else the next one
     // to throw, counted by the unfinished steps before the open one: their numbers
     // shift when the thrown go first
-    choose(steps) {
+    choose(steps, anew = false) {
       const todo = steps.map((s, i) => i).filter((i) => !isDone(steps[i]));
-      if (!open) return todo[0] ?? 0;
+      if (!open || anew) return todo[0] ?? 0;
       const had = new Set(open.ids);
       const common = (i) => steps[i].links.filter((e) => had.has(e.id)).length;
       const most = (among) => among.filter((i) => steps[i].portal.key === open.key)

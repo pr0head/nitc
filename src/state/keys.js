@@ -80,18 +80,6 @@ export const keys = {
   get state() { return state; },
   get ready() { return state === 'ready'; },
   get loadedAt() { return loadedAt; },
-  snapshot(maxAge) {
-    if (!loadedAt || Date.now() - loadedAt >= maxAge) return null;
-    const index = byId, at = loadedAt, complete = state === 'ready';
-    return { at, complete, free: (id) => index.get(id)?.free ?? (complete ? 0 : null) };
-  },
-  routeSnapshot(maxAge) {
-    const snapshot = keys.snapshot(maxAge);
-    if (!snapshot) return null;
-    const pending = new Set([...noticed.values()].flatMap(({ ids }) => ids));
-    return { ...snapshot, stale: (id) => pending.has(id),
-      free: (id) => pending.has(id) ? null : snapshot.free(id) };
-  },
   // The last whole load, if it is not older: {at, n: its number, free(id), caps(id),
   // left(id): both without the keys the links noticed since may have taken}
   stock(maxAge) {

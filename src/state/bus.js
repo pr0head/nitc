@@ -8,6 +8,7 @@
 //   portalCardBox DOMRect|null      where the docked card stands (desktop); null =
 //                                   closed or a bottom sheet (the tracker docks by it)
 //   openAgent   {id?, nick?}        open an agent card (nickname click)
+//   agentLoaded                     whose the map is, is known (state/me.js)
 //   favoritesChanged                the starred list changed
 //   highlightChanged                highlight prefs changed (area labels)
 //   filtersChanged filters          layer filters changed (agent tracker)

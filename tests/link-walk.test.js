@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createWalk } from '../src/plugins/link-walk.js';
 import { orderSteps } from '../src/plugins/draw-linkorder.js';
 import { addShapes, movePortal, removeLinks, restore } from '../src/plugins/draw-links.js';
-import { linkBlockText } from '../src/plugins/capture-preview.js';
+import { linkBlockText } from '../src/plugins/plan-steps.js';
 import { coordKey, linkKey } from '../src/game/link-rules.js';
 import { linkPlan } from './fixtures/link-plan.js';
 import { flip } from './fixtures/ground.js';
@@ -340,4 +340,14 @@ test('Д8 the marks kept from before are older than any load; an unknown faction
   assert.deepEqual(u.comm(create(11, A, P1), 'res'), [false, [id(A, B)]]);
   u.team = 'res'; // it has come: the same load tells now
   assert.deepEqual(u.again(), [true, [id(A, P1)]]);
+});
+
+test('a walk that has just begun goes to the first step the check has brought, a later one stays at its portal', () => {
+  const w = createWalk({ load: () => [], save() {} });
+  const step = (key, to) => ({ portal: { key }, links: [{ id: `${key}|${to}`, from: { key }, to: { key: to } }] });
+  w.start('p', [], 0);
+  const was = [step('b', 'x'), step('c', 'x')], now = [step('a', 'x'), ...was];
+  w.show(was, 0);
+  assert.equal(w.choose(now, true), 0);
+  assert.equal(w.choose(now), 1);
 });

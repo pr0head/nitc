@@ -186,6 +186,7 @@ async function showMe(el) {
   let me;
   try { me = adaptAgent(await getMe()); } catch { return; }
   meState.agent = me; // the draw tools' crossings: whose portals need a virus
+  bus.emit('agentLoaded');
   if (!me.nick) return;
   el.innerHTML = `<b style="color:${fcol(me.faction)}">${esc(me.nick)}</b> <span class="who__lvl">L${me.level}</span>`;
   // the plate's own name opens the agent's own card

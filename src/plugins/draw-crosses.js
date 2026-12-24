@@ -1,13 +1,11 @@
-// The sky and the ground: two places of the planning, in one panel, and the
-// marks on the map that go with them.
+// The sky, and what the places share: one recount of the plan against the map, its
+// steps (plan-steps.js) and the check of it (plan-check.js), for the sky here, the
+// ground (plan-ground.js) and the linking (draw-linkrun.js).
 //
 // The sky: where the plan crosses links already on the map — a planned link over
 // an existing one can't be thrown. Each crossing gets a red cross (crosses a few
 // pixels apart merge into one with a count), at every place of the plan. The
 // panel says what to do about them.
-// The ground: the link plan (draw-linkplan.js), what building the plan takes. It
-// shows the links' directions on the map instead of rings. The linking
-// (draw-linkrun.js) is counted here too: the three share the plan and the map.
 //
 // A link falls with either of its portals: an enemy one is destroyed, one's
 // own is flipped by a virus (a flip drops the portal's links by itself). The
@@ -38,31 +36,31 @@
 // blocking link: its crossings with the plan count here, and no portal is
 // offered against it. Such crossings get a yellow cross and count at the
 // drawing.
-import { preflightCooldown } from '../api/retry-after.js';
 import L from 'leaflet';
+import { planPause } from '../api/budget.js';
 import { bus } from '../state/bus.js';
 import { me } from '../state/me.js';
-import { FACTION, MAP, factionByApi } from '../config.js';
+import { FACTION } from '../config.js';
 import { cachedPortal, getInventory, getPortal } from '../api/intel.js';
 import { coordKey, pairKey } from '../game/link-rules.js';
-import { collectPortalDetails, pendingPortalIds, DETAIL_LIMIT, KEY_MAX_AGE, PORTAL_MAX_AGE, PRECHECK_FRESHNESS } from './preflight-check.js';
+import { collectPortalDetails, PORTAL_MAX_AGE } from './preflight-check.js';
 import { keys } from '../state/keys.js';
-import { routeCheck } from './route-check.js';
 import { greatArc, arcsCross, geodesicPath } from '../map/geo.js';
 import { esc } from '../ui/esc.js';
-import { linkPlan, planHtml, planArrows, planNumbers, unpinAll, moveStep } from './draw-linkplan.js';
-import { flipLink } from './link-plan.js';
 import { createRun, doneLinks, emptyHtml, resetDone } from './draw-linkrun.js';
 import { plans } from './plans.js';
 import { areaButtons, loadAreaDraft, normalizeArea } from './area-session.js';
+import { createAreaSnapshotLoader } from './area-snapshot.js';
 import { createSight } from './plan-sight.js';
+import { createGround } from './plan-ground.js';
+import { createPlanCheck, STOCK_MS } from './plan-check.js';
+import { cardsWanted, planProblems, wantsItems } from './plan-problems.js';
 import { openRoute } from './plan-route.js';
 import { coverOf, mapLinks, planSteps } from './plan-steps.js';
 
 const fmtLen = (m) => (m >= 1000 ? `${+(m / 1000).toFixed(1)} км` : `${m} м`);
 const xicon = (col) => `<svg width="14" height="14" viewBox="0 0 14 14"><path d="M3 3l8 8M11 3l-8 8" stroke="#fff" stroke-width="5" stroke-linecap="round"/><path d="M3 3l8 8M11 3l-8 8" stroke="${col}" stroke-width="2.5" stroke-linecap="round"/></svg>`;
 const X_LINK = '#ff2d2d', X_SELF = '#e0b000';
-const PLAN_RING = '#ff8c1a';
 const SELF_ROWS = 30;
 const UNFOCUS = 'нажмите ещё раз, чтобы снять выделение';
 const MERGE_PX = 8;
@@ -102,10 +100,12 @@ function planArcs(model) {
   return out;
 }
 
-// ov: {pane, renderer}; dock (plan-dock.js) stands the panel; save() stores the
-// model (a link turned by hand); goTo(place): the player is sent to another place;
+const ITEMS_MS = 60_000; // the items count that long
+
+// ov: {pane, renderer}; dock (plan-dock.js) stands the panel; goTo(place): the player
+// is sent to another place;
 // onArea(action): the area editor; onCounts({own, sky, why, empty}): after a recount
-export function createCrossCheck({ map, engine, ov, markerPane, dock, save, goTo, onArea, onCounts }) {
+export function createCrossCheck({ map, engine, ov, markerPane, dock, goTo, onArea, onCounts }) {
   const layer = L.layerGroup(), dragged = L.layerGroup(); // dragged: crosses of the links being carried
   const rings = L.layerGroup();
   let on = false, model = [], empty = true;
@@ -114,24 +114,31 @@ export function createCrossCheck({ map, engine, ov, markerPane, dock, save, goTo
   // the picked row: {portal: key} or {self: [lat,lng]}; kept across recounts
   // while it is still there
   let focus = null;
-  let inv = null, invState = 'idle';
+  let inv = null, invState = 'idle', invAt = 0; // inv: kind → how many
 
-  // the open place: 'sky' (what stands in the way), 'ground' (the link plan) or
-  // 'run', null at any other; the ground's picked portal is its own focus
-  let place = null, lp = null, pfocus = null;
-  let pview = 'portals';
+  // the open place: 'sky', 'ground' or 'run', null at any other
+  let place = null, now = null; // now: the steps, planSteps()
   let loadedAt = 0, reloading = false;
 
   const sight = createSight();
-  let planData = null, planBlocked = new Set(), whole = ''; // whole: the drawing one load has shown in full
-  const run = createRun({ map, engine, ov, dock, goTo,
+  let planData = null, whole = ''; // whole: the drawing one load has shown in full
+  // the area around the plan, read whole; each answer is of use, even when the rest fails
+  const snapshots = createAreaSnapshotLoader({
+    readViewport: () => engine.getSnapshot(),
+    async fetchDetail(bbox, zoom, signal) {
+      const data = await engine.loadDetail(bbox, zoom, signal);
+      if (data) { sight.take(data); check.seen(data); }
+      return data;
+    },
+    cooldown: planPause,
+  });
+  const run = createRun({ map, engine, ov, markerPane, dock, goTo, snapshots,
     onSnapshot: (data) => compute(data, false),
-    onFlip: (e) => flip(e),
+    onFlip: (e) => ground.turn(e),
+    onStep: () => look({ step: true }),
+    onCheck: () => look({ hand: true }),
     recount: () => compute(),
   });
-  try {
-    if (localStorage.getItem('nitc.dx.pview') === 'steps') pview = 'steps';
-  } catch {}
 
   // the plan's own crossings depend on its edges alone, not on the map: kept
   // until an edge changes
@@ -149,7 +156,9 @@ export function createCrossCheck({ map, engine, ov, markerPane, dock, save, goTo
 
   // updateRun: whether the linking takes it as its recount
   function compute(observed = engine.getData(), updateRun = true) {
-    sight.watch(plans.active()?.id ?? null, model);
+    const id = plans.active()?.id ?? null;
+    if (id !== sight.planId && needsCheck()) due = true;
+    sight.watch(id, model);
     sight.take(observed);
     const data = sight.world();
     planData = data;
@@ -198,22 +207,75 @@ export function createCrossCheck({ map, engine, ov, markerPane, dock, save, goTo
     if (!why.length) whole = drawing; else if (whole === drawing) why = [];
     empty = !plan.length;
 
-    // the steps only where they show: the other places do not recount them on
-    // every load. What is thrown sets their order, so the map is read for it first
+    // the steps only where they show. What is thrown sets their order, so the map
+    // is read for it first
     if (place === 'run' && updateRun) run.see(observed);
-    const { walk } = run, walked = walk.on && walk.planId === plans.active()?.id;
-    lp = (place === 'ground' || place === 'run') && !empty
-      ? linkPlan(model, data, { thrown: walked ? walk.thrown : doneLinks(), hold: walked ? walk.hold : undefined, route: plans.active()?.route }) : null;
-    offer = makeOffer(data, place === 'sky' && blocking.length ? planSteps({ shapes: model, route: plans.active()?.route, thrown: doneLinks(), faction: me.agent?.faction ?? null, data }) : null);
-    const blockedIds = planBlocked = new Set(lp?.links.filter((e) => crossed.has(spot(e.a, e.b))).map((e) => e.id));
-    if (updateRun && place === 'run') run.update(lp, blockedIds, observed);
-    if (pfocus && !lp?.portals.some((p) => p.key === pfocus)) pfocus = null;
+    now = place && !empty ? count(data) : null;
+    offer = makeOffer(data, place === 'sky' ? now : null);
+    const blockedIds = new Set(now?.plan.links.filter((e) => crossed.has(e.id)).map((e) => e.id));
+    if (updateRun && place === 'run') run.update(now, blockedIds, check.status(checked()));
     if (focus?.portal && !offer.some((o) => o.key === focus.portal)) focus = null;
     if (focus?.self && !selfPts.some((x) => x[0] === focus.self[0] && x[1] === focus.self[1])) focus = null;
     onCounts({ own: selfPts.length, sky: blocking.length, why, empty });
-    if (panelOpen()) { paintRings(); paint(); }
-    return { plan: lp, blockedIds, data: observed };
+    if (place === 'ground') { showGround(); paintRings(); }
+    if (place === 'sky') { paintRings(); paint(); }
+    if (due && now && engine.getSnapshot()) { due = false; look(); } // the map answers: so will the check
+    return { now, blockedIds, data: observed };
   }
+
+  // The steps of the plan, the same for every place: counted again only when the plan,
+  // the marks, what is known of the map or of the keys has changed
+  let input = null, asked = null;
+  function count(data) {
+    const { walk } = run, plan = plans.active(), walked = walk.on && walk.planId === plan?.id;
+    const thrown = [...(walked ? walk.thrown : doneLinks())], hold = walked ? walk.hold : undefined;
+    const faction = me.agent?.faction ?? null, stock = keys.stock(STOCK_MS), route = plan?.route ?? null;
+    const ask = JSON.stringify([plan?.id, model, route, thrown, hold && [...hold], faction, stock && keys.list().map((k) => stock.left(k.id))]);
+    if (now && ask === asked && input.data === data) return now;
+    asked = ask;
+    input = { shapes: model, route, thrown, hold, faction, data, stock: stock ? stock.left : undefined };
+    return planSteps(input);
+  }
+
+  // ---- the check ----
+  // where the plan stands: its portals and those to take before
+  function checked() {
+    if (!now) return null;
+    const own = now.plan.portals, has = new Set(own.map((p) => p.key));
+    const capture = now.plan.capture.map((p) => ({ ...p, key: coordKey(p) })).filter((p) => !has.has(p.key));
+    return { id: plans.active()?.id, ring: planArea()?.ring ?? [], portals: [...own, ...capture] };
+  }
+  let due = false; // a place that needs the check has opened
+  const cardOf = (id) => cachedPortal(id, PORTAL_MAX_AGE)?.data.planning ?? null;
+  const items = () => (inv && Date.now() - invAt < ITEMS_MS ? inv : null);
+  const problems = () => planProblems({ now, data: planData, level: me.agent?.level, card: cardOf, stock: keys.stock(STOCK_MS), items: inv, self: selfPts.length });
+  const check = createPlanCheck({
+    zone: (points, options) => snapshots.load(points, options),
+    recount: () => { if (needsCheck()) compute(); },
+    wants: () => (now ? { keys: now.throws.length > 0, cards: cardsWanted(now, planData), items: !items() && wantsItems(problems()) } : { cards: [] }),
+    keys,
+    cards: async (ids, signal) => (await collectPortalDetails(ids, {
+      peek: (id) => cachedPortal(id, PORTAL_MAX_AGE),
+      read: async (id) => {
+        const data = await getPortal(id, signal, { probe: false });
+        return data ? { data, at: Date.now() } : null;
+      },
+      cooldown: planPause, signal,
+    })).size,
+    items: loadItems,
+    pause: planPause, agent: () => me.agent, shownAt: () => loadedAt,
+    onChange: showCheck,
+  });
+  const needsCheck = () => place === 'ground' || place === 'run';
+  function look(options) { if (needsCheck() && now && !document.hidden) check.look(checked(), options); }
+  function showCheck() {
+    if (!needsCheck() || !now) return;
+    const status = check.status(checked());
+    if (place === 'ground') ground.status(status); else run.status(status);
+  }
+  // back in sight; the seconds of the limit
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) look(); });
+  setInterval(() => { if (needsCheck() && now && !document.hidden && check.status(checked()).state === 'rate') showCheck(); }, 1000);
 
   // A portal dragged: what the whole recount costs is left for its drop. Only the
   // crosses of its links go along, looked up among the others
@@ -278,45 +340,36 @@ export function createCrossCheck({ map, engine, ov, markerPane, dock, save, goTo
   const card = (p) => bus.emit('openPortal', { portal: { id: p.id, name: p.name, lat: p.lat, lng: p.lng, faction: p.faction } });
   const cardBeside = (p) => { if (p.id && dock.cardFits) card(p); };
 
-  // a portal picked on the ground: its row opens with its links
-  // (a step: the map on it at a zoom with every portal shown)
-  function pickPlan(p, step) {
-    pfocus = p.key; paintRings(); paint();
-    dock.center(p, step ? Math.max(map.getZoom(), MAP.minPortalZoom) : undefined);
-    cardBeside(p);
-  }
-
-  // a link turned by hand: pinned in the model, stored, counted anew
-  function flip(e) {
-    flipLink(e); save();
-    compute();
-  }
-
   const planArea = () => normalizeArea(plans.active()?.area);
 
-  // what the ground's rings show; a zoom draws them at once (zoomend) and
+  // ---- the ground ----
+  const ground = createGround({ map, dock, plans, ov, pane: markerPane, goTo, card, cardBeside,
+    onCheck: () => look({ hand: true }),
+    onKeys: () => { keys.reload(); showGround(); },
+    onReset: resetDone,
+  });
+  function showGround() {
+    if (place !== 'ground') return;
+    if (now) {
+      const done = doneLinks(), { links } = now.plan;
+      ground.update({ input, now, problems: problems(), status: check.status(checked()), keysState: keys.state, stock: keys.stock(STOCK_MS), level: me.agent?.level || 0,
+        progress: [links.filter((e) => done.has(e.id)).length, links.length], draw: paintRings });
+    }
+    paint();
+  }
+
+  // what the ground's marks show; a zoom draws them at once (zoomend) and
   // the map load that follows finds them as they are, not drawing them twice
   let ringsDrawn = null;
-  const ringsKey = (area) => [map.getZoom(), pview, pfocus, area ? JSON.stringify(area.ring) : '',
-    lp ? lp.links.map((e) => e.id + '>' + e.from.key + (e.pin ? '!' : '')).join(',') : '',
-    lp && pview === 'steps' ? lp.order.steps.map((st) => st.n + '@' + st.portal.key + (st.bad || st.lost.length ? '!' : '')).join(',') : ''].join(';');
-
-  // an arrow tapped: its link as the current plan has it (the arrows may be
-  // older than the last recount)
-  const flipById = (e) => { const l = lp?.links.find((x) => x.id === e.id); if (l) flip(l); };
-
   function paintRings() {
     if (place === 'ground') {
       const area = planArea();
-      const key = ringsKey(area);
+      const key = [map.getZoom(), area ? JSON.stringify(area.ring) : '', now ? ground.drawn() : ''].join(';');
       if (key === ringsDrawn) return;
       rings.clearLayers(); ringsDrawn = key;
       if (area) L.polygon(area.ring, { ...ov, color:'#ffc16e', weight:2,
         dashArray:'5 5', fillOpacity:0.04, interactive:false, className:'dx-area-outline' }).addTo(rings);
-      if (lp) planArrows(lp, map, rings, markerPane, flipById);
-      if (lp && pview === 'steps') planNumbers(lp, map, rings, markerPane);
-      const p = pfocus && lp?.portals.find((q) => q.key === pfocus);
-      if (p) L.circleMarker([p.lat, p.lng], { radius: 16, color: PLAN_RING, weight: 4, fill: false, interactive: false, className: 'dx-pulse', ...ov }).addTo(rings);
+      if (now) ground.draw(rings);
       return;
     }
     rings.clearLayers(); ringsDrawn = null;
@@ -349,11 +402,13 @@ export function createCrossCheck({ map, engine, ov, markerPane, dock, save, goTo
   // ---- the panel ----
   const panel = document.createElement('div');
   panel.className = 'dx-panel';
-  panel.innerHTML = '<div class="dx-area lr-area" role="group" aria-label="Область плана" hidden></div><div class="dx-body"></div>';
+  panel.innerHTML = '<div class="dx-body"></div><div class="dx-area lr-area" role="group" aria-label="Область плана" hidden></div>';
+  panel.append(ground.el);
   dock.add('sky', { el: panel, title: 'Небо' });
   dock.add('ground', { el: panel, title: 'Земля' });
   const body = panel.querySelector('.dx-body');
   const areaDock = panel.querySelector('.dx-area');
+  ground.el.append(areaDock);
   areaDock.addEventListener('click', (e) => {
     const action = e.target.closest('[data-area-action]')?.dataset.areaAction;
     if (!action) return;
@@ -366,95 +421,6 @@ export function createCrossCheck({ map, engine, ov, markerPane, dock, save, goTo
   // other links), zoomed out just enough if they don't
   const bringIn = (pts) => dock.fit(pts, { maxZoom: map.getZoom() });
 
-  let check = null, retryTimer, expiryTimer;
-  const signature = () => lp ? [plans.active()?.id, me.agent?.faction,
-    ...lp.order.steps.map((st) => st.links.map((e) => e.id + '>' + e.from.key).join(','))].join(';') : '';
-  const label = (p) => p.name || p.key;
-  const names = { portal: 'резонаторы', slots: 'слоты', range: 'дальность', keys: 'ключи' };
-
-  async function checkPlan() {
-    if (!lp || !preflightCooldown.canStart()) return;
-    check?.controller.abort();
-    const controller = new AbortController();
-    const token = { signature: signature(), controller, busy: true, details: new Map(), at: 0 };
-    check = token;
-    paint();
-    const done = doneLinks(), ids = pendingPortalIds(lp, done);
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(20000)]);
-    const inventory = lp.links.some((edge) => !done.has(edge.id)) ? keys.reload({ maxAge: KEY_MAX_AGE }) : Promise.resolve();
-    const [details] = await Promise.all([
-      collectPortalDetails(ids, {
-        peek: (id) => cachedPortal(id, PORTAL_MAX_AGE),
-        read: async (id, signal) => {
-          const data = await getPortal(id, signal, { probe: false });
-          return data ? { data, at: Date.now() } : null;
-        },
-        cooldown: preflightCooldown, signal,
-      }),
-      Promise.race([inventory, new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }))]),
-    ]);
-    if (check !== token || controller.signal.aborted) return;
-    token.details = details;
-    token.busy = false;
-    token.at = Date.now();
-    if (place === 'ground') paint();
-  }
-
-  function prepHtml() {
-    const current = check?.signature === signature() ? check : null;
-    const wait = preflightCooldown.remaining();
-    if (wait) {
-      clearTimeout(retryTimer);
-      retryTimer = setTimeout(() => { if (place === 'ground') paint(); }, Math.min(wait + 10, 2147483647));
-    }
-    const cooldown = wait ? '<p role="status">Лимит запросов. Повторите проверку позже.</p>' : '';
-    const button = '<button class="lp-unpin lp-preflight" type="button"' + (current?.busy || wait ? ' disabled' : '') + '>' +
-      (current?.busy ? 'Проверяю…' : current?.at ? 'Повторить проверку' : 'Проверить перед выходом') + '</button>';
-    if (!current?.at) return '<div class="lp-check">' + button + cooldown + '</div>';
-    const brief = (x) => {
-      const p = label(x.p);
-      switch (x.code) {
-        case 'slots': return 'Свободно ' + x.have + ' из ' + x.need + ' нужных исходящих';
-        case 'range': return p + ': нужно ' + fmtLen(x.need) + ', доступно ' + fmtLen(x.have);
-        case 'keys': return p + ': нужно ' + x.need + ' ключей, свободно ' + x.have;
-        case 'faction': return p + ': Портал не своей фракции';
-        default: return 'Нет восьми резонаторов';
-      }
-    };
-    const now = Date.now(), recent = now - current.at < PRECHECK_FRESHNESS;
-    const inventory = recent ? keys.routeSnapshot(KEY_MAX_AGE) : null;
-    clearTimeout(expiryTimer);
-    if (recent) {
-      const expires = Math.min(current.at + PRECHECK_FRESHNESS,
-        ...[...current.details.values()].map(({ at }) => at + PORTAL_MAX_AGE).filter((at) => at > now),
-        ...(inventory ? [inventory.at + KEY_MAX_AGE] : []));
-      expiryTimer = setTimeout(() => { if (check === current && place === 'ground') paint(); }, expires - now + 10);
-    }
-    const done = doneLinks(), ids = pendingPortalIds(lp, done);
-    const detailsMap = new Map();
-    if (recent) for (const [id, { data, at }] of current.details) {
-      if (now - at >= PORTAL_MAX_AGE) continue;
-      detailsMap.set(id, { planning: data.planning, faction: data.faction == null ? null : factionByApi(data.faction).id });
-    }
-    const reports = routeCheck(lp, done, detailsMap, (id) => inventory?.free(id) ?? null, me.agent?.faction);
-    const problem = reports.filter((r) => r.problems.length).length, unknown = reports.filter((r) => r.unknown.length).length;
-    const text = reports.length ? 'Шагов с препятствиями: ' + problem + ' · не всё проверено: ' + unknown : 'Все линки отмечены выполненными.';
-    const rows = reports.filter((r) => r.problems.length || r.unknown.length).map((r) => {
-      const unknowns = [...new Set(r.unknown.map((x) => names[x.code]))];
-      return '<li><b>Шаг ' + r.n + ' · ' + esc(label(r.p)) + '</b>: ' + esc([...r.problems.map(brief),
-        ...(unknowns.length ? ['нет данных: ' + unknowns.join(', ')] : [])].join('; ')) + '</li>';
-    });
-    const details = rows.length ? '<details open><summary>Что сверить по шагам</summary><ul>' + rows.join('') + '</ul></details>' : '';
-    const checked = ids.filter((id) => detailsMap.has(id)).length;
-    const manual = reports.length && (unknown || checked < ids.length || !inventory?.complete)
-      ? '<p>Частичная проверка. Детали порталов: ' + checked + ' из ' + ids.length +
-        ' (до ' + DETAIL_LIMIT + ' новых за раз). ' + (!inventory ? 'Нет свежих данных по ключам. ' : !inventory.complete ? 'Список ключей неполный. ' : '') +
-        'Остальное проверьте в игре вручную.</p>' : '';
-    return '<div class="lp-check">' + button + cooldown + '<p role="status">' + esc(text) +
-      ' Проверка ' + new Date(current.at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }) +
-      (recent ? '. Это снимок, не допуск игры.' : '. Снимок устарел, обновите проверку.') + '</p>' + manual + details + '</div>';
-  }
-
   // the panel's text as last written: a recount that changes nothing (most
   // map loads) leaves the list alone, with no rebuild and no relayout
   let shownHtml = null;
@@ -463,24 +429,23 @@ export function createCrossCheck({ map, engine, ov, markerPane, dock, save, goTo
   }
 
   function paint() {
-    areaDock.hidden = place !== 'ground' || !lp;
+    areaDock.hidden = place !== 'ground' || !now;
+    ground.el.hidden = place !== 'ground' || empty;
+    body.hidden = !ground.el.hidden;
     if (!areaDock.hidden) {
       const area = planArea();
       const html = areaButtons(area, !area && loadAreaDraft());
       if (areaDock.innerHTML !== html) areaDock.innerHTML = html;
     }
     if (empty) { fill(emptyHtml()); return; }
-    if (place === 'ground') {
-      fill(lp ? prepHtml() + planHtml(lp, pfocus, UNFOCUS, { links: blocking.length, self: selfPts.length, partial: why.length > 0 }, pview, doneLinks()) : '');
-      return;
-    }
+    if (place === 'ground') return;
     const n = blocking.length;
     const parts = [];
 
     // a fresh look after the ground has thrown links: the map loads now,
     // not at its next periodic refresh
     const age = loadedAt ? Math.round((Date.now() - loadedAt) / 1000) : null;
-    parts.push(`<div class="dx-refresh"><button type="button" class="lp-unpin dx-reload"${reloading ? ' disabled' : ''}>${reloading ? 'Обновляется…' : '↻ Обновить карту'}</button>` +
+    parts.push(`<div class="dx-refresh"><button type="button" class="ui-btn dx-reload"${reloading ? ' disabled' : ''}>${reloading ? 'Обновляется…' : '↻ Обновить карту'}</button>` +
       `<span class="dx-age">${age == null ? '' : age < 5 ? 'данные свежие' : `данные ${fmtAge(age)} назад`}</span></div>`);
     if (!n && !selfPts.length) {
       parts.push('<div class="dx-sum dx-sum-ok">План не пересекает ни загруженные линки, ни сам себя.</div>');
@@ -531,67 +496,37 @@ export function createCrossCheck({ map, engine, ov, markerPane, dock, save, goTo
   function price(need) {
     const v = VIRUS[me.agent?.faction];
     if (!v) return `Нужно вирусов: ${need}`;
-    const have = invState === 'ready' ? (inv || []).filter((it) => it.kind === v[0]).reduce((s, it) => s + (Number(it.quantity) || 0), 0) : null;
+    const have = invState === 'ready' ? (inv?.get(v[0]) || 0) : null;
     const tail = invState === 'ready' ? `в инвентаре ${have}${have < need ? ' — не хватает' : ''}`
       : invState === 'loading' ? 'инвентарь загружается…' : 'инвентарь не загрузился';
     return `Нужно ${v[1]} ×${need}, ${tail}`;
   }
+  // the items by kind: for the prices in viruses, the mods the ground speaks of
+  async function loadItems(signal) {
+    const { items: list = [] } = (await getInventory(signal)) || {}, next = new Map();
+    for (const it of list) next.set(it.kind, (next.get(it.kind) || 0) + (Number(it.quantity) || 0));
+    inv = next; invAt = Date.now(); invState = 'ready';
+  }
   async function loadInv() {
     if (invState === 'loading') return;
     invState = 'loading';
-    try { inv = (await getInventory())?.items || []; invState = 'ready'; } catch { invState = 'error'; }
+    try { await loadItems(); } catch { invState = 'error'; }
     if (place === 'sky') paint();
   }
 
   // a row: its spot into the free part of the map; a portal's card opens too
   // where it stands beside the panel. The row in focus, pressed again, lets go of it.
   body.addEventListener('click', (e) => {
-    if (e.target.closest('.lp-preflight')) { checkPlan(); return; }
     if (e.target.closest('.plan-empty button')) { goTo('draw'); return; }
-    if (e.target.closest('.lp-go')) { goTo('sky'); return; }
-    const g = e.target.closest('.lp-to[data-go-p]');
-    if (g) {
-      const p = lp?.portals.find((q) => q.key === g.dataset.goP);
-      if (p) { pickPlan(p); body.querySelector('.lm-item.on')?.scrollIntoView({ block: 'nearest' }); }
-      return;
-    }
-    const f = e.target.closest('.lp-flip, .lp-throw');
-    if (f) { const l = lp?.links.find((x) => x.id === f.dataset.e); if (l) flip(l); return; }
     if (e.target.closest('.dx-reload')) {
       reloading = true; paint();
       engine.load();
       setTimeout(() => { if (reloading) { reloading = false; if (place === 'sky') paint(); } }, 15000);
       return;
     }
-    const v = e.target.closest('[data-view]');
-    if (v) {
-      pview = v.dataset.view;
-      try { localStorage.setItem('nitc.dx.pview', pview); } catch {}
-      paint(); paintRings(); return;
-    }
-    const mv = e.target.closest('[data-mv]');
-    if (mv) { if (lp) { moveStep(lp, +mv.dataset.mv, +mv.dataset.d); save(); compute(); } return; }
-    if (e.target.closest('.lp-reprog')) { resetDone(); paint(); return; }
-    if (e.target.closest('.lp-start')) {
-      goTo('run');
-      return;
-    }
-    if (e.target.closest('.lp-unorder')) { unpinAll(model, 'step'); save(); compute(); return; }
-    if (e.target.closest('.lp-unpin')) { unpinAll(model, 'dir'); save(); compute(); return; }
-    if (e.target.closest('.lp-card')) {
-      const p = place === 'sky' ? offer.find((q) => q.key === focus?.portal) : lp?.portals.find((q) => q.key === pfocus);
-      if (p?.id) card(p);
-      return;
-    }
     const r = e.target.closest('.lm-row');
     if (!r) return;
-    if (r.parentElement.classList.contains('on')) { focus = null; pfocus = null; paintRings(); paint(); return; }
-    if (r.dataset.p != null) {
-      const p = lp?.portals.find((q) => q.key === r.dataset.p);
-      if (!p) return;
-      pickPlan(p, !!r.dataset.step);
-      return;
-    }
+    if (r.parentElement.classList.contains('on')) { focus = null; paintRings(); paint(); return; }
     if (r.dataset.x != null) {
       const x = selfPts[+r.dataset.x];
       if (!x) return;
@@ -614,13 +549,14 @@ export function createCrossCheck({ map, engine, ov, markerPane, dock, save, goTo
     raf = requestAnimationFrame(() => { raf = 0; if (on) compute(); });
   }
   // what is known of the map goes on with the plan hidden too
-  bus.on('mapData', (data) => { loadedAt = Date.now(); reloading = false; sight.take(data); if (on) compute(); });
+  bus.on('mapData', (data) => { loadedAt = Date.now(); reloading = false; sight.take(data); check.seen(data); if (on) compute(); });
   bus.on('commEvents', (events) => { if (sight.hear(events) && on) update(model); });
 
   // the age line keeps up while the sky is open
   setInterval(() => { if (place === 'sky' && !reloading) paint(); }, 15000);
-  bus.on('modsLearned', () => { if (on) compute(); });
-  bus.on('keysChanged', () => { if (place === 'ground' && (pview === 'steps' || check?.at)) paint(); });
+  bus.on('modsLearned', () => { asked = null; if (on) compute(); });
+  bus.on('keysChanged', () => { if (needsCheck()) compute(); });
+  bus.on('agentLoaded', () => { if (on) { due ||= needsCheck(); compute(); } });
   // links got their marks, or lost them: the order of the steps goes by it
   bus.on('linkRunProgress', () => { if (place === 'ground' || place === 'run') compute(); });
   bus.on('linkRunReset', () => { if (place === 'ground') compute(); });
@@ -631,7 +567,8 @@ export function createCrossCheck({ map, engine, ov, markerPane, dock, save, goTo
 
   function leave() {
     if (place === 'run') run.park();
-    place = null; focus = null; pfocus = null;
+    if (place === 'ground') ground.leave();
+    place = null; focus = null;
     rings.clearLayers(); ringsDrawn = null;
   }
 
@@ -639,25 +576,25 @@ export function createCrossCheck({ map, engine, ov, markerPane, dock, save, goTo
     // the plan on screen, with its crosses, and off it
     show() { on = true; layer.addTo(map); dragged.addTo(map); rings.addTo(map); compute(); },
     hide() {
-      on = false; leave(); check?.controller.abort(); check = null;
+      on = false; leave(); check.stop();
       layer.clearLayers(); dragged.clearLayers(); map.removeLayer(layer); map.removeLayer(dragged); map.removeLayer(rings);
     },
     // A place opens (null: none of ours). tap: by the player's hand, only then may
-    // the map move; steps: the ground at its steps; data: the area's own snapshot
-    open(next, { tap = false, steps = false, data } = {}) {
-      if (steps) pview = 'steps';
+    // the map move; data: the area's own snapshot
+    open(next, { tap = false, data } = {}) {
       if (next === place && !data) return;
       leave();
       place = next;
+      if (needsCheck()) due = true; else check.stop();
       if (!place) return;
       const entered = place === 'run' ? run.enter(model, tap) : null;
       compute(data);
       entered?.();
-      body.scrollTop = 0;
+      body.scrollTop = 0; ground.top();
       if (empty || !panelOpen()) return;
       // a virus count only matters with own portals to flip; asked once per opening
       if (place === 'sky' && offer.some((p) => p.own)) loadInv();
-      if (tap) bringIn(place === 'ground' ? planArea()?.ring || lp?.portals || [] : [...offer, ...selfPts]);
+      if (tap) bringIn(place === 'ground' ? planArea()?.ring || now?.plan.portals || [] : [...offer, ...selfPts]);
     },
     // crossings of the plan with itself: [{x, links}]
     get own() { return selfCache; },

@@ -1,16 +1,8 @@
-// Подготовка проверки перед выходом: берём источники оставшихся бросков из плана.
+// Карточки порталов для проверки плана (plan-check.js).
 // Сначала используем свежий кэш, новые запросы ограничиваем бюджетом и паузой API.
-export const KEY_MAX_AGE = 120000;
 export const PORTAL_MAX_AGE = 150000;
-export const PRECHECK_FRESHNESS = 120000;
 export const DETAIL_LIMIT = 10;
 const PARALLEL = 2;
-
-// Детали нужны для порталов, из которых ещё предстоит бросить линк.
-export function pendingPortalIds(plan, done) {
-  return [...new Set(plan.order.steps.flatMap((step) => step.links
-    .filter((edge) => !done.has(edge.id)).map((edge) => edge.from.id)).filter(Boolean))];
-}
 
 export async function collectPortalDetails(ids, { peek, read, cooldown, signal }) {
   const details = new Map(), missing = [];

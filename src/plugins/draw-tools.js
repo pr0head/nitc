@@ -47,7 +47,7 @@ import { createDrawHistory } from './draw-history.js';
 import { addShapes, paintLinks, restore } from './draw-links.js';
 import { createRender } from './draw-render.js';
 import { editRoute, undoRoute } from './draw-route.js';
-import { moveRoute } from './plan-route.js';
+import { moveRoute, openRoute } from './plan-route.js';
 
 const coarse = matchMedia('(pointer: coarse)');
 const touch = () => coarse.matches;
@@ -154,7 +154,7 @@ export function mountDrawTools(container, engine, menu) {
     setTimeout(() => mark.remove(), 2500);
   }
 
-  const crosses = createCrossCheck({ map, engine, ov: OV, markerPane: PANE, dock, save, goTo,
+  const crosses = createCrossCheck({ map, engine, ov: OV, markerPane: PANE, dock, goTo,
     onCounts(n) {
       counts = n; screen.counts(n); hint();
       if (watch != null && n.own > watch && screen.state.place === 'draw') flash('Линки плана пересеклись: построится только один', { button: { label: 'Отменить', onClick: undo } });
@@ -253,7 +253,7 @@ export function mountDrawTools(container, engine, menu) {
       if (state.shown !== was.shown) (state.shown ? attach : detach)();
       dock.open(!state.shown ? null : state.tool === 'params' ? 'params' : state.place);
       if (state.tool !== tool || options) setTool(state.tool, options);
-      crosses.open(state.shown && state.place !== 'draw' ? state.place : null, { tap, data, steps: !!data && state.place === 'ground' });
+      crosses.open(state.shown && state.place !== 'draw' ? state.place : null, { tap, data });
       hint();
     },
     // the map to the plan; not whole: unless a portal of it is in sight already
@@ -335,7 +335,7 @@ export function mountDrawTools(container, engine, menu) {
   // ---- render ----
   const render = createRender({ map, ov: SHAPE_OV, pane: SHAPES_PANE, loose });
   function redraw() {
-    render.draw(model); lengths.update(model); select.sync(); crosses.update(model);
+    render.draw(model, openRoute(plans.active()?.route).skip); lengths.update(model); select.sync(); crosses.update(model);
     hint();
   }
   bus.on('highlightChanged', redraw);

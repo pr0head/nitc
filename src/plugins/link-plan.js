@@ -187,14 +187,15 @@ export function planLinks(model, data, { faction = null, hold, route = null, sta
     p.need = p.longest ? need(p.longest) : null;
     p.reach = p.longest ? reach(p, p.longest) : true;
   }
+  const fieldList = [...fields.values()].filter((f) => !f.edges.some((id) => skip.has(id)));
   return {
     portals: list, links, skipped,
     capture: (model.find((s) => Array.isArray(s.nitc?.capture))?.nitc.capture || [])
       .filter((p) => p && typeof p.name === 'string'),
-    fieldList: [...fields.values()].filter((f) => !f.edges.some((id) => skip.has(id))),
+    fieldList,
     fields: fields.size,
     keys: links.length,
-    ap: links.length * GAME.apMake.link + fields.size * GAME.apMake.field,
+    ap: links.length * GAME.apMake.link + fieldList.length * GAME.apMake.field,
     pinned: links.filter((e) => e.pin).length,
     overLimit: list.filter((p) => p.out > GAME.outLinks).length,
     short: list.filter((p) => p.reach === false).length,
@@ -207,15 +208,3 @@ export function holdOf(p, mine) {
   if (!mine || !p.onPortal || !p.faction) return null;
   return p.faction === mine ? 'mine' : p.faction === 'neu' ? 'neu' : 'enemy';
 }
-// ---- pinning ----
-// throw link e from its other end, pinned so: written on every shape with that side
-export function flipLink(e) {
-  const from = e.to;
-  for (const { s, i, first } of e.sides) {
-    const n = s.type === 'polygon' ? s.latLngs.length : s.latLngs.length - 1;
-    const dir = Array.from({ length: n }, (_, k) => s.nitc?.dir?.[k] ?? null);
-    dir[i] = first === from ? 1 : 0;
-    s.nitc = { ...s.nitc, dir };
-  }
-}
-
