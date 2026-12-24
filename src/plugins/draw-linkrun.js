@@ -39,7 +39,7 @@ import { remainingRoute } from './route-rest.js';
 import { plans } from './plans.js';
 import { normalizeArea } from './area-session.js';
 import { createAreaSnapshotLoader, isCompleteAreaSnapshot } from './area-snapshot.js';
-import { preflightCooldown } from '../api/retry-after.js';
+import { planPause } from '../api/budget.js';
 import { distanceM, geodesicPath } from '../map/geo.js';
 import { myPosition } from '../ui/locate.js';
 import { esc } from '../ui/esc.js';
@@ -77,7 +77,7 @@ export function createRun({ map, engine, ov, dock, goTo, onFlip, onSnapshot, rec
   const snapshots = createAreaSnapshotLoader({
     readViewport: () => engine.getSnapshot(),
     fetchDetail: (bbox, zoom, signal) => engine.loadDetail(bbox, zoom, signal),
-    cooldown: preflightCooldown,
+    cooldown: planPause,
   });
   dock.add('run', { el, title: 'Линковка', lead });
 
@@ -90,10 +90,9 @@ export function createRun({ map, engine, ov, dock, goTo, onFlip, onSnapshot, rec
   };
 
   // ---- the marks, whatever place is open ----
-  // The map/COMM can observe another player or the reverse direction: both ends
-  // of a link lose their key counts, without guessing whose key was used
-  function took({ got, portals }) {
-    if (portals.length) keys.invalidateRouteCounts(new Set(portals.filter(Boolean)));
+  // whose key a link took isn't known: it is counted off until the inventory is in
+  function took({ got }) {
+    keys.notice(walk.spent());
     return got;
   }
   const see = (data) => walk.on && !!data && took(walk.seeMap(data));

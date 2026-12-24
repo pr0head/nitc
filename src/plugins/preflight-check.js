@@ -3,7 +3,7 @@
 export const KEY_MAX_AGE = 120000;
 export const PORTAL_MAX_AGE = 150000;
 export const PRECHECK_FRESHNESS = 120000;
-export const DETAIL_LIMIT = 20;
+export const DETAIL_LIMIT = 10;
 const PARALLEL = 2;
 
 // Детали нужны для порталов, из которых ещё предстоит бросить линк.

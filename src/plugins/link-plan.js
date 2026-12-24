@@ -46,6 +46,12 @@ const AGENTS = (() => {
   }
   return out;
 })();
+// the best mean level one agent of the level makes with their own resonators
+export function soloMean(level) {
+  let left = 8, sum = 0;
+  for (let l = Math.min(8, Math.max(1, level)); left; l--) { const n = Math.min(left, GAME.resoPerAgent[l]); sum += l * n; left -= n; }
+  return sum / 8;
+}
 const agentsFor = (mean) => AGENTS.findIndex((m) => m >= mean - 1e-9) + 1;
 // the fewest of the known range mods (strongest first) that boost range by b,
 // at most n of them; among as few, the cheapest: SoftBank (worth more than its

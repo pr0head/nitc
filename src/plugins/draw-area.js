@@ -5,7 +5,7 @@ import { pinAreaPlan, sameAreaFields } from './area-plan-save.js';
 import { areaCanRefine, areaCovered, clearAreaDraft, loadAreaDraft, normalizeArea, saveAreaDraft, shouldFitArea } from './area-session.js';
 import { areaScenario, validateAreaRing } from './area-planner.js';
 import { createAreaSnapshotLoader } from './area-snapshot.js';
-import { preflightCooldown } from '../api/retry-after.js';
+import { planPause } from '../api/budget.js';
 import { captureOrder } from './capture-order.js';
 import { shorterOrder } from './draw-linkorder.js';
 import { areaRestrictions } from './area-rules.js';
@@ -89,7 +89,7 @@ export function createAreaTool({ map, engine, dock, ov, markerPane, getColor, ap
   const snapshots = createAreaSnapshotLoader({
     readViewport: () => engine.getSnapshot(),
     fetchDetail: (bbox, zoom, signal) => engine.loadDetail(bbox, zoom, signal),
-    cooldown: preflightCooldown,
+    cooldown: planPause,
   });
   const resultCurrent = () => !!raw && snapshots.latest(ring, raw) === raw && me.agent?.faction === faction;
   let request = null, deepJob = null, deepDone = false;

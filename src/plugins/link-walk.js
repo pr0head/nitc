@@ -30,6 +30,7 @@ export function createWalk({ load, save, team }) {
   let list = [], open = null;   // the steps as last shown, and the one on screen
   const hold = new Map();
   const since = new Map();      // mark → the time of the last load or event that showed its link
+  let spent = [];               // the links marked since asked, see spent()
   const dropped = new Map();    // link → when its mark was taken away: what is older doesn't return it
 
   const ours = (faction) => !team || (team() != null && faction === team());
@@ -44,7 +45,9 @@ export function createWalk({ load, save, team }) {
       .sort((a, b) => (rank.get(a) ?? Infinity) - (rank.get(b) ?? Infinity) || 0);
     for (const id of fresh) { thrown.add(id); since.set(id, at); }
     if (fresh.length) keep();
-    return fresh.flatMap((id) => found.get(id)); // the portals whose keys may have gone
+    const news = fresh.map((id) => [id, found.get(id)]);
+    for (const [id, { ends, to }] of news) spent.push([id, to != null ? [to] : ends]);
+    return news;
   }
   // the marks for which gone(id) is true, made before `at`, are taken away
   function drop(gone, at) {
@@ -56,19 +59,22 @@ export function createWalk({ load, save, team }) {
     if (n) keep();
     return n > 0;
   }
-  // links standing in a snapshot: id → its portals' ids. of(faction): whose
+  // links standing in a snapshot: id → {ends: its portals' ids, to: where it was
+  // thrown, if known}. of(faction): whose
   function standing(data, only, of = ours) {
     const out = new Map();
-    const see = (a, b, faction) => {
+    const see = (a, b, faction, to) => {
       if (!validPoint(a) || !validPoint(b) || !of(faction)) return;
       const id = linkKey(a, b);
-      if (!only || only.has(id)) out.set(id, [a.id, b.id]);
+      if ((!only || only.has(id)) && !out.has(id)) out.set(id, { ends: [a.id, b.id], to });
     };
-    for (const l of data.links || []) see(l.a, l.b, l.faction);
+    for (const l of data.links || []) see(l.a, l.b, l.faction, l.b.id);
     for (const f of data.fields || []) if (f.v?.length === 3) f.v.forEach((v, i) => see(v, f.v[(i + 1) % 3], f.faction));
     return out;
   }
   const touches = (id, keys) => id.split('|').some((k) => keys.has(k));
+
+  const portalsOf = (news) => news.flatMap(([, l]) => l.ends);
 
   // whether the open step's portal has been carried to this step's: the one is in
   // no link of the plan any more, the other was in none, and both link to the same
@@ -121,15 +127,15 @@ export function createWalk({ load, save, team }) {
       const lost = new Set([...(data.corners || []), ...(data.portals || [])].filter((p) => validPoint(p) && theirs(p.faction)).map(coordKey));
       const less = drop((id) => !own.has(id) && (alien.has(id) || touches(id, lost)), at);
       for (const id of thrown) if (own.has(id)) since.set(id, at);
-      const portals = mark(own, at);
-      return { got: less || portals.length > 0, portals };
+      const news = mark(own, at);
+      return { got: less || news.length > 0, portals: portalsOf(news) };
     },
     // Only events since the start count: a new area brings COMM's history, and an
     // old link_create may be of a link long gone (a neutralized portal drops its
     // links without a destroy line: with its own one they go). What stands from
     // before, the map shows
     seeComm(events) {
-      const portals = [];
+      const news = [];
       let got = false;
       for (const ev of [...events].sort((a, b) => a.time - b.time)) {
         if (ev.time < startedAt) continue;
@@ -142,16 +148,20 @@ export function createWalk({ load, save, team }) {
         const [a, b] = ev.portals, id = linkKey(a, b);
         if (ev.kind === 'link_create' && ours(ev.faction)) {
           fallen.delete(id);
-          const by = mark(new Map([[id, [a.id, b.id]]]), ev.time);
-          if (by.length) { got = true; portals.push(...by); }
+          const by = mark(new Map([[id, { ends: [a.id, b.id], to: b.id }]]), ev.time);
+          if (by.length) { got = true; news.push(...by); }
         }
         if (ev.kind === 'link_destroy') {
           fallen.add(id);
           if (drop((x) => x === id, ev.time)) got = true;
         }
       }
-      return { got, portals };
+      return { got, portals: portalsOf(news) };
     },
+    // → the links that got their marks since asked, each with the portals whose key
+    // it may have taken: [[link, [portal ids]]], both ends if it isn't known which
+    // way it was thrown
+    spent() { const news = spent; spent = []; return news; },
     reset() { thrown = new Set(); if (planId != null) keep(); list = []; open = null; },
 
     // Directions the app chose while both portals were known stay with the walk: a
