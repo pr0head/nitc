@@ -12,7 +12,7 @@
 // What comes in is not trusted: it is checked field by field and has limits, so
 // that no text locks the app up or reaches the page as anything but text.
 import { normalizeArea } from './area-session.js';
-import { coordKey, pairKey, pointSetKey, validPoint } from '../game/link-rules.js';
+import { coordKey, fieldSize, fieldTest, pairKey, pointSetKey, validPoint } from '../game/link-rules.js';
 
 export const VERSION = 2;
 export const TYPES = { own: 'Свой рисунок', star: 'Звезда', nest: 'Матрёшка', max: 'Максимум полей' };
@@ -116,6 +116,21 @@ export function cleanArea(value) {
 
 const cleanPast = (past) => (Array.isArray(past) ? past.filter((r) => typeof r === 'string' && REV.test(r)).slice(-PAST_MAX) : []);
 const cleanType = (type) => (typeof type === 'string' && Object.hasOwn(TYPES, type) ? type : 'own');
+
+// ---- the type by the lines ----
+// The type of a plan that comes with neither a type nor an area. A nest: nothing
+// but triangles, three at least, all over the same two portals, each strictly
+// inside the next one out; the order of the shapes and of their points is any.
+export function typeByLines(shapes) {
+  if (shapes.length < 3 || !shapes.every((s) => s.type === 'polygon' && s.latLngs.length === 3)) return 'own';
+  const rings = shapes.map((s) => new Map(s.latLngs.map((p) => [coordKey(p), p])));
+  const base = [...rings[0]].filter(([k]) => rings.every((r) => r.has(k)));
+  if (base.length !== 2 || rings.some((r) => r.size !== 3)) return 'own';
+  const [[ka, a], [kb, b]] = base;
+  const tops = rings.map((r) => [...r].find(([k]) => k !== ka && k !== kb)[1])
+    .map((p) => ({ p, size: fieldSize([a, b, p]) })).sort((x, y) => x.size - y.size);
+  return tops.every(({ p }, i) => !i || fieldTest([a, b, p])(tops[i - 1].p)) ? 'nest' : 'own';
+}
 
 // ---- counting ----
 // each side of the shapes: fn(id, shape, i); a side of nested fields comes with
@@ -221,7 +236,8 @@ export function writePlan(plan) {
 // JSON), 'empty' (no plan in it), 'damaged' (a numbered plan with a broken
 // shape: taken as it is, it would silently drop links on an update), 'big',
 // 'newer' (a later format), 'store' (a file with the plans of NITC 1.7.7).
-// numbered: the plan carries its id, else plan.id is ''. A name missing: ''.
+// numbered: the plan carries its id, else plan.id is '' and the type is told by the
+// lines. A name missing: ''.
 export function readPlan(text, { color = DEF_COLOR, now = Date.now() } = {}) {
   const no = (reason) => ({ ok: false, reason });
   if (text.length > TEXT_MAX) return no('big');
@@ -247,7 +263,7 @@ export function readPlan(text, { color = DEF_COLOR, now = Date.now() } = {}) {
       updated: Number.isFinite(meta.updated) && meta.updated > 0 ? Math.min(meta.updated, now) : now,
       area: cleanArea(meta.area), past: cleanPast(meta.past),
     });
-  }
+  } else plan.type = typeByLines(shapes);
   return { ok: true, plan, numbered, skipped };
 }
 
