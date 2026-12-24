@@ -19,6 +19,7 @@
 //   agentFocus  agent|null          the tracker focused an agent (a phone's COMM folds)
 //   drawChanged shapes              draw tools saved its model
 //   drawLoad    shapes              plans hands draw tools a model to show
+//   plansChanged                    the list of plans or one of them changed
 //   mapData     data                the map loaded a viewport (adapted)
 //   toolActivated name              a map tool took over map clicks
 //   mapTap      {lat, lng, handled?}  a tap no portal took; a handler that

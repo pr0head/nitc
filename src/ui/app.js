@@ -18,7 +18,7 @@ import { mountPortalCard } from './portal-card.js';
 import { mountFieldStack } from './field-stack.js';
 import { mountFavorites } from '../plugins/favorites.js';
 import { mountGpsTracks } from '../plugins/gps-tracks.js';
-import { mountPlans } from '../plugins/plans.js';
+import { mountPlans } from '../plugins/plan-catalog.js';
 import { mountDrawTools } from '../plugins/draw-tools.js';
 import { mountInventory } from '../plugins/inventory.js';
 import { mountTracker } from '../plugins/tracker.js';

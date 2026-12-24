@@ -55,6 +55,7 @@ import './draw-tools.css';
 import { bus, tools } from '../state/bus.js';
 import { prefs } from '../state/prefs.js';
 import { plans } from './plans.js';
+import { newPlan, openPlans } from './plan-catalog.js';
 import { createMapPane } from '../map/panes.js';
 import { ringArea, fmtArea, geodesicPath } from '../map/geo.js';
 import { labelPx, screenArea } from '../map/label.js';
@@ -314,8 +315,8 @@ export function mountDrawTools(container, engine, menu) {
   toolBtn(secTools, null, I.clear, 'Очистить всё', clearAll);
 
   const secPlans = section();
-  toolBtn(secPlans, null, I.plans, 'Планы: переключить, переименовать, удалить', () => plans.open());
-  toolBtn(secPlans, null, I.newPlan, 'Новый план', () => plans.createPrompt());
+  toolBtn(secPlans, null, I.plans, 'Планы: переключить, переименовать, удалить', openPlans);
+  toolBtn(secPlans, null, I.newPlan, 'Новый план', newPlan);
 
   // ---- activate / deactivate ----
   function activate() {

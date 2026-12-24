@@ -12,16 +12,14 @@
 // plan shared from another device or agent never mixes into the one on screen.
 //
 // The draw tools own the live geometry and emit 'drawChanged' on every save;
-// this module owns persistence and hands geometry back with 'drawLoad'.
+// this module owns persistence and hands geometry back with 'drawLoad'. The list
+// on screen is plan-catalog.js.
 //
 // Stored (localStorage 'nitc.plans'):
 //   { active: id|null, plans: [{id, name, created, updated, view, shapes}] }
 // shapes is the IITC DrawTools array, view is {lat,lng,zoom}.
 import { bus } from '../state/bus.js';
 import { normalizeArea } from './area-session.js';
-import { createListModal, confirmBox, promptBox } from '../ui/dialog.js';
-import { esc } from '../ui/esc.js';
-import { PENCIL, TRASH } from '../ui/icons.js';
 
 const KEY = 'nitc.plans';
 
@@ -38,10 +36,9 @@ function load() {
 
 let store = load();
 let map = null;
-let modal = null;
 
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch { /* storage blocked */ } };
-function changed() { save(); if (modal?.isOpen) renderList(); }
+function changed() { save(); bus.emit('plansChanged'); }
 const byId = (id) => store.plans.find((p) => p.id === id) || null;
 const activePlan = () => byId(store.active);
 const uid = () => 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -93,7 +90,6 @@ function leaveCurrent() {
 
 function select(id) {
   const p = byId(id);
-  modal.close();
   if (!p || p.id === store.active) return;
   leaveCurrent();
   store.active = p.id;
@@ -144,8 +140,7 @@ function remove(id) {
 }
 function rename(id, name) {
   const p = byId(id);
-  if (!p || !name) { renderList(); return; }
-  p.name = name;
+  if (p && name) p.name = name;
   changed();
 }
 
@@ -163,7 +158,6 @@ export const plans = {
     }
     return p ? p.shapes : [];
   },
-  open() { renderList(); modal.open(); },
   // An undo can bring back the plan removed by deleting its last shape.
   // If it still exists, keep later renames and other plan metadata.
   restoreDrawing(shapes, previous) {
@@ -176,80 +170,8 @@ export const plans = {
   },
   // imported shapes become a new active plan, and the map goes to them
   adopt,
-  async createPrompt() {
-    const name = await promptBox('Название нового плана', defaultName('План'), 'Создать');
-    if (name != null) create(name);
-  },
+  select, create, rename, remove,
+  get: byId,
+  defaultName,
+  attach(m) { map = m; },
 };
-
-// ---- modal ----
-function when(ts) {
-  return ts ? new Date(ts).toLocaleString(undefined,
-    { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
-}
-const shapesWord = (n) => {
-  const d = n % 10, h = n % 100;
-  if (d === 1 && h !== 11) return 'фигура';
-  if (d >= 2 && d <= 4 && (h < 12 || h > 14)) return 'фигуры';
-  return 'фигур';
-};
-function renderList() {
-  const items = plans.list();
-  if (!items.length) {
-    modal.list.innerHTML = '<div class="lm-empty">Планов пока нет.<br><br>' +
-      'Нарисуйте линию или поле — они сохранятся сюда сами. ' +
-      'Кнопка <b>Новый план</b> в панели рисования начинает пустой план.</div>';
-    return;
-  }
-  modal.list.innerHTML = items.map((p) => {
-    const n = p.shapes.length;
-    return `<div class="lm-item${p.id === store.active ? ' on' : ''}" data-id="${esc(p.id)}">` +
-      `<button type="button" class="lm-row"><span class="lm-name">${esc(p.name)}</span>` +
-      `<span class="lm-meta">${n} ${shapesWord(n)} · ${esc(when(p.updated))}</span></button>` +
-      `<button type="button" class="lm-ren" title="Переименовать">${PENCIL}</button>` +
-      `<button type="button" class="lm-del" title="Удалить">${TRASH}</button></div>`;
-  }).join('');
-}
-
-// Inline rename: the name is right there, and the row is a <button>, which
-// cannot hold an input — so the two are swapped.
-function startRename(item, id) {
-  const p = byId(id);
-  if (!p) { renderList(); return; }
-  const row = item.querySelector('.lm-row');
-  const inp = document.createElement('input');
-  inp.type = 'text'; inp.className = 'lm-input'; inp.value = p.name;
-  row.hidden = true; item.insertBefore(inp, row);
-  inp.focus(); inp.select();
-  let done = false;
-  const finish = (ok) => {
-    if (done) return;
-    done = true;
-    if (ok) rename(id, inp.value.trim()); else renderList();
-  };
-  inp.addEventListener('keydown', (ev) => {
-    ev.stopPropagation(); // Escape must not close the modal
-    if (ev.key === 'Enter') finish(true);
-    else if (ev.key === 'Escape') finish(false);
-  });
-  inp.addEventListener('blur', () => finish(false));
-  inp.addEventListener('click', (ev) => ev.stopPropagation());
-}
-
-export function mountPlans(engine) {
-  map = engine.map;
-  modal = createListModal('Планы');
-  modal.list.addEventListener('click', async (e) => {
-    const item = e.target.closest('.lm-item');
-    if (!item) return;
-    const id = item.dataset.id;
-    if (e.target.closest('.lm-del')) {
-      const p = byId(id);
-      if (!p) { renderList(); return; }
-      if (await confirmBox(`Удалить «${p.name}»? Его рисунки будут потеряны.`, 'Удалить')) remove(id);
-      return;
-    }
-    if (e.target.closest('.lm-ren')) { startRename(item, id); return; }
-    if (e.target.closest('.lm-row')) select(id);
-  });
-}
