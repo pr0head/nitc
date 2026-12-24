@@ -98,7 +98,7 @@ export function cleanShape(it, color = DEF_COLOR) {
 }
 
 // The shapes of a plan, cleaned: null for one that is no shape. The portals to
-// capture are listed once, where they are read (draw-linkplan.js): in the first
+// capture are listed once, where they are read (link-plan.js): in the first
 // shape that has them.
 export function cleanShapes(list, color) {
   let listed = false;
@@ -150,7 +150,7 @@ export function overLimit(shapes) {
   return sides > LINKS_MAX ? [linksText(sides), LINKS_MAX] : null;
 }
 
-// links to throw and fields, as the link plan counts them (draw-linkplan.js):
+// links to throw and fields, as the link plan counts them (link-plan.js):
 // a side marked live stood before the plan and is not a link of it.
 // → links: id → what is pinned on it, by the first shape that says; fields: ids
 export function planParts(shapes) {

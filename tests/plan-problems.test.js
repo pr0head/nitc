@@ -101,6 +101,10 @@ test('П a portal of ours reaches less than the player could make it: the level 
   const card = () => ({ fully_deployed: true, max_link_range_m: 21000, outgoing_limit: 8, outgoing_links: 0 });
   assert.deepEqual(look([from(weak, F)], world([weak, F]), { card }), []);
   assert.deepEqual(look([from({ ...weak, faction: 'enl' }, F)], world([{ ...weak, faction: 'enl' }, F])), []); // it will be the player's own
+  // amps stand there already: only the card knows
+  const amped = at('A', 0, 0), away = at('F', 7200, 0); // 800 km, P8 reaches 655
+  assert.equal(look([from(amped, away)], world([amped, away])).filter((p) => p.range).length, 1);
+  assert.deepEqual(look([from(amped, away)], world([amped, away]), { card: () => ({ ...card(), max_link_range_m: 1_300_000 }) }), []);
   // too far for one agent whatever the mods
   const Z = at('Z', 40_000, 0);
   const far = look([from(weak, Z)], world([weak, Z]), { level: 2 }).find((p) => p.range);

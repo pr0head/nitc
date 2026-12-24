@@ -6,6 +6,7 @@ import { planLinks } from '../src/plugins/link-plan.js';
 import { changeRoute } from '../src/plugins/plan-route.js';
 import { coverOf, planSteps, taskText } from '../src/plugins/plan-steps.js';
 import { keepOrder, priceOf, skipLinks } from '../src/plugins/plan-edits.js';
+import { distanceM } from '../src/map/geo.js';
 import { coordKey as key, linkKey } from '../src/game/link-rules.js';
 import { directLinks as directBefore } from './fixtures/directions-before.js';
 import { orderSteps as orderBefore } from './fixtures/order-before.js';
@@ -163,6 +164,12 @@ test('Ш5 no tasks in the finished steps, none lost, no empty stops; the throws 
       assert.ok(s.links.length || s.tasks.length, tell);
       assert.deepEqual(s.done, done(s), tell);
     }
+    // the stops of the app stand after what is finished
+    if (!got.own) {
+      const open = got.steps.findIndex((s) => s.todo.length), head = got.steps.slice(0, Math.max(0, open));
+      assert.ok(head.every((s, i) => s.done || !head.slice(i).some((x) => x.done)), tell);
+    }
+    assert.ok(Math.abs(got.total.path - got.steps.slice(1).reduce((m, s, i) => m + distanceM([got.steps[i].portal.lat, got.steps[i].portal.lng], [s.portal.lat, s.portal.lng]), 0)) < 1e-6, tell);
     // the same land, all of it ours: what is left are the throws. Their order is
     // that of the plan without tasks on the map as it will be
     const throws = got.steps.flatMap((s) => s.links.map((e) => e.id + '>' + e.from.key));
@@ -355,4 +362,61 @@ test('Ш14 our own link across the plan: nothing is taken down unasked', () => {
   const S = at('S', -6, 2), across = world([A, B, C], { links: [link(C, S, 'res'), link(C, A, 'res'), link(C, B, 'res')] });
   const again = planSteps({ ...run([tri(A, B, C)], across, { thrown: [linkKey(A, C), linkKey(B, C)] }), route: with_(null, (open, note) => { const ends = [note(C), note(S)]; open.raze.set([...ends].sort().join('|'), { ends, portal: note(C) }); }) });
   assert.deepEqual([again.throws.length, again.steps[0].portal.name, again.steps[0].tasks.map(taskText)], [3, 'C', ['перекрасить вирусом', 'снести и захватить']]);
+});
+
+test('Ш3 the steps begin and end where the plan says; a stop the first step needs is before it, others are not', () => {
+  const plan = [from(A, D), from(B, D), from(C, D)], names = (got) => got.steps.map((s) => s.portal.name);
+  const edge = (start, end) => with_(null, (open, note) => { open.start = start && note(start); open.end = end && note(end); });
+  for (const p of [A, B, C]) for (const q of [A, B, C]) {
+    if (p === q) continue;
+    const got = names(planSteps(run(plan, world([A, B, C, D]), { route: edge(p, q) })));
+    assert.deepEqual([got[0], got.at(-1)], [p.name, q.name]);
+  }
+  const far = part(at('F', 0, -1), 5); // nearer to go to before A
+  const ring = [from(A, B, null), from(B, far, null)];
+  const got = planSteps(run(ring, world([A, B, far]), { route: edge(A, null) }));
+  assert.deepEqual(show(got), ['A: →B', 'F: поставить 8 резонаторов', 'B: →F']);
+  assert.deepEqual(show(planSteps(run(ring, world([A, part(B, 5), far]), { route: edge(A, null) }))), ['B: поставить 8 резонаторов', 'A: →B', 'F: поставить 8 резонаторов', 'B: →F']);
+});
+
+test('Ш7 a field over a portal that only takes links is in nobody\'s way', () => {
+  const over = field([A, at('W', 20, 0), at('V', 20, 20)], 'res'), data = world([A, C], { fields: [over] }); // over C, on A
+  assert.deepEqual(planSteps(run([from(A, C)], data)).hurdles, []);
+  assert.deepEqual(planSteps(run([from(C, A)], data)).hurdles.map((h) => h.field), [true]);
+});
+
+test('Ш8 one portal does for two hurdles: taken for the plan, or picked by the player for one of them', () => {
+  const near = at('N', -1, 5, 'enl'), other = at('M', -1, 6, 'enl'), Y2 = at('Y', 20, 5, 'enl');
+  const names = new Map([near, other, Y2].map((p) => [key(p), p.name]));
+  const razed = (got) => got.steps.flatMap((s) => (s.tasks.some((t) => t.kind === 'raze' || t.enemy) ? [s.portal.name] : []));
+  // Y goes anyway: it is in the plan
+  assert.deepEqual(razed(planSteps(run([from(A, B, 1), from(A, Y2, 2)], world([A, B, Y2], { links: [link(near, Y2)], names })))), ['Y']);
+  // Y picked for the one link: the other falls with it
+  const pick = with_(null, (open, note) => { const ends = [note(near), note(Y2)]; open.raze.set([...ends].sort().join('|'), { ends, portal: note(Y2) }); });
+  assert.deepEqual(razed(planSteps(run([from(A, B)], world([A, B], { links: [link(near, Y2), link(other, Y2)], names }), { route: pick }))), ['Y']);
+  // of two that do as well the nearer, whichever way the link is told
+  for (const l of [link(near, Y2), link(Y2, near)]) assert.deepEqual(razed(planSteps(run([from(A, B)], world([A, B], { links: [l], names })))), ['N']);
+});
+
+test('Ш6 a portal to take before the linking: before every throw, without a word of resonators', () => {
+  const first = { ...from(A, B, 1), nitc: { ...from(A, B, 1).nitc, capture: [{ id: 'E', name: 'E', lat: at('E', 3, 3).lat, lng: at('E', 3, 3).lng }] } };
+  const E = at('E', 3, 3, 'enl');
+  assert.deepEqual(show(planSteps(run([first, from(B, C, 2)], world([A, B, C], { corners: [E] })))), ['E: снести и захватить', 'A: →B', 'B: →C']);
+  assert.deepEqual(show(planSteps(run([first, from(B, C, 2)], world([A, B, C], { corners: [{ ...E, faction: 'res' }] })))), ['A: →B', 'B: →C']);
+});
+
+test('Ш14 our own field over a source stays in its way; a virus comes before the throws beside its portal', () => {
+  const [P, Q, R] = [at('P', -5, -5), at('Q', 20, -5), at('R', 5, 30)], own = [link(P, Q, 'res'), link(Q, R, 'res'), link(R, P, 'res')];
+  const got = planSteps(run([from(D, C)], world([C, D], { fields: [field([P, Q, R], 'res')], links: own })));
+  assert.deepEqual([got.hurdles.map((h) => [h.field, h.mine]), show(got), got.steps[0].bad], [[[true, true]], ['D: →C'], { by: null }]);
+  // S–U is across the second throw, and it is nearer to go to S after the first: but that goes from a neighbour of S
+  const S = at('S', -2, 10), U = at('U', 20, 2), route = with_(null, (open, note) => { const ends = [note(S), note(U)]; open.raze.set([...ends].sort().join('|'), { ends, portal: note(S) }); });
+  const flip = planSteps(run([from(A, D, 1), from(B, C, 2)], world([A, B, C, D], { links: [link(S, U, 'res'), link(S, A, 'res')] }), { route }));
+  assert.deepEqual(flip.hurdles.map((h) => h.over), [[linkKey(B, C)]]);
+  assert.deepEqual(show(flip), ['S: перекрасить вирусом', 'A: →D', 'B: →C']);
+});
+
+test('Ш14 two links of the plan across each other: the second can\'t be made and closes nothing', () => {
+  const E = at('E', 4, 20), got = planSteps(run([from(A, C, 1), from(D, E, 2), from(at('H', 8, 0), B, 3)], world([A, B, C, D, E, at('H', 8, 0)])));
+  assert.deepEqual(got.total.bad.map((b) => [b.step.portal.name, b.by]), [['H', { self: true }]]);
 });

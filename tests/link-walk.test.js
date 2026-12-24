@@ -330,6 +330,9 @@ test('Д8 the portal of a link was taken: its mark goes, and an old word doesn\'
   // an event older than the load that showed the link
   assert.deepEqual(t.comm(destroy(45, A, B), 'enl'), [false, [id(A, B)]]);
   assert.deepEqual(t.comm(destroy(51, A, B), 'enl'), [true, []]);
+  // a load that shows the link itself: whatever it says of the portal, the link is there
+  t.see(60, { links: [t.link(A, B, 'res')] });
+  assert.deepEqual(t.see(61, { links: [t.link(A, B, 'res')], corners: [{ ...A, faction: 'enl' }] }), [false, [id(A, B)]]);
 });
 
 test('Д8 the marks kept from before are older than any load; an unknown faction marks and takes nothing', () => {

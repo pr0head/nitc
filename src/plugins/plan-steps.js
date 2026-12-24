@@ -277,7 +277,9 @@ export function planSteps(input) {
       const to = before(s.due);
       let from = Math.min(before(f), seq.findIndex((x) => x.stop) < 0 ? Infinity : seq.findIndex((x) => x.stop));
       if (starts === s.portal.key) { seq.splice(from, 0, s); continue; }
-      if (starts && seq[from].portal.key === starts && from < to) from++;
+      // before the player's first step only what that step needs
+      const start = starts ? seq.findIndex((x) => x.portal.key === starts) : -1;
+      if (start >= 0 && start < to) from = Math.max(from, start + 1);
       let best = to, least = Infinity;
       for (let j = from; j <= to; j++) {
         const a = seq[j - 1]?.portal, b = seq[j].portal;

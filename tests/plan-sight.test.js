@@ -91,6 +91,19 @@ test('the later word counts, whichever comes first', () => {
   assert.deepEqual([ids(s)[0], s.world().portals[0].faction], [['xy'], 'res']);
   s.take(load(14, { portals: [portal(B, 'enl')] })); // an older load
   assert.deepEqual([ids(s)[0], s.world().portals[0].faction], [['xy'], 'res']);
+  // the older load has not made the link older: what fell between them did not take it
+  s.take(load(14.2, { links: [link(X, Y)] }));
+  assert.equal(s.hear([event('link_destroy', 14.5, 'res', X, Y), event('capture', 14.6, 'res', X)]), false);
+  assert.deepEqual(ids(s)[0], ['xy']);
+});
+
+test('a field that fell does not come back with an older load', () => {
+  const s = open(), f = field(X, Y, B);
+  s.hear([event('capture', 12, 'res', X)]);
+  s.take(load(11, { fields: [f] }));
+  assert.deepEqual(ids(s)[1], []);
+  s.take(load(13, { fields: [f] }));
+  assert.deepEqual(ids(s)[1], ['xyb']);
 });
 
 test('whose a portal is and its resonators: the last seen, from a far end only the owner', () => {

@@ -200,6 +200,21 @@ test('two tabs: a route here and the place on the map there are both kept', () =
   assert.equal(world.plan(id).route.start, 0);
 });
 
+test('two tabs: the place changed there does not bring back the route that was', () => {
+  const { world, t, id } = open();
+  t.plans.setRoute({ at: at(A), start: 0 });
+  const other = world.openNew();
+  world.map.lat = 60;
+  other.plans.start();
+  t.plans.setRoute({ at: at(B), start: 0 });
+  assert.deepEqual(world.plan(id).route, { at: at(B), start: 0 });
+  world.map.lat = 61;
+  other.plans.select('none');
+  other.plans.start();
+  assert.deepEqual([world.plan(id).route, t.plans.active().route], [{ at: at(B), start: 0 }, { at: at(B), start: 0 }]);
+  assert.equal(world.stored().filter((p) => p.shapes.length).length, 1);
+});
+
 test('two tabs, a route in each: two plans', () => {
   const { world, t, id } = open(), other = world.openNew();
   order(t, [D, A], [C, A, B], [B, A]);

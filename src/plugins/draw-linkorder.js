@@ -1,4 +1,4 @@
-// Link order: the steps the link plan (draw-linkplan.js) is built in. A step
+// Link order: the steps the link plan (link-plan.js) is built in. A step
 // is one portal and every link thrown from it — an agent comes, throws them
 // all, moves on. The rule that orders them: no link goes out from under a
 // field, so a portal has to have its step before any plan field over it is

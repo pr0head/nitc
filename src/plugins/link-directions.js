@@ -1,6 +1,6 @@
 // Which way each link of the plan is thrown: as pinned by the player, else as the
 // linking goes by already, else as the roles of its portals say, else toward the
-// busier end, corrected by the reach and the limit of outgoing links. No DOM and no map here; the plan is draw-linkplan.js.
+// busier end, corrected by the reach and the limit of outgoing links. No DOM and no map here; the plan is link-plan.js.
 
 // links: [{id, a, b, len, pin}] → from, to (and held) set on each, inc and out
 // counted on the portals. hold: link → the portal it is thrown from in the

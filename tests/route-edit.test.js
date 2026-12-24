@@ -164,3 +164,9 @@ test('a plan ordered before the list keeps its numbers through the edits', () =>
   t.undo();
   assert.deepEqual([t.route, orderOf(t.shapes, t.route).links.get(linkKey(A, D))], [null, { step: 1, seq: 2 }]);
 });
+
+test('a portal carried takes its role along: nothing is left of the old place', () => {
+  const t = open();
+  t.carry(A, F, true);
+  assert.deepEqual(said(t).roles, [[key(F), 'in'], [key(C), 'out']].sort((x, y) => (x[0] === key(F)) - (y[0] === key(F))));
+});

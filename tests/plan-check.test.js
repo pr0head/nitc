@@ -11,7 +11,7 @@ function setup(over = {}) {
   Object.assign(t, over);
   t.plan = { id: 'a', ring: [], portals: [portal(0), portal(5)] };
   t.check = createPlanCheck({
-    zone: async (points, { refresh }) => { t.log.push(refresh ? 'zone!' : 'zone'); return t.zone(points); },
+    zone: async (points, options) => { t.log.push(options.refresh ? 'zone!' : 'zone'); return t.zone(points, options); },
     recount: () => {}, wants: () => t.want,
     keys: { reload: async () => { t.log.push('keys'); if (!t.keysFail) t.stockAt = t.now; }, stock: () => (t.stockAt > 0 ? { at: t.stockAt } : null), wait: () => t.keysWait },
     cards: async (ids) => { t.log.push('cards ' + ids); return t.cardsFail ? 0 : ids.length; },
@@ -105,6 +105,22 @@ test('left halfway it is dropped and does not count; another plan starts anew', 
   t.plan = { ...t.plan, id: 'b' };
   assert.equal(t.status().state, 'none');
   assert.equal(await t.go(), true);
+});
+
+test('asked again halfway the first one is dropped: its requests are called off, its answer is nobody\'s', async () => {
+  const signals = [], answers = [];
+  const t = setup({ zone: (points, { signal }) => new Promise((ok) => { signals.push(signal); answers.push(ok); }) });
+  t.check.look(t.plan);
+  await turn();
+  t.check.look(t.plan, { hand: true });
+  await turn();
+  assert.deepEqual(signals.map((s) => s.aborted), [true, false]);
+  answers[0]({ status: 'failed' });
+  await turn();
+  assert.equal(t.status().state, 'busy');
+  answers[1]({ status: 'ready', data: load(-1, 9) });
+  for (let i = 0; i < 5; i++) await turn();
+  assert.equal(t.status().state, 'full');
 });
 
 test('whose the agent is came later: the check is not whole, and runs again', async () => {
