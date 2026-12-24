@@ -313,7 +313,7 @@ export function mountDrawTools(container, engine, menu) {
       const p = snap.settle(vs[i], new Set(vs.filter((_, j) => j !== i).map(keyOf)));
       if (!p) return false;
       settled.add(k);
-      history.settle(k, p);
+      history.settle(k, p); select.settle(k, p);
       vs[i] = { lat: p.lat, lng: p.lng };
       return true;
     };

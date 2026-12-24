@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { convertOld, readOld, stampOf, stepOld } from '../src/plugins/plan-legacy.js';
 import { BROKEN, HALF, NOW, OLD, oldStore } from './fixtures/old-plans.js';
 import { createWorld, DAY, lineNo } from './fixtures/tabs.js';
+import { nested } from './fixtures/nested.js';
+import { readPlan } from '../src/plugins/plan-format.js';
 
 test('every kind of old plan comes over as it was, with its type and name', () => {
   const want = {
@@ -18,6 +20,40 @@ test('every kind of old plan comes over as it was, with its type and name', () =
     for (const k of ['id', 'created', 'updated', 'view', 'shapes']) assert.deepEqual(plan[k], old[k], `${kind}: ${k}`);
     assert.deepEqual([plan.area, plan.note, plan.past, plan.v], [old.area ?? null, '', [], 2]);
     assert.deepEqual([entry, copy], [[old.id, stampOf(old), stampOf(plan)], false]);
+  }
+});
+
+test('old nested fields come over as a nest, from the store, a file and a text', () => {
+  const old = { ...OLD.draft, id: 'pmbnested01', shapes: nested() };
+  const world = createWorld();
+  world.old([old]);
+  const t = world.openNew();
+  assert.deepEqual([world.plan(old.id).type, world.plan(old.id).name, world.plan(old.id).shapes], ['nest', '8 дек., 09:05', old.shapes]);
+  assert.equal(t.plans.importOld(oldStore([old])).same, 1);
+  t.plans.add(readPlan(JSON.stringify(nested())).plan);
+  assert.deepEqual([t.plans.active().type, t.plans.active().name], ['nest', 'Импорт 24 дек.']);
+  const other = createWorld(), file = other.openNew();
+  assert.equal(file.plans.importOld(oldStore([old])).added, 1);
+  assert.equal(other.plan(old.id).type, 'nest');
+  // with an area the area says it
+  assert.equal(convertOld({ ...old, area: OLD.star.area }, { now: NOW }).type, 'star');
+});
+
+test('a plan already here as a drawing of one\'s own stays so, and its nested lines are no change', () => {
+  const old = { ...OLD.drawn, id: 'pmbnested01', shapes: nested() };
+  for (const noted of [true, false]) {
+    const world = createWorld(), plan = { ...convertOld(old, { now: NOW }), type: 'own' };
+    world.old([old]);
+    world.disk.data.set('nitc.plan.' + old.id, JSON.stringify(plan));
+    // noted: the transfer left its mark; else it was cut before that
+    if (noted) world.disk.data.set('nitc.plans.old', JSON.stringify({ at: NOW, seen: { [old.id]: [old.id, stampOf(old), stampOf(plan)] } }));
+    const before = world.disk.data.get('nitc.plan.' + old.id);
+    let t = world.openNew();
+    assert.deepEqual([world.disk.data.get('nitc.plan.' + old.id), world.stored().length], [before, 1]);
+    t.close();
+    world.old([{ ...old, shapes: [...old.shapes, lineNo(1)] }]); // edited in 1.7.7
+    t = world.openNew();
+    assert.deepEqual([world.stored().length, world.plan(old.id).type, world.plan(old.id).shapes.length], [1, 'own', 10]);
   }
 });
 

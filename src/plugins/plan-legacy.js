@@ -8,7 +8,7 @@
 // entry (`seen`): [our plan's id, the entry's stamp, our plan's stamp]. An entry
 // that has not changed is skipped; a changed one updates our plan only while ours
 // is as the last transfer left it, else it comes in as a plan of its own.
-import { cleanArea, cleanShapes, cleanText, dayText, hashOf, NAME_MAX, timeText, validId, validShape, VERSION } from './plan-format.js';
+import { cleanArea, cleanShapes, cleanText, dayText, hashOf, NAME_MAX, timeText, typeByLines, validId, validShape, VERSION } from './plan-format.js';
 import { normalizeArea } from './area-session.js';
 
 const AUTO_NAME = /^(Черновик|План|Импорт|Звезда|Поля|Накрытие) (\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d)( \(\d+\))?$/;
@@ -50,19 +50,20 @@ export function convertOld(record, { now = Date.now(), strict = false } = {}) {
   const time = (t, or) => (Number.isFinite(t) && t > 0 ? (strict ? Math.min(t, now) : t) : or);
   const updated = time(record.updated, now), v = record.view;
   const name = typeof record.name === 'string' ? record.name : '';
+  const shapes = strict ? cleanShapes(record.shapes).filter(Boolean) : record.shapes.filter(validShape);
   return {
-    v: VERSION, id: record.id, type: area ? TYPE_OF[area.mode] : 'own',
+    v: VERSION, id: record.id, type: area ? TYPE_OF[area.mode] : typeByLines(shapes),
     ...nameOf((strict ? cleanText(name, NAME_MAX) : name) || dayText(updated, now), now),
     note: '', created: time(record.created, updated), updated,
     view: Number.isFinite(v?.lat) && Number.isFinite(v?.lng) && Number.isFinite(v?.zoom) &&
       (!strict || (Math.abs(v.lat) <= 90 && Math.abs(v.lng) <= 360)) ? { lat: v.lat, lng: v.lng, zoom: v.zoom } : null,
-    shapes: strict ? cleanShapes(record.shapes).filter(Boolean) : record.shapes.filter(validShape),
-    area, past: [],
+    shapes, area, past: [],
   };
 }
 
 const linesOf = (plan) => JSON.stringify([cleanShapes(plan.shapes), normalizeArea(plan.area)]);
-const sameWhole = (a, b) => a.type === b.type && a.auto === b.auto && stampOf(a) === stampOf(b);
+// but for the type: no edit changes it, and without an area it is only told by the lines
+const sameWhole = (a, b) => a.auto === b.auto && stampOf(a) === stampOf(b);
 
 // What to do about one entry. entry: what `seen` has for it; at(id): our plan
 // there, null when the id is free, false when it holds something we can't read.
