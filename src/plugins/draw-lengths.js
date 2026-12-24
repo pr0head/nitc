@@ -1,4 +1,4 @@
-// Link lengths on the plan: every edge of the drawn shapes gets its
+// Link lengths on the plan: every link gets its
 // great-circle length at the middle of its arc, turned along it — for reading
 // a finished plan (ranges, link amps), not for the drawing itself. Toggled by
 // the ruler in the draw panel, remembered in prefs.
@@ -11,11 +11,11 @@
 // back: the layout is redone on every move.
 import L from 'leaflet';
 import { prefs } from '../state/prefs.js';
-import { coordKey, pairKey } from '../game/link-rules.js';
 import { distanceM, midpoint, fmtLength } from '../map/geo.js';
 import { labelPx } from '../map/label.js';
 import { esc } from '../ui/esc.js';
 import { drawingInk } from './draw-color.js';
+import { linksOf } from './draw-links.js';
 
 const FONT = '-apple-system, system-ui, "Segoe UI", Roboto, Arial, sans-serif';
 const END_GAP = 12; // px kept free at each end of an edge (its vertices)
@@ -23,23 +23,14 @@ const PAD = 2;      // px between two labels
 
 const measure = document.createElement('canvas').getContext('2d');
 
-// shapes → unique visible edges [{a, b, m, color, opacity}], longest first
-function edgesOf(model, defColor) {
-  const seen = new Map();
-  for (const s of model) {
-    const ink = drawingInk(s.color || defColor);
-    if (ink.opacity === 0) continue;
-    const lls = s.latLngs.map((p) => [p.lat, p.lng]);
-    const n = s.type === 'polygon' ? lls.length : lls.length - 1;
-    for (let i = 0; i < n; i++) {
-      const a = lls[i], b = lls[(i + 1) % lls.length];
-      const ka = coordKey(s.latLngs[i]), kb = coordKey(s.latLngs[(i + 1) % lls.length]);
-      if (ka === kb) continue;
-      const k = pairKey(ka, kb);
-      if (!seen.has(k)) seen.set(k, { a, b, m: distanceM(a, b), ...ink });
-    }
+// shapes → visible links [{a, b, m, color, opacity}], longest first
+function edgesOf(model) {
+  const out = [];
+  for (const e of linksOf(model).values()) {
+    const ink = drawingInk(e.color), a = [e.a.lat, e.a.lng], b = [e.b.lat, e.b.lng];
+    if (ink.opacity) out.push({ a, b, m: distanceM(a, b), ...ink });
   }
-  return [...seen.values()].sort((x, y) => y.m - x.m);
+  return out.sort((x, y) => y.m - x.m);
 }
 
 // do two rotated boxes {x, y, hw, hh, c, s} overlap? (separating axes)
@@ -51,7 +42,7 @@ function overlap(p, q) {
   return true;
 }
 
-export function createLengths({ map, pane, defColor }) {
+export function createLengths({ map, pane }) {
   const layer = L.layerGroup();
   let model = [], shown = false;
 
@@ -61,7 +52,7 @@ export function createLengths({ map, pane, defColor }) {
     const size = map.getSize(), px = labelPx(0);
     measure.font = `700 ${px}px ${FONT}`;
     const placed = [];
-    for (const e of edgesOf(model, defColor)) {
+    for (const e of edgesOf(model)) {
       const pa = map.latLngToContainerPoint(e.a), pb = map.latLngToContainerPoint(e.b);
       const mid = midpoint(e.a, e.b), pm = map.latLngToContainerPoint(mid);
       if (pm.x < 0 || pm.y < 0 || pm.x > size.x || pm.y > size.y) continue;

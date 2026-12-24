@@ -328,7 +328,7 @@ export function mountDrawTools(container, engine, menu) {
 
   const secEdit = section();
   // the ruler is a view switch, not a tool: it stays lit whatever the tool
-  const lengths = createLengths({ map, pane: SHAPES_PANE, defColor: DEF_COLOR });
+  const lengths = createLengths({ map, pane: SHAPES_PANE });
   toolBtn(secEdit, null, I.ruler, 'Длины линков', () => rulerBtn.classList.toggle('on', lengths.toggle()));
   const rulerBtn = secEdit.lastChild; rulerBtn.classList.toggle('on', lengths.on);
   toolBtn(secEdit, 'edit', I.edit, 'Правка: перетаскивание вершин', () => toggleTool('edit'));
