@@ -4,6 +4,7 @@ import { createGame, gameOf } from './fixtures/walk-game.js';
 import { randomWar, rng } from './fixtures/random-plans.js';
 import { changeRoute } from '../src/plugins/plan-route.js';
 import { leaveOut, putOff, throwBack } from '../src/plugins/plan-ways.js';
+import { createWalk } from '../src/plugins/link-walk.js';
 import { createPlanMarks } from '../src/state/plan-marks.js';
 import { createBus } from './fixtures/tabs.js';
 import { createStorage } from './fixtures/storage.js';
@@ -264,7 +265,9 @@ test('the directions the linking goes by: after a reload and in another tab the 
   const other = game({ links: [] }); other.land.get(key(B)).faction = 'enl'; other.disk.set('hold', g.disk.get('hold')); other.walk.sync(++other.clock); other.turn(other.load());
   assert.equal(dirsOf(other), was);
   // the progress reset, here or in the other tab, frees them
-  g.walk.reset(); g.turn(g.load());
+  g.walk.reset();
+  assert.equal(g.disk.get('hold'), 'null');
+  g.turn(g.load());
   assert.equal(dirsOf(g), dirsOf(free));
   const [e] = other.now.throws;
   other.press({ e }); other.turn();
@@ -332,6 +335,16 @@ test('kept directions: broken or missing they are none, the marks stay', () => {
     g.turn(g.load());
     assert.equal(dirsOf(g), dirsOf(good));
   }
+});
+
+test('kept directions: a plan in two takes them along under its new name', () => {
+  const disk = new Map(), g = game({ links: [] });
+  const walk = createWalk({ load: () => [], save: () => {}, loadHold: (id) => disk.get(id) ?? null, saveHold: (id, record) => disk.set(id, record), team: () => 'res' });
+  walk.start('a', g.shapes, 1);
+  walk.holdOn(g.now.plan.links, () => true);
+  walk.rename('b');
+  assert.ok(disk.get('a')[0]);
+  assert.deepEqual(disk.get('b'), disk.get('a'));
 });
 
 test('kept directions beside a tab of an older version: neither harms the other', () => {
