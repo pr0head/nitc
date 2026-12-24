@@ -1,22 +1,45 @@
-// The plans on screen: the catalog (open, rename, delete), the question for a
-// new plan's name, sending, and what is said when the browser has no room.
+// The plans on screen: the catalog, a new plan, sending, and what is said when
+// the browser has no room.
 // What a plan is and how it is kept: plans.js.
 import './plans.css';
 import { bus } from '../state/bus.js';
 import { planMarks } from '../state/plan-marks.js';
 import { plans } from './plans.js';
 import { exportPlanBox } from './draw-share.js';
-import { alertBox, choiceBox, createListModal, confirmBox, promptBox } from '../ui/dialog.js';
+import { dayText, fullName, linksText, planCounts, plural, timeText, TYPES } from './plan-format.js';
+import { alertBox, choiceBox, createListModal, confirmBox } from '../ui/dialog.js';
 import { esc } from '../ui/esc.js';
-import { PENCIL, TRASH } from '../ui/icons.js';
+import { TRASH } from '../ui/icons.js';
 
 let modal = null;
 
 export function openPlans() { renderList(); modal.open(); }
 
+// the ways to make a plan, a card each
+const CARDS = [
+  { type: 'own', about: 'Рисуете линки сами', icon: '<path d="M4 32L16 8 30 24 42 6"/>', make: () => plans.start() },
+];
 export async function newPlan() {
-  const name = await promptBox('Название нового плана', '', 'Создать');
-  if (name != null) plans.start({ name: name.trim() });
+  const make = await choiceBox({
+    title: 'Новый план',
+    build(body, done) {
+      const cards = document.createElement('div');
+      cards.className = 'plan-types';
+      for (const c of CARDS) {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'plan-type';
+        b.innerHTML = '<svg viewBox="0 0 44 36" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">' +
+          `${c.icon}</svg><b>${TYPES[c.type]}</b><span>${c.about}</span>`;
+        b.addEventListener('click', () => done(c.make));
+        cards.append(b);
+      }
+      body.append(cards);
+      return cards.firstChild;
+    },
+  });
+  if (!make) return;
+  modal.close();
+  make();
 }
 
 // coordinates to 6 decimals (~10 cm): a shorter text, read by IITC all the same
@@ -83,85 +106,61 @@ function watchStorage() {
 }
 
 // ---- the list ----
-
-function when(ts) {
-  return ts ? new Date(ts).toLocaleString(undefined,
-    { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+function whenText(ts) {
+  const now = Date.now();
+  return dayText(ts, now) === dayText(now, now) ? `сегодня, ${timeText(ts)}` : dayText(ts, now);
 }
-const shapesWord = (n) => {
-  const d = n % 10, h = n % 100;
-  if (d === 1 && h !== 11) return 'фигура';
-  if (d >= 2 && d <= 4 && (h < 12 || h > 14)) return 'фигуры';
-  return 'фигур';
-};
+function metaHtml(p, unsaved) {
+  const { links, fields } = planCounts(p.shapes);
+  return esc([p.shapes.length ? `${plural(fields, 'поле', 'поля', 'полей')}, ${linksText(links)}` : 'пусто', whenText(p.updated),
+    p.note && 'есть заметка'].filter(Boolean).join(', ')) + (unsaved ? ', <b class="plan-bad">не сохранён</b>' : '');
+}
 function renderList() {
-  const items = plans.list();
+  const items = plans.list(), unsaved = plans.unsaved, open = plans.active()?.id;
   room.hidden = !plans.waiting;
   room.firstChild.textContent = `Не поместились планы из прежней версии: ${plans.waiting}`;
   if (!items.length) {
-    modal.list.innerHTML = '<div class="lm-empty">Планов пока нет.<br><br>' +
-      'Нажмите <b>Новый план</b> в панели рисования.</div>';
+    modal.list.innerHTML = '<div class="lm-empty">Планов пока нет. Нажмите «Новый план» или «Импорт», чтобы добавить присланный.</div>';
     return;
   }
-  modal.list.innerHTML = items.map((p) => {
-    const n = p.shapes.length;
-    return `<div class="lm-item${p.id === plans.active()?.id ? ' on' : ''}" data-id="${esc(p.id)}">` +
-      `<button type="button" class="lm-row"><span class="lm-name">${esc(p.name)}</span>` +
-      `<span class="lm-meta">${n} ${shapesWord(n)} · ${esc(when(p.updated))}</span></button>` +
-      `<button type="button" class="lm-ren" title="Переименовать">${PENCIL}</button>` +
-      `<button type="button" class="lm-del" title="Удалить">${TRASH}</button></div>`;
-  }).join('');
+  modal.list.innerHTML = items.map((p) => `<div class="lm-item${p.id === open ? ' on' : ''}" data-id="${esc(p.id)}">` +
+    `<button type="button" class="lm-row"><span class="plan-name">${TYPES[p.type]} · <b>${esc(p.name)}</b></span>` +
+    `<span class="lm-meta">${metaHtml(p, unsaved.includes(p))}</span></button>` +
+    `<button type="button" class="lm-del" aria-label="Удалить «${esc(fullName(p))}»" title="Удалить">${TRASH}</button></div>`).join('');
 }
 
-// Inline rename: the name is right there, and the row is a <button>, which
-// cannot hold an input — so the two are swapped.
-function startRename(item, id) {
+async function deletePlan(id) {
   const p = plans.get(id);
   if (!p) { renderList(); return; }
-  const row = item.querySelector('.lm-row');
-  const inp = document.createElement('input');
-  inp.type = 'text'; inp.className = 'lm-input'; inp.value = p.name;
-  row.hidden = true; item.insertBefore(inp, row);
-  inp.focus(); inp.select();
-  let done = false;
-  const finish = (ok) => {
-    if (done) return;
-    done = true;
-    if (ok) plans.setText(id, { name: inp.value.trim() });
-    renderList();
-  };
-  inp.addEventListener('keydown', (ev) => {
-    ev.stopPropagation(); // Escape must not close the modal
-    if (ev.key === 'Enter') finish(true);
-    else if (ev.key === 'Escape') finish(false);
-  });
-  inp.addEventListener('blur', () => finish(false));
-  inp.addEventListener('click', (ev) => ev.stopPropagation());
+  const { links } = planCounts(p.shapes);
+  const msg = [`Удалить план «${fullName(p)}»?`, links && `В нём ${linksText(links)}.`,
+    planMarks.count(id) && 'Вместе с ним пропадут отметки линковки.', 'Вернуть его будет нельзя.'].filter(Boolean).join(' ');
+  if (!await confirmBox(msg, 'Удалить')) return;
+  plans.remove(id);
+  planMarks.forget(id);
 }
 
 let room = null; // the line about old plans left without room
 
 export function mountPlans(engine) {
-  modal = createListModal('Планы');
+  modal = createListModal('Планы', 'lm-plans');
   room = document.createElement('div');
   room.className = 'plan-room'; room.hidden = true;
   room.innerHTML = '<span></span><button type="button" class="ui-btn">Освободить место</button>';
   room.lastChild.addEventListener('click', () => makeRoom());
   modal.list.before(room);
+  const foot = document.createElement('div');
+  foot.className = 'lm-foot';
+  foot.innerHTML = '<button type="button" class="ui-btn primary">Новый план</button>';
+  foot.firstChild.addEventListener('click', newPlan);
+  modal.list.after(foot);
   watchStorage();
   plans.attach(engine.map);
   bus.on('plansChanged', () => { if (modal.isOpen) renderList(); });
-  modal.list.addEventListener('click', async (e) => {
-    const item = e.target.closest('.lm-item');
-    if (!item) return;
-    const id = item.dataset.id;
-    if (e.target.closest('.lm-del')) {
-      const p = plans.get(id);
-      if (!p) { renderList(); return; }
-      if (await confirmBox(`Удалить «${p.name}»? Его рисунки будут потеряны.`, 'Удалить')) plans.remove(id);
-      return;
-    }
-    if (e.target.closest('.lm-ren')) { startRename(item, id); return; }
-    if (e.target.closest('.lm-row')) { modal.close(); plans.select(id); }
+  modal.list.addEventListener('click', (e) => {
+    const id = e.target.closest('.lm-item')?.dataset.id;
+    if (!id) return;
+    if (e.target.closest('.lm-del')) deletePlan(id);
+    else if (e.target.closest('.lm-row')) { modal.close(); plans.select(id); }
   });
 }

@@ -117,6 +117,12 @@ export function planCounts(shapes) {
   return { links: links.size, fields: fields.size };
 }
 
+export const plural = (n, one, few, many) => {
+  const d = n % 10, h = n % 100;
+  return n + ' ' + (d === 1 && h !== 11 ? one : d >= 2 && d <= 4 && (h < 12 || h > 14) ? few : many);
+};
+export const linksText = (n) => plural(n, 'линк', 'линка', 'линков');
+
 // ---- revision ----
 // a 53-bit string hash (cyrb53) in base 36: tells versions apart, guards nothing
 export function hashOf(text) {
