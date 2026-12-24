@@ -239,6 +239,13 @@ test('only the route changed in another tab: a recount and a notice, the drawing
   assert.equal(other.model, other.plans.active().shapes);
 });
 
+test('where to begin, set in another tab with the drawing as it was: a recount too', () => {
+  const { world, t } = open(), other = listen(world.openNew()), was = JSON.stringify(other.model);
+  t.plans.setRoute({ at: at(A), start: 0 });
+  other.deliver();
+  assert.deepEqual([other.changes, other.plans.active().route, JSON.stringify(other.model)], [1, { at: at(A), start: 0 }, was]);
+});
+
 test('the plan changed in 1.7.7 while here only its route did: two plans', () => {
   const world = createWorld();
   const old = { ...structuredClone(OLD.drawn), shapes: drawing() };

@@ -4,8 +4,8 @@ import { directLinks } from '../src/plugins/link-directions.js';
 import { orderSteps } from '../src/plugins/draw-linkorder.js';
 import { planLinks } from '../src/plugins/link-plan.js';
 import { changeRoute } from '../src/plugins/plan-route.js';
-import { coverOf, linkName, nameOf, planSteps, quoted, taskText } from '../src/plugins/plan-steps.js';
-import { keepOrder, priceOf, skipLinks } from '../src/plugins/plan-edits.js';
+import { coverOf, linkName, nameOf, planSteps, quoted, shortText, taskText } from '../src/plugins/plan-steps.js';
+import { keepOrder, priceOf, setRaze, skipLinks } from '../src/plugins/plan-edits.js';
 import { distanceM } from '../src/map/geo.js';
 import { coordKey as key, linkKey } from '../src/game/link-rules.js';
 import { directLinks as directBefore } from './fixtures/directions-before.js';
@@ -333,6 +333,41 @@ test('Ш12 the price of leaving links out is what it costs', () => {
     paid += price < 0;
   }
   assert.ok(paid > 300);
+});
+
+test('Ш8 a portal the plan takes anyway counts first, others do nothing about it', () => {
+  // N ends both links, but Y goes for the plan: only U–N is left, and U is nearer than N
+  const N = at('N', 21, 6, 'enl'), U = at('U', -1, 6, 'enl'), Y2 = at('Y', -6, 5, 'enl'), plan = [from(A, B, 1), from(A, Y2, 2)];
+  const data = world([A, B, Y2], { links: [link(Y2, N), link(U, N)], names: new Map([N, U, Y2].map((p) => [key(p), p.name])) });
+  const taken = (got) => got.steps.flatMap((s) => (s.tasks.some((t) => t.kind === 'raze' || t.enemy) ? [s.portal.name] : [])).sort();
+  const input = run(plan, data), got = planSteps(input);
+  assert.deepEqual(taken(got), ['U', 'Y']);
+  // «Снесут другие» is said of the link: the portal is still the plan's to take
+  const others = planSteps({ ...input, ...setRaze(input, got.hurdles, null) });
+  assert.deepEqual([taken(others), others.hurdles.map((h) => h.others)], [['Y'], [true, true]]);
+});
+
+test('Ш8 the player\'s pick is no stop when the link falls earlier with another portal', () => {
+  const Y2 = at('Y', 20, 5, 'enl'), go = (shapes, portals) => {
+    const input = run(shapes, world(portals, { links: [link(X, Y2)], names: new Map([X, Y2].map((p) => [key(p), p.name])) })), now = planSteps(input);
+    return planSteps({ ...input, ...setRaze(input, now.hurdles, now.hurdles[0].ends.find((p) => p.name === 'X')) });
+  };
+  const early = go([from(C, Y2, 1), from(A, B, 2)], [A, B, C, Y2]);
+  assert.deepEqual([early.steps.some((s) => s.portal.name === 'X'), early.hurdles[0].portal.name, early.hurdles[0].said], [false, 'Y', key(X)]);
+  const late = go([from(A, B, 1), from(C, Y2, 2)], [A, B, C, Y2]);
+  assert.deepEqual([late.steps.some((s) => s.portal.name === 'X'), late.hurdles[0].portal.name], [true, 'X']);
+});
+
+test('Ш12 with a link of the player\'s own in the way: why there are no fields, what leaving links out costs all the same', () => {
+  const [P, Q] = [at('P', -5, 5), at('Q', 20, 5)], data = world([A, B, C], { links: [link(P, Q, 'res')] }), input = run([tri(A, B, C)], data), got = planSteps(input);
+  assert.deepEqual([got.total.fields, shortText(got), got.total.ap], [0, 'мешает ваш линк', 2 * 313]);
+  const change = skipLinks(input, got, got.hurdles[0].over), after = planSteps({ ...input, ...change });
+  assert.deepEqual([priceOf(input, got, change), after.total.fields, shortText(after)], [-1, 0, 'пропущены линки']);
+  const clear = planSteps(run([tri(A, B, C)], world([A, B, C])));
+  assert.deepEqual([shortText(clear), clear.total.ap], ['', 3 * 313 + 1250]);
+  // whose the link is isn't known: nor is the price
+  const dark = { ...input, faction: null }, blind = planSteps(dark);
+  assert.deepEqual([shortText(blind), priceOf(dark, blind, change)], ['мешают линки и поля на карте', null]);
 });
 
 test('Ш12 a link left out needs no key and no slot, is in nobody\'s way, and stands if it stands', () => {

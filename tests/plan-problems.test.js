@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { changeRoute } from '../src/plugins/plan-route.js';
+import { setRaze } from '../src/plugins/plan-edits.js';
 import { linkBlockText, planSteps } from '../src/plugins/plan-steps.js';
 import { soloMean } from '../src/plugins/link-plan.js';
 import { cardsWanted, planProblems, wantsItems } from '../src/plugins/plan-problems.js';
@@ -31,18 +32,30 @@ test('П nothing is wrong: the list is empty', () => {
   assert.deepEqual(look([tri(A, B, C)], world([A, B, C]), { self: 2 }), [{ code: 'self', n: 2 }]);
 });
 
-test('П links and fields in the way, theirs and ours; fields that one portal ends are one row', () => {
+test('П links and fields in the way, theirs and ours; all that one portal ends is one row', () => {
   const [one] = look([tri(A, B, C)], world([A, B, C], { links: [link(X, Y)] }));
-  assert.deepEqual([one.code, one.n, one.step.n, one.step.portal.key], ['link', one.hurdles[0].over.length, 1, key(X)]);
+  assert.deepEqual([one.code, one.hurdles.length, one.step.n, one.portal.key], ['raze', 1, 1, key(X)]);
   const base = [at('W', -10, -20, 'enl'), at('V', -10, 40, 'enl')], far = (i) => at('T' + i, 40 + i, 5, 'enl');
   const fields = Array.from({ length: 10 }, (_, i) => field([...base, far(i)]));
   const rows = look([tri(A, B, C)], world([A, B, C], { fields }));
-  assert.deepEqual([codes(rows), rows[0].hurdles.length, rows[0].n], [['field'], 10, new Set(rows[0].hurdles.flatMap((h) => [...h.under])).size]);
-  assert.deepEqual(codes(look([tri(A, B, C)], world([A, B, C], { links: [link(at('P', -5, 5), at('Q', 20, 5), 'res')] }))), ['ownLink']);
+  assert.deepEqual([codes(rows), rows[0].hurdles.length], [['raze'], 10]);
+  const mixed = look([tri(A, B, C)], world([A, B, C], { fields: [field([X, base[0], far(1)])], links: [link(X, Y), link(X, at('Y2', 20, 6, 'enl'))] }));
+  assert.deepEqual([codes(mixed), mixed[0].hurdles.map((h) => h.field)], [['raze'], [false, false, false, true]]); // a side of the field is a link too
+  assert.deepEqual(codes(look([tri(A, B, C)], world([A, B, C], { links: [link(at('P', -5, 5), at('Q', 20, 5), 'res')] }))), ['stays']);
   const own = look([tri(A, B, C)], world([A, B, C], { fields: [field([...base, far(1)], 'res')] }));
-  assert.deepEqual([codes(own), own[0].n, own[0].step], [['ownField'], 3, null]);
+  assert.deepEqual([codes(own), own[0].hurdles[0].under.size, own[0].step], [['stays'], 3, null]);
   // a thrown link is in nobody's way any more
   assert.deepEqual(look([from(A, B)], world([A, B], { links: [link(X, Y)] }), { thrown: [linkKey(A, B)] }), []);
+});
+
+test('П another portal picked for one of several: it parts from the rest; others and unknown ones by themselves', () => {
+  const Y2 = at('Y2', 20, 6, 'enl'), data = world([A, B, C], { links: [link(X, Y), link(X, Y2)] }), shapes = [tri(A, B, C)];
+  const input = { shapes, data, faction: 'res' }, now = planSteps(input), of = (more) => look(shapes, data, more).map((p) => [p.code, p.portal?.key ?? null, p.hurdles?.length]);
+  assert.deepEqual(of(), [['raze', key(X), 2]]);
+  const h = now.hurdles.find((x) => x.ends.some((p) => p.key === key(Y2)));
+  assert.deepEqual(of({ route: setRaze(input, [h], h.ends.find((p) => p.key === key(Y2))).route }).map((x) => [x[0], x[2]]), [['raze', 1], ['raze', 1]]);
+  assert.deepEqual(of({ route: setRaze(input, [h], null).route }), [['raze', of({ route: setRaze(input, [h], null).route })[0][1], 1], ['others', null, 1]]);
+  assert.deepEqual(of({ faction: null }).slice(1), [['blocked', null, 2]]);
 });
 
 test('П viruses: a row only when there are fewer than it takes', () => {

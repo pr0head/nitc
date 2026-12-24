@@ -8,6 +8,7 @@ import { orderSteps } from './draw-linkorder.js';
 import { me } from '../state/me.js';
 import { plural } from './plan-format.js';
 import { planLinks } from './link-plan.js';
+export { pathText as fmtLen } from './plan-steps.js';
 
 // a plan with its order, as the area planner shows it before it is taken
 export function linkPlan(model, data) {
@@ -16,7 +17,6 @@ export function linkPlan(model, data) {
   return r;
 }
 
-export const fmtLen = (m) => (m >= 1000 ? (m / 1000).toFixed(m >= 100000 ? 0 : 1) + ' км' : Math.round(m) + ' м');
 const RAR = { common: 'Common', rare: 'Rare', very_rare: 'VR' };
 
 // mods as text: "2× Rare Link Amp + VR Link Amp"

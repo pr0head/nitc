@@ -99,7 +99,7 @@ export function orderSteps(r, data, thrown = [], { start = null, end = null } = 
   }
   rest = rest.filter((s) => !steps.includes(s));
   let last = steps.at(-1)?.portal || null;
-  if (start && !steps.length && !r.links.some((e) => initial.has(e.id))) {
+  if (start && !steps.length) {
     const first = rest.find((s) => s.portal.key === start);
     if (first) {
       steps.push(first);

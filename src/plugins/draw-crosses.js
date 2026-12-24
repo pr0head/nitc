@@ -57,9 +57,8 @@ import { createPlanCheck, STOCK_MS } from './plan-check.js';
 import { cardsWanted, planProblems, wantsItems } from './plan-problems.js';
 import { openRoute } from './plan-route.js';
 import { createEndNames } from './end-names.js';
-import { coverOf, mapLinks, nameOf, planSteps } from './plan-steps.js';
+import { coverOf, mapLinks, nameOf, pathText, planSteps } from './plan-steps.js';
 
-const fmtLen = (m) => (m >= 1000 ? `${+(m / 1000).toFixed(1)} км` : `${m} м`);
 const xicon = (col) => `<svg width="14" height="14" viewBox="0 0 14 14"><path d="M3 3l8 8M11 3l-8 8" stroke="#fff" stroke-width="5" stroke-linecap="round"/><path d="M3 3l8 8M11 3l-8 8" stroke="${col}" stroke-width="2.5" stroke-linecap="round"/></svg>`;
 const X_LINK = '#ff2d2d', X_SELF = '#e0b000';
 const SELF_ROWS = 30;
@@ -202,7 +201,7 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
 
     why = [];
     const minLen = observed.lod?.min_link_length_m || 0;
-    if (minLen > 0) why.push(`линки короче ${fmtLen(minLen)} на этом масштабе не загружены`);
+    if (minLen > 0) why.push(`линки короче ${pathText(minLen)} на этом масштабе не загружены`);
     if (observed.truncated?.links) why.push('сервер обрезал ответ: в области слишком много линков');
     const b = observed.bbox;
     if (!b || model.some((s) => s.latLngs.some((v) => v.lat < b.s || v.lat > b.n || v.lng < b.w || v.lng > b.e))) {

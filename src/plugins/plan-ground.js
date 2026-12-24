@@ -12,18 +12,19 @@
 // waits with what it has to show.
 import L from 'leaflet';
 import { GAME, MAP } from '../config.js';
-import { geodesicPath } from '../map/geo.js';
+import { distanceM, geodesicPath } from '../map/geo.js';
 import { linkRangeM } from '../game/link-rules.js';
 import { esc } from '../ui/esc.js';
 import { ampsText, planArrows, planNumbers, troubled, wayText } from './draw-linkplan.js';
 import { edgesOf, dropArrows, dropOrder, keepOrder, priceOf, returnLinks, rolesOf, setEdge, setRaze, setRole, skipLinks, turnLink } from './plan-edits.js';
 import { checkText, clearText } from './plan-check.js';
-import { cap, changeText, fieldsText, keysText, linkBlockText, linkName, nameOf, pathText, planSteps, quoted, taskText } from './plan-steps.js';
+import { cap, changeText, fieldsText, keysText, linkBlockText, linkName, nameOf, pathText, planSteps, quoted, shortText, taskText, thingsText } from './plan-steps.js';
 import { linksText, plural } from './plan-format.js';
 
 const RING = '#ff8c1a', TRACE = '#fff';
 const ROWS = 5; // of one kind shown at once
 const UNDO_MS = 8000;
+const ENDS_MS = 1500; // so much for the prices of the ends
 const VIRUS = { ada: 'ADA Refactor', jarvis: 'JARVIS Virus' };
 const ROLE = { in: 'Принимает', out: 'Кидает', auto: 'Авто' };
 const one = (n) => n % 10 === 1 && n % 100 !== 11;
@@ -47,7 +48,7 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
   // it: {input, now, problems, status, keysState, progress: [marked, all], area}
   let it = null, open = null, moving = null, trace = null, late = false, unseenAt = 0;
   const more = new Set(), folds = new Set(); // what is unfolded: kinds of problems, lists
-  let prices = new Map(), pricing = null; // of leaving links out: ids → fields, counted one at a time
+  let prices = new Map(), pricing = null, spent = 0; // of leaving links out and of the ends: counted one at a time, spent: ms of it
 
   const input = () => it.input;
   const stepOf = (id) => it?.now.steps.find((s) => stepId(s) === id);
@@ -70,6 +71,7 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
   }
   const diff = (after) => after.total.fields - it.now.total.fields;
   const besides = (after) => (diff(after) ? `, ${changeText(diff(after))}` : '');
+  const costs = (fields) => (fields == null ? '' : `, ${changeText(fields)}`);
   const turn = (e) => edit(turnLink(input(), e), (after) => `Линк кинете с ${quoted(e.to, true)}${besides(after)}`);
   function role(p, value) {
     const change = setRole(input(), p, value === 'auto' ? null : value);
@@ -90,26 +92,36 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
       edit(change, (after) => rebuilt(after) + (key && kept[which] !== key ? '. Начало и конец на одном портале: конец выбирает приложение' : ''));
       return;
     }
-    const mine = now.steps.filter((s) => s.portal.key === key && !s.done), s = which === 'start' ? mine[0] : mine.at(-1);
-    const all = s && now.places(s);
-    if (all?.length) move(s, (which === 'start' ? all[0] : all.at(-1)).at);
+    const to = endPlace(which, key);
+    if (to) move(to.step, to.at);
+  }
+  // in a list of the player's: the first or the last place its step can go to
+  function endPlace(which, key) {
+    const mine = it.now.steps.filter((s) => s.portal.key === key && !s.done), s = which === 'start' ? mine[0] : mine.at(-1);
+    const all = s ? it.now.places(s) : [], to = which === 'start' ? all[0] : all.at(-1);
+    return to && { ...to, step: s };
   }
   function raze(hurdles, value) {
     const p = value === '' ? undefined : value === 'others' ? null : portalOf(value), own = hurdles[0].mine;
-    const change = setRaze(input(), hurdles, p);
+    const change = setRaze(input(), hurdles, p), ids = new Set(hurdles.map((h) => h.id));
     edit(change, (after) => {
       const step = p && after.steps.find((s) => s.portal.key === p.key && s.tasks.some((t) => t.ends?.length));
-      const what = p ? `${own ? 'Вирус на' : 'Снести'} ${quoted(p)}` + (step ? `: шаг ${step.n}` : '')
+      const sooner = p && !step && after.hurdles.find((h) => ids.has(h.id) && h.portal);
+      const what = sooner ? cap(soonerText(sooner))
+        : p ? `${own ? 'Вирус на' : 'Снести'} ${quoted(p)}` + (step ? `: шаг ${step.n}` : '')
         : p === null ? (own ? 'Снимут другие: своей остановки не будет' : 'Снесут другие: своей остановки не будет')
           : own ? 'Помеха останется' : 'Что снести, выбирает приложение';
       return what + besides(after);
     });
   }
   function skip(ids) {
-    const auto = !it.now.own;
-    edit(skipLinks(input(), it.now, ids), (after) => `Пропущено: ${linksText(ids.length)}, ${changeText(diff(after))}${auto ? '. Порядок закреплён' : ''}`);
+    const auto = !it.now.own, change = skipLinks(input(), it.now, ids), cost = priceOf(input(), it.now, change);
+    edit(change, () => `Пропущено: ${linksText(ids.length)}${costs(cost)}${auto ? '. Порядок закреплён' : ''}`);
   }
-  const giveBack = (ids) => edit(returnLinks(input(), ids), (after) => `Вернули: ${linksText(ids.length)}, ${changeText(diff(after))}`);
+  function giveBack(ids) {
+    const change = returnLinks(input(), ids), cost = priceOf(input(), it.now, change);
+    edit(change, () => `Вернули: ${linksText(ids.length)}${costs(cost)}`);
+  }
 
   // ---- on the map ----
   function show(p, near = true) {
@@ -173,50 +185,80 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
 
   function sumHtml() {
     const { now, level } = it, { total, plan } = now;
-    const fields = total.fields === total.of ? fieldsText(total.of) : `${fieldsText(total.fields)} из ${total.of}`;
-    return esc(`${fields}, ${linksText(plan.links.length)}, путь ${pathText(total.path)}, ≈ ${num(plan.ap)} AP. ` +
+    const short = shortText(now), fields = short ? `${fieldsText(total.fields)} из ${total.of}: ${short}. ` : `${fieldsText(total.of)}, `;
+    return esc(`${fields}${linksText(plan.links.length)}, путь ${pathText(total.path)}, ≈ ${num(total.ap)} AP. ` +
       `Расчёт на одного агента L${level || 8}${level ? '' : ' (ваш уровень не загрузился)'}. На месте всё может измениться.`);
   }
 
   // problems, in their order; more than ROWS of a kind are folded
   function lookHtml() {
     const parts = ['<h4>На что обратить внимание</h4>'], kinds = new Map();
-    const wrong = it.problems.filter((p) => !p.ok);
+    const wrong = it.problems.filter((p) => !p.ok), fine = it.problems.filter((p) => p.ok);
     if (!wrong.length) parts.push(`<p class="pg-clear">${esc(clearText(it.status))}</p>`);
-    for (const p of it.problems) { const kind = p.code + (p.ok ? ' ok' : ''); if (!kinds.has(kind)) kinds.set(kind, []); kinds.get(kind).push(p); }
+    for (const p of wrong) { if (!kinds.has(p.code)) kinds.set(p.code, []); kinds.get(p.code).push(p); }
     for (const [kind, rows] of kinds) {
       const shown = more.has(kind) ? rows : rows.slice(0, ROWS);
       parts.push(...shown.map((p) => `<div class="pg-item">${WORDS[p.code](p)}</div>`));
       if (rows.length > shown.length) parts.push(btn('more', `Ещё ${rows.length - shown.length}`, ` data-kind="${kind}"`));
     }
+    const unpack = fine.reduce((s, p) => s + p.keys.unpack, 0);
+    parts.push(fold('keys', `Ключей хватает: ${plural(fine.length, 'портал', 'портала', 'порталов')}${unpack ? `, ${keysText(unpack)} в капсулах` : ''}`, fine.length,
+      () => fine.map((p) => `<div class="pg-item">${portalHtml(p)}</div>`).join('')));
     return parts.join('');
   }
   const line = (text, cls = '') => `<p${cls ? ` class="${cls}"` : ''}>${text}</p>`;
   const row = (...buttons) => `<div class="pg-row">${buttons.filter(Boolean).join('')}</div>`;
-  // the choice of what to take down, and what else can be done
-  function hurdleRow(p) {
-    const [h] = p.hurdles, own = h.mine, ends = h.ends.filter((q) => p.hurdles.every((x) => x.ends.some((v) => v.key === q.key)));
-    const ids = p.hurdles.map((x) => x.id).join(' '), label = own ? 'Что сделать' : 'Снести';
+  // What is in the way: a block for each portal it falls with, one choice for all of it.
+  // Of several each can be opened for a choice of its own, and then parts from the rest
+  const choiceOf = (hurdles) => {
+    const [h] = hurdles, own = h.mine, ends = h.ends.filter((q) => hurdles.every((x) => x.ends.some((v) => v.key === q.key)));
+    const advised = hurdles.every((x) => x.said === undefined), value = advised ? '' : hurdles.every((x) => x.said === h.said) ? h.said ?? 'others' : h.portal.key;
     const options = own
-      ? [option('', 'Оставить', h.said === undefined), ...ends.map((q) => option(q.key, `Вирус на ${quoted(q)}`, h.said === q.key)), option('others', 'Снимут другие', h.said === null)]
-      : [option('', h.said === undefined && h.portal ? `${nameOf(h.portal)} · советуем` : 'Как советует приложение', h.said === undefined),
-        ...ends.filter((q) => h.said !== undefined || q.key !== h.portal?.key).map((q) => option(q.key, nameOf(q), h.said === q.key)), option('others', 'Снесут другие', h.said === null)];
-    const over = [...new Set(p.hurdles.flatMap((x) => x.over))], cost = prices.get(over.join(' '));
-    return (it.now.faction ? `<label class="pg-pick"><span>${label}</span><select class="ui-select" data-raze="${esc(ids)}">${options.join('')}</select></label>` : '') +
-      row(btn('trace', 'Показать', ` data-h="${esc(ids)}"`),
-        !h.field && btn('skip', `Пропустить ${over.length > 1 ? 'линки' : 'линк'}${cost == null ? '' : ` · ${changeText(cost)}`}`, ` data-ids="${esc(over.join(' '))}"`));
+      ? [option('', 'Оставить', advised), ...ends.map((q) => option(q.key, `Вирус на ${quoted(q)}${apart(q)}`, value === q.key)), option('others', 'Снимут другие', value === 'others')]
+      : [option('', advised ? `${nameOf(h.portal)} · советуем` : 'Как советует приложение', advised),
+        ...ends.filter((q) => !advised || q.key !== h.portal.key).map((q) => option(q.key, nameOf(q) + apart(q), value === q.key)), option('others', 'Снесут другие', value === 'others')];
+    return `<label class="pg-pick"><span>${own ? 'Что сделать' : 'Снести'}</span><select class="ui-select" data-raze="${esc(hurdles.map((x) => x.id).join(' '))}">${options.join('')}</select></label>`;
+  };
+  // the ends without names are told apart by where they are
+  const apart = (q) => (q.name ? '' : `, ${pathText(Math.min(...it.now.plan.portals.map((p) => distanceM([p.lat, p.lng], [q.lat, q.lng]))))} от плана`);
+  const showBtn = (hurdles) => btn('trace', 'Показать', ` data-h="${esc(hurdles.map((h) => h.id).join(' '))}"`);
+  function skipBtn(h) {
+    if (h.field) return '';
+    const n = h.over.length, cost = prices.get(h.over.join(' '));
+    return btn('skip', `Пропустить ${n > 1 ? linksText(n) : 'линк'}${cost == null ? '' : ` · ${changeText(cost)}`}`, ` data-ids="${esc(h.over.join(' '))}"`);
   }
-  const stepAt = (p) => (p.step ? `. ${p.hurdles[0].mine ? 'Вирус' : 'Снести'} — это шаг ${p.step.n}` : p.hurdles[0].others ? '. Ждём, пока это сделают другие' : '');
-  const between = (h) => `${quoted(h.ends[0])} – ${quoted(h.ends[1])}`;
-  const lies = (p) => plural(p.n, 'портал', 'портала', 'порталов') + ' плана';
+  // one of them; by: the portal it falls with, told already
+  function hurdleText(h, by) {
+    if (h.field) return `поле · накрывает ${plural(h.under.size, 'портал', 'портала', 'порталов')}`;
+    const [a, b] = h.ends, len = pathText(distanceM([a.lat, a.lng], [b.lat, b.lng]));
+    return `${by ? `линк на ${quoted(a.key === by.key ? b : a)}` : linkName(h.ends)}, ${len} · пересекает ${linksText(h.over.length)}`;
+  }
+  const soonerText = (h) => `${h.field ? 'поле' : 'линк'} уйдёт раньше, с порталом ${h.portal.name ? quoted(h.portal) : 'без имени'}: шаг ${h.step.n}`;
+  const actsOf = (h) => (it.now.faction ? choiceOf([h]) : '') + (h.said && h.portal && h.said !== h.portal.key ? line(esc(cap(soonerText(h)))) : '') + row(showBtn([h]), skipBtn(h));
+  function hurdlesHtml(title) {
+    return (p) => {
+      const { hurdles } = p, head = line(esc(title(p)), 'pg-warn');
+      if (hurdles.length === 1) return head + line(esc(cap(hurdleText(hurdles[0], p.portal)))) + actsOf(hurdles[0]);
+      const shown = more.has(p.key) ? hurdles : hurdles.slice(0, ROWS);
+      return head + (p.code === 'blocked' ? '' : choiceOf(hurdles)) + row(showBtn(hurdles)) + shown.map((h) => {
+        const on = folds.has(h.id);
+        return `<button type="button" class="pg-fold pg-thing" data-act="fold" data-fold="${esc(h.id)}" aria-expanded="${on}">${on ? '▾' : '▸'} ${esc(hurdleText(h, p.portal))}</button>${on ? `<div class="pg-part">${actsOf(h)}</div>` : ''}`;
+      }).join('') + (hurdles.length > shown.length ? btn('more', `Ещё ${hurdles.length - shown.length}`, ` data-kind="${esc(p.key)}"`) : '');
+    };
+  }
+  // «линк», «2 линка и поле» with the verb and whose they are
+  const single = ({ hurdles: hs }) => (hs.every((h) => h.field === hs[0].field) && one(hs.length));
+  const things = (p, your) => (your ? (hs => (hs.length > 1 ? 'ваши ' : hs[0].field ? 'ваше ' : 'ваш '))(p.hurdles) : '') + thingsText(p.hurdles);
+  const falls = (p, your) => `${single(p) ? 'уйдёт' : 'уйдут'} ${things(p, your)}, шаг ${p.step.n}`;
   const WORDS = {
     agent: () => line('Не знаем вашу фракцию: что снести, что захватить и где не хватит ключей, не посчитать', 'pg-warn') +
       (it.status.state === 'busy' ? line('Загружаем ваш профиль…') : row(btn('check', 'Повторить', it.status.wait ? ' disabled' : ''))),
     self: (p) => line(`План пересекает сам себя: ${plural(p.n, 'раз', 'раза', 'раз')}. Из двух линков построится один`, 'pg-warn') + row(btn('draw', 'Исправить в «Рисунке»')),
-    link: (p) => line(esc(`Линк ${between(p.hurdles[0])} пересекает ${linksText(p.n)} плана${stepAt(p)}`), 'pg-warn') + hurdleRow(p),
-    field: (p) => line(esc((p.hurdles.length > 1 ? `${fieldsText(p.hurdles.length)} ${one(p.hurdles.length) ? 'накрывает' : 'накрывают'}` : 'Поле накрывает') + ` ${lies(p)}${stepAt(p)}`), 'pg-warn') + hurdleRow(p),
-    ownLink: (p) => line(esc(`Ваш линк ${between(p.hurdles[0])} пересекает ${linksText(p.n)} плана` + (p.step || p.hurdles[0].others ? stepAt(p) : p.n > 1 ? '. Они не построятся, пока он стоит' : '. Он не построится, пока этот стоит')), 'pg-warn') + hurdleRow(p),
-    ownField: (p) => line(esc((p.hurdles.length > 1 ? `Ваши поля (${p.hurdles.length}) накрывают` : 'Ваше поле накрывает') + ` ${lies(p)}` + (p.step || p.hurdles[0].others ? stepAt(p) : '. Оттуда не кинуть, пока поле стоит')), 'pg-warn') + hurdleRow(p),
+    blocked: hurdlesHtml((p) => `${single(p) ? 'Мешает' : 'Мешают'} ${things(p)}`),
+    stays: hurdlesHtml((p) => `${single(p) ? 'Мешает' : 'Мешают'} ${things(p, true)}: часть линков не кинуть`),
+    raze: hurdlesHtml((p) => `Снести ${quoted(p.portal)}: ${falls(p)}`),
+    flip: hurdlesHtml((p) => `Вирус на ${quoted(p.portal)}: ${falls(p, true)}`),
+    others: hurdlesHtml((p) => `Ждём, пока другие снимут ${things(p, p.hurdles[0].mine)}`),
     virus: (p) => line(`Нужно ${VIRUS[p.kind]}: ${p.need}, в инвентаре ${p.have}`, 'pg-warn'),
     step: (p) => line(esc(`Шаг ${p.step.n}, ${quoted(p.step.portal)}: ${p.by ? `портал накроет поле шага ${p.by.n}` : p.step.bad?.marks ? linkBlockText(p.step.bad) : 'портал уже под полем'}`), 'pg-warn') + row(btn('step', 'Показать', ` data-s="${esc(stepId(p.step))}"`)),
     lost: (p) => line(esc(`Шаг ${p.step.n}: линк замыкает ${fieldsText(p.n)} с одной стороны, образуется одно, самое большое`), 'pg-warn') + row(btn('step', 'Показать', ` data-s="${esc(stepId(p.step))}"`)),
@@ -263,8 +305,9 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
     const throwing = steps.filter((s) => !s.done), { start, end } = now.own ? { start: throwing[0]?.portal.key, end: throwing.at(-1)?.portal.key } : edgesOf(input().route);
     const of = [...new Map((now.own ? throwing.map((s) => s.portal) : plan.portals.filter((p) => p.inc || p.out)).map((p) => [p.key, p])).values()]
       .sort((a, b) => nameOf(a).localeCompare(nameOf(b), 'ru'));
+    const cost = (which, p) => { const c = spent <= ENDS_MS && prices.get(which + ' ' + p.key); return c ? ` · ${signed(c.path)}${c.fields ? `, ${changeText(c.fields)}` : ''}` : ''; };
     const edges = (which, text, value, off) => `<label><span>${text}</span><select class="ui-select" data-edge="${which}"${off ? ' disabled title="Линковка уже начата"' : ''}>` +
-      (now.own ? '' : option('', 'Авто', !value)) + of.map((p) => option(p.key, nameOf(p), p.key === value)).join('') + '</select></label>';
+      (now.own ? '' : option('', 'Авто', !value)) + of.map((p) => option(p.key, nameOf(p) + (p.key === value ? '' : cost(which, p)), p.key === value)).join('') + '</select></label>';
     if (throwing.length) parts.push(`<div class="pg-edges">${edges('start', 'Начать с', start, begun && !now.own)}${edges('end', 'Закончить на', end)}</div>`);
     const first = throwing[0];
     if (!now.own && start && !begun && first?.stop && first.portal.key !== start) parts.push(line(esc(`Сначала остановка: ${first.tasks.map(taskText).join(', ')} ${quoted(first.portal)}`)));
@@ -330,17 +373,35 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
     return btn('run', `${marked ? 'Продолжить' : 'Начать'} линковку`).replace('ui-btn', 'ui-btn primary') + (marked ? btn('reset', `Сбросить ${marked}/${all}`, ' title="Снять все отметки"') : '');
   }
 
-  // the prices of the links left out, one after another: the panel is there already
+  // The prices, one after another: the panel is there already. First those of the links
+  // left out, then of every portal to begin and to finish at, shown all at once; of a
+  // plan too long to count they are left out
   function price() {
     clearTimeout(pricing);
-    const left = it.problems.filter((p) => p.code === 'link' || p.code === 'ownLink')
-      .filter((p, i, all) => more.has(p.code) || all.filter((x) => x.code === p.code).indexOf(p) < ROWS)
-      .map((p) => p.hurdles[0].over).find((ids) => !prices.has(ids.join(' ')));
-    if (!left) return;
-    pricing = setTimeout(() => {
-      prices.set(left.join(' '), priceOf(input(), it.now, skipLinks(input(), it.now, left)));
-      paint();
-    }, 30);
+    const left = it.problems.filter((p) => p.hurdles).flatMap((p) => p.hurdles.filter((h) => !h.field && (p.hurdles.length === 1 || folds.has(h.id))))
+      .map((h) => h.over).find((ids) => !prices.has(ids.join(' ')));
+    if (left) {
+      pricing = setTimeout(() => {
+        prices.set(left.join(' '), priceOf(input(), it.now, skipLinks(input(), it.now, left)));
+        paint();
+      }, 30);
+      return;
+    }
+    const ends = [...el.querySelectorAll('[data-edge]:not(:disabled)')].flatMap((s) => [...s.options].filter((o) => o.value && !o.selected).map((o) => [s.dataset.edge, o.value]))
+      .filter((x) => !prices.has(x.join(' ')));
+    if (ends.length && spent <= ENDS_MS) pricing = setTimeout(() => countEnds(ends), 30);
+  }
+  function countEnds([[which, key], ...rest]) {
+    const t = performance.now();
+    prices.set(which + ' ' + key, endPrice(which, key));
+    spent += performance.now() - t;
+    if (spent > ENDS_MS) return;
+    if (rest.length) pricing = setTimeout(() => countEnds(rest)); else paint();
+  }
+  function endPrice(which, key) {
+    if (it.now.own) { const to = endPlace(which, key); return to && { path: to.path, fields: to.fields }; }
+    const { total } = planSteps({ ...input(), ...setEdge(input(), which, portalOf(key)) });
+    return { path: total.path - it.now.total.path, fields: total.fields - it.now.total.fields };
   }
 
   // ---- what is pressed ----
@@ -387,7 +448,7 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
     el, draw, drawn, turn,
     // a recount: what there is to show, see `it`
     update(next) {
-      if (it?.now !== next.now) prices = new Map();
+      if (it?.now !== next.now) { prices = new Map(); spent = 0; }
       it = next;
       paint();
     },

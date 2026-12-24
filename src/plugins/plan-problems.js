@@ -45,22 +45,17 @@ export function planProblems({ now, data, level = 0, card = () => null, stock = 
   const have = (kind) => (items ? items.get(kind) || 0 : null), whole = (key) => data.whole?.(key) ?? 0;
   if (self) out.push({ code: 'self', n: self });
 
-  // what is in the way; fields that fall with the same portal are one thing
-  for (const h of now.hurdles.filter((x) => !x.field && !x.mine)) out.push({ code: 'link', hurdles: [h], n: h.over.length, step: h.step ?? null });
-  const fields = (mine) => {
-    const groups = new Map();
-    for (const h of now.hurdles.filter((x) => x.field && x.mine === mine)) {
-      const key = h.portal?.key ?? `${h.others}`;
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key).push(h);
-    }
-    for (const hurdles of groups.values()) {
-      out.push({ code: mine ? 'ownField' : 'field', hurdles, n: new Set(hurdles.flatMap((h) => [...h.under])).size, step: hurdles[0].step ?? null });
-    }
-  };
-  fields(false);
-  for (const h of now.hurdles.filter((x) => !x.field && x.mine)) out.push({ code: 'ownLink', hurdles: [h], n: h.over.length, step: h.step ?? null });
-  fields(true);
+  // What is in the way, by what is done about it: a portal of theirs to take down, one
+  // of the player's own to flip, all that falls with it together; what stays, others see
+  // to, or nobody can say about
+  const groups = new Map();
+  for (const h of now.hurdles) {
+    const code = !now.faction ? 'blocked' : h.others ? 'others' : !h.portal ? 'stays' : h.mine ? 'flip' : 'raze', key = code + (h.portal?.key ?? '') + (h.others && h.mine ? 'mine' : '');
+    if (!groups.has(key)) groups.set(key, { code, key, portal: h.portal ?? null, step: h.step ?? null, hurdles: [] });
+    groups.get(key).hurdles.push(h);
+  }
+  const HURDLES = ['blocked', 'stays', 'raze', 'flip', 'others'];
+  out.push(...[...groups.values()].sort((x, y) => HURDLES.indexOf(x.code) - HURDLES.indexOf(y.code) || (x.step?.n ?? 0) - (y.step?.n ?? 0)));
   const viruses = new Set(now.hurdles.filter((h) => h.mine && h.said).map((h) => h.said)).size, kind = VIRUS[now.faction];
   if (viruses && kind && items && have(kind) < viruses) out.push({ code: 'virus', kind, need: viruses, have: have(kind) });
 
