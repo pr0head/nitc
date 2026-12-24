@@ -8,7 +8,7 @@
 // entry (`seen`): [our plan's id, the entry's stamp, our plan's stamp]. An entry
 // that has not changed is skipped; a changed one updates our plan only while ours
 // is as the last transfer left it, else it comes in as a plan of its own.
-import { cleanArea, cleanShape, cleanText, dayText, hashOf, NAME_MAX, timeText, validId, validShape, VERSION } from './plan-format.js';
+import { cleanArea, cleanShapes, cleanText, dayText, hashOf, NAME_MAX, timeText, validId, validShape, VERSION } from './plan-format.js';
 import { normalizeArea } from './area-session.js';
 
 const AUTO_NAME = /^(Черновик|План|Импорт|Звезда|Поля|Накрытие) (\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d)( \(\d+\))?$/;
@@ -54,13 +54,14 @@ export function convertOld(record, { now = Date.now(), strict = false } = {}) {
     v: VERSION, id: record.id, type: area ? TYPE_OF[area.mode] : 'own',
     ...nameOf((strict ? cleanText(name, NAME_MAX) : name) || dayText(updated, now), now),
     note: '', created: time(record.created, updated), updated,
-    view: Number.isFinite(v?.lat) && Number.isFinite(v?.lng) && Number.isFinite(v?.zoom) ? { lat: v.lat, lng: v.lng, zoom: v.zoom } : null,
-    shapes: strict ? record.shapes.map((s) => cleanShape(s)).filter(Boolean) : record.shapes.filter(validShape),
+    view: Number.isFinite(v?.lat) && Number.isFinite(v?.lng) && Number.isFinite(v?.zoom) &&
+      (!strict || (Math.abs(v.lat) <= 90 && Math.abs(v.lng) <= 360)) ? { lat: v.lat, lng: v.lng, zoom: v.zoom } : null,
+    shapes: strict ? cleanShapes(record.shapes).filter(Boolean) : record.shapes.filter(validShape),
     area, past: [],
   };
 }
 
-const linesOf = (plan) => JSON.stringify([plan.shapes.map((s) => cleanShape(s)), normalizeArea(plan.area)]);
+const linesOf = (plan) => JSON.stringify([cleanShapes(plan.shapes), normalizeArea(plan.area)]);
 const sameWhole = (a, b) => a.type === b.type && a.auto === b.auto && stampOf(a) === stampOf(b);
 
 // What to do about one entry. entry: what `seen` has for it; at(id): our plan

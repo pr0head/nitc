@@ -22,6 +22,8 @@ export const NAME_MAX = 80, NOTE_MAX = 1000, PAST_MAX = 20;
 export const TEXT_MAX = 5 * 1024 * 1024; // more than a browser stores
 // the throw order of 600 links takes a second to work out, of 1300 eleven
 export const SHAPES_MAX = 1000, LINKS_MAX = 1000;
+// all vertices, repeats counted: a side drawn twice is one link, but is drawn twice
+export const VERTICES_MAX = 4000;
 const ID = /^p[a-z0-9]{8,30}$/;
 const REV = /^[a-z0-9]{1,16}$/;
 const COLOR = /^(#[0-9a-f]{3,8}|[a-z]+|(rgb|hsl)a?\([\d\s.,%/+-]+\))$/i;
@@ -66,13 +68,42 @@ export function validShape(it) {
     it.latLngs.every((c) => validPoint(c) && Math.abs(c.lat) <= 90 && Math.abs(c.lng) <= 360);
 }
 
-// → the shape with its known fields only, or null; color: for one without its own
+// → the shape with its known fields only, or null; color: for one without its own.
+// Coordinates are cut to 7 digits, as the links are told apart: two points that
+// count as one must be one. A vertex that then repeats the one before it goes,
+// and its side with it.
 export function cleanShape(it, color = DEF_COLOR) {
   if (!validShape(it)) return null;
-  const out = { type: it.type, color: cleanColor(it.color ?? color), latLngs: it.latLngs.map(({ lat, lng }) => ({ lat, lng })) };
-  const nitc = cleanNitc(it);
-  if (nitc) out.nitc = nitc;
+  const polygon = it.type === 'polygon', nitc = cleanNitc(it);
+  const all = it.latLngs.map(({ lat, lng }) => ({ lat: +lat.toFixed(7), lng: +lng.toFixed(7) }));
+  const same = (a, b) => a.lat === b.lat && a.lng === b.lng;
+  // side i runs from vertex i: it goes if it leads nowhere, and vertex i with it
+  const kept = all.map((p, i) => i).filter((i) => (!polygon && i === all.length - 1) || !same(all[i], all[(i + 1) % all.length]));
+  if (kept.length < (polygon ? 3 : 2)) return null;
+  const out = { type: it.type, color: cleanColor(it.color ?? color), latLngs: kept.map((i) => all[i]) };
+  if (nitc && kept.length < all.length) {
+    const sides = polygon ? kept : kept.slice(0, -1);
+    for (const k of ['dir', 'step', 'seq', 'live']) {
+      if (nitc[k]) nitc[k] = sides.map((i) => nitc[k][i]);
+      if (nitc[k]?.every((x) => x == null)) delete nitc[k];
+    }
+  }
+  if (nitc && Object.keys(nitc).length) out.nitc = nitc;
   return out;
+}
+
+// The shapes of a plan, cleaned: null for one that is no shape. The portals to
+// capture are listed once, where they are read (draw-linkplan.js): in the first
+// shape that has them.
+export function cleanShapes(list, color) {
+  let listed = false;
+  return list.map((it) => {
+    const s = cleanShape(it, color);
+    if (!s?.nitc?.capture) return s;
+    if (!listed) { listed = true; return s; }
+    const { capture, ...nitc } = s.nitc, { nitc: _, ...rest } = s;
+    return Object.keys(nitc).length ? { ...rest, nitc } : rest;
+  });
 }
 
 export function cleanArea(value) {
@@ -104,7 +135,8 @@ export function sideCount(shapes) {
 }
 
 // past what a receiving NITC takes
-export const tooBig = (shapes) => shapes.length > SHAPES_MAX || sideCount(shapes) > LINKS_MAX;
+export const tooBig = (shapes) => shapes.length > SHAPES_MAX ||
+  shapes.reduce((n, s) => n + s.latLngs.length, 0) > VERTICES_MAX || sideCount(shapes) > LINKS_MAX;
 
 // links to throw and fields, as the link plan counts them (draw-linkplan.js):
 // a side marked live stood before the plan and is not a link of it.
@@ -156,7 +188,7 @@ const round = (k, v) => ((k === 'lat' || k === 'lng') && typeof v === 'number' ?
 export function sentParts(plan) {
   const { shapes, area, note, type } = JSON.parse(JSON.stringify({ ...plan, area: plan.area ?? null }, round));
   return { type: cleanType(type), note: cleanText(note, NOTE_MAX, true), area: cleanArea(area),
-    shapes: shapes.map((s) => cleanShape(s)).filter(Boolean) };
+    shapes: cleanShapes(shapes).filter(Boolean) };
 }
 
 // The plan's revision: the same for the sender and the receiver. The name is
@@ -184,14 +216,15 @@ export function readPlan(text, { color = DEF_COLOR, now = Date.now() } = {}) {
   const no = (reason) => ({ ok: false, reason });
   if (text.length > TEXT_MAX) return no('big');
   let arr;
-  try { arr = JSON.parse(text); } catch { return no('json'); }
+  // the coordinates as we send them, whatever wrote this text
+  try { arr = JSON.parse(text, round); } catch { return no('json'); }
   if (Array.isArray(arr?.plans)) return no('store');
   if (!Array.isArray(arr)) return no('empty');
   const nitc = arr[0]?.nitc, meta = nitc?.meta;
   if (Number.isInteger(meta?.v) && meta.v > VERSION) return no('newer');
   const numbered = Number.isInteger(meta?.v) && validId(meta.id);
   if (arr.length > SHAPES_MAX) return no('big');
-  const shapes = arr.map((it) => cleanShape(it, numbered ? DEF_COLOR : color)).filter(Boolean);
+  const shapes = cleanShapes(arr, numbered ? DEF_COLOR : color).filter(Boolean);
   const skipped = arr.length - shapes.length;
   if (numbered && skipped) return no('damaged');
   if (!shapes.length) return no('empty');

@@ -286,7 +286,7 @@ test('a file with the old store adds what is not here and never touches what is'
   const t = world.openNew();
   t.plans.start(); t.draw((m) => m.push(lineNo(1)));
   const open = t.plans.active().id;
-  assert.deepEqual(t.plans.importOld(text), { added: 2, same: 0, left: 0, big: [] });
+  assert.deepEqual(t.plans.importOld(text), { added: 2, same: 0, left: 0, more: 0, big: [] });
   assert.equal(t.plans.active().id, open);
   const id = OLD.drawn.id;
   t.plans.select(id);
@@ -297,10 +297,25 @@ test('a file with the old store adds what is not here and never touches what is'
   t.draw((m) => m.push(lineNo(6)));
   assert.equal(t.plans.importOld(text).added, 1);
   assert.equal(world.plan(copy.id).shapes.length, 3);
-  assert.deepEqual(t.plans.importOld(text), { added: 0, same: 2, left: 0, big: [] });
+  assert.deepEqual(t.plans.importOld(text), { added: 0, same: 2, left: 0, more: 0, big: [] });
   const huge = { ...OLD.drawn, id: 'pmbhuge0001', name: 'Огромный', shapes: Array.from({ length: 1001 }, (_, i) => lineNo(i)) };
-  assert.deepEqual(t.plans.importOld(oldStore([huge, OLD.nest])), { added: 1, same: 0, left: 0, big: ['Огромный'] });
+  assert.deepEqual(t.plans.importOld(oldStore([huge, OLD.nest])), { added: 1, same: 0, left: 0, more: 0, big: ['Огромный'] });
   assert.equal(world.disk.data.has('nitc.plans.old'), false);
+});
+
+test('a file made to choke the app does not: huge lines, a place off the globe, thousands of plans', () => {
+  const world = createWorld(), t = world.openNew();
+  const hair = { type: 'polyline', latLngs: Array.from({ length: 50000 }, (_, i) => ({ lat: 50 + i % 2 + i * 1e-12, lng: 37 })) };
+  const far = { ...OLD.drawn, view: { lat: 1e300, lng: 37, zoom: 15 } };
+  assert.deepEqual(t.plans.importOld(oldStore([{ ...OLD.nest, name: 'Огромный', shapes: [hair] }, far])).big, ['Огромный']);
+  assert.equal(world.plan(far.id).view, null);
+  const many = oldStore(Array.from({ length: 1200 }, (_, i) => ({ ...OLD.nest, id: 'pmbmany' + String(i).padStart(4, '0') })));
+  const got = [1, 2, 3].map(() => { const { added, same, more } = t.plans.importOld(many); return [added, same, more]; });
+  assert.deepEqual(got, [[500, 0, 700], [500, 500, 200], [200, 1000, 0]]); // each import of the file takes the next ones
+  // digits past the 7th, as a free vertex has, make no other plan of it
+  const free = { ...OLD.drawn, id: 'pmbfree0001', shapes: [{ type: 'polyline', latLngs: [{ lat: 55.123456789, lng: 37 }, { lat: 55.2, lng: 37 }] }] };
+  world.old([free]); t.plans.heard('nitc.plans');
+  assert.equal(t.plans.importOld(oldStore([free])).same, 1);
 });
 
 test('a transfer never writes over a plan', () => {

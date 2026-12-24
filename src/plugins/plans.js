@@ -31,6 +31,7 @@ import { normalizeArea } from './area-session.js';
 const FIELDS = new Set(['v', 'id', 'type', 'name', 'auto', 'note', 'created', 'updated', 'view', 'shapes', 'area', 'past']);
 const TYPE_OF = { star: 'star', fields: 'max', layers: 'nest' };
 const FORKED = ' (из другой вкладки)';
+const FILE_PLANS = 500; // added from one file at a time: the rest come with the next import of it
 
 export function createPlans({ store = createPlanStore(), bus = appBus, now = () => Date.now() } = {}) {
   let map = null, active = null;
@@ -351,15 +352,17 @@ export function createPlans({ store = createPlanStore(), bus = appBus, now = () 
       return waiting;
     },
     // A file with the old store. The open plan doesn't change.
-    // → {added, same, left, big: [names]}
+    // → {added, same, left: did not fit, more: not taken yet, big: [names]}
     importOld(text) {
-      const got = { added: 0, same: 0, left: 0, big: [] }, done = [];
+      const got = { added: 0, same: 0, left: 0, more: 0, big: [] }, done = [];
       const strict = { now: now(), strict: true };
       for (const record of readOld(text).records) {
         const { shapes, name } = convertOld(record, strict);
+        if (!shapes.length) continue;
         if (tooBig(shapes)) { got.big.push(name); continue; }
         const s = stepOld(record, undefined, legacy.at, strict);
         if (!s.plan) got.same++;
+        else if (got.added === FILE_PLANS) got.more++;
         else if (legacy.putPair(s.plan)) { got.added++; done.push({ ...s, from: record.id }); }
         else got.left++;
       }

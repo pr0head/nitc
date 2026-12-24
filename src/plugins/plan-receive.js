@@ -40,9 +40,10 @@ const ASK = {
 
 // a file with the plans of NITC 1.7.7
 function receiveOld(text) {
-  const { added, same, left, big } = plans.importOld(text);
+  const { added, same, left, more, big } = plans.importOld(text);
   const said = [added ? `Добавлено планов: ${added}` : same && !left && !big.length && 'Все эти планы уже в каталоге',
     left && `Не поместились: ${left}`,
+    more && `Осталось в файле: ${more}. Импортируйте его ещё раз.`,
     big.length && `Слишком большие, пропущены: ${big.map((name) => `«${name}»`).join(', ')}`].filter(Boolean);
   return alertBox(said.join('\n') || REFUSED.empty);
 }

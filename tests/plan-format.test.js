@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { autoName, dayText, DEF_COLOR, fullName, LINKS_MAX, NOTE_MAX, planCounts, readPlan, revOf, SHAPES_MAX, TEXT_MAX,
-  tooBig, uniqueName, writePlan } from '../src/plugins/plan-format.js';
+  tooBig, uniqueName, VERTICES_MAX, writePlan } from '../src/plugins/plan-format.js';
 import { importJson } from './fixtures/nitc-1.7.7.js';
 import { A, B, C, D, NOW, OLD, shapes } from './fixtures/old-plans.js';
 
@@ -90,6 +90,35 @@ test('limits: the text, the shapes, the different sides', () => {
   assert.equal(tooBig(many(LINKS_MAX + 1)), true);
   // the sides of nested fields are shared: 600 triangles, 1000 links or fewer
   assert.equal(tooBig(Array.from({ length: 450 }, (_, i) => tri(A, B, { lat: 50 + i / 1000, lng: 37 }))), false);
+});
+
+test('no vertex passes the limits uncounted: points that differ past the 6th digit are one', () => {
+  // one line to and fro between two portals, each vertex a hair off the last
+  const hair = (n) => ({ type: 'polyline', latLngs: Array.from({ length: n }, (_, i) => ({ lat: (i % 2 ? A : B).lat + i * 1e-12, lng: (i % 2 ? A : B).lng })) });
+  assert.equal(read(JSON.stringify([hair(100000)])).reason, 'big');
+  const few = read(JSON.stringify([hair(VERTICES_MAX)])).plan;
+  assert.equal(new Set(few.shapes[0].latLngs.map((p) => p.lat + ',' + p.lng)).size, 2);
+  // the most a plan of a thousand fields can have passes
+  assert.equal(tooBig(Array.from({ length: SHAPES_MAX }, (_, i) => tri(A, B, { lat: 50 + (i % 400) / 1000, lng: 37 }))), false);
+  // only the first list of portals to capture is read, so only it is kept
+  const target = { id: 'a1', name: 'Музей', lat: 1, lng: 2 };
+  const two = plan({ shapes: [line(A, B), line(B, C, { nitc: { capture: [target], dir: [1] } }), line(C, D, { nitc: { capture: [target] } })] });
+  const got = read(two).plan;
+  assert.deepEqual(got.shapes.map((s) => s.nitc), [undefined, { dir: [1], capture: [target] }, undefined]);
+  assert.equal(revOf(got), revOf(two));
+});
+
+test('a vertex that repeats the one before goes with its side, what is pinned stays with its link', () => {
+  const near = { lat: A.lat + 1e-9, lng: A.lng }, k = (p) => [p.lat.toFixed(4), p.lng.toFixed(4)].join();
+  const from = (s) => read(JSON.stringify([s])).plan?.shapes[0];
+  const path = from({ type: 'polyline', latLngs: [A, near, B, C], nitc: { dir: [0, 1, 0], step: [7, 1, 2] } });
+  assert.deepEqual([path.latLngs.map(k), path.nitc], [[A, B, C].map(k), { dir: [1, 0], step: [1, 2] }]);
+  const ring = from({ type: 'polygon', latLngs: [A, B, C, near], nitc: { dir: [1, 0, 1, 0], live: [null, null, null, true] } });
+  assert.deepEqual([ring.latLngs.map(k), ring.nitc], [[A, B, C].map(k), { dir: [1, 0, 1] }]);
+  assert.equal(read(JSON.stringify([{ type: 'polyline', latLngs: [A, near] }])).reason, 'empty');
+  // such a side in a plan of one's own does not spoil it for the receiver
+  const own = plan({ shapes: [tri(A, B, C), { type: 'polyline', color: 'red', latLngs: [A, near] }] });
+  assert.deepEqual([read(own).ok, revOf(read(own).plan)], [true, revOf(own)]);
 });
 
 test('a broken shape refuses a numbered plan and is skipped in one without a number', () => {
