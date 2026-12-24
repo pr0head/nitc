@@ -56,7 +56,8 @@ import { createGround } from './plan-ground.js';
 import { createPlanCheck, STOCK_MS } from './plan-check.js';
 import { cardsWanted, planProblems, wantsItems } from './plan-problems.js';
 import { openRoute } from './plan-route.js';
-import { coverOf, mapLinks, planSteps } from './plan-steps.js';
+import { createEndNames } from './end-names.js';
+import { coverOf, mapLinks, nameOf, planSteps } from './plan-steps.js';
 
 const fmtLen = (m) => (m >= 1000 ? `${+(m / 1000).toFixed(1)} км` : `${m} м`);
 const xicon = (col) => `<svg width="14" height="14" viewBox="0 0 14 14"><path d="M3 3l8 8M11 3l-8 8" stroke="#fff" stroke-width="5" stroke-linecap="round"/><path d="M3 3l8 8M11 3l-8 8" stroke="${col}" stroke-width="2.5" stroke-linecap="round"/></svg>`;
@@ -102,10 +103,10 @@ function planArcs(model) {
 
 const ITEMS_MS = 60_000; // the items count that long
 
-// ov: {pane, renderer}; dock (plan-dock.js) stands the panel; goTo(place): the player
+// names: portal-names.js; ov: {pane, renderer}; dock (plan-dock.js) stands the panel; goTo(place): the player
 // is sent to another place;
 // onArea(action): the area editor; onCounts({own, sky, why, empty}): after a recount
-export function createCrossCheck({ map, engine, ov, markerPane, dock, goTo, onArea, onCounts }) {
+export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goTo, onArea, onCounts }) {
   const layer = L.layerGroup(), dragged = L.layerGroup(); // dragged: crosses of the links being carried
   const rings = L.layerGroup();
   let on = false, model = [], empty = true;
@@ -222,6 +223,7 @@ export function createCrossCheck({ map, engine, ov, markerPane, dock, goTo, onAr
     if (place === 'ground') { showGround(); paintRings(); }
     if (place === 'sky') { paintRings(); paint(); }
     if (due && now && engine.getSnapshot()) { due = false; look(); } // the map answers: so will the check
+    askNames();
     return { now, blockedIds, data: observed };
   }
 
@@ -235,7 +237,7 @@ export function createCrossCheck({ map, engine, ov, markerPane, dock, goTo, onAr
     const ask = JSON.stringify([plan?.id, model, route, done, hold && [...hold], faction, stock && keys.list().map((k) => stock.left(k.id))]);
     if (now && ask === asked && input.data === data) return now;
     asked = ask;
-    input = { shapes: model, route, thrown: done, hold, faction, data, stock: stock ? stock.left : undefined };
+    input = { shapes: model, route, thrown: done, hold, faction, data, naming: ends.of, stock: stock ? stock.left : undefined };
     return planSteps(input);
   }
 
@@ -276,11 +278,22 @@ export function createCrossCheck({ map, engine, ov, markerPane, dock, goTo, onAr
     pause: planPause, agent: () => me.agent, shownAt: () => loadedAt,
     onChange: showCheck,
   });
+  // the portals to take down are often far off the map loaded
+  const ends = createEndNames({
+    known: [(p) => names.at(p)?.name, (p) => keys.get(p.id)?.name, (p) => cachedPortal(p.id, Infinity)?.data.name],
+    ask: (ids) => cardsOf(ids, Infinity), pause: planPause,
+    onNews() { asked = null; if (on) compute(); },
+  });
+  function askNames() {
+    if (!place || !now || document.hidden || (needsCheck() && check.status(checked()).state === 'busy')) return;
+    ends.want([...now.hurdles.map((h) => h.portal), ...offer].filter((p) => p && !p.name));
+  }
   const needsCheck = () => place === 'ground' || place === 'run';
   function look(options) { if (needsCheck() && now && !document.hidden) check.look(checked(), options); }
   function showCheck() {
     if (!needsCheck() || !now) return;
     const status = check.status(checked());
+    askNames();
     if (place === 'ground') ground.status(status); else run.status(status);
   }
   // back in sight; the seconds of the limit
@@ -341,7 +354,7 @@ export function createCrossCheck({ map, engine, ov, markerPane, dock, goTo, onAr
     const rest = blocking.map((l) => [l.key, [coordKey(l.a), coordKey(l.b)]]).filter(([id, ends]) => !said.get(id)?.others && !ends.some((k) => ids.has(k)));
     for (const k of coverOf(rest.map(([, ends]) => ends), (k) => (own(k) ? 1 : 0))) ids.add(k);
     leftToOthers = blocking.filter((l) => said.get(l.key)?.others && ![l.a, l.b].some((p) => ids.has(coordKey(p)))).length;
-    return [...ids].map((k) => ({ ...portals.get(k), name: data.names.get(k) || '', own: own(k) }))
+    return [...ids].map((k) => ({ ...portals.get(k), name: data.names.get(k) || ends.of(portals.get(k)), own: own(k) }))
       .sort((x, y) => y.links - x.links);
   }
 
@@ -464,7 +477,7 @@ export function createCrossCheck({ map, engine, ov, markerPane, dock, goTo, onAr
       parts.push(`<div class="dx-h">${xicon(X_SELF)}План пересекает сам себя</div>`);
       parts.push(`<div class="dx-note">Рёбра плана пересекаются ${plural(selfPts.length, 'раз', 'раза', 'раз')}: из двух пересекающихся линков построить можно только один — план нужно изменить.</div>`);
       selfPts.slice(0, SELF_ROWS).forEach((x, i) => parts.push(
-        `<div class="lm-item${focus?.self && x[0] === focus.self[0] && x[1] === focus.self[1] ? ' on' : ''}"><button type="button" class="lm-row" data-x="${i}"><span class="lm-name">${x[0].toFixed(5)}, ${x[1].toFixed(5)}</span>` +
+        `<div class="lm-item${focus?.self && x[0] === focus.self[0] && x[1] === focus.self[1] ? ' on' : ''}"><button type="button" class="lm-row" data-x="${i}"><span class="lm-name">Пересечение ${i + 1}</span>` +
         `<span class="lm-meta">${focus?.self && x[0] === focus.self[0] && x[1] === focus.self[1] ? UNFOCUS : 'показать на карте'}</span></button></div>`));
       if (selfPts.length > SELF_ROWS) parts.push(`<div class="dx-note">…и ещё ${selfPts.length - SELF_ROWS}</div>`);
     }
@@ -484,7 +497,7 @@ export function createCrossCheck({ map, engine, ov, markerPane, dock, goTo, onAr
         parts.push(`<div class="dx-price">${esc(price(flip.length))}</div>`);
         flip.forEach((p) => parts.push(row(p)));
       }
-      if (offer.some((p) => !p.name)) parts.push('<div class="dx-note">Названия порталов на этом масштабе не загружены — нажмите на строку, чтобы открыть карточку портала.</div>');
+      if (offer.some((p) => !p.name)) parts.push('<div class="dx-note">Названия части порталов ещё не загружены. Нажмите на строку, чтобы увидеть портал на карте.</div>');
     }
     parts.push('<div class="dx-h">Полнота проверки</div>');
     parts.push(why.length
@@ -498,7 +511,7 @@ export function createCrossCheck({ map, engine, ov, markerPane, dock, goTo, onAr
     return Object.entries(cnt).map(([f, c]) => `<span style="color:${FACTION[f]?.color || FACTION.neu.color}">${esc(FACTION[f]?.name || f)} ${c}</span>`).join(' · ');
   };
   function row(p) {
-    const title = p.name || `${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}`;
+    const title = nameOf(p);
     return `<div class="lm-item${p.key === focus?.portal ? ' on' : ''}"><button type="button" class="lm-row" data-k="${esc(p.key)}">` +
       `<span class="lm-name"><b class="dx-dot" style="background:${FACTION[p.faction]?.color || FACTION.neu.color}"></b>${esc(title)}</span>` +
       `<span class="lm-meta">снимает ${nLinks(p.links)}${p.key === focus?.portal ? ' · ' + UNFOCUS : ''}</span></button></div>`;

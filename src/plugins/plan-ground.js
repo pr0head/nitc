@@ -18,7 +18,7 @@ import { esc } from '../ui/esc.js';
 import { ampsText, planArrows, planNumbers, troubled, wayText } from './draw-linkplan.js';
 import { edgesOf, dropArrows, dropOrder, keepOrder, priceOf, returnLinks, rolesOf, setEdge, setRaze, setRole, skipLinks, turnLink } from './plan-edits.js';
 import { checkText, clearText } from './plan-check.js';
-import { changeText, fieldsText, keysText, linkBlockText, nameOf, pathText, planSteps, taskText } from './plan-steps.js';
+import { cap, changeText, fieldsText, keysText, linkBlockText, linkName, nameOf, pathText, planSteps, quoted, taskText } from './plan-steps.js';
 import { linksText, plural } from './plan-format.js';
 
 const RING = '#ff8c1a', TRACE = '#fff';
@@ -29,7 +29,6 @@ const ROLE = { in: 'Принимает', out: 'Кидает', auto: 'Авто' }
 const one = (n) => n % 10 === 1 && n % 100 !== 11;
 const num = (n) => n.toLocaleString('ru-RU');
 const signed = (m) => (Math.abs(m) < 0.5 ? 'путь тот же' : `путь ${m > 0 ? '+' : '−'}${pathText(Math.abs(m))}`);
-const quoted = (p) => `«${nameOf(p)}»`;
 const btn = (act, text, more = '') => `<button type="button" class="ui-btn" data-act="${act}"${more}>${text}</button>`;
 const option = (value, text, on) => `<option value="${esc(value)}"${on ? ' selected' : ''}>${esc(text)}</option>`;
 // a portal's name in the text, that shows it on the map
@@ -71,11 +70,11 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
   }
   const diff = (after) => after.total.fields - it.now.total.fields;
   const besides = (after) => (diff(after) ? `, ${changeText(diff(after))}` : '');
-  const turn = (e) => edit(turnLink(input(), e), (after) => `Линк кинете с ${quoted(e.to)}${besides(after)}`);
+  const turn = (e) => edit(turnLink(input(), e), (after) => `Линк кинете с ${quoted(e.to, true)}${besides(after)}`);
   function role(p, value) {
     const change = setRole(input(), p, value === 'auto' ? null : value);
-    edit(change, (after) => ({ in: `${quoted(p)} принимает линки`, out: `${quoted(p)} кидает линки`, auto: `${quoted(p)}: направления выбирает приложение` })[value] +
-      besides(after) + (change.arrows ? `. Ручные стрелки у ${quoted(p)} сняты: ${change.arrows}` : ''));
+    edit(change, (after) => cap({ in: `${quoted(p)} принимает линки`, out: `${quoted(p)} кидает линки`, auto: `${quoted(p)}: направления выбирает приложение` }[value]) +
+      besides(after) + (change.arrows ? `. Ручные стрелки у ${quoted(p, true)} сняты: ${change.arrows}` : ''));
   }
   const rebuilt = (after) => `Порядок перестроен: путь ${pathText(after.total.path)}, ${changeText(diff(after))}`;
   function move(s, at) {
@@ -247,7 +246,7 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
     const role = rolesOf(input().route).get(p.key) ?? 'auto', links = it.now.plan.links;
     const full = links.filter((e) => e.from.key === p.key && e.to.out >= GAME.outLinks).length;
     const note = role === 'out' && p.inc && p.out >= GAME.outLinks ? `Кидает ${p.out}, ещё ${p.inc} принимает: больше ${GAME.outLinks} исходящих можно только с SBUL. Чтобы кинуть больше, поверните стрелки`
-      : role === 'in' && full ? `${linksText(full)} ${one(full) ? 'кидается' : 'кидаются'} отсюда: у ${quoted(links.find((e) => e.from.key === p.key && e.to.out >= GAME.outLinks).to)} кончились исходящие` : '';
+      : role === 'in' && full ? `${linksText(full)} ${one(full) ? 'кидается' : 'кидаются'} отсюда: у ${quoted(links.find((e) => e.from.key === p.key && e.to.out >= GAME.outLinks).to, true)} кончились исходящие` : '';
     return `<div class="seg pg-role" role="group" aria-label="Направление линков">${Object.entries(ROLE).map(([k, text]) =>
       `<button type="button" data-act="role" data-p="${esc(p.key)}" data-role="${k}" class="${k === role ? 'on' : ''}" aria-pressed="${k === role}">${text}</button>`).join('')}</div>` +
       (note ? line(esc(note)) : '');

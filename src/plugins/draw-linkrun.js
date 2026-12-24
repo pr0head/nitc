@@ -42,7 +42,7 @@ import { distanceM, geodesicPath } from '../map/geo.js';
 import { myPosition } from '../ui/locate.js';
 import { esc } from '../ui/esc.js';
 import { canTurn, fmtLen, planNumbers } from './draw-linkplan.js';
-import { linkBlockText, taskText } from './plan-steps.js';
+import { linkBlockText, linkName, nameOf, quoted, taskText } from './plan-steps.js';
 import { checkText, STOCK_MS } from './plan-check.js';
 import { createWalk } from './link-walk.js';
 
@@ -53,7 +53,6 @@ const plural = (n, one, few, many) => {
   const d = n % 10, h = n % 100;
   return n + ' ' + (d === 1 && h !== 11 ? one : d >= 2 && d <= 4 && (h < 12 || h > 14) ? few : many);
 };
-const nameOf = (p) => p.name || `${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}`;
 
 // the done links of the plan on screen (for the steps list), and their reset
 export const doneLinks = () => new Set(planMarks.get(plans.active()?.id));
@@ -244,7 +243,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, snapshots, 
     const warn = [];
     const todo = st.links.filter((e) => !done.has(e.id));
     for (const h of now.hurdles.filter((x) => (x.others || !x.from.length) && x.over.some((id) => todo.some((e) => e.id === id)))) {
-      const what = h.field ? 'поле' : `линк «${nameOf(h.ends[0])}» – «${nameOf(h.ends[1])}»`;
+      const what = h.field ? 'поле' : linkName(h.ends);
       warn.push(`<button type="button" class="lr-sky">${esc(h.others ? `Ждём, пока другие снимут ${what}` : h.mine ? `Мешает ваш${h.field ? 'е' : ''} ${what}` : `Мешает ${what}`)} →</button>`);
     }
     // what this step's throws need: in it, and in the steps before it
@@ -254,13 +253,13 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, snapshots, 
       const what = tasks.map(taskText).join(', ');
       if (step.portal.key === p.key) { here.push(what); continue; }
       const back = todo.find((e) => e.to.key === step.portal.key && canTurn(e));
-      warn.push(`Сначала: ${esc(what)} <button type="button" class="lp-to" data-prep-portal="${esc(step.portal.key)}">«${esc(nameOf(step.portal))}»</button>${number(step)}` +
+      warn.push(`Сначала: ${esc(what)} <button type="button" class="lp-to" data-prep-portal="${esc(step.portal.key)}">${esc(quoted(step.portal))}</button>${number(step)}` +
         // a base link onto a portal not ours: thrown from there, once it is taken
         (back && tasks.some((t) => t.kind === 'own') ? ` <button type="button" class="lr-turn" data-e="${esc(back.id)}" title="Развернуть линк: тот портал станет шагом">Кинуть оттуда</button>` : ''));
     }
     if (here.length) warn.unshift('На этом шаге: ' + esc(here.join(', ')));
     for (const q of [p, ...todo.map((e) => e.to)].filter((x, i, all) => all.indexOf(x) === i)) {
-      if (now.faction && todo.length && q.onPortal && now.side(q) == null) warn.push(esc(`Портал «${nameOf(q)}» не проверен`));
+      if (now.faction && todo.length && q.onPortal && now.side(q) == null) warn.push(esc(q.name ? `Портал «${q.name}» не проверен` : 'Портал без имени не проверен'));
     }
     if (remainder && !remainder.steps.length && !finished) warn.push(esc('Шаг из исходного плана. Пересчёт не подтвердил, что сейчас его можно выполнить.'));
     if (st.bad) warn.push(esc(linkBlockText(st.bad)));

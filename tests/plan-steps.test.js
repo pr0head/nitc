@@ -4,7 +4,7 @@ import { directLinks } from '../src/plugins/link-directions.js';
 import { orderSteps } from '../src/plugins/draw-linkorder.js';
 import { planLinks } from '../src/plugins/link-plan.js';
 import { changeRoute } from '../src/plugins/plan-route.js';
-import { coverOf, planSteps, taskText } from '../src/plugins/plan-steps.js';
+import { coverOf, linkName, nameOf, planSteps, quoted, taskText } from '../src/plugins/plan-steps.js';
 import { keepOrder, priceOf, skipLinks } from '../src/plugins/plan-edits.js';
 import { distanceM } from '../src/map/geo.js';
 import { coordKey as key, linkKey } from '../src/game/link-rules.js';
@@ -256,6 +256,17 @@ test('Ш8 whom to take down: the player\'s pick, others, a portal taken anyway, 
   // whose the agent is isn't known: no tasks, and the throw can't be counted on
   const lost = planSteps(run([from(A, B), from(B, C)], world([A, neu(B), part(C, 4)], { links: [link(X, Y)] }), { faction: null, stock: () => 0 }));
   assert.deepEqual([lost.steps.some((s) => s.tasks.length), lost.total.bad.length], [false, 1]);
+});
+
+test('a portal is called by what is known of it, never by its coordinates', () => {
+  const data = world([A, B], { links: [link(X, Y)], names: new Map([[key(Y), 'Y']]), whole: () => 5 }), bare = at('none', 6, 6);
+  const go = (naming) => planSteps(run([tri(A, B, bare)], data, { naming }));
+  const [h] = go().hurdles, vertex = go().plan.portals.find((p) => p.key === key(bare));
+  assert.deepEqual([h.ends.map(nameOf), linkName(h.ends), quoted(h.ends[0], true)], [['Портал без имени', 'Y'], 'линк с «Y»', 'портала без имени']);
+  assert.deepEqual([nameOf(vertex), quoted(vertex)], ['Вершина без портала', 'вершина без портала']);
+  const [named] = go((p) => (p.id === 'X' ? 'Театр' : '')).hurdles;
+  assert.equal(linkName(named.ends), 'линк «Театр» – «Y»');
+  assert.equal(nameOf(planSteps(run([tri(A, B, bare)], { ...data, whole: () => 0 })).plan.portals.find((p) => p.key === key(bare))), 'Портал без имени');
 });
 
 const same = (a, b) => assert.deepEqual([show(b), b.steps.map((s) => [s.n, s.bad, Math.round(s.dist)]), b.total.fields, Math.round(b.total.path)],

@@ -154,7 +154,7 @@ export function mountDrawTools(container, engine, menu) {
     setTimeout(() => mark.remove(), 2500);
   }
 
-  const crosses = createCrossCheck({ map, engine, ov: OV, markerPane: PANE, dock, goTo,
+  const crosses = createCrossCheck({ map, engine, names, ov: OV, markerPane: PANE, dock, goTo,
     onCounts(n) {
       counts = n; screen.counts(n); hint();
       if (watch != null && n.own > watch && screen.state.place === 'draw') flash('Линки плана пересеклись: построится только один', { button: { label: 'Отменить', onClick: undo } });

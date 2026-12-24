@@ -105,10 +105,10 @@ export function coverOf(things, cost) {
 // shapes, route: the plan (plan-route.js); thrown: the marked links in the order of
 // the marks; hold: directions the linking goes by; faction: the agent's, null: not
 // known, then no tasks; data: the map (plan-sight.js); stock(id): the keys of a portal in
-// hand, null: not known.
+// hand, null: not known; naming(portal): its name, if neither the plan nor the map has it.
 // → {plan, steps, hurdles, standing, total, own, …}, see the end of it
 export function planSteps(input) {
-  const { shapes, route = null, thrown = [], hold, faction = null, data, stock = () => null } = input;
+  const { shapes, route = null, thrown = [], hold, faction = null, data, stock = () => null, naming = () => '' } = input;
   const open = openRoute(route), list = orderOf(shapes, route);
   const seenLinks = mapLinks(data), at = new Map(seenLinks.map((q) => [q.key, q]));
   // another faction's link in the place of ours: ours isn't there, whatever the mark says
@@ -117,8 +117,12 @@ export function planSteps(input) {
   const isUp = (id) => marks.has(id) || (at.has(id) && !alien(id));
   const plan = planLinks(shapes, data, { faction, hold, route, stands: isUp });
   const portals = new Map(plan.portals.map((p) => [p.key, p])), ids = new Set(plan.links.map((e) => e.id));
-  const nameAt = (key) => portals.get(key)?.name || data.names?.get(key) || open.points.get(key)?.name || '';
-  const place = (p) => { const key = coordKey(p); return portals.get(key) ?? { key, id: p.id, lat: p.lat, lng: p.lng, name: nameAt(key), outside: true }; };
+  const nameAt = (key, p) => portals.get(key)?.name || data.names?.get(key) || open.points.get(key)?.name || naming(p) || '';
+  for (const p of plan.portals) {
+    p.name ||= nameAt(p.key, p);
+    p.bare = !p.onPortal && !!data.whole?.(p.key); // there is no portal there, or the map just isn't loaded
+  }
+  const place = (p) => { const key = coordKey(p); return portals.get(key) ?? { key, id: p.id, lat: p.lat, lng: p.lng, name: nameAt(key, p), outside: true }; };
 
   // ---- what is in the way of which throw ----
   const things = [];
@@ -152,7 +156,7 @@ export function planSteps(input) {
   const side = (p) => (virus.has(p.key) ? 'enemy' : holdOf(p, faction));
   const targets = plan.capture.filter(validPoint).map((c) => {
     const now = [...data.portals, ...(data.corners || [])].find((p) => validPoint(p) && coordKey(p) === coordKey(c));
-    return { portal: { ...place(c), id: c.id, name: nameAt(coordKey(c)) || c.name }, side: holdOf({ onPortal: true, faction: now?.faction }, faction) };
+    return { portal: { ...place(c), id: c.id, name: nameAt(coordKey(c), c) || c.name }, side: holdOf({ onPortal: true, faction: now?.faction }, faction) };
   });
   leaving = new Set(throws.flatMap((e) => [e.from, e.to]).filter((p) => ['neu', 'enemy'].includes(side(p))).map((p) => p.key));
   for (const t of targets) if (t.side && t.side !== 'mine') leaving.add(t.portal.key);
@@ -396,7 +400,15 @@ export function planSteps(input) {
 }
 
 // ---- in words ----------------------------------------------------------------
-export const nameOf = (p) => p.name || `${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}`;
+export const nameOf = (p) => p.name || (p.bare ? 'Вершина без портала' : 'Портал без имени');
+// inside a sentence; of: whose, from what
+export const quoted = (p, of = false) => (p.name ? `«${p.name}»` : p.bare ? `вершин${of ? 'ы' : 'а'} без портала` : `портал${of ? 'а' : ''} без имени`);
+// a link on the map by those of its ends that have names
+export function linkName([a, b]) {
+  const known = [a, b].filter((p) => p.name);
+  return 'линк' + (known.length === 2 ? ` ${quoted(a)} – ${quoted(b)}` : known.length ? ` с ${quoted(known[0])}` : '');
+}
+export const cap = (text) => text[0].toUpperCase() + text.slice(1);
 export const pathText = (m) => (Math.abs(m) >= 1000 ? (m / 1000).toFixed(Math.abs(m) >= 100000 ? 0 : 1).replace('.', ',') + ' км' : Math.round(m) + ' м');
 export const fieldsText = (n) => plural(n, 'поле', 'поля', 'полей');
 export const changeText = (n) => (n ? `${n > 0 ? '+' : '−'}${fieldsText(Math.abs(n))}` : 'поля целы');
