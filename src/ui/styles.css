@@ -637,3 +637,33 @@ body:has(.lm.trk-lm:not([hidden])) .toolbar { right: calc(10px + min(350px, 100v
 .ny-hello.out { opacity: 0; }
 /* the countdown holds the spot under the plate: the greeting goes below it */
 .app:has(.ny-count:not([hidden])) .ny-hello { top: calc(112px + var(--safe-t)); }
+
+.tb-external { padding: 3px 0; font-size: 12px; }
+.tb-external-toggle { display: flex; align-items: center; gap: 7px; min-height: 36px; cursor: pointer; }
+.tb-external-toggle input, .tb-external-photo-only input { accent-color: var(--accent); }
+.tb-external-photo-only { display: flex; align-items: center; gap: 7px; min-height: 30px; cursor: pointer; }
+.tb-external-body { display: grid; gap: 6px; max-width: 24rem; }
+.tb-external-body[hidden] { display: none; }
+.tb-external-body p { margin: 0; color: var(--muted); line-height: 1.4; }
+.tb-external-status:empty { display: none; }
+.tb-external-legend::before { content: ""; display: inline-block; vertical-align: baseline; width: 9px; height: 9px; margin-right: 5px; border: 2px dashed var(--danger); border-radius: 50%; }
+.tb-external-body .ui-btn { min-height: 36px; justify-self: start; }
+
+.external-portal-dot { pointer-events: all; cursor: pointer; filter: drop-shadow(0 0 1px var(--bg)) drop-shadow(0 0 1px var(--bg)); }
+.external-portal-dot:focus { outline: none; stroke-width: 4px; }
+.leaflet-marker-icon.external-portal-cluster {
+  box-sizing: border-box; border: 2px solid #d83b43; border-radius: 50%;
+  background: #fff9; color: #a8202b; cursor: pointer;
+  box-shadow: 0 0 0 1px #fff8, 0 1px 3px #0002;
+}
+.external-portal-cluster .external-cluster-count {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  font: 700 13px/1 var(--font); font-variant-numeric: tabular-nums; pointer-events: none;
+  text-shadow: 0 0 3px #fff;
+}
+.external-clusters-dark .leaflet-marker-icon.external-portal-cluster {
+  border-color: var(--danger); background: #ff6b6b24; color: #ffd2d4;
+  box-shadow: 0 0 0 1px #0007, 0 1px 3px #0004;
+}
+.external-clusters-dark .external-cluster-count { text-shadow: 0 0 3px #180909, 0 0 1px #180909; }
+.external-portal-cluster:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }

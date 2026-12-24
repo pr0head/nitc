@@ -21,6 +21,7 @@
 //   drawLoad    shapes              plans hands draw tools a model to show
 //   mapData     data                the map loaded a viewport (adapted)
 //   toolActivated name              a map tool took over map clicks
+//   drawToolChanged boolean         an actual draw/edit tool owns map interaction
 //   mapTap      {lat, lng, handled?}  a tap no portal took; a handler that
 //                                   answers it sets handled, later ones skip it
 //                                   (handlers run in the order they subscribed)

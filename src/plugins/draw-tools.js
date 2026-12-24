@@ -363,6 +363,7 @@ export function mountDrawTools(container, engine, menu) {
     else { editLayer.clearLayers(); map.removeLayer(editLayer); }
     redraw(); // shapes only take clicks while deleting
     tools.drawMode = active && (DRAW.includes(t) || t === 'area');
+    bus.emit('drawToolChanged', active && t != null);
   }
 
   // ---- drawing ----

@@ -1,21 +1,23 @@
 import { esc } from './esc.js';
 
-const PHOTO_TIP = 'За одобренное новое фото +500 AP.';
+const PHOTO_TIP = 'Портал без фото может быть удалён. За одобренную замену +500 AP.';
+const STATUS = {
+  loading: 'Загрузка старого фото…',
+  found: 'Старое фото для ориентира',
+  missing: 'Старое фото не найдено',
+  error: 'Не удалось загрузить старое фото',
+  limited: 'Слишком много запросов. Повторите позже.',
+  'preview-error': 'Миниатюра недоступна. Вы можете открыть полное фото.',
+};
 
-export function photoRewardNotice(portal, { inAndroidApp = false } = {}) {
-  if (!portal.photoRewardAvailable) return '';
-  const { lat, lng } = portal;
-  const hasLocation = Number.isFinite(lat) && Math.abs(lat) <= 90 && Number.isFinite(lng) && Math.abs(lng) <= 180;
-  const tip = hasLocation
-    ? PHOTO_TIP + ' Если в Ingress сохранился снимок, используй его как ориентир для пересъёмки.'
-    : PHOTO_TIP;
-  const notice = `<button type="button" class="pd-photo-reward" data-tip="${esc(tip)}">📷 Требуется обновить фото</button>`;
-  if (!hasLocation) {
-    return `<div class="pd-photo-update">${notice}</div>`;
-  }
-  const coords = `${lat.toFixed(6)},${lng.toFixed(6)}`;
-  const url = `https://intel.ingress.com/intel?ll=${coords}&z=17&pll=${coords}`;
-  const target = inAndroidApp ? '' : ' target="_blank"';
-  return `<div class="pd-photo-update">${notice}` +
-    `<a class="pd-photo-location" href="${esc(url)}"${target} rel="noopener noreferrer" aria-label="Фото в Ingress: открыть портал">Фото в Ingress <span aria-hidden="true">&nbsp;↗</span></a></div>`;
+export function photoRewardNotice(portal, reference) {
+  if (!portal.photoRewardAvailable && !portal.photoPlaceholder) return '';
+  const tip = portal.photoRewardAvailable ? PHOTO_TIP : 'У портала нет фото. Старый снимок можно использовать только для ориентира.';
+  const label = portal.photoRewardAvailable ? 'Требуется обновить фото' : 'Нет фото';
+  const notice = `<button type="button" class="pd-photo-reward" data-tip="${esc(tip)}">📷 ${label}</button>`;
+  if (!reference) return `<div class="pd-photo-update">${notice}</div>`;
+  const button = reference.status === 'preview-error' ? 'Открыть полное фото' : 'Старое фото';
+  const inactive = ['loading', 'missing', 'error'].includes(reference.status) ? ' aria-disabled="true"' : '';
+  return `<div class="pd-photo-update">${notice}<button type="button" class="pd-photo-reference"${inactive}>${button}</button></div>` +
+    `<p class="pd-photo-status" role="status">${STATUS[reference.status] || ''}</p>`;
 }
