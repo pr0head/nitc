@@ -32,6 +32,7 @@ import { focusResolvedPortal, portalHash, hashWith, setHash } from './deep-link.
 import { coarsePointer } from './toolbar.js';
 import { esc } from './esc.js';
 import { photoRewardNotice } from './photo-reward.js';
+import { createReferencePhotos, referencePhotoKey } from './reference-photo.js';
 import { STAR, CLOCK } from './icons.js';
 import { agentLink } from './agent-card.js';
 import { GROUP, KIND_LABEL, MU_SIGN, fmtTime } from './events.js';
@@ -221,7 +222,19 @@ export function mountPortalCard(engine) {
       bus.emit('openAgent', { id: ag.dataset.id, nick: ag.dataset.nick });
       return;
     }
-    if (e.target.closest('.pd-thumb') && shown?.photoUrl) { openPhoto(shown.photoUrl); return; }
+    // the old photo: the first tap looks it up, then it opens full size
+    const ref = e.target.closest('.pd-photo-reference');
+    if (ref) {
+      if (ref.getAttribute('aria-disabled') === 'true') return;
+      const old = referencePhotos.read(shown);
+      if (old?.full) openPhoto(old.full); else loadReferencePhoto();
+      return;
+    }
+    if (e.target.closest('.pd-thumb') && shown) {
+      const photo = shown.photoUrl || referencePhotos.read(shown)?.full;
+      if (photo) openPhoto(photo);
+      return;
+    }
     const hb = e.target.closest('.pd-hbtn');
     if (hb) { loadHist(hb.dataset.h === 'more'); return; }
     if (coarsePointer || e.target.closest('.pd-photo-reward')) {
@@ -524,6 +537,7 @@ export function mountPortalCard(engine) {
   bus.on('syncAddress', syncAddress);
 
   function close() {
+    referencePhotos.cancel(shown);
     backClosed(close);
     // only our own #p=: a link pasted into the tab closes the card on its way
     // in (a new history entry is a Back for the layers) and must stay
@@ -544,6 +558,7 @@ export function mountPortalCard(engine) {
   // p: { id, name?, lat, lng, faction?, level? }; `detail` — an already-fetched
   // adapted card (favorites has one in hand), which skips a duplicate request
   async function openPortal(p, detail) {
+    if (shown?.id !== p.id) referencePhotos.cancel(shown); // another portal: drop its lookup
     panel.hidden = false; tapped = null; hideTip();
     if (hist?.id !== p.id) { histCtrl?.abort(); hist = null; }
     leaveHist(); // a new card opens on the portal itself
@@ -582,19 +597,42 @@ export function mountPortalCard(engine) {
   bus.on('openPortal', ({ portal, detail }) => openPortal(portal, detail));
   bus.on('closePortal', () => { if (!panel.hidden) close(); });
 
+  // Old photo for a retake (reference-photo.js), only on the player's tap. A
+  // result repaints only the card it was asked for; a pending lookup is
+  // shared, a failed one can be tried again.
+  const referencePhotos = createReferencePhotos({ minIntervalMs: 750, maxPerMinute: 12 });
+  async function loadReferencePhoto() {
+    const key = referencePhotoKey(shown);
+    if (!key || panel.hidden || histMode || !cur || shown.id !== openId) return;
+    const focused = () => bodyEl.querySelector('.pd-photo-reference') === document.activeElement;
+    const pending = referencePhotos.request(shown);
+    render(shown, focused());
+    await pending;
+    if (!panel.hidden && !histMode && cur && shown.id === openId && referencePhotoKey(shown) === key) {
+      render(shown, focused());
+    }
+  }
+
   // ---- photo, full size: over everything; a tap anywhere, Esc or Back closes ----
   const lb = document.createElement('div');
   lb.className = 'pd-lb'; lb.hidden = true;
-  lb.innerHTML = '<img alt="" referrerpolicy="no-referrer"><button type="button" class="pd-lb-x" title="Закрыть">&times;</button>';
+  lb.innerHTML = '<img alt="" referrerpolicy="no-referrer"><p class="pd-lb-status" role="status" hidden>Не удалось загрузить фото</p>' +
+    '<button type="button" class="pd-lb-x" title="Закрыть">&times;</button>';
   document.body.append(lb);
   const closePhoto = () => {
     if (lb.hidden) return;
     lb.hidden = true; lb.querySelector('img').removeAttribute('src'); backClosed(closePhoto);
   };
   function openPhoto(url) {
-    lb.querySelector('img').src = url;
+    const img = lb.querySelector('img');
+    img.hidden = false; lb.querySelector('.pd-lb-status').hidden = true;
+    img.src = url;
     lb.hidden = false; backOpen(closePhoto);
   }
+  lb.querySelector('img').addEventListener('error', (e) => {
+    if (lb.hidden) return;
+    e.target.hidden = true; lb.querySelector('.pd-lb-status').hidden = false;
+  });
   lb.addEventListener('click', closePhoto);
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePhoto(); });
 
@@ -694,7 +732,7 @@ export function mountPortalCard(engine) {
   let shown = null;
   bus.on('keysChanged', () => { if (shown && !panel.hidden && !histMode && shown.id === cur?.id) render(shown); });
 
-  function render(d) {
+  function render(d, focusReference = false) {
     shown = d;
     const col = fcol(d.faction);
     setTitle(levelOf(d), d.name, col);
@@ -715,7 +753,8 @@ export function mountPortalCard(engine) {
     const resos = d.resonators.filter(Boolean);
     const mods = d.mods.filter(Boolean);
     const dash = '<span class="pd-dash">—</span>';
-    const parts = [photoRewardNotice(d)];
+    const reference = referencePhotos.read(d);
+    const parts = [photoRewardNotice(d, reference)];
 
     // own keys to this portal: free ones can be spent on a link, the rest sit
     // in capsules (the breakdown in the tooltip). "—" only once the whole key
@@ -742,8 +781,11 @@ export function mountPortalCard(engine) {
       ['Хаки', `${G.hacks(d)} · ${G.cooldownS(d)}с`],
       ['Поля', String(g.fields)],
     ];
-    const thumb = d.photoUrl
-      ? `<button type="button" class="pd-thumb" title="Фото портала"><img src="${esc(d.photoUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer"></button>`
+    // no photo of its own: the old one found for a retake takes its place
+    const old = !d.photoUrl && reference?.status === 'found';
+    const photo = d.photoUrl || (old ? reference.preview : '');
+    const thumb = photo
+      ? `<button type="button" class="pd-thumb" title="${old ? 'Старое фото' : 'Фото портала'}"><img src="${esc(photo)}" alt="" loading="lazy" referrerpolicy="no-referrer"></button>`
       : '';
     parts.push('<div class="pd-top">' + thumb + '<div class="pd-stats">' + rows.map(([k, v, tip]) =>
       `<div class="pd-st"${tip ? ` title="${esc(tip)}"` : ''}><span class="pd-sk">${k}</span><span class="pd-sv">${v}</span></div>`).join('') + '</div></div>');
@@ -800,7 +842,14 @@ export function mountPortalCard(engine) {
 
     tapped = null; hideTip(); clearReso(); // the chips are rebuilt below
     bodyEl.innerHTML = histMode ? histView() : parts.join('');
-    bodyEl.querySelector('.pd-thumb img')?.addEventListener('error', (e) => e.target.parentElement.remove());
+    bodyEl.querySelector('.pd-thumb img')?.addEventListener('error', (e) => {
+      e.target.parentElement.remove();
+      if (!old) return;
+      // the preview failed: the button offers the full-size photo instead
+      referencePhotos.failThumbnail(d, reference.preview);
+      if (shown === d && !panel.hidden && !histMode && cur?.id === d.id) render(d);
+    });
+    if (focusReference) bodyEl.querySelector('.pd-photo-reference')?.focus({ preventScroll: true });
     if (narrow.matches && sheet === 'low') setSheet('low'); // the figures are in: fit them
   }
 

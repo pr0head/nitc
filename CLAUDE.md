@@ -38,6 +38,11 @@ to that original game. Practical consequences for us:
 5. **Respect the API budget.** 60 authorized requests/min per user, shared across
    tokens. Debounce map refresh (~350 ms), abort stale requests, use ETag/304,
    honor `Retry-After`. See the API doc's "Кеширование и обновление" and "Бюджеты".
+6. **External services get no Netgress credentials.** Requests to third-party
+   services (e.g. the PortalGet old-photo lookup) use a plain `fetch` with
+   `credentials: 'omit'` and `referrerPolicy: 'no-referrer'`, never the `src/api/`
+   transport: the Netgress token must not reach another server. Send only what
+   the lookup needs (portal coordinates), never the player's position.
 
 ## API in one screen
 - Base: `https://api.netgress.ru` (legacy, kept for compatibility: `https://netgress.glubina.org`, `https://ingress.worldofton.ru`) — pick ONE per client.
