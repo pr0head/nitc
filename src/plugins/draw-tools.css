@@ -78,6 +78,7 @@
 }
 .draw-hint[hidden] { display: none; }
 .draw-hint b { color: var(--text); font-weight: 600; }
+.draw-said { color: var(--text); }
 .draw-hint.err { border-color: var(--danger); color: var(--text); }
 
 @media (pointer: coarse) {

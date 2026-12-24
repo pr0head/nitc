@@ -164,14 +164,15 @@ export function mountDrawTools(container, engine, menu) {
   const hintEl = document.createElement('div'); hintEl.className = 'draw-hint'; hintEl.hidden = true;
   hintEl.setAttribute('role', 'status');
   container.append(hintEl);
-  let flashT = 0;
+  let flashT = 0, saidT = 0;
+  let said = '', shown = { html: '' }; // a line about the plan, and what the tool says under it
   const HINTS = {
     clone: ['Клон', 'Нажмите вершину — копия фигуры встанет на ближайший свободный портал за ней'],
     nest: ['Матрёшка', 'Нажмите вершину треугольника — над двумя другими встанут вложенные поля по порталам на экране'],
     delete: ['Удаление', 'Нажмите на фигуру, чтобы удалить её'],
   };
   function hint() {
-    clearTimeout(flashT); hintEl.classList.remove('err');
+    clearTimeout(flashT);
     let title, text;
     if (DRAW.includes(tool)) {
       const need = tool === 'line' ? 2 : 3;
@@ -184,17 +185,26 @@ export function mountDrawTools(container, engine, menu) {
         ? 'Удержание, затем перетаскивание — все фигуры на этом портале'
         : `С ${/Mac|iP/.test(navigator.platform) ? 'Cmd' : 'Ctrl'} — все фигуры на этом портале`);
     } else if (HINTS[tool]) [title, text] = HINTS[tool];
-    hintEl.hidden = !active || !title;
-    if (hintEl.hidden) return;
-    hintEl.innerHTML = `<b>${esc(title)}</b><span>${esc(text)}</span>`;
-    placeHint();
+    strip({ html: title ? `<b>${esc(title)}</b><span>${esc(text)}</span>` : '' });
   }
   function flash(msg, err = true) {
-    hint();
-    hintEl.hidden = false; hintEl.classList.toggle('err', err);
-    hintEl.innerHTML = `<span>${esc(msg)}</span>`;
-    placeHint(true);
+    clearTimeout(flashT);
+    strip({ html: `<span>${esc(msg)}</span>`, err, clear: true });
     flashT = setTimeout(hint, 3500);
+  }
+  function strip(next) {
+    shown = next;
+    hintEl.hidden = !active || !(said || shown.html);
+    if (hintEl.hidden) return;
+    hintEl.classList.toggle('err', !!shown.err);
+    hintEl.innerHTML = (said && `<span class="draw-said">${esc(said)}</span>`) + shown.html;
+    placeHint(!!(said || shown.clear));
+  }
+  // what happened to the plan stays for its time, whatever the tool says meanwhile
+  function say(text) {
+    clearTimeout(saidT);
+    said = text; strip(shown);
+    saidT = setTimeout(() => { said = ''; strip(shown); }, 5000);
   }
   // clear: beside the panel docked in the strip's place, not under it
   function placeHint(clear = false) {
@@ -336,7 +346,7 @@ export function mountDrawTools(container, engine, menu) {
   toolBtn(secPlans, null, I.newPlan, 'Новый план', newPlan);
   // a dot while a plan is kept only in memory
   bus.on('plansChanged', () => { plansBtn.classList.toggle('draw-unsaved', plans.unsaved.length > 0); planButtons(); });
-  bus.on('planNotice', (text) => { if (active) flash(text, false); });
+  bus.on('planNotice', (text) => { if (active) say(text); });
 
   // ---- activate / deactivate ----
   function activate() {
@@ -730,9 +740,9 @@ export function mountDrawTools(container, engine, menu) {
   nestBox = createNestBox({
     map, pane: OV.pane, container,
     place: (box) => {
-      hintEl.hidden = true; clearTimeout(flashT);
+      clearTimeout(flashT); strip({ html: '' });
       box.style.left = panel.offsetLeft + panel.offsetWidth + 8 + 'px';
-      box.style.top = getComputedStyle(hintEl).top;
+      box.style.top = `calc(${getComputedStyle(hintEl).top} + ${said ? hintEl.offsetHeight + 8 : 0}px)`;
     },
     onCancel: () => hint(),
     onApply(s, C, o) {
