@@ -52,6 +52,7 @@
   display: flex; align-items: center; justify-content: center;
   padding: calc(16px + var(--safe-t)) calc(16px + var(--safe-r)) calc(16px + var(--safe-b)) calc(16px + var(--safe-l));
 }
+@media (max-height: 200px) { .dlg { padding-top: 4px; padding-bottom: 4px; } } /* a phone on its side with its keyboard up */
 /* never past the screen: the text scrolls, the buttons stay in sight */
 .dlg-box {
   display: flex; flex-direction: column; width: 300px; max-width: 100%; max-height: 100%;
