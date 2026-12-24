@@ -39,10 +39,28 @@ test('over the limit links are turned, but not the pinned and not those the link
   assert.equal(pinned.hub.out, 10);
 });
 
+// a hub over the limit by automatic directions: its points are busier, all goes from it
+function overloaded(n) {
+  const got = star(n);
+  for (const p of got.portals.slice(1)) p.deg = 20;
+  return got;
+}
+const turned = (links) => from(links).filter((k) => k !== 'hub');
+
 test('over the limit by automatic directions: the least loaded ends take the links over', () => {
-  const { hub, links, portals } = star(10);
-  for (const p of portals.slice(1)) p.deg = 20; // busier than the hub: all go from it
+  const { hub, links, portals } = overloaded(10);
+  for (const p of portals.slice(1)) if (!['p4', 'p7'].includes(p.key)) p.out = 1; // they throw something already
   directLinks(links, portals, rules);
   assert.equal(hub.out, 8);
-  assert.equal(from(links).filter((k) => k !== 'hub').length, 2);
+  assert.deepEqual(turned(links), ['p4', 'p7']);
+});
+
+test('over the limit a link is not turned to an end that surely cannot reach', () => {
+  const near = (...keys) => ({ ...rules, reach: (p) => p.key === 'hub' || (keys.includes(p.key) ? null : false) });
+  const some = overloaded(10);
+  directLinks(some.links, some.portals, near('p6', 'p9'));
+  assert.deepEqual([some.hub.out, turned(some.links)], [8, ['p6', 'p9']]);
+  const one = overloaded(10);
+  directLinks(one.links, one.portals, near('p6'));
+  assert.deepEqual([one.hub.out, turned(one.links)], [9, ['p6']]);
 });
