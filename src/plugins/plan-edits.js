@@ -86,11 +86,12 @@ export function setEdge({ shapes, route = null }, which, portal) {
 // What the change gives or takes, in fields; null: whose the agent is isn't known. The
 // plan may come to nothing now for a link of the player's own that stands in its way: both
 // sides are counted as if such were gone, or leaving links out would seem to cost nothing
-export function priceOf(input, now, change) {
+// of: 'fields', the drawn ones, or 'real', all that close
+export function priceOf(input, now, change, of = 'fields') {
   if (!now.faction) return null;
   const own = now.hurdles.filter((h) => h.mine && h.said === undefined), next = { ...input, ...change };
-  const fields = (it) => planSteps(own.length ? { ...it, ...setRaze(it, own, null) } : it).total.fields;
-  return fields(next) - (own.length ? fields(input) : now.total.fields);
+  const fields = (it) => planSteps(own.length ? { ...it, ...setRaze(it, own, null) } : it).total[of];
+  return fields(next) - (own.length ? fields(input) : now.total[of]);
 }
 export const rolesOf = (route) => openRoute(route).roles;
 export const edgesOf = (route) => { const { start, end } = openRoute(route); return { start, end }; };

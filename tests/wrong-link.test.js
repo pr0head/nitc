@@ -21,12 +21,19 @@ function* cases(n) {
   }
 }
 
+// the fields there would be without the wrong link, walked
+function without(war, clear) {
+  const built = {};
+  walkSteps({ ...war, up: war.up.filter((l) => l !== war.stray) }, clear.steps, bads(clear), built);
+  return built.fields;
+}
+
 test('Н1 the wrong link gone round: what is thrown first, what it crosses at the end, each with its reason, the price true', () => {
   const why = { crossed: 0, covered: 0, unsafe: 0 };
   for (const { war, input, now, h, data, tell } of cases(2000)) {
     assert.equal(h?.id, linkKey(...war.stray), tell);
     const way = goRound(input, now, data, h), after = planSteps({ ...input, ...way.change }), clear = planSteps({ ...input, ...setRaze(input, [h], null) });
-    assert.equal(after.total.fields - clear.total.fields, way.fields, tell);
+    assert.equal(after.total.real - clear.total.real, way.fields, tell);
     const order = after.steps.flatMap((s) => s.links.map((e) => e.id)), late = way.late.map(({ e }) => e.id);
     assert.deepEqual(order.slice(0, now.marks.length), now.marks, tell + 'the thrown are not first');
     assert.deepEqual(order.slice(order.length - late.length), late, tell + 'the put off are not last');
@@ -35,7 +42,9 @@ test('Н1 the wrong link gone round: what is thrown first, what it crosses at th
     for (const { reason } of way.late) why[reason]++;
     // whatever is not at the end can be thrown, in this order
     assert.ok([...bads(after)].every((id) => late.includes(id)), tell);
-    assert.equal(walkSteps(war, after.steps, bads(after)), '', tell);
+    const then = {};
+    assert.equal(walkSteps(war, after.steps, bads(after), then), '', tell);
+    assert.equal(then.fields - without(war, clear), way.fields, tell + 'on the spot');
   }
   assert.ok(Object.values(why).every((n) => n > 50), JSON.stringify(why));
 });
@@ -45,7 +54,7 @@ test('Н2 a virus on an end of it: a stop for it, the links it takes thrown agai
   for (const { war, input, now, h, data, tell } of cases(2000)) {
     for (const p of h.ends) {
       const way = flip(input, now, data, h, p), after = planSteps({ ...input, ...way.change }), clear = planSteps({ ...input, ...setRaze(input, [h], null) });
-      assert.equal(after.total.fields - clear.total.fields, way.fields, tell);
+      assert.equal(after.total.real - clear.total.real, way.fields, tell);
       const stop = after.steps.find((s) => s.tasks.some((t) => t.kind === 'virus'));
       assert.equal(stop?.portal.key, p.key, tell + 'no virus');
       const on = now.plan.links.filter((e) => now.standing.has(e.id) && e.id.includes(p.key));
@@ -54,7 +63,9 @@ test('Н2 a virus on an end of it: a stop for it, the links it takes thrown agai
       const need = after.throws.some((e) => e.id.includes(p.key));
       assert.equal(stop.tasks.some((t) => t.kind === 'own' && t.enemy && t.deploy), need, tell);
       taken += need;
-      assert.equal(walkSteps(war, after.steps, bads(after)), '', tell);
+      const then = {};
+      assert.equal(walkSteps(war, after.steps, bads(after), then), '', tell);
+      assert.equal(then.fields - without(war, clear), way.fields, tell + 'on the spot');
     }
   }
   assert.ok(fell > 300 && taken > 500, `${fell} ${taken}`);

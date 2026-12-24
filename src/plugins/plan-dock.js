@@ -38,7 +38,7 @@ export function createPlanDock({ container, map }) {
   const head = dock.querySelector('.ui-head'), title = dock.querySelector('.ui-title'), body = dock.querySelector('.plan-dock-body');
   const fold = dock.querySelector('.ui-fold');
 
-  // key → {el, title, lead}: the tools and «Параметры», which come later, at least by name
+  // key → {el, title, head, onFold}: the tools and «Параметры», which come later, at least by name
   const bare = document.createElement('div');
   const contents = new Map([['draw', { el: bare, title: 'Рисунок' }], ['params', { el: bare, title: 'Параметры' }]]);
   let key = null, filled = false, shut = () => {};
@@ -48,6 +48,7 @@ export function createPlanDock({ container, map }) {
   function setFold(on) {
     if (on) folded.add(key); else folded.delete(key);
     if (key === 'run') try { localStorage.setItem(FOLD, on ? '1' : '0'); } catch {}
+    contents.get(key)?.onFold?.(on);
     paint(); place();
   }
   head.addEventListener('click', (e) => {
@@ -61,9 +62,9 @@ export function createPlanDock({ container, map }) {
     const now = contents.get(key), shutFold = folded.has(key);
     for (const c of contents.values()) if (c.el !== now?.el) c.el.hidden = true;
     if (now) now.el.hidden = false;
-    title.textContent = now?.title ?? '';
-    for (const c of contents.values()) if (c.lead && c !== now) c.lead.remove();
-    if (now?.lead) head.after(now.lead); // the line that stays when folded
+    title.textContent = now?.title ?? ''; title.hidden = !!now?.head;
+    for (const c of contents.values()) if (c.head && c !== now) c.head.remove();
+    if (now?.head && now.head.parentNode !== head) title.after(now.head);
     dock.classList.toggle('folded', shutFold);
     fold.textContent = shutFold ? '▴' : '▾';
     fold.title = shutFold ? 'Развернуть' : 'Свернуть';
@@ -199,7 +200,8 @@ export function createPlanDock({ container, map }) {
 
   return {
     tools, strip, dock,
-    // key: a place or 'params'; lead: a line of its own that stays when folded
+    // key: a place or 'params'; head: what stands in the head instead of the title;
+    // onFold(folded): the player has folded it, or back
     add(name, content) {
       contents.set(name, content); content.el.hidden = true;
       if (content.el.parentNode !== body) body.append(content.el);

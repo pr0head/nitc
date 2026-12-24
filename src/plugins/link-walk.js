@@ -377,10 +377,19 @@ export function createWalk({ load, loadTasks = () => ({}), save, team }) {
       list = steps.map((s) => ({ key: s.portal.key, ids: s.links.map((e) => e.id), jobs: (s.tasks ?? []).map((t) => t.key), left: (s.tasks ?? []).filter((t) => !t.mark).map((t) => t.key) }));
       const at = list[i];
       if (!at) { open = null; return; }
-      const same = open && !opened && open.key === at.key;
-      open = { i, ...at, done: same ? open.done : isDone(steps[i]), spot: spotOf(steps, steps[i]), step: placeOf(steps[i]),
+      const same = open && !opened && open.key === at.key, done = isDone(steps[i]);
+      open = { i, ...at, done: same ? open.done && done : done, spot: spotOf(steps, steps[i]), step: placeOf(steps[i]),
         tasks: (steps[i].tasks ?? []).filter((t) => !t.mark && t.key).map((t) => ({ key: t.key, ends: t.ends?.map((h) => h.id) ?? null,
           info: infoOf(t, steps[i]) })) };
+    },
+    // → where the step on screen is now among the new steps, done or not; null: nowhere
+    where(steps) {
+      if (!open) return null;
+      const had = new Set([...open.ids, ...open.jobs]);
+      const common = (s) => s.links.filter((e) => had.has(e.id)).length + (s.tasks ?? []).filter((t) => had.has(t.key)).length;
+      let at = null, most = 0;
+      steps.forEach((s, i) => { if (s.portal.key === open.key && common(s) > most) { most = common(s); at = i; } });
+      return at;
     },
     // → the number of the step to show among the new steps, anew: as if none were open:
     // the same portal's, while there is something to do at it or the player

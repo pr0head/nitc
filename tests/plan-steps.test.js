@@ -155,14 +155,17 @@ test('Ш5 what stands on the map counts as thrown before it is marked: opening t
   }
 });
 
-test('Ш5 no tasks in the finished steps, none lost, no empty stops; the throws in their own order', () => {
+test('Ш5 no tasks in the finished steps but the last, where the player stands, none lost, no empty stops; the throws in their own order', () => {
+  let stays = 0;
   for (let seed = 1; seed <= 1500; seed++) {
     const { input } = randomWar(rng(seed)), got = planSteps(input), tell = 'seed ' + seed;
     const done = (s) => s.links.length > 0 && s.links.every((e) => got.standing.has(e.id));
     for (const s of got.steps) {
-      assert.ok(!done(s) || !s.tasks.length, tell);
+      const last = s.links.some((e) => e.id === got.marks.at(-1));
+      if (last && done(s) && s.tasks.length) stays++;
+      assert.ok(!done(s) || !s.tasks.length || last, tell);
       assert.ok(s.links.length || s.tasks.length, tell);
-      assert.deepEqual(s.done, done(s), tell);
+      assert.deepEqual(s.done, done(s) && !s.tasks.length, tell);
     }
     // the stops of the app stand after what is finished
     if (!got.own) {
@@ -180,6 +183,7 @@ test('Ш5 no tasks in the finished steps, none lost, no empty stops; the throws 
     assert.equal(new Set(homes).size, homes.length, tell);
     assert.deepEqual(got.steps.map((s) => s.n), got.steps.map((_, i) => i + 1));
   }
+  assert.ok(stays > 20, String(stays));
 });
 
 const [A, B, C, D] = [at('A', 0, 0), at('B', 0, 10), at('C', 8, 5), at('D', 2, 5)];

@@ -1,6 +1,6 @@
 // Random plans on invented portals, and a random map under them.
 import { arcsCross, greatArc } from '../../src/map/geo.js';
-import { coordKey, fieldTest, linkKey } from '../../src/game/link-rules.js';
+import { coordKey, fieldTest, linkKey, pointSetKey } from '../../src/game/link-rules.js';
 
 // a generator by its seed (mulberry32): a failed case can be run again
 export function rng(seed) {
@@ -130,13 +130,31 @@ export function withStray(r, war, throws) {
 
 // The list walked on the spot, by none of the app's own calculation: every task done,
 // every link thrown as the game would take it; late: the throws known to be impossible,
-// passed over. → what went wrong, '' if nothing
-export function walkSteps(war, steps, late = new Set()) {
+// passed over. → what went wrong, '' if nothing. built.fields: how many of ours there are then
+export function walkSteps(war, steps, late = new Set(), built = {}) {
   const land = new Map([...war.portals, ...war.camp].map((p) => [coordKey(p), { ...p, own: p.faction === 'res' }]));
   const keys = war.keys && new Map(war.keys), faction = (k) => land.get(k)?.faction;
   let links = [...war.up, ...war.enemy].map(([a, b]) => ({ a, b, id: linkKey(a, b), of: war.enemy.some((e) => e[0] === a && e[1] === b) ? 'enl' : 'res' }));
   let fields = war.input.data.fields.map((f) => f.v);
+  // ours: a throw closes the largest on each side of it; from before, those drawn and those the map
+  // hasn't shown yet: it would have shown the others
+  const near = (k) => new Map(links.filter((l) => l.of === 'res').flatMap((l) => { const [a, b] = [coordKey(l.a), coordKey(l.b)]; return a === k ? [[b, l.b]] : b === k ? [[a, l.a]] : []; }));
+  const turn = (a, b, p) => (b.lng - a.lng) * (p.lat - a.lat) - (b.lat - a.lat) * (p.lng - a.lng);
+  const up = new Set(war.up.map(([a, b]) => linkKey(a, b))), seen = new Set(war.input.data.links.map((l) => linkKey(l.a, l.b)));
+  const drawn = new Set(war.input.shapes.filter((s) => s.type === 'polygon').map((s) => pointSetKey(s.latLngs))), ends = [...new Set(war.up.flat())];
+  let mine = ends.flatMap((a, i) => ends.slice(i + 1).flatMap((b, j) => ends.slice(i + j + 2).map((c) => [a, b, c]))).filter((v) => {
+    const sides = v.map((p, i) => linkKey(p, v[(i + 1) % 3]));
+    return sides.every((id) => up.has(id)) && (drawn.has(pointSetKey(v)) || sides.some((id) => !seen.has(id)));
+  });
+  const close = (a, b) => {
+    const [x, y] = [near(coordKey(a)), near(coordKey(b))], both = [...x].filter(([k]) => y.has(k)).map(([, p]) => p);
+    for (const side of [1, -1]) {
+      const top = both.filter((p) => Math.sign(turn(a, b, p)) === side).sort((p, q) => Math.abs(turn(a, b, q)) - Math.abs(turn(a, b, p)))[0];
+      if (top) mine.push([a, b, top]);
+    }
+  };
   const falls = (key) => {
+    mine = mine.filter((v) => !v.some((p) => coordKey(p) === key));
     links = links.filter((l) => coordKey(l.a) !== key && coordKey(l.b) !== key);
     fields = fields.filter((v) => !v.some((p) => coordKey(p) === key));
   };
@@ -163,9 +181,11 @@ export function walkSteps(war, steps, late = new Set()) {
       if (over) return what + `crosses ${over.a.name}–${over.b.name}`;
       if (fields.some((v) => fieldTest(v)(e.from))) return what + 'under a field';
       if (keys) { const n = keys.get(to.id) ?? 0; if (n < 1) return what + 'no key'; keys.set(to.id, n - 1); }
+      close(e.from, e.to);
       links.push({ a: e.from, b: e.to, id: e.id, of: 'res' });
     }
   }
+  built.fields = mine.length;
   const missing = war.links.filter(([a, b]) => !late.has(linkKey(a, b)) && !links.some((l) => l.id === linkKey(a, b) && l.of === 'res'));
   return missing.length ? `not built: ${missing.length}` : '';
 }

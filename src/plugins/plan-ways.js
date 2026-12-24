@@ -2,7 +2,8 @@
 // put off, thrown from the other end, left out — and about a link thrown to the wrong
 // portal: gone round, or taken off with a virus. Each way is an edit of the plan
 // (plan-edits.js) with its price in fields. The price is read off the steps as they come
-// out of that very edit, so it is what the press brings. No DOM here.
+// out of that very edit, so it is what the press brings: every field that closes counts,
+// drawn as a triangle or not (total.real). No DOM here.
 import { GAME } from '../config.js';
 import { coordKey, linkKey, validPoint } from '../game/link-rules.js';
 import { keepOrder, priceOf, setRaze, skipLinks, turnLink } from './plan-edits.js';
@@ -17,9 +18,9 @@ const has = (s, e) => s.links.some((x) => x.id === e.id);
 // the list without throw e; a step left with none is no more
 const without = (steps, e) => steps.map((s) => (has(s, e) ? { ...s, links: s.links.filter((x) => x.id !== e.id) } : s)).filter((s) => s.stop || s.links.length);
 
-function result(input, now, change, base = now.total.fields) {
+function result(input, now, change, base = now.total.real) {
   const after = planSteps({ ...input, ...change });
-  return { change, after, fields: after.total.fields - base };
+  return { change, after, fields: after.total.real - base };
 }
 
 // The best of these places in the list for step x: the fewest throws that can't be made,
@@ -84,7 +85,7 @@ export function throwBack(input, now, s, e) {
 // Throw e left out of the plan
 export function leaveOut(input, now, e) {
   const change = skipLinks(input, now, [e.id]);
-  return { change, fields: priceOf(input, now, change) };
+  return { change, fields: priceOf(input, now, change, 'real') };
 }
 // Hurdle h falls with this portal; null: others see to it
 export const takeDown = (input, now, h, portal) => result(input, now, setRaze(input, [h], portal));
@@ -97,7 +98,7 @@ export function strays(now, s, e = null) {
   return now.hurdles.filter((h) => h.mine && !h.field && h.said === undefined).sort((x, y) => rank(x) - rank(y));
 }
 // the fields of the plan if link h were not there
-const clear = (input, now, h) => (h ? planSteps({ ...input, ...setRaze(input, [h], null) }).total.fields : now.total.fields);
+const clear = (input, now, h) => (h ? planSteps({ ...input, ...setRaze(input, [h], null) }).total.real : now.total.real);
 
 // The rest of the throws in a new order, with all that stands on the map (data: the whole
 // zone of the plan, loaded now) in reckoning, link h with it: the thrown first, as they were
@@ -123,7 +124,7 @@ export function goRound(input, now, data, h = null) {
   for (const { e } of late) { if (first) steps.push({ portal: e.from, links: [e] }); else put(e); first = false; }
   const got = result(input, now, keepOrder(input, steps), clear(input, now, h));
   if (!h) {
-    const worse = got.after.total.bad.length - now.total.bad.length || now.total.fields - got.after.total.fields;
+    const worse = got.after.total.bad.length - now.total.bad.length || now.total.real - got.after.total.real;
     if (worse >= 0) return { why: 'same' };
   }
   return { ...got, late };

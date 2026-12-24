@@ -54,7 +54,7 @@ import { createAreaSnapshotLoader } from './area-snapshot.js';
 import { createSight } from './plan-sight.js';
 import { createGround } from './plan-ground.js';
 import { createPlanCheck, STOCK_MS } from './plan-check.js';
-import { cardsWanted, planProblems, wantsItems } from './plan-problems.js';
+import { VIRUS, cardsWanted, planProblems, wantsItems } from './plan-problems.js';
 import { openRoute } from './plan-route.js';
 import { createEndNames } from './end-names.js';
 import { coverOf, mapLinks, nameOf, pathText, planSteps } from './plan-steps.js';
@@ -66,8 +66,6 @@ const UNFOCUS = 'нажмите ещё раз, чтобы снять выдел�
 const MERGE_PX = 8;
 const RING_KILL = '#ff2d2d', RING_FLIP = '#ffb86b';
 
-// the virus that flips a portal of the agent's own faction
-const VIRUS = { enl: ['ada', 'ADA Refactor'], res: ['jarvis', 'JARVIS Virus'] };
 const plural = (n, one, few, many) => {
   const d = n % 10, h = n % 100;
   return n + ' ' + (d === 1 && h !== 11 ? one : d >= 2 && d <= 4 && (h < 12 || h > 14) ? few : many);
@@ -132,9 +130,13 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
     },
     cooldown: planPause,
   });
-  const run = createRun({ map, engine, ov, markerPane, dock, goTo, snapshots,
-    onSnapshot: (data) => compute(data, false),
-    onFlip: (e) => ground.turn(e),
+  async function zone(points, options) {
+    const got = await snapshots.load(points, options);
+    if (got.data) sight.take(got.data, true);
+    return got;
+  }
+  const run = createRun({ map, engine, ov, markerPane, dock, goTo, zone,
+    items: () => items(), askItems,
     onStep: () => look({ step: true }),
     onCheck: () => look({ hand: true }),
     recount: () => compute(),
@@ -157,14 +159,13 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
     return edges.filter((p) => !skip.has(p.spot) || up.has(p.spot));
   }
 
-  // updateRun: whether the linking takes it as its recount
-  function compute(observed = engine.getData(), updateRun = true) {
+  function compute(observed = engine.getData()) {
     const id = plans.active()?.id ?? null;
     if (id !== sight.planId && needsCheck()) due = true;
     sight.watch(id, model);
     sight.take(observed);
     // What is thrown sets the order of the steps, so the map is read for it first
-    if (place && updateRun) { run.follow(id, model); run.see(observed); run.weigh(sight); }
+    if (place) { run.follow(id, model); run.see(observed); run.weigh(sight); }
     const data = sight.world();
     planData = data;
     layer.clearLayers(); dragged.clearLayers(); still = null;
@@ -175,12 +176,11 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
     const ours = new Set(plan.map((p) => p.spot));
     points = [];
     const hit = new Set();
-    const crossed = new Set();
     for (const p of plan) {
       for (const q of links) {
         if (ours.has(q.key)) continue;
         const x = arcsCross(p.arc, q.arc);
-        if (x) { points.push({ x, q, p }); hit.add(q); crossed.add(p.spot); }
+        if (x) { points.push({ x, q, p }); hit.add(q); }
       }
     }
     blocking = [...hit];
@@ -215,10 +215,9 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
     // the steps only where they show
     now = place && !empty ? count(data) : null;
     // what is done by them may be news for the marks, and the steps go by the marks
-    if (updateRun && walked()) for (let k = 0; k < 5 && now && run.settle(now); k++) now = count(data);
+    if (walked()) for (let k = 0; k < 5 && now && run.settle(now); k++) now = count(data);
     offer = makeOffer(data, place === 'sky' ? now : null);
-    const blockedIds = new Set(now?.plan.links.filter((e) => crossed.has(e.id)).map((e) => e.id));
-    if (updateRun && place === 'run') run.update(now, blockedIds, check.status(checked()));
+    if (place === 'run') run.update(now, check.status(checked()), input);
     if (focus?.portal && !offer.some((o) => o.key === focus.portal)) focus = null;
     if (focus?.self && !selfPts.some((x) => x[0] === focus.self[0] && x[1] === focus.self[1])) focus = null;
     onCounts({ own: selfPts.length, sky: blocking.length, why, empty });
@@ -226,7 +225,6 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
     if (place === 'sky') { paintRings(); paint(); }
     if (due && now && engine.getSnapshot()) { due = false; look(); } // the map answers: so will the check
     askNames();
-    return { now, blockedIds, data: observed };
   }
 
   // The steps of the plan, the same for every place: counted again only when the plan,
@@ -260,11 +258,7 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
   const items = () => (inv && Date.now() - invAt < ITEMS_MS ? inv : null);
   const problems = () => planProblems({ now, data: planData, level: me.agent?.level, card: cardOf, stock: keys.stock(STOCK_MS), items: inv, self: selfPts.length });
   const check = createPlanCheck({
-    async zone(points, options) {
-      const got = await snapshots.load(points, options);
-      if (got.data) sight.take(got.data, true);
-      return got;
-    },
+    zone,
     recount: () => { if (needsCheck()) compute(); },
     wants: () => (now ? { keys: now.throws.length > 0, cards: cardsWanted(now, planData), items: !items() && wantsItems(problems()) } : { cards: [] }),
     keys,
@@ -521,10 +515,10 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
   function price(need) {
     const v = VIRUS[me.agent?.faction];
     if (!v) return `Нужно вирусов: ${need}`;
-    const have = invState === 'ready' ? (inv?.get(v[0]) || 0) : null;
+    const have = invState === 'ready' ? (inv?.get(v.kind) || 0) : null;
     const tail = invState === 'ready' ? `в инвентаре ${have}${have < need ? ' — не хватает' : ''}`
       : invState === 'loading' ? 'инвентарь загружается…' : 'инвентарь не загрузился';
-    return `Нужно ${v[1]} ×${need}, ${tail}`;
+    return `Нужно ${v.name} ×${need}, ${tail}`;
   }
   // the items by kind: for the prices in viruses, the mods the ground speaks of
   async function loadItems(signal) {
@@ -532,6 +526,8 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
     for (const it of list) next.set(it.kind, (next.get(it.kind) || 0) + (Number(it.quantity) || 0));
     inv = next; invAt = Date.now(); invState = 'ready';
   }
+  // for the linking: how many viruses there are; without room for the request, not known
+  async function askItems() { if (planPause.canStart()) try { await loadItems(); } catch (error) { planPause.note(error); } }
   async function loadInv() {
     if (invState === 'loading') return;
     invState = 'loading';
@@ -625,5 +621,6 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
     // crossings of the plan with itself: [{x, links}]
     get own() { return selfCache; },
     update, carry,
+    fail: run.fail,
   };
 }

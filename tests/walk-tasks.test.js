@@ -306,12 +306,12 @@ test('put off, thrown back, left out at random in the middle of a linking: the t
         const e = r.pick(s.todo), name = r.pick(Object.keys(did));
         const got = { putOff: () => putOff(g.input, g.now, s, e), throwBack: () => throwBack(g.input, g.now, s, e), leaveOut: () => leaveOut(g.input, g.now, e) }[name]();
         if (got.change) {
-          const was = g.now.total.fields, thrown = [...g.walk.thrown], other = s.todo.length > 1 || s.tasks.some((t) => !t.mark);
+          const was = g.now.total.real, thrown = [...g.walk.thrown], other = s.todo.length > 1 || s.tasks.some((t) => !t.mark);
           g.setRoute(got.change.route, got.change.shapes); g.walk.accept();
           assert.equal(g.walk.changed(), false);
           g.turn(null, false, name === 'throwBack' ? null : e.id);
           assert.deepEqual([...g.walk.thrown], thrown, tell);
-          assert.equal(g.now.total.fields - was, got.fields, tell + name);
+          assert.equal(g.now.total.real - was, got.fields, tell + name);
           if (!other && name === 'putOff' && got.behind) assert.ok(!g.step().links.some((x) => x.id === e.id), tell + 'the same throw again: ' + e.from.name + '→' + e.to.name + ' behind ' + got.behind.n + ' open ' + g.i + ' ' + list(g).join('; '));
           did[name]++;
           continue;
@@ -335,4 +335,25 @@ test('Д4 keys marked by hand were taken for the throws of then: one turned sinc
   assert.deepEqual(need(), [['hand', 1]]);
   g.setRoute(null, [shapes[0], { ...shapes[1], nitc: { dir: [0] } }]); g.turn();
   assert.deepEqual(need(), [[null, 2]]);
+});
+
+test('one task after another, each seen at once: the step stays with its number till the last of them, then «Дальше» is the one that opens', () => {
+  let steps = 0, parts = 0, other = 0;
+  for (let seed = 1; seed <= 300; seed++) {
+    const g = gameOf(randomWar(rng(seed)));
+    g.stock(); g.turn(g.load());
+    for (let k = 0; k < 150 && g.steps().some((s) => !s.done); k++) {
+      const s = g.step(), next = g.steps().slice(g.i + 1).find((x) => !x.done), work = [...s.tasks.filter((t) => !t.mark).map((t) => ({ t })), ...s.todo.map((e) => ({ e }))];
+      work.forEach((what, i) => {
+        assert.equal(what.t ? g.act(s, what.t) : g.throw(what.e), '', `seed ${seed}`);
+        g.press(what); g.turn(g.load());
+        if (i === work.length - 1) return;
+        parts++;
+        assert.deepEqual([g.step().n, g.step().portal.key], [s.n, s.portal.key], `seed ${seed}: the step has moved`);
+      });
+      steps++;
+      if (next && g.step().portal.key !== next.portal.key) other++;
+    }
+  }
+  assert.ok(parts > 1000 && other < steps / 100, [steps, parts, other].join()); // what is done may make another way shorter
 });

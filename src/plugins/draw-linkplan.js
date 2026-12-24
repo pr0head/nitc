@@ -42,13 +42,15 @@ export const wayText = (w) => `${plural(w.agents, 'агент', 'агента', 
 export const canTurn = (e) => !!(e.from.anchor && e.to.anchor && e.to.out < GAME.outLinks);
 // something in the step can't be done or comes to nothing. now: planSteps()
 export const troubled = (now, st) => !st.done && (!!st.bad || st.lost?.length > 0 || now.total.bad.some((b) => b.step === st));
-// the numbers of the steps by their portals, none for the finished ones
-export function planNumbers(now, into, pane, steps = now.steps) {
-  for (const st of steps) {
-    if (st.done) continue;
-    L.marker([st.portal.lat, st.portal.lng], {
+// the numbers of the steps by their portals, none for the finished ones; the portal the
+// player comes back to has them all
+export function planNumbers(now, into, pane) {
+  const at = new Map();
+  for (const st of now.steps) if (!st.done) at.set(st.portal.key, [...(at.get(st.portal.key) ?? []), st]);
+  for (const [{ portal }, list] of [...at.values()].map((l) => [l[0], l])) {
+    L.marker([portal.lat, portal.lng], {
       interactive: false, keyboard: false, pane,
-      icon: L.divIcon({ className: 'lp-num' + (troubled(now, st) ? ' bad' : ''), iconSize: [0, 0], html: `<b>${st.n}</b>` }),
+      icon: L.divIcon({ className: 'lp-num' + (list.some((st) => troubled(now, st)) ? ' bad' : ''), iconSize: [0, 0], html: `<b>${list.map((st) => st.n).join(', ')}</b>` }),
     }).addTo(into);
   }
 }

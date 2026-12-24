@@ -267,6 +267,7 @@ export function mountDrawTools(container, engine, menu) {
       favorites: { open: () => pen.list.isOpen, close: () => pen.list.close() },
       half: { open: () => pen.half, close: () => { pen.cancel(); hint(); } },
       selection: { open: () => select.any, close: () => select.clear() },
+      fail: { open: () => crosses.fail.isOpen, close: () => crosses.fail.close() },
     },
   });
   function attach() {
