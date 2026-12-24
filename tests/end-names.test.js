@@ -23,13 +23,15 @@ test('only the unknown ones are asked for, each once', async () => {
   assert.deepEqual(t.log, [2]);
 });
 
-test('ten at a time, not at once; none in a pause', async () => {
+test('ten in twenty seconds; none in a pause', async () => {
   const t = setup(), many = Array.from({ length: 14 }, (_, i) => portal(i + 1));
   await t.names.want(many); await t.names.want(many);
   assert.deepEqual(t.log, [10]);
   t.now += 20_000;
   await t.names.want(many);
   assert.deepEqual(t.log, [10, 4]);
+  await t.names.want([...many, portal(30)]); // one more just now
+  assert.deepEqual(t.log, [10, 4, 1]);
   const held = setup();
   held.wait = 5000;
   await held.names.want(many);

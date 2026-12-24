@@ -277,7 +277,7 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
     pause: planPause, agent: () => me.agent, who: me.load, shownAt: () => loadedAt,
     onChange: showCheck,
   });
-  // the portals to take down are often far off the map loaded
+  // the portals to take down are often far off the map loaded, those of the player's own to flip too
   const ends = createEndNames({
     known: [(p) => names.at(p)?.name, (p) => keys.get(p.id)?.name, (p) => cachedPortal(p.id, Infinity)?.data.name],
     ask: (ids) => cardsOf(ids, Infinity), pause: planPause,
@@ -285,7 +285,7 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
   });
   function askNames() {
     if (!place || !now || document.hidden || (needsCheck() && check.status(checked()).state === 'busy')) return;
-    ends.want([...now.hurdles.map((h) => h.portal), ...offer].filter((p) => p && !p.name));
+    ends.want([...now.hurdles.flatMap((h) => (h.mine && !h.portal ? h.ends : [h.portal])), ...offer].filter((p) => p && !p.name));
   }
   const needsCheck = () => place === 'ground' || place === 'run';
   function look(options) { if (needsCheck() && now && !document.hidden) check.look(checked(), options); }
