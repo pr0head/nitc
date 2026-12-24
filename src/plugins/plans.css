@@ -28,10 +28,7 @@
 
 /* the name and the note */
 .plan-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
-.plan-field .dlg-field { min-height: 32px; margin: 0; }
-textarea.dlg-field { display: block; resize: vertical; line-height: 1.45; }
 
 @media (pointer: coarse) {
-  .plan-field .dlg-field { min-height: 36px; font-size: 16px; } /* smaller, an iPhone zooms the page in */
   .lm-plans .lm-close { width: 36px; height: 36px; }
 }

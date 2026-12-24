@@ -25,7 +25,7 @@ import { bus as appBus } from '../state/bus.js';
 import { createPlanStore, OLD, PLAN } from '../state/plan-store.js';
 import { autoName, newId, revOf, tooBig, uniqueName, validId, VERSION } from './plan-format.js';
 import { convertOld, readOld, stampOf, stepOld } from './plan-legacy.js';
-import { mergePast } from './plan-merge.js';
+import { mergePast, stitch } from './plan-merge.js';
 import { normalizeArea } from './area-session.js';
 
 const FIELDS = new Set(['v', 'id', 'type', 'name', 'auto', 'note', 'created', 'updated', 'view', 'shapes', 'area', 'past']);
@@ -257,12 +257,24 @@ export function createPlans({ store = createPlanStore(), bus = appBus, now = () 
     add(plan, { separate = false } = {}) {
       const keepId = !separate && validId(plan.id) && legacy.at(plan.id) === null && !store.get(plan.id);
       const fields = { ...plan, id: keepId ? plan.id : newId(), past: separate ? [] : mergePast(plan.past ?? [], [revOf(plan)]) };
-      if (!plan.name) Object.assign(fields, { name: autoName({ now: now(), imported: true }), auto: true });
-      if (separate) fields.name = uniqueName(fields.name, names());
-      else if (fields.auto) fields.name = uniqueName(fields.name, names(plan.type));
+      if (!plan.name) Object.assign(fields, { name: uniqueName(autoName({ now: now(), imported: true }), names(plan.type)), auto: true });
+      else if (separate) fields.name = uniqueName(plan.name, names());
       const p = make(fields);
       openNew(p);
       return p.id;
+    },
+    // Another version of a plan we have, received, in place of ours. The id stays,
+    // and with it the marks; the name too, unless nobody has given it one
+    replace(id, file) {
+      const p = store.get(id);
+      if (!p) return;
+      if (p.auto && file.auto && file.name && file.name !== p.name) {
+        p.name = uniqueName(file.name, store.all().filter((q) => q !== p && q.type === p.type).map((q) => q.name));
+      }
+      const { note, area, updated } = file;
+      Object.assign(p, { note, area, updated, shapes: stitch(file.shapes, p.shapes), past: mergePast(p.past, file.past, [revOf(file)]) });
+      if (id === active) show();
+      save(p);
     },
     // a plan worked out over an area; anchor: the star's anchor portal, by name
     addCalculated(shapes, contour, anchor = '') {

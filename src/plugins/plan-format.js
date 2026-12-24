@@ -107,13 +107,25 @@ export function sideCount(shapes) {
 export const tooBig = (shapes) => shapes.length > SHAPES_MAX || sideCount(shapes) > LINKS_MAX;
 
 // links to throw and fields, as the link plan counts them (draw-linkplan.js):
-// a side marked live stood before the plan and is not a link of it
-export function planCounts(shapes) {
-  const links = new Set(), fields = new Set();
-  eachSide(shapes, (id, s, i) => { if (!s.nitc?.live?.[i]) links.add(id); });
+// a side marked live stood before the plan and is not a link of it.
+// → links: id → what is pinned on it, by the first shape that says; fields: ids
+export function planParts(shapes) {
+  const links = new Map(), fields = new Set();
+  eachSide(shapes, (id, s, i) => {
+    if (s.nitc?.live?.[i]) return;
+    if (!links.has(id)) links.set(id, { from: null, step: null, seq: null });
+    const e = links.get(id), dir = s.nitc?.dir?.[i];
+    if (dir != null) e.from ??= coordKey(s.latLngs[(i + (dir ? 0 : 1)) % s.latLngs.length]);
+    e.step ??= s.nitc?.step?.[i] ?? null;
+    e.seq ??= s.nitc?.seq?.[i] ?? null;
+  });
   for (const s of shapes) {
     if (s.type === 'polygon' && s.latLngs.length === 3 && new Set(s.latLngs.map(coordKey)).size === 3) fields.add(pointSetKey(s.latLngs));
   }
+  return { links, fields };
+}
+export function planCounts(shapes) {
+  const { links, fields } = planParts(shapes);
   return { links: links.size, fields: fields.size };
 }
 
@@ -137,10 +149,11 @@ export function hashOf(text) {
 }
 
 // coordinates to 6 decimals (~10 cm): a shorter text, read by IITC all the same
-const round = (k, v) => ((k === 'lat' || k === 'lng') && typeof v === 'number' ? Math.round(v * 1e6) / 1e6 : v);
+export const round6 = (n) => Math.round(n * 1e6) / 1e6;
+const round = (k, v) => ((k === 'lat' || k === 'lng') && typeof v === 'number' ? round6(v) : v);
 
 // what travels, as the receiver will have it
-function sentParts(plan) {
+export function sentParts(plan) {
   const { shapes, area, note, type } = JSON.parse(JSON.stringify({ ...plan, area: plan.area ?? null }, round));
   return { type: cleanType(type), note: cleanText(note, NOTE_MAX, true), area: cleanArea(area),
     shapes: shapes.map((s) => cleanShape(s)).filter(Boolean) };

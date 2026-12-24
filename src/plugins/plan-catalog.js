@@ -196,7 +196,7 @@ export function mountPlans(engine) {
   foot.className = 'lm-foot';
   foot.innerHTML = '<button type="button" class="ui-btn primary">Новый план</button><button type="button" class="ui-btn">Импорт</button>';
   foot.firstChild.addEventListener('click', newPlan);
-  foot.lastChild.addEventListener('click', () => receivePlan({ color: drawColor, added: modal.close }));
+  foot.lastChild.addEventListener('click', () => receivePlan(engine, { color: drawColor, shown: modal.close }));
   modal.list.after(foot);
   watchStorage();
   plans.attach(engine.map);

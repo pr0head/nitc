@@ -76,6 +76,8 @@
   flex: 0 1 auto; min-height: 0; overflow-y: auto; padding: 11px;
   display: flex; flex-direction: column; gap: 10px; color: var(--text); line-height: 1.45; overflow-wrap: anywhere;
 }
+.dlg-body .dlg-field { min-height: 32px; margin: 0; }
+textarea.dlg-field { display: block; resize: vertical; line-height: 1.45; }
 .dlg-text { margin: 0; white-space: pre-line; }
 .dlg-muted { font-size: 12px; color: var(--muted); }
 .dlg-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 3px; }
@@ -95,7 +97,8 @@
 @media (pointer: coarse) {
   .lm-row { padding: 11px 9px; }
   .lm-ren, .lm-del { width: 38px; height: 38px; }
-  .dlg-field { min-height: 36px; }
+  .dlg-field, .dlg-body .dlg-field { min-height: 36px; }
+  .dlg-body .dlg-field { font-size: 16px; } /* smaller, an iPhone zooms the page in */
   .dlg-ok { padding: 10px 20px; }
   .dlg-cancel { padding: 10px 16px; }
 }
