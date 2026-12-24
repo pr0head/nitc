@@ -400,6 +400,17 @@ test('what was heard before the walk counts too: a captured portal, a link in th
   assert.equal(walk.know({ portals: [], corners: [], links: [{ a: B, b: T1, faction: 'res' }], fields: [] }, heard), false);
 });
 
+test('the progress reset: links thrown before it and standing are marked again, their keys are not spent twice', () => {
+  const { walk, names } = owned([]);
+  walk.seeMap(load(200_000));
+  walk.seeMap(load(201_000, [[A, B]]));
+  assert.equal(walk.spent().length, 1);
+  walk.seeMap(load(202_000, [[A, B]]));
+  walk.reset();
+  walk.seeMap(load(203_000, [[A, B]]));
+  assert.deepEqual([names(), walk.spent()], [['AB'], []]);
+});
+
 test('a key is spent by a throw, not by a link found standing', () => {
   const { walk } = owned([]);
   walk.seeMap(load(200_000, [[A, B]]));
