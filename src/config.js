@@ -21,7 +21,7 @@ export const FACTION = {
 export const factionByApi = (f) =>
   f === 'blue' ? FACTION.res : f === 'green' ? FACTION.enl : FACTION.neu;
 
-// Map / networking tuning. Honors the API budget (120 req/min/user).
+// Map / networking tuning. Honors the API budget (60 req/min/user).
 export const MAP = {
   center: [55.7558, 37.6173], // Moscow
   zoom: 15,
