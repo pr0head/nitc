@@ -13,6 +13,7 @@
 // decided in plans.js.
 import { readOld, stampOf } from '../plugins/plan-legacy.js';
 import { TYPES, VERSION } from '../plugins/plan-format.js';
+import { cleanRoute } from '../plugins/plan-route.js';
 
 export const PLAN = 'nitc.plan.';
 const OPEN = 'nitc.plans.open', SEEN = 'nitc.plans.old';
@@ -34,9 +35,10 @@ export function readStored(raw, id) {
   let p = null;
   try { p = JSON.parse(raw); } catch { /* broken */ }
   if (!p || p.id !== id || !Number.isInteger(p.v) || p.v > VERSION || !Array.isArray(p.shapes)) return null;
+  const { route: said, ...rest } = p, route = cleanRoute(said);
   return {
-    ...p, type: Object.hasOwn(TYPES, p.type) ? p.type : 'own', name: String(p.name ?? ''), auto: p.auto === true,
-    note: String(p.note ?? ''), view: p.view ?? null, area: p.area ?? null, past: Array.isArray(p.past) ? p.past : [],
+    ...rest, type: Object.hasOwn(TYPES, p.type) ? p.type : 'own', name: String(p.name ?? ''), auto: p.auto === true,
+    note: String(p.note ?? ''), view: p.view ?? null, area: p.area ?? null, past: Array.isArray(p.past) ? p.past : [], ...(route && { route }),
   };
 }
 

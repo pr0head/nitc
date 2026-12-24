@@ -1,0 +1,35 @@
+// Which way each link of the plan is thrown: as pinned by the player, else as the
+// linking goes by already, else toward the busier end, corrected by the reach and
+// the limit of outgoing links. No DOM and no map here; the plan is draw-linkplan.js.
+
+// links: [{id, a, b, len, pin}] → from, to (and held) set on each, inc and out
+// counted on the portals. hold: link → the portal it is thrown from in the
+// linking; ours(p): the portal is the agent's; reach(p, len): false if surely not;
+// limit: outgoing links per portal
+export function directLinks(links, portals, { hold, ours, reach, limit }) {
+  const count = (e, n) => { e.from.out += n; e.to.inc += n; };
+  for (const e of links) {
+    const held = hold?.get(e.id);
+    if (e.pin) [e.from, e.to] = e.pin === e.a ? [e.a, e.b] : [e.b, e.a];
+    else if (held === e.a.key || held === e.b.key) {
+      e.held = true;
+      [e.from, e.to] = held === e.a.key ? [e.a, e.b] : [e.b, e.a];
+    } else {
+      const aFirst = e.a.deg !== e.b.deg ? e.a.deg < e.b.deg
+        : ours(e.a) !== ours(e.b) ? !ours(e.a) : e.a.key < e.b.key;
+      [e.from, e.to] = aFirst ? [e.a, e.b] : [e.b, e.a];
+      if (reach(e.from, e.len) === false && reach(e.to, e.len) !== false) [e.from, e.to] = [e.to, e.from];
+    }
+    count(e, 1);
+  }
+  // a portal over the limit gives links to their other ends
+  const turns = (e) => !e.pin && !e.held && e.to.out < limit && reach(e.to, e.len) !== false;
+  for (let guard = links.length * 2; guard > 0; guard--) {
+    const over = portals.find((p) => p.out > limit && links.some((e) => e.from === p && turns(e)));
+    if (!over) break;
+    const e = links.filter((x) => x.from === over && turns(x)).sort((x, y) => x.to.out - y.to.out)[0];
+    count(e, -1);
+    [e.from, e.to] = [e.to, e.from];
+    count(e, 1);
+  }
+}

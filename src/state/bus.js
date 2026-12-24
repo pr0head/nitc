@@ -20,6 +20,8 @@
 //   drawChanged shapes              the player changed the drawing
 //   drawSettled shapes              its free vertices took their portals by themselves
 //   drawLoad    shapes              plans hands draw tools a model to show
+//   routeChanged                    the steps of the open plan changed (plan-route.js),
+//                                   and maybe what is pinned to its links with them
 //   plansChanged                    the list of plans or one of them changed
 //   planForked  {from, to, moved}   a plan went on under a new id; moved: the
 //                                   open one did, else a copy appeared beside it

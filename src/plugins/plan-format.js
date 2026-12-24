@@ -2,9 +2,10 @@
 // a text from a chat is read back. No DOM and no map here.
 //
 // A plan: {v, id, type, name, auto, note, created, updated, view, shapes, area,
-// past}. shapes is the IITC DrawTools array the draw tools work on; type is how
+// past, route?}. shapes is the IITC DrawTools array the draw tools work on; type is how
 // the plan was made (TYPES) and never changes; auto: the app gave the name, not
-// the player; past: the revisions already exchanged with others (plan-merge.js).
+// the player; past: the revisions already exchanged with others (plan-merge.js);
+// route: what the player changed in the steps, absent if nothing (plan-route.js).
 //
 // Sent, a plan stays that plain array, with the rest in the first shape's nitc:
 // `plan` (the name) and `meta`. Other tools pass both by.
@@ -12,6 +13,7 @@
 // What comes in is not trusted: it is checked field by field and has limits, so
 // that no text locks the app up or reaches the page as anything but text.
 import { normalizeArea } from './area-session.js';
+import { cleanRoute, routeOf } from './plan-route.js';
 import { coordKey, pairKey, pointSetKey, validPoint } from '../game/link-rules.js';
 
 export const VERSION = 2;
@@ -196,24 +198,26 @@ const round = (k, v) => ((k === 'lat' || k === 'lng') && typeof v === 'number' ?
 
 // what travels, as the receiver will have it
 export function sentParts(plan) {
-  const { shapes, area, note, type } = JSON.parse(JSON.stringify({ ...plan, area: plan.area ?? null }, round));
-  return { type: cleanType(type), note: cleanText(note, NOTE_MAX, true), area: cleanArea(area),
-    shapes: cleanShapes(shapes).filter(Boolean) };
+  const { shapes, area, note, type, route } = JSON.parse(JSON.stringify({ ...plan, area: plan.area ?? null }, round));
+  const sent = { type: cleanType(type), note: cleanText(note, NOTE_MAX, true), area: cleanArea(area), shapes: cleanShapes(shapes).filter(Boolean) };
+  const steps = route ? routeOf(route, planParts(sent.shapes).links) : null;
+  return steps ? { ...sent, route: steps } : sent;
 }
 
 // The plan's revision: the same for the sender and the receiver. The name is
-// not part of it: each player may call the plan their own way.
+// not part of it: each player may call the plan their own way. A plan without a
+// route must keep the revision it has always had.
 export function revOf(plan) {
-  const { type, note, area, shapes } = sentParts(plan);
-  return hashOf(JSON.stringify([type, note, area, shapes]));
+  const { type, note, area, shapes, route } = sentParts(plan);
+  return hashOf(JSON.stringify([type, note, area, shapes, ...(route ? [route] : [])]));
 }
 
 // ---- sending and reading ----
 export function writePlan(plan) {
-  const { type, note, area, shapes } = sentParts(plan);
+  const { type, note, area, shapes, route } = sentParts(plan);
   const [first, ...rest] = shapes;
   if (!first) return '[]';
-  const meta = { v: VERSION, id: plan.id, type, auto: !!plan.auto, updated: plan.updated, note, area, past: cleanPast(plan.past) };
+  const meta = { v: VERSION, id: plan.id, type, auto: !!plan.auto, updated: plan.updated, note, area, past: cleanPast(plan.past), ...(route && { route }) };
   return JSON.stringify([{ ...first, nitc: { ...first.nitc, plan: cleanText(plan.name, NAME_MAX), meta } }, ...rest]);
 }
 
@@ -247,6 +251,8 @@ export function readPlan(text, { color = DEF_COLOR, now = Date.now() } = {}) {
       updated: Number.isFinite(meta.updated) && meta.updated > 0 ? Math.min(meta.updated, now) : now,
       area: cleanArea(meta.area), past: cleanPast(meta.past),
     });
+    const route = cleanRoute(meta.route);
+    if (route) plan.route = route;
   }
   return { ok: true, plan, numbered, skipped };
 }

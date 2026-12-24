@@ -134,7 +134,7 @@ test('the marks stay after a replacement: the links stand on our exact points', 
   assert.deepEqual([a.world.map.moves, a.t.loads, a.t.model], [moves, loads + 1, now.shapes]);
   a.t.draw((m) => m.push(lineNo(7)));
   assert.equal(a.get(id).shapes.length, 4);
-  assert.deepEqual(stitch([line(B, C)], []), [line(B, C)]);
+  assert.deepEqual(stitch({ shapes: [line(B, C)] }, { shapes: [] }).shapes, [line(B, C)]);
 });
 
 test('the difference in words: each kind of change, and a line for the rest', () => {

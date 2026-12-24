@@ -115,6 +115,7 @@ export function mountDrawTools(container, engine, menu) {
     screen.go({ type: 'loaded', id: plans.active()?.id ?? null });
   });
 
+  bus.on('routeChanged', () => { model = plans.active()?.shapes ?? []; redraw(); });
   // ---- the panels ----
   const dock = createPlanDock({ container, map });
   dock.onClose(() => screen.go({ type: 'home' }));
