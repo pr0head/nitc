@@ -59,8 +59,9 @@ import { ringArea, fmtArea, geodesicPath } from '../map/geo.js';
 import { labelPx, screenArea } from '../map/label.js';
 import { confirmBox } from '../ui/dialog.js';
 import { esc } from '../ui/esc.js';
-import { STAR } from '../ui/icons.js';
-import { createFavPicker } from './draw-favorites.js';
+import { createPen } from './draw-pen.js';
+import { createPortalNames } from './portal-names.js';
+import { createStrip, restText } from './draw-strip.js';
 import { createPlanDock } from './plan-dock.js';
 import { createPlanScreen } from './plan-screen.js';
 import { createCrossCheck } from './draw-crosses.js';
@@ -79,7 +80,7 @@ const touch = matchMedia('(pointer: coarse)');
 const handleSize = () => (touch.matches ? 44 : 20);
 const HOLD_MS = 450; // a press this long on a shared handle grabs every vertex on it
 
-const DRAW = ['line', 'triangle'];
+const DRAW = ['line', 'tri'];
 const FILL = 0.08; // a polygon's fill at full «Рисунки» opacity
 const svg = (s, body) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
 const I = {
@@ -121,8 +122,6 @@ export function mountDrawTools(container, engine, menu) {
   });
 
   let active = false, tool = null, color = DEF_COLOR;
-  let pts = [], temp = null;
-  let ptIds = [];                    // per vertex: the favorite it was picked from, or null
   const layer = L.layerGroup();      // finished shapes
   const editLayer = L.layerGroup();  // vertex handles (edit/clone)
   let shapeLayers = [];              // index → Leaflet layer
@@ -130,6 +129,8 @@ export function mountDrawTools(container, engine, menu) {
   const loose = new Set();           // free vertices (keys) put this session, waiting for the portals
   let nestBox = null;                // the matryoshka's box (set up below)
 
+  const snap = createSnap({ map, engine });
+  const names = createPortalNames(engine);
   const history = createDrawHistory(keyOf);
   let drag = null;
   const before = (message) => history.snapshot(model, loose, message);
@@ -155,32 +156,43 @@ export function mountDrawTools(container, engine, menu) {
   L.DomEvent.disableScrollPropagation(dock.dock);
 
   // the strip: what the tool expects next
-  const hintEl = document.createElement('div'); hintEl.className = 'draw-hint';
-  dock.strip.append(hintEl);
+  const strip = createStrip(dock);
   const HINTS = {
     clone: ['Клон', 'Нажмите вершину — копия фигуры встанет на ближайший свободный портал за ней'],
     nest: ['Матрёшка', 'Нажмите вершину треугольника — над двумя другими встанут вложенные поля по порталам на экране'],
     delete: ['Удаление', 'Нажмите на фигуру, чтобы удалить её'],
+    edit: ['Правка', 'Перетащите вершину — она встанет на ближайший портал. ' + (touch.matches
+      ? 'Удержание, затем перетаскивание — все фигуры на этом портале'
+      : `С ${/Mac|iP/.test(navigator.platform) ? 'Cmd' : 'Ctrl'} — все фигуры на этом портале`)],
   };
+  // counts: what crosses the plan (draw-crosses.js)
+  let counts = { own: 0, sky: 0 };
   function hint() {
-    let title, text;
-    if (DRAW.includes(tool)) {
-      const need = tool === 'line' ? 2 : 3;
-      title = `${tool === 'line' ? 'Линия' : 'Треугольник'} · вершина ${pts.length + 1} из ${need}`;
-      text = 'Нажмите на карту — точка встанет на ближайший портал' +
-        (pts.length ? '. Повторное нажатие на вершину убирает её' : '');
-    } else if (tool === 'edit') {
-      title = 'Правка';
-      text = 'Перетащите вершину — она встанет на ближайший портал. ' + (touch.matches
-        ? 'Удержание, затем перетаскивание — все фигуры на этом портале'
-        : `С ${/Mac|iP/.test(navigator.platform) ? 'Cmd' : 'Ctrl'} — все фигуры на этом портале`);
-    } else if (HINTS[tool]) [title, text] = HINTS[tool];
-    hintEl.hidden = !title || !!nestBox?.isOpen;
-    hintEl.innerHTML = title ? `<b>${esc(title)}</b><span>${esc(text)}</span>` : '';
-    dock.fill(!!title);
+    undoBtn.disabled = !!drag || !(history.available || pen.half);
+    const [title, text] = HINTS[tool] || [];
+    strip.set(!active || tool === 'params' ? null : DRAW.includes(tool) ? pen.say() : title ? { title, text }
+      : restText({ empty: !model.length, ...counts }, { onShow: showOwn, onSky: () => goTo('sky') }));
   }
   // why the last tap did nothing, or what the edit did
-  const flash = (text, err = true) => dock.say('flash', { text, err }, 3500);
+  const flash = (text, { err = true, button } = {}) => dock.say('flash', { text, err, button }, 3500);
+  const goTo = (place) => screen.go({ type: 'place', place, tap: true });
+
+  // a pair of links of the plan that cross, the next one at each press
+  let ownAt = 0, ownMark = null;
+  function showOwn() {
+    const pair = crosses.own[ownAt++ % crosses.own.length];
+    if (!pair) return;
+    ownMark?.remove();
+    const mark = ownMark = L.layerGroup(pair.links.map((ends) => L.polyline(geodesicPath(ends.map((p) => [p.lat, p.lng])),
+      { color: '#ffe14a', weight: 7, opacity: 0.6, interactive: false, className: 'draw-flash', ...OV }))).addTo(map);
+    dock.fit(pair.links.flat());
+    setTimeout(() => mark.remove(), 2500);
+  }
+
+  const pen = createPen({
+    map, ov: OV, marks: PANE, dock, snap, names, loose, reach: () => handleSize() / 2, color: () => color, shapes: () => model,
+    add: (shape, message) => edit(message, addShapes(model, [shape])), flash, changed: () => hint(),
+  });
 
   const toolBtns = {};
   function section() { const s = document.createElement('div'); s.className = 'draw-sec'; dock.tools.append(s); return s; }
@@ -198,22 +210,22 @@ export function mountDrawTools(container, engine, menu) {
   undoBtn.disabled = true;
 
   function undo() {
-    if (!active || drag) return;
+    if (!active || drag || !pen.undo()) return;
     const entry = history.pop();
-    if (!entry) return;
-    cancelDraw(); nestBox?.close(); lastPt = null;
+    if (!entry) { pen.cancel(); hint(); return; }
+    nestBox?.close();
     model = restore(entry, model);
     loose.clear();
     for (const key of entry.loose) loose.add(key);
     save();
     settleLoose();
-    redraw();
-    flash(entry.message, false);
+    redraw(); pen.draw(); pen.list.render();
+    flash(entry.message, { err: false });
   }
 
   const crosses = createCrossCheck({ map, engine, ov: OV, markerPane: PANE, dock,
-    save: () => save(), goTo: (place) => screen.go({ type: 'place', place, tap: true }),
-    onCounts: (n) => screen.counts(n), onArea: (action) => {
+    save: () => save(), goTo,
+    onCounts: (n) => { counts = n; screen.counts(n); hint(); }, onArea: (action) => {
       const area = action === 'restore' ? loadAreaDraft()
         : action === 'create' ? null : normalizeArea(plans.active()?.area);
       if (area || action === 'create') screen.go({ type: 'params', options: {
@@ -224,21 +236,19 @@ export function mountDrawTools(container, engine, menu) {
   });
 
   const secDraw = section();
-  toolBtn(secDraw, 'line', I.line, 'Линия (2 точки) — повторный клик отменяет', () => toggleTool('line'));
-  toolBtn(secDraw, 'triangle', I.tri, 'Треугольник (3 точки) — повторный клик отменяет', () => toggleTool('triangle'));
+  toolBtn(secDraw, 'line', I.line, 'Линия: портал за порталом', () => toggleTool('line'));
+  toolBtn(secDraw, 'tri', I.tri, 'Треугольник (3 точки) — повторный клик отменяет', () => toggleTool('tri'));
   toolBtn(secDraw, 'params', '<b>⬠</b>', 'План по произвольной области', () => {
     const area = tool !== 'params' && normalizeArea(plans.active()?.area);
     toggleTool('params', area ? { area, savedPlan: true } : undefined);
   });
-  toolBtn(secDraw, null, STAR(16), 'Вершины из избранного', () => picker.open());
-  const favBtn = secDraw.lastChild; favBtn.hidden = true; // only with line/triangle on
   toolBtn(secDraw, 'clone', I.clone, 'Клон: нажмите вершину — копия встанет на ближайший свободный портал за ней', () => toggleTool('clone'));
   toolBtn(secDraw, 'nest', I.nest, 'Матрёшка: нажмите вершину треугольника — самая глубокая стопка вложенных полей на экране', () => toggleTool('nest'));
   const colorBtn = toolBtn(secDraw, null, '', 'Цвет рисунка', () => colorPicker.open(color));
   const colorPicker = createDrawColor(colorBtn, (value) => {
     color = value;
     colorPicker.setSwatch(color);
-    if (pts.length) updateTemp();
+    pen.draw();
   });
   colorPicker.setSwatch(color);
 
@@ -302,7 +312,8 @@ export function mountDrawTools(container, engine, menu) {
     },
     layers: {
       nest: { open: () => nestBox.isOpen, close: () => nestBox.close() },
-      half: { open: () => pts.length > 0, close: () => { cancelDraw(); hint(); } },
+      favorites: { open: () => pen.list.isOpen, close: () => pen.list.close() },
+      half: { open: () => pen.half, close: () => { pen.cancel(); hint(); } },
     },
   });
   function attach() {
@@ -322,17 +333,13 @@ export function mountDrawTools(container, engine, menu) {
       model.splice(0, model.length, ...drag.entry.model);
       drag = null;
     }
-    cancelDraw();
     areaRequest = null;
     area?.hide();
     tool = t;
-    if (t === 'params') {
-      lastPt = null; openArea(options);
-    }
+    if (t === 'params') openArea(options);
     Object.values(toolBtns).forEach((b) => b.classList.remove('on'));
     if (t && toolBtns[t]) toolBtns[t].classList.add('on');
-    favBtn.hidden = !DRAW.includes(t);
-    clearPreview(); hint(); nestBox?.close();
+    pen.use(t); nestBox?.close(); hint();
     map.getContainer().style.cursor = DRAW.includes(t) || t === 'params' || t === 'delete' ? 'crosshair' : '';
     if (t === 'edit' || t === 'clone' || t === 'nest') { editLayer.addTo(map); renderHandles(); }
     else { editLayer.clearLayers(); map.removeLayer(editLayer); }
@@ -350,8 +357,6 @@ export function mountDrawTools(container, engine, menu) {
     if (!lastPt || performance.now() - lastAt > DUP_MS) return false;
     return map.latLngToContainerPoint(lastPt).distanceTo(map.latLngToContainerPoint(latlng)) < DUP_PX;
   }
-  const snap = createSnap({ map, engine });
-  const taken = () => new Set(pts.map(keyOf));
   // with the portals in full, a free vertex close to one takes it
   function settleLoose() {
     if (!active || drag || !loose.size) return;
@@ -364,41 +369,21 @@ export function mountDrawTools(container, engine, menu) {
       if (!p) return false;
       settled.add(k);
       history.settle(k, p);
-      vs[i] = vs === pts ? L.latLng(p.lat, p.lng) : { lat: p.lat, lng: p.lng };
+      vs[i] = { lat: p.lat, lng: p.lng };
       return true;
     };
-    let shapes = false, half = false;
+    let shapes = false;
     for (const sh of model) sh.latLngs.forEach((_, i) => { if (settle(sh.latLngs, i)) shapes = true; });
-    pts.forEach((_, i) => { if (settle(pts, i)) half = true; });
+    pen.settle(settle);
     for (const key of settled) loose.delete(key);
-    if (half) updateTemp();
     if (shapes) { bus.emit('drawSettled', model); redraw(); }
   }
   bus.on('mapData', settleLoose);
-  // the placed vertex under a screen point (as big a target as a handle), or -1
-  function vertexAt(latlng) {
-    const c = map.latLngToContainerPoint(latlng);
-    let hit = -1, bd = handleSize() / 2;
-    pts.forEach((p, i) => { const d = map.latLngToContainerPoint(p).distanceTo(c); if (d <= bd) { bd = d; hit = i; } });
-    return hit;
-  }
   function onTap(latlng) {
     if (!active || !DRAW.includes(tool)) return;
     if (isDup(latlng)) return; // the other copy of a tap already handled
     lastPt = latlng; lastAt = performance.now();
-    const hit = vertexAt(latlng);
-    if (hit >= 0) {
-      pts.splice(hit, 1); ptIds.splice(hit, 1);
-      if (pts.length) updateTemp(); else cancelDraw();
-      hint(); return;
-    }
-    const r = snap.place(latlng, taken(), handleSize() / 2);
-    if (r.err) { flash(r.err); return; }
-    const v = r.p ? L.latLng(r.p.lat, r.p.lng) : latlng;
-    if (r.free) loose.add(keyOf(v));
-    pts.push(v); ptIds.push(null);
-    if (pts.length >= (tool === 'line' ? 2 : 3)) finalize(); else updateTemp(true);
-    if (r.free) flash(LOOSE, false); else hint();
+    pen.tap(latlng);
   }
   map.on('click', (e) => {
     const at = e.originalEvent ? map.mouseEventToLatLng(e.originalEvent) : e.latlng;
@@ -409,85 +394,10 @@ export function mountDrawTools(container, engine, menu) {
   });
   bus.on('portalClick', (p) => { if (p) onTap(L.latLng(p.lat, p.lng)); });
 
-  // ---- preview (a mouse only: a finger is not over the map between taps) ----
-  // the portal the next vertex would take gets a ring, and the shape-to-be is
-  // traced to it; over a placed vertex, that vertex is ringed red instead
-  const preview = L.layerGroup();
-  let pvFrame = 0, pvAt = null;
-  function clearPreview() { preview.clearLayers(); preview.remove(); }
-  function drawPreview() {
-    pvFrame = 0;
-    preview.clearLayers();
-    if (!active || !DRAW.includes(tool) || !pvAt) { preview.remove(); return; }
-    preview.addTo(map);
-    const hit = vertexAt(pvAt);
-    if (hit >= 0) {
-      L.circleMarker(pts[hit], { radius: 11, color: '#ff2d2d', weight: 2, fill: false, interactive: false, ...OV }).addTo(preview);
-      return;
-    }
-    // zoomed out with no dot in reach the vertex would stay free: traced to
-    // the cursor itself, with a dashed ring
-    const r = snap.place(pvAt, taken(), handleSize() / 2);
-    if (r.err) return;
-    const c = r.p ? [r.p.lat, r.p.lng] : [pvAt.lat, pvAt.lng];
-    const ink = drawingInk(color);
-    L.circleMarker(c, { radius: r.p ? 11 : 7, ...ink, weight: 2, dashArray: r.p ? null : '3,3', fill: false, interactive: false, ...OV }).addTo(preview);
-    const ends = pts.length === 2 && tool === 'triangle' ? [pts[0], pts[1]] : pts.slice(-1);
-    for (const e of ends) {
-      L.polyline(geodesicPath([[e.lat, e.lng], c]), { ...ink, weight: 2, opacity: 0.7 * ink.opacity, dashArray: '4,6', interactive: false, ...OV }).addTo(preview);
-    }
-  }
+  // a mouse only: a finger is not over the map between taps
   if (!touch.matches) {
-    map.on('mousemove', (e) => { pvAt = e.originalEvent ? map.mouseEventToLatLng(e.originalEvent) : e.latlng; if (!pvFrame) pvFrame = requestAnimationFrame(drawPreview); });
-    map.on('mouseout movestart', () => { pvAt = null; preview.clearLayers(); });
-  }
-
-  // ---- vertices from the favorites ----
-  const picker = createFavPicker({
-    state: () => ({ name: tool === 'line' ? 'Линия' : 'Треугольник', need: tool === 'line' ? 2 : 3, ids: ptIds }),
-    // → true when the pick completed the shape
-    onPick(f) {
-      if (!active || !DRAW.includes(tool)) return true;
-      if (taken().has(keyOf(f))) return false; // the shape stands on it already
-      pts.push(L.latLng(f.lat, f.lng)); ptIds.push(f.id);
-      lastPt = null; // never merged with a map tap
-      if (pts.length < (tool === 'line' ? 2 : 3)) { updateTemp(true); hint(); return false; }
-      const all = pts;
-      finalize(); hint();
-      dock.fit(all);
-      return true;
-    },
-    onUndo() { pts.pop(); ptIds.pop(); if (pts.length) updateTemp(); else cancelDraw(); hint(); },
-    // back on the map with a shape half-drawn: bring its vertices into view
-    onClose() {
-      if (!pts.length) return;
-      const b = map.getBounds();
-      if (pts.every((p) => b.contains(p))) return;
-      dock.fit([...pts, b.getCenter()]);
-    },
-  });
-
-  // added: the last vertex was just put — it pulses once, to show where it landed
-  function updateTemp(added = false) {
-    temp?.remove();
-    temp = L.layerGroup().addTo(map);
-    if (pts.length > 1) {
-      L.polyline(geodesicPath(pts.map((p) => [p.lat, p.lng])), { ...drawingInk(color), weight: 2, dashArray: '4,4', interactive: false, ...OV }).addTo(temp);
-    }
-    pts.forEach((p, i) => L.marker(p, {
-      interactive: false, keyboard: false, pane: PANE,
-      icon: L.divIcon({
-        className: 'draw-vtx' + (added && i === pts.length - 1 ? ' draw-vtx-new' : '') + (loose.has(keyOf(p)) ? ' draw-vtx-loose' : ''),
-        iconSize: [12, 12],
-      }),
-    }).addTo(temp));
-  }
-  function cancelDraw() { pts = []; ptIds = []; temp?.remove(); temp = null; }
-  function finalize() {
-    const line = tool === 'line';
-    const shape = { type: line ? 'polyline' : 'polygon', color, latLngs: pts.map((p) => ({ lat: p.lat, lng: p.lng })) };
-    cancelDraw();
-    edit(line ? 'Добавление линии отменено' : 'Добавление треугольника отменено', addShapes(model, [shape]));
+    map.on('mousemove', (e) => pen.hover(e.originalEvent ? map.mouseEventToLatLng(e.originalEvent) : e.latlng));
+    map.on('mouseout movestart', () => pen.hover(null));
   }
 
   // ---- render ----
@@ -502,7 +412,6 @@ export function mountDrawTools(container, engine, menu) {
   map.on('zoomend', sizeLabels);
 
   function redraw() {
-    undoBtn.disabled = !!drag || !history.available;
     layer.clearLayers(); shapeLayers = []; areaLabels = [];
     model.forEach((s, idx) => {
       const lls = s.latLngs.map((p) => [p.lat, p.lng]);
@@ -549,9 +458,10 @@ export function mountDrawTools(container, engine, menu) {
     });
     sizeLabels(); lengths.update(model);
     if (active && (tool === 'edit' || tool === 'clone' || tool === 'nest')) renderHandles();
-    crosses.update(model);
+    crosses.update(model); hint();
   }
   bus.on('highlightChanged', redraw);
+  bus.on('mapData', () => { if (active) hint(); }); // names may have come
 
   function renderHandles() {
     editLayer.clearLayers();
@@ -623,7 +533,7 @@ export function mountDrawTools(container, engine, menu) {
         for (const { s, vi } of moved) s.latLngs.forEach((q, i) => { if (i !== vi) taken.add(keyOf(q)); });
         const r = snap.drop(at, taken, hs / 2);
         loose.delete(keyOf(from));
-        if (r.free) { set(at); loose.add(keyOf(at)); flash(r.msg, false); }
+        if (r.free) { set(at); loose.add(keyOf(at)); flash(r.msg, { err: false }); }
         else set(r.p);
         if (moved.some(({ s, vi }, i) => s.latLngs[vi].lat !== positions[i].lat || s.latLngs[vi].lng !== positions[i].lng))
           history.push({ ...entry, after: structuredClone(model) });
@@ -659,7 +569,7 @@ export function mountDrawTools(container, engine, menu) {
     const latLngs = s.latLngs.map((v) => ({ lat: v.lat, lng: v.lng }));
     const np = r.p || map.containerPointToLatLng(toward);
     latLngs[vi] = { lat: np.lat, lng: np.lng };
-    if (r.free) { loose.add(keyOf(np)); flash(r.msg, false); }
+    if (r.free) { loose.add(keyOf(np)); flash(r.msg, { err: false }); }
     // clone stays on: the next nesting is one more tap
     edit('Клонирование отменено', addShapes(model, [{ type: s.type, color: s.color || color, latLngs }]));
   }
@@ -668,14 +578,14 @@ export function mountDrawTools(container, engine, menu) {
   // the two other vertices are the base; the stacks come from draw-nest.js
   // and a box in the strip offers them, previewed on the map
   nestBox = createNestBox({
-    map, pane: OV.pane, container: dock.strip, onToggle: () => hint(),
+    map, pane: OV.pane, container: dock.strip, onToggle: (on) => { strip.cover(on); hint(); },
     onApply(s, C, o) {
       if (!model.includes(s) || (!o.add.length && !o.drop)) return;
       const vi = s.latLngs.findIndex((v) => keyOf(v) === keyOf(C));
       const added = o.add.map((p) => ({ type: 'polygon', color: s.color || color,
         latLngs: s.latLngs.map((v, i) => (i === vi ? { lat: p.lat, lng: p.lng } : { lat: v.lat, lng: v.lng })) }));
       edit('Матрёшка отменена', addShapes(model, added, { drop: o.drop && s }));
-      flash(`Добавлено полей: ${o.add.length}`, false);
+      flash(`Добавлено полей: ${o.add.length}`, { err: false });
     },
   });
   const triKey = (vs) => vs.map(keyOf).sort().join('|');

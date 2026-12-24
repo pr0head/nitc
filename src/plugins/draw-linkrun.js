@@ -43,7 +43,7 @@ import { preflightCooldown } from '../api/retry-after.js';
 import { distanceM, geodesicPath } from '../map/geo.js';
 import { myPosition } from '../ui/locate.js';
 import { esc } from '../ui/esc.js';
-import { notReady, canTurn } from './draw-linkplan.js';
+import { notReady, canTurn, fmtLen } from './draw-linkplan.js';
 import { hasCaptureTargets, linkBlockText } from './capture-preview.js';
 import { createWalk } from './link-walk.js';
 
@@ -54,7 +54,6 @@ const plural = (n, one, few, many) => {
   const d = n % 10, h = n % 100;
   return n + ' ' + (d === 1 && h !== 11 ? one : d >= 2 && d <= 4 && (h < 12 || h > 14) ? few : many);
 };
-const fmtLen = (m) => (m >= 1000 ? (m / 1000).toFixed(m >= 100000 ? 0 : 1) + ' км' : Math.round(m) + ' м');
 const nameOf = (p) => p.name || `${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}`;
 
 // the done links of the plan on screen (for the steps list), and their reset

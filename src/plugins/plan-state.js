@@ -65,11 +65,12 @@ export function rowStep({ menu, short, words, icons, right }) {
 const STRIP = 340, STRIP_MIN = 240, CARD = 350;
 // card: the left edge of the portal card or the tracker's window, null without
 // one; dock: the right edge of the panel; strip: the left edge of the strip.
-// An upright phone's card takes the bottom, where they stand.
+// most: how wide the strip may get. An upright phone's card takes the bottom, where
+// they stand.
 // → {dock, strip}: whether the panel shows, how wide the strip may be (0: hidden)
-export function roomBy({ narrow, card, width, dock, strip }) {
+export function roomBy({ narrow, card, width, dock, strip, most = STRIP }) {
   if (narrow) return card == null ? { dock: true, strip: width } : { dock: false, strip: 0 };
-  const right = card ?? width, room = Math.min(STRIP, right - GAP - strip);
+  const right = card ?? width, room = Math.min(most, right - GAP - strip);
   return { dock: card == null || dock + GAP <= right, strip: card != null && room < STRIP_MIN ? 0 : room };
 }
 // a card opened now would leave the panel in sight

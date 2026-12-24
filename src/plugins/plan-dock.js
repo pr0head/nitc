@@ -15,6 +15,7 @@ import { narrow } from '../ui/phone.js';
 import { cardFits, roomBy } from './plan-state.js';
 
 const low = matchMedia('(max-height: 500px) and (min-width: 561px)'); // a phone on its side
+const touch = matchMedia('(pointer: coarse)');
 const EDGE = 10, GAP = 8, WIDE = 360, LOW = 330;
 const FOLD = 'nitc.lp.fold'; // the linking stays folded between visits
 
@@ -114,6 +115,17 @@ export function createPlanDock({ container, map }) {
   }
   const right = (el) => el.offsetLeft + el.offsetWidth;
   const dockWidth = () => (low.matches ? LOW : WIDE);
+  const tall = () => strip.classList.contains('tall'); // with a list open
+  // the keyboard over the page: a browser may leave the page as high as it was
+  let typing = false;
+  const covered = () => (typing && visualViewport ? Math.max(0, innerHeight - visualViewport.height - visualViewport.offsetTop) : 0);
+  function keyboard() {
+    const kb = covered(), seen = innerHeight - kb;
+    vars.setProperty('--kb-h', kb + 'px');
+    strip.classList.toggle('tiny', typing && seen < 200);
+    // what is left over the keyboard under the top row, or all of it
+    strip.style.maxHeight = typing ? seen - (seen < 200 ? 12 : 84) + 'px' : '';
+  }
   let hold = false;
   function place() {
     if (hold) return;
@@ -122,8 +134,8 @@ export function createPlanDock({ container, map }) {
     if (upright !== (tools.parentNode === body)) { if (upright) body.append(tools); else container.append(tools); paint(); }
     tools.hidden = key !== 'draw' && (key !== 'params' || upright);
     const beside = upright ? 0 : right(tools) + GAP, left = key === 'params' && !upright ? beside : EDGE;
-    const room = roomBy({ narrow: upright, card, width: container.clientWidth, dock: left + dockWidth(), strip: beside });
-    dock.hidden = key == null || (key === 'draw' && !upright) || !room.dock;
+    const room = roomBy({ narrow: upright, card, width: container.clientWidth, dock: left + dockWidth(), strip: beside, most: low.matches && !tall() ? Infinity : undefined });
+    dock.hidden = key == null || (key === 'draw' && !upright) || !room.dock || (typing && upright);
     dock.style.left = upright ? '' : left + 'px';
     const talk = !!(said.notice || said.flash);
     strip.hidden = key !== 'draw' || !room.strip || !(filled || talk);
@@ -135,18 +147,20 @@ export function createPlanDock({ container, map }) {
     const chip = container.querySelector('.trk-chip:not([hidden])');
     note.style.top = !note.hidden && chip?.offsetTop < 120 ? chip.offsetTop + chip.offsetHeight + GAP + 'px' : '';
     dock.classList.toggle('no-card', !fitsCard());
+    keyboard();
     measure();
     hold = false;
   }
   function measure() {
     vars.setProperty('--dock-h', (narrow.matches ? dock.offsetHeight : 0) + 'px');
-    const under = (narrow.matches || low.matches) && !strip.classList.contains('tall');
-    vars.setProperty('--strip-h', (under && strip.offsetHeight ? strip.offsetHeight + GAP : 0) + 'px');
+    const under = narrow.matches || (low.matches && !tall());
+    vars.setProperty('--strip-h', (under && strip.offsetHeight ? strip.offsetHeight + GAP + covered() : 0) + 'px');
   }
   // whether a portal card would stand beside the dock as it is now
   const fitsCard = () => cardFits({ narrow: narrow.matches, width: container.clientWidth, dock: EDGE + dockWidth() });
 
   addEventListener('resize', () => { paint(); place(); });
+  visualViewport?.addEventListener('resize', () => { if (typing) place(); });
   bus.on('portalCardBox', place);
   const sized = new ResizeObserver(measure);
   sized.observe(dock); sized.observe(strip);
@@ -163,8 +177,8 @@ export function createPlanDock({ container, map }) {
     f.r -= 16;
     const box = (el) => (el.offsetHeight ? el.getBoundingClientRect() : null);
     const d = box(dock), s = box(strip), t = box(tools);
-    if (narrow.matches || (low.matches && s && !strip.classList.contains('tall'))) f.b = Math.min(f.b, (s ?? d ?? { top: m.bottom }).top - m.top - 12);
-    if (!narrow.matches) f.l = Math.max(f.l, ...[d, t].filter(Boolean).map((r) => r.right - m.left + 16));
+    if (narrow.matches || (low.matches && s && !tall())) f.b = Math.min(f.b, (s ?? d ?? { top: m.bottom }).top - m.top - 12);
+    if (!narrow.matches) f.l = Math.max(f.l, ...[d, t, tall() && s].filter(Boolean).map((r) => r.right - m.left + 16));
     return f;
   }
 
@@ -186,6 +200,9 @@ export function createPlanDock({ container, map }) {
     onClose(fn) { shut = fn; },
     // whether the strip has something to say by itself
     fill(on) { filled = on; place(); },
+    // a list is open in the strip; its field has the focus
+    tall(on) { strip.classList.toggle('tall', on); place(); },
+    typing(on) { typing = on && touch.matches; place(); },
     say, place, free, setFold,
     get cardFits() { return fitsCard(); },
     // a point into the middle of the free part, whichever way the map is turned

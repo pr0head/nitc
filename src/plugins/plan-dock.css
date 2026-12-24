@@ -30,13 +30,36 @@
 }
 .plan-strip { top: var(--plan-top); z-index: 991; width: max-content; max-width: 340px; }
 .plan-note { top: var(--plan-top); left: 10px; z-index: 1001; max-width: min(340px, calc(100% - 20px)); }
-.plan-strip :is(button, input, .ps-list), .plan-said button { pointer-events: auto; }
+.plan-strip :is(button, input, .ps-list, .draw-nest), .plan-said button { pointer-events: auto; }
+.ps-text[hidden], .ps-list[hidden], .ps-row[hidden] { display: none; }
+.ps-say b { display: block; color: var(--text); font-size: 13px; }
+.ps-say { overflow-wrap: anywhere; }
+.ps-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
+/* with the favorites under the text */
+.plan-strip.tall { display: flex; flex-direction: column; width: 340px; max-height: min(460px, calc(100% - var(--plan-top) - var(--comm-compact-h, 0px) - 20px)); }
+.plan-strip.tall > :not(.ps-list) { flex: none; }
+.ps-list { display: flex; flex-direction: column; min-height: 0; margin-top: 8px; }
+.ps-list .fav-search { flex: none; min-height: 34px; }
+.ps-list .fav-groups { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.ps-fav {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 4px 8px; background: none; border: 0;
+  border-radius: 7px; color: var(--text); font: 13px var(--font); text-align: left; cursor: pointer;
+}
+.ps-fav:hover { background: var(--hover); }
+.ps-fav span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ps-fav i { flex: none; color: var(--dim); font-size: 11px; font-style: normal; }
+.ps-fav.on, .ps-fav.on i { color: var(--accent); }
+.ps-fav:disabled { opacity: 0.6; cursor: default; }
+.plan-strip.tiny { top: 4px; bottom: auto; z-index: 1101; }
+.plan-strip.tiny :is(.ps-text, .plan-said) { display: none; }
+@media (pointer: coarse) { .ps-list .fav-search { font-size: 16px; min-height: 38px; } }
 .plan-said p { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0; color: var(--text); overflow-wrap: anywhere; }
 .plan-said p.err { color: var(--danger); }
 .plan-said button {
   flex: none; min-height: 28px; padding: 0 4px; background: none; border: 0; color: var(--accent);
   font: 600 12px var(--font); cursor: pointer;
 }
+.plan-strip .plan-said:not(:last-child) { margin-bottom: 4px; }
 .plan-dock .plan-said { flex: none; padding: 6px 11px; border-bottom: 1px solid var(--line); font-size: 12px; }
 .plan-dock.folded .plan-said { border-bottom: 0; }
 .plan-said[hidden] { display: none; }
@@ -46,6 +69,9 @@
 @media (max-height: 500px) and (min-width: 561px) {
   .plan-dock { width: 330px; max-height: calc(100% - var(--plan-top) - 8px); }
   .plan-strip { top: auto; bottom: 10px; }
+  .ps-text { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+  .ps-row { margin: 0; }
+  .plan-strip.tall:not(.tiny) { top: var(--plan-top); bottom: calc(8px + var(--kb-h, 0px)); width: 300px; max-height: none; }
   .planning .leaflet-bottom.leaflet-right { bottom: var(--strip-h, 0px); }
 }
 /* an upright phone: one sheet at the bottom */
@@ -59,7 +85,8 @@
   .plan-dock-body > .plan-tools {
     position: static; width: 100%; max-height: none; background: none; border: 0; border-radius: 0; box-shadow: none;
   }
-  .plan-strip { top: auto; left: 10px; right: 10px; bottom: calc(var(--dock-h, 0px) + 8px); width: auto; max-width: none; }
+  .plan-strip { top: auto; left: 10px; right: 10px; bottom: calc(var(--dock-h, 0px) + var(--kb-h, 0px) + 8px); width: auto; max-width: none; }
+  .plan-strip.tall { width: auto; max-height: 44dvh; }
 }
 
 /* the tracker's chip: over the map controls while a plan takes the top left */
