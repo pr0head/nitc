@@ -309,6 +309,11 @@ test('a file made to choke the app does not: huge lines, a place off the globe, 
   const far = { ...OLD.drawn, view: { lat: 1e300, lng: 37, zoom: 15 } };
   assert.deepEqual(t.plans.importOld(oldStore([{ ...OLD.nest, name: 'Огромный', shapes: [hair] }, far])).big, ['Огромный']);
   assert.equal(world.plan(far.id).view, null);
+  // one within the limits comes in with its points made one, one left without lines doesn't come
+  const few = { ...hair, latLngs: hair.latLngs.slice(0, 3000) }, dot = { ...hair, latLngs: [hair.latLngs[0], hair.latLngs[2]] };
+  const some = oldStore([{ ...OLD.nest, id: 'pmbfew00001', shapes: [few] }, { ...OLD.nest, id: 'pmbdot00001', shapes: [dot] }]);
+  assert.equal(t.plans.importOld(some).added, 1);
+  assert.equal(new Set(world.plan('pmbfew00001').shapes[0].latLngs.map((p) => p.lat)).size, 2);
   const many = oldStore(Array.from({ length: 1200 }, (_, i) => ({ ...OLD.nest, id: 'pmbmany' + String(i).padStart(4, '0') })));
   const got = [1, 2, 3].map(() => { const { added, same, more } = t.plans.importOld(many); return [added, same, more]; });
   assert.deepEqual(got, [[500, 0, 700], [500, 500, 200], [200, 1000, 0]]); // each import of the file takes the next ones

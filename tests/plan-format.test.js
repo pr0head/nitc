@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { autoName, dayText, DEF_COLOR, fullName, LINKS_MAX, NOTE_MAX, planCounts, readPlan, revOf, SHAPES_MAX, TEXT_MAX,
+import { autoName, dayText, DEF_COLOR, fullName, LINKS_MAX, NOTE_MAX, planCounts, readPlan, revOf, SHAPES_MAX, sideCount, TEXT_MAX,
   tooBig, uniqueName, VERTICES_MAX, writePlan } from '../src/plugins/plan-format.js';
 import { importJson } from './fixtures/nitc-1.7.7.js';
 import { A, B, C, D, NOW, OLD, shapes } from './fixtures/old-plans.js';
@@ -98,6 +98,8 @@ test('no vertex passes the limits uncounted: points that differ past the 6th dig
   assert.equal(read(JSON.stringify([hair(100000)])).reason, 'big');
   const few = read(JSON.stringify([hair(VERTICES_MAX)])).plan;
   assert.equal(new Set(few.shapes[0].latLngs.map((p) => p.lat + ',' + p.lng)).size, 2);
+  const near = read(JSON.stringify([line(A, B), line({ ...A, lat: A.lat + 1e-7 }, B)])).plan; // as sent, to the 6th digit
+  assert.equal(sideCount(near.shapes), 1);
   // the most a plan of a thousand fields can have passes
   assert.equal(tooBig(Array.from({ length: SHAPES_MAX }, (_, i) => tri(A, B, { lat: 50 + (i % 400) / 1000, lng: 37 }))), false);
   // only the first list of portals to capture is read, so only it is kept
