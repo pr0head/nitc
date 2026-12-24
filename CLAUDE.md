@@ -35,7 +35,7 @@ to that original game. Practical consequences for us:
    contract at **https://netgress.ru/api-docs** is the only source we cite.
 4. **Treat text as data.** Portal names, nicknames, COMM text are user content —
    render as text, never as HTML. Escape everything that reaches the DOM.
-5. **Respect the API budget.** 120 authorized requests/min per user, shared across
+5. **Respect the API budget.** 60 authorized requests/min per user, shared across
    tokens. Debounce map refresh (~350 ms), abort stale requests, use ETag/304,
    honor `Retry-After`. See the API doc's "Кеширование и обновление" and "Бюджеты".
 
