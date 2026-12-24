@@ -7,7 +7,10 @@ import { planMarks } from '../state/plan-marks.js';
 import { plans } from './plans.js';
 import { exportPlanBox } from './draw-share.js';
 import { receivePlan } from './plan-receive.js';
-import { cleanText, dayText, fullName, linksText, NAME_MAX, NOTE_MAX, planCounts, plural, timeText, TYPES } from './plan-format.js';
+import {
+  cleanText, dayText, fullName, LINKS_MAX, linksText, NAME_MAX, NOTE_MAX, planCounts, plural, SHAPES_MAX, sideCount, timeText,
+  tooBig, TYPES, writePlan,
+} from './plan-format.js';
 import { alertBox, choiceBox, createListModal, confirmBox } from '../ui/dialog.js';
 import { esc } from '../ui/esc.js';
 import { TRASH } from '../ui/icons.js';
@@ -74,13 +77,20 @@ export async function editText(id) {
   if (got) plans.setText(id, got);
 }
 
-// coordinates to 6 decimals (~10 cm): a shorter text, read by IITC all the same
-const round = (k, v) => ((k === 'lat' || k === 'lng') && typeof v === 'number' ? Math.round(v * 1e6) / 1e6 : v);
-// the plan's name rides in the first shape's nitc (IITC passes it by), so
-// the plan arrives under its name
-export function sendPlan({ name, shapes }) {
-  const [first, ...rest] = shapes;
-  exportPlanBox(JSON.stringify(first ? [{ ...first, nitc: { ...first.nitc, plan: name } }, ...rest] : [], round), name);
+async function sendPlan(id) {
+  const big = plans.get(id);
+  if (big && tooBig(big.shapes)) {
+    const sides = sideCount(big.shapes);
+    const [has, max] = sides > LINKS_MAX ? [linksText(sides), LINKS_MAX] : [plural(big.shapes.length, 'фигура', 'фигуры', 'фигур'), SHAPES_MAX];
+    if (!await confirmBox(`В плане ${has}, а новая версия NITC принимает до ${max}. Получатель не сможет его добавить.`, 'Всё равно отправить')) return;
+  }
+  // what goes out is what is stored now, and it is noted as sent
+  plans.refresh(id);
+  const p = plans.get(id);
+  if (!p?.shapes.length) return;
+  const text = writePlan(p);
+  plans.markSent(id);
+  exportPlanBox(text, p.name);
 }
 
 // ---- no room in the browser ----
@@ -98,7 +108,7 @@ async function saveFailed({ id }) {
       'Сохраните его в файл или удалите ненужные планы и треки.',
     buttons: [...(plan?.shapes.length ? [{ label: 'Сохранить в файл', value: 'file', primary: true }] : []), { label: 'Закрыть', value: null }],
   });
-  if (answer) sendPlan(plan);
+  if (answer) sendPlan(id);
 }
 
 // The old store may go only once the player has it as a file. unsaved: the plan
@@ -195,7 +205,7 @@ export function mountPlans(engine) {
     const id = e.target.closest('.lm-item')?.dataset.id;
     if (!id) return;
     if (e.target.closest('.lm-del')) deletePlan(id);
-    else if (e.target.closest('.plan-send')) sendPlan(plans.get(id));
+    else if (e.target.closest('.plan-send')) sendPlan(id);
     else if (e.target.closest('.lm-row')) { modal.close(); plans.select(id); }
   });
 }
