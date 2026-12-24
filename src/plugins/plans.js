@@ -284,9 +284,10 @@ export function createPlans({ store = createPlanStore(), bus = appBus, now = () 
     setRoute(route, { shapes, save: write = true } = {}) {
       const p = activePlan();
       if (!p) return;
+      if (!write) held ||= (route ?? null) !== (p.route ?? null);
       if (route) p.route = route; else delete p.route;
       if (shapes) p.shapes = shapes;
-      if (!write) { held = true; return; }
+      if (!write) return;
       drawn = JSON.stringify(p.shapes);
       p.updated = now();
       p.view = view();
@@ -396,7 +397,7 @@ export function createPlans({ store = createPlanStore(), bus = appBus, now = () 
     const p = activePlan();
     if (!p) return;
     p.shapes = shapes;
-    drawn = JSON.stringify(shapes);
+    drawn = JSON.stringify(shapes); held = false;
     save(p, { auto: true });
   });
   bus.on('gpsTracksChanged', () => { if (store.unsaved.length || waiting) plans.retry(); });

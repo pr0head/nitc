@@ -46,6 +46,8 @@ import { loadAreaDraft, normalizeArea } from './area-session.js';
 import { createDrawHistory } from './draw-history.js';
 import { addShapes, paintLinks, restore } from './draw-links.js';
 import { createRender } from './draw-render.js';
+import { editRoute, undoRoute } from './draw-route.js';
+import { moveRoute } from './plan-route.js';
 
 const coarse = matchMedia('(pointer: coarse)');
 const touch = () => coarse.matches;
@@ -85,19 +87,25 @@ export function mountDrawTools(container, engine, menu) {
   const names = createPortalNames(engine);
   const history = createDrawHistory(keyOf);
   const save = () => bus.emit('drawChanged', model);
+  // the drawing with the player's steps as they are after an edit; the next save keeps both
+  function put({ shapes, route }) {
+    plans.setRoute(route, { save: false });
+    model = shapes;
+  }
   // one edit of the drawing: the shapes it leaves, and the way back; moved: as in draw-history.js
   function edit(message, next, moved) {
     watch = crosses.own.length;
     dock.retract();
-    history.record(model, loose, message, next, moved);
-    model = next; save(); redraw();
+    const done = editRoute(plans.active()?.route, next, moved);
+    history.record(model, loose, message, done.shapes, moved, done.kept);
+    put(done); save(); redraw();
   }
   function undo() {
     if (!active || select.dragging || !pen.undo()) return;
     const entry = history.pop();
     if (!entry) { pen.cancel(); hint(); return; }
     select.nest.close();
-    model = restore(entry, model);
+    put(undoRoute(entry, plans.active()?.route, restore(entry, model)));
     history.release(entry, loose, pen.points);
     save();
     settleLoose();
@@ -313,6 +321,7 @@ export function mountDrawTools(container, engine, menu) {
       if (!p) return false;
       settled.add(k);
       history.settle(k, p);
+      plans.setRoute(moveRoute(plans.active()?.route, k, p), { save: false });
       vs[i] = { lat: p.lat, lng: p.lng };
       return true;
     };

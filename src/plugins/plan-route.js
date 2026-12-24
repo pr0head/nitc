@@ -169,8 +169,10 @@ export function pinOrder(shapes, route, steps) {
   const next = changeRoute(route, (open, note) => {
     open.steps = steps?.length ? steps.map(({ p, to }) => ({ p: note(p), to: to.map(note) })) : null;
   });
-  return { route: next, shapes: number(shapes, next?.steps ? orderOf([], next).links : new Map()) };
+  return { route: next, shapes: next?.steps ? copyOrder(shapes, next) : number(shapes, new Map()) };
 }
+// the copy of the list, after an edit of the shapes
+export const copyOrder = (shapes, route) => (route?.steps ? number(shapes, orderOf([], route).links) : shapes);
 
 // ---- edits of the drawing ----
 // The portal at `key` of the plan is at `to` now. What stands on the map (raze)

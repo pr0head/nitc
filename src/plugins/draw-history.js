@@ -1,7 +1,10 @@
 // A bounded, in-memory history for one plan's drawing: its lines only, the name
 // and the note are not undone. Only user edits push a step. An entry holds the
 // shapes before the edit and, as `after`, right after it: what differs from
-// those by the time of the undo was changed elsewhere and stays (draw-links.js).
+// those by the time of the undo was changed elsewhere and stays (draw-links.js);
+// `route` holds the player's steps before the edit and after it (draw-route.js).
+import { moveRoute } from './plan-route.js';
+
 export function createDrawHistory(keyOf, limit = 50) {
   const entries = [];
   return {
@@ -12,8 +15,8 @@ export function createDrawHistory(keyOf, limit = 50) {
     // One edit and all it does to the free vertices, in this order: the way back
     // remembers them as they were. moved: {from, to, free} of a carried portal,
     // free: it stands on none now
-    record(model, loose, message, next, moved) {
-      this.push({ ...this.snapshot(model, loose, message), after: structuredClone(next), moved: moved && { from: moved.from, to: moved.to } });
+    record(model, loose, message, next, moved, route = { was: null, now: null }) {
+      this.push({ ...this.snapshot(model, loose, message), after: structuredClone(next), route, moved: moved && { from: moved.from, to: moved.to } });
       if (!moved) return;
       loose.delete(keyOf(moved.from));
       if (moved.free) loose.add(keyOf(moved.to));
@@ -47,10 +50,14 @@ export function createDrawHistory(keyOf, limit = 50) {
           }
           latLngs[i] = { lat: portal.lat, lng: portal.lng };
         }
-        if (!pending) entry.loose.delete(key);
+        if (pending) continue;
+        entry.loose.delete(key);
+        if (entry.route) entry.route = { ...entry.route, was: moveRoute(entry.route.was, key, portal) };
       }
       // what an edit left is compared with the drawing, which takes the snap too
-      for (const { after = [], moved } of entries) {
+      for (const entry of entries) {
+        const { after = [], moved, route } = entry;
+        if (route) entry.route = { ...route, now: moveRoute(route.now, key, portal) };
         for (const { latLngs } of after) {
           const i = latLngs.findIndex((point) => keyOf(point) === key);
           if (i >= 0 && !latLngs.some((point) => keyOf(point) === snapped)) latLngs[i] = { lat: portal.lat, lng: portal.lng };
