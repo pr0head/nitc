@@ -66,7 +66,7 @@ import { STAR } from '../ui/icons.js';
 import { createFavPicker } from './draw-favorites.js';
 import { createCrossCheck } from './draw-crosses.js';
 import { createDrawColor, drawingInk } from './draw-color.js';
-import { cleanNitc } from './draw-linkplan.js';
+import { cleanNitc, DEF_COLOR } from './plan-format.js';
 import { createLengths } from './draw-lengths.js';
 import { createSnap, keyOf, LOOSE, planArcs } from './draw-snap.js';
 import { loadAreaDraft, normalizeArea } from './area-session.js';
@@ -80,7 +80,6 @@ const handleSize = () => (touch.matches ? 44 : 20);
 const HOLD_MS = 450; // a press this long on a shared handle grabs every vertex on it
 
 const DRAW = ['line', 'triangle'];
-const DEF_COLOR = '#a24ac3'; // as IITC DrawTools: shapes without a colour of their own get it too
 const FILL = 0.08; // a polygon's fill at full «Рисунки» opacity
 const svg = (s, body) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
 const I = {
