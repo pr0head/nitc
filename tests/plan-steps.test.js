@@ -283,7 +283,7 @@ test('Ш9 the order kept and read again is the same list, the stops in it too', 
 });
 
 test('Ш10 a stop put later than it is needed stands before the step that needs it', () => {
-  let late = 0;
+  let late = 0, gone = 0;
   for (let seed = 1; seed <= 2000; seed++) {
     const r = rng(seed), war = randomWar(r), got = planSteps(war.input), stops = got.steps.filter((s) => s.stop);
     if (!stops.length) continue;
@@ -291,12 +291,14 @@ test('Ш10 a stop put later than it is needed stands before the step that needs 
     const again = planSteps({ ...war.input, ...keepOrder(war.input, [...rest, moved]) });
     assert.equal(walkSteps(war, again.steps), '', 'seed ' + seed);
     const stop = again.steps.find((s) => s.stop && s.portal.key === moved.portal.key);
+    // another portal of the list has taken its hurdles: it goes, or into the portal's own step
+    if (!stop) { assert.ok(moved.tasks.every((t) => t.kind === 'raze') || again.steps.some((s) => s.tasks.length && s.portal.key === moved.portal.key), 'seed ' + seed); gone++; continue; }
     assert.ok(stop.late, 'seed ' + seed);
     const next = again.steps.slice(again.steps.indexOf(stop)).find((s) => !s.stop); // among others put there too
     assert.ok(next.todo.some((e) => stop.ids.has(e.id)), 'seed ' + seed);
     late++;
   }
-  assert.ok(late > 500);
+  assert.ok(late > 500 && gone < late / 10, late + ' ' + gone);
 });
 
 test('Ш11 what a move changes is what it is counted to be', () => {
@@ -356,6 +358,43 @@ test('Ш8 the player\'s pick is no stop when the link falls earlier with another
   assert.deepEqual([early.steps.some((s) => s.portal.name === 'X'), early.hurdles[0].portal.name, early.hurdles[0].said], [false, 'Y', key(X)]);
   const late = go([from(A, B, 1), from(C, Y2, 2)], [A, B, C, Y2]);
   assert.deepEqual([late.steps.some((s) => s.portal.name === 'X'), late.hurdles[0].portal.name], [true, 'X']);
+});
+
+test('Ш8 a hurdle falls with the first in the list of the portals that end it, and nobody stops for nothing', () => {
+  let several = 0, dropped = 0;
+  for (let seed = 1; seed <= 1500; seed++) {
+    const r = rng(seed), war = randomWar(r), base = planSteps(war.input);
+    let { input } = war;
+    const said = new Set();
+    for (const h of base.hurdles) if (r.chance(0.4)) { const p = r.pick(h.ends); said.add(p.key); input = { ...input, ...setRaze(input, [h], p) }; }
+    for (const got of [base, planSteps(input)]) {
+      const goes = new Map(got.steps.filter((s) => s.tasks.some((t) => t.kind === 'raze' || t.enemy)).map((s) => [s.portal.key, s.n]));
+      for (const h of got.hurdles) {
+        const at = h.ends.map((p) => goes.get(p.key)).filter(Boolean);
+        assert.deepEqual([h.step.n, h.portal.key], [Math.min(...at), h.step.portal.key], 'seed ' + seed);
+        several += at.length > 1;
+      }
+      for (const s of got.steps) for (const t of s.tasks) if (t.kind === 'raze') assert.ok(t.ends?.length, 'seed ' + seed);
+      assert.equal(walkSteps(war, got.steps), '', 'seed ' + seed);
+      // the list kept is the same one
+      const again = planSteps({ ...input, ...keepOrder(got === base ? war.input : input, got.steps) });
+      assert.deepEqual([show(again), again.steps.map((s) => !!s.late)], [show(got), got.steps.map(() => false)], 'seed ' + seed);
+      if (got !== base) dropped += [...said].some((k) => !goes.has(k));
+    }
+  }
+  assert.ok(several > 300 && dropped > 20, several + ' ' + dropped);
+});
+
+test('Ш8 the pick is not a stop when a portal taken down on the way ends the hurdle too; it stays the player\'s', () => {
+  // the field over D falls with W, that is taken down before A–B; the player has picked T for the field
+  const W = at('W', -2, 5, 'enl'), V = at('V', 14, 25, 'enl'), T = at('T', 40, 20, 'enl'), S = at('S', 40, -10, 'enl'), names = new Map([W, V, T, S].map((p) => [key(p), p.name]));
+  const input = run([from(A, B, null), from(D, A, null)], world([A, B, D], { links: [link(W, V)], fields: [field([W, T, S])], names }),
+    { route: with_(null, (open, note) => { open.start = note(A); }) }), now = planSteps(input);
+  const cover = now.hurdles.filter((h) => h.field), pick = planSteps({ ...input, ...setRaze(input, cover, cover[0].ends.find((p) => p.name === 'T')) });
+  const go = (got) => got.steps.filter((s) => s.stop).map((s) => s.portal.name);
+  assert.deepEqual([go(now), go(pick)], [['W'], ['W']]);
+  const h = pick.hurdles.find((x) => x.field);
+  assert.deepEqual([h.said, h.portal.name, h.step.n], [key(T), 'W', 1]);
 });
 
 test('Ш12 with a link of the player\'s own in the way: why there are no fields, what leaving links out costs all the same', () => {

@@ -4,6 +4,24 @@ export const PORTAL_MAX_AGE = 150000;
 export const DETAIL_LIMIT = 10;
 const PARALLEL = 2;
 
+// cached(id, maxAge) → what is kept of the card, get(id, signal) → its data anew
+export function createCards({ cached, get, cooldown }) {
+  const load = (ids, signal, maxAge) => collectPortalDetails(ids, {
+    peek: (id) => cached(id, maxAge),
+    read: async (id) => {
+      const data = await get(id, signal);
+      return data ? { data, at: Date.now() } : null;
+    },
+    cooldown, signal,
+  });
+  return {
+    // for the check → how many came; again: by hand, not from what is kept
+    check: async (ids, signal, again) => (await load(ids, signal, again ? 0 : PORTAL_MAX_AGE)).size,
+    // however old: a name doesn't change
+    names: (ids, signal) => load(ids, signal, Infinity),
+  };
+}
+
 export async function collectPortalDetails(ids, { peek, read, cooldown, signal }) {
   const details = new Map(), missing = [];
   for (const id of new Set(ids)) {

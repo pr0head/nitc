@@ -105,8 +105,8 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
     const p = value === '' ? undefined : value === 'others' ? null : portalOf(value), own = hurdles[0].mine;
     const change = setRaze(input(), hurdles, p), ids = new Set(hurdles.map((h) => h.id));
     edit(change, (after) => {
-      const step = p && after.steps.find((s) => s.portal.key === p.key && s.tasks.some((t) => t.ends?.length));
-      const sooner = p && !step && after.hurdles.find((h) => ids.has(h.id) && h.portal);
+      const fell = p ? after.hurdles.filter((h) => ids.has(h.id) && h.portal) : [], step = fell.find((h) => h.portal.key === p.key)?.step;
+      const sooner = !step && fell[0];
       const what = sooner ? cap(soonerText(sooner))
         : p ? `${own ? 'Вирус на' : 'Снести'} ${quoted(p)}` + (step ? `: шаг ${step.n}` : '')
         : p === null ? (own ? 'Снимут другие: своей остановки не будет' : 'Снесут другие: своей остановки не будет')
