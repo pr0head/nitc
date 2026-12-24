@@ -149,7 +149,8 @@ test('deleted in another tab: gone, unless edited here', () => {
   a.plans.remove(id); a.marks.forget(id);
   b.draw((m) => m.push(lineNo(3)));
   const ours = b.plans.active();
-  assert.deepEqual([world.stored().map((p) => p.id), ours.shapes.length], [[ours.id], 2]);
+  assert.deepEqual([world.stored().map((p) => p.id), ours.shapes.length, b.notices.at(-1)],
+    [[ours.id], 2, 'План удалён в другой вкладке. Ваш вариант сохранён в каталоге']);
   assert.deepEqual([walk.id, b.marks.get(ours.id)], [ours.id, ['a|b', 'c|d']]);
 });
 

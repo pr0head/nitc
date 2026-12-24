@@ -53,7 +53,7 @@ async function addPlan(plan, skipped) {
   const taken = plan.name && plans.list().some((p) => p.name === plan.name && (!plan.auto || p.type === plan.type));
   const id = plans.add(plan);
   if (skipped) await alertBox(`Пропущено фигур: ${skipped}`);
-  if (!taken) return;
+  if (!taken || !plans.get(id)) return; // another tab may have deleted it meanwhile
   const shown = { ...plans.get(id) };
   let field;
   const save = () => cleanText(field.value, NAME_MAX);

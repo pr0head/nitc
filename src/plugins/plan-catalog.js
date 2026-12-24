@@ -8,8 +8,8 @@ import { plans } from './plans.js';
 import { exportPlanBox } from './draw-share.js';
 import { receivePlan } from './plan-receive.js';
 import {
-  cleanText, dayText, fullName, LINKS_MAX, linksText, NAME_MAX, NOTE_MAX, planCounts, plural, SHAPES_MAX, sideCount, timeText,
-  tooBig, TYPES, writePlan,
+  cleanText, dayText, fullName, linksText, NAME_MAX, NOTE_MAX, overLimit, planCounts, plural, timeText,
+  TYPES, writePlan,
 } from './plan-format.js';
 import { alertBox, choiceBox, createListModal, confirmBox } from '../ui/dialog.js';
 import { esc } from '../ui/esc.js';
@@ -84,9 +84,9 @@ export async function editText(id) {
 
 async function sendPlan(id) {
   const big = plans.get(id);
-  if (big && tooBig(big.shapes)) {
-    const sides = sideCount(big.shapes);
-    const [has, max] = sides > LINKS_MAX ? [linksText(sides), LINKS_MAX] : [plural(big.shapes.length, 'фигура', 'фигуры', 'фигур'), SHAPES_MAX];
+  const over = big && overLimit(big.shapes);
+  if (over) {
+    const [has, max] = over;
     if (!await confirmBox(`В плане ${has}, а новая версия NITC принимает до ${max}. Получатель не сможет его добавить.`, 'Всё равно отправить')) return;
   }
   // what goes out is what is stored now, and it is noted as sent

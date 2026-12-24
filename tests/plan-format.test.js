@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { autoName, dayText, DEF_COLOR, fullName, LINKS_MAX, NOTE_MAX, planCounts, readPlan, revOf, SHAPES_MAX, sideCount, TEXT_MAX,
-  tooBig, uniqueName, VERTICES_MAX, writePlan } from '../src/plugins/plan-format.js';
+  overLimit, tooBig, uniqueName, VERTICES_MAX, writePlan } from '../src/plugins/plan-format.js';
 import { importJson } from './fixtures/nitc-1.7.7.js';
 import { A, B, C, D, NOW, OLD, shapes } from './fixtures/old-plans.js';
 
@@ -86,6 +86,10 @@ test('limits: the text, the shapes, the different sides', () => {
   const path = { type: 'polyline', latLngs: Array.from({ length: LINKS_MAX + 2 }, (_, i) => ({ lat: 50 + i / 1000, lng: 37 })) };
   assert.equal(why([path]), 'big');
   assert.equal(tooBig([path]), true);
+  assert.deepEqual(overLimit([path]), ['1001 линк', LINKS_MAX]);
+  const back = { type: 'polyline', latLngs: Array.from({ length: VERTICES_MAX + 1 }, (_, i) => (i % 2 ? A : B)) }; // one link, over and over
+  assert.deepEqual(overLimit([back]), ['4001 вершина', VERTICES_MAX]);
+  assert.deepEqual(overLimit(many(LINKS_MAX + 1)), ['1001 фигура', SHAPES_MAX]);
   assert.equal(tooBig(many(LINKS_MAX)), false);
   assert.equal(tooBig(many(LINKS_MAX + 1)), true);
   // the sides of nested fields are shared: 600 triangles, 1000 links or fewer

@@ -135,8 +135,15 @@ export function sideCount(shapes) {
 }
 
 // past what a receiving NITC takes
-export const tooBig = (shapes) => shapes.length > SHAPES_MAX ||
-  shapes.reduce((n, s) => n + s.latLngs.length, 0) > VERTICES_MAX || sideCount(shapes) > LINKS_MAX;
+export const tooBig = (shapes) => !!overLimit(shapes);
+// → [what the plan has, how many are taken], or null
+export function overLimit(shapes) {
+  if (shapes.length > SHAPES_MAX) return [plural(shapes.length, 'фигура', 'фигуры', 'фигур'), SHAPES_MAX];
+  const vertices = shapes.reduce((n, s) => n + s.latLngs.length, 0);
+  if (vertices > VERTICES_MAX) return [plural(vertices, 'вершина', 'вершины', 'вершин'), VERTICES_MAX];
+  const sides = sideCount(shapes);
+  return sides > LINKS_MAX ? [linksText(sides), LINKS_MAX] : null;
+}
 
 // links to throw and fields, as the link plan counts them (draw-linkplan.js):
 // a side marked live stood before the plan and is not a link of it.

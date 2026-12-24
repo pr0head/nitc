@@ -110,13 +110,14 @@ export function createPlans({ store = createPlanStore(), bus = appBus, now = () 
   function fork(plan) {
     const from = plan.id, to = newId();
     const name = plan.name.endsWith(FORKED) ? plan.name : plan.name + FORKED;
-    store.take(from);
+    const theirs = store.take(from);
     const ours = { ...plan, id: to, name: uniqueName(name, names()), past: [] };
     store.hold(ours);
     if (active === from) { active = to; store.openId(to); }
     bus.emit('planForked', { from, to, moved: true });
     save(ours);
-    notice('План изменён в другой вкладке. Ваш вариант сохранён отдельно');
+    notice(theirs ? 'План изменён в другой вкладке. Ваш вариант сохранён отдельно'
+      : 'План удалён в другой вкладке. Ваш вариант сохранён в каталоге');
   }
 
   function hear(id, from) {
