@@ -176,7 +176,7 @@ function coverOf(links, cost) {
 // model (a link turned by hand); goTo(place): the player is sent to another place;
 // onArea(action): the area editor; onCounts({own, sky, why, empty}): after a recount
 export function createCrossCheck({ map, engine, ov, markerPane, dock, save, goTo, onArea, onCounts }) {
-  const layer = L.layerGroup();
+  const layer = L.layerGroup(), dragged = L.layerGroup(); // dragged: crosses of the links being carried
   const rings = L.layerGroup();
   let on = false, model = [], empty = true;
   let points = [], blocking = [], selfPts = [], why = [], offer = [];
@@ -207,6 +207,7 @@ export function createCrossCheck({ map, engine, ov, markerPane, dock, save, goTo
   // until an edge changes
   // each: {x: the point, links: [[a, b], [a, b]]}
   let selfKey = null, selfCache = [];
+  let arcs = [], still = null; // the plan's edges; while a portal is dragged: {own, plan, links}, its edges and what they may cross
 
   // updateRun: whether the linking takes it as its recount
   function compute(observed = engine.getData(), updateRun = true) {
@@ -214,8 +215,8 @@ export function createCrossCheck({ map, engine, ov, markerPane, dock, save, goTo
     const area = planArea();
     const data = routeSnapshot(plans.active()?.id + JSON.stringify(area?.ring), area, observed);
     planData = data;
-    layer.clearLayers();
-    const plan = planArcs(model);
+    layer.clearLayers(); dragged.clearLayers(); still = null;
+    const plan = arcs = planArcs(model);
     const links = mapLinks(data);
 
     // links standing where plan edges are: the plan's own, checked below
@@ -227,7 +228,7 @@ export function createCrossCheck({ map, engine, ov, markerPane, dock, save, goTo
       for (const q of links) {
         if (planned.has(q.spot)) continue;
         const x = arcsCross(p.arc, q.arc);
-        if (x) { points.push({ x, q }); hit.add(q); crossed.add(p.spot); }
+        if (x) { points.push({ x, q, p }); hit.add(q); crossed.add(p.spot); }
       }
     }
     blocking = [...hit];
@@ -238,7 +239,7 @@ export function createCrossCheck({ map, engine, ov, markerPane, dock, save, goTo
       for (let i = 0; i < plan.length; i++) {
         for (let k = i + 1; k < plan.length; k++) {
           const x = arcsCross(plan[i].arc, plan[k].arc);
-          if (x) selfCache.push({ x, links: [plan[i], plan[k]].map((p) => [p.a, p.b]) });
+          if (x) selfCache.push({ x, i, k, links: [plan[i], plan[k]].map((p) => [p.a, p.b]) });
         }
       }
     }
@@ -272,6 +273,25 @@ export function createCrossCheck({ map, engine, ov, markerPane, dock, save, goTo
     onCounts({ own: selfPts.length, sky: blocking.length, why, empty });
     if (panelOpen()) { paintRings(); paint(); }
     return { plan: lp, blockedIds, data };
+  }
+
+  // A portal dragged: what the whole recount costs is left for its drop. Only the
+  // crosses of its links go along, looked up among the others
+  function carry(key, to) {
+    if (!on) return;
+    if (!still) {
+      const own = new Set(arcs.filter((e) => [e.a, e.b].some((p) => coordKey(p) === key))), planned = new Set(arcs.map((e) => e.spot));
+      still = { own: [...own], plan: arcs.filter((e) => !own.has(e)), links: mapLinks(planData).filter((q) => !planned.has(q.spot)) };
+      layer.clearLayers();
+      marks(points.filter(({ p }) => !own.has(p)).map((h) => h.x), X_LINK);
+      marks(selfCache.filter(({ i, k }) => !own.has(arcs[i]) && !own.has(arcs[k])).map((c) => c.x), X_SELF);
+    }
+    dragged.clearLayers();
+    const at = (p) => (coordKey(p) === key ? to : p);
+    const moving = still.own.map(({ a, b }) => greatArc(...[a, b].map(at).map((p) => [p.lat, p.lng])));
+    const across = (others) => moving.flatMap((arc) => others.map((q) => arcsCross(arc, q.arc)).filter(Boolean));
+    marks(across(still.links), X_LINK, 'draw-x', dragged);
+    marks(across(still.plan), X_SELF, 'draw-x', dragged);
   }
 
   // crosses a few pixels apart (links nearly on top of each other) as one
@@ -642,7 +662,7 @@ export function createCrossCheck({ map, engine, ov, markerPane, dock, save, goTo
     cardBeside(p);
   });
 
-  // a drag moves a vertex on every pointer event: recount once per frame
+  // several edits in one go: recount once per frame
   let raf = 0;
   function update(m) {
     model = m;
@@ -671,10 +691,10 @@ export function createCrossCheck({ map, engine, ov, markerPane, dock, save, goTo
 
   return {
     // the plan on screen, with its crosses, and off it
-    show() { on = true; layer.addTo(map); rings.addTo(map); compute(); },
+    show() { on = true; layer.addTo(map); dragged.addTo(map); rings.addTo(map); compute(); },
     hide() {
       on = false; leave(); check?.controller.abort(); check = null;
-      layer.clearLayers(); map.removeLayer(layer); map.removeLayer(rings);
+      layer.clearLayers(); dragged.clearLayers(); map.removeLayer(layer); map.removeLayer(dragged); map.removeLayer(rings);
     },
     // A place opens (null: none of ours). tap: by the player's hand, only then may
     // the map move; steps: the ground at its steps; data: the area's own snapshot
@@ -695,6 +715,6 @@ export function createCrossCheck({ map, engine, ov, markerPane, dock, save, goTo
     },
     // crossings of the plan with itself: [{x, links}]
     get own() { return selfCache; },
-    update,
+    update, carry,
   };
 }

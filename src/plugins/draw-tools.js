@@ -375,13 +375,13 @@ export function mountDrawTools(container, engine, menu) {
   }
   bus.on('highlightChanged', redraw);
 
-  // the plan while a portal is dragged: only its links move, the crosses with them
+  // the plan while a portal is dragged: only its links and their crosses move
   function carry(key, to) {
     if (!to) { redraw(); return; }
     const own = (p) => keyOf(p) === key, there = (p) => (own(p) ? to : p);
     for (const { el, s } of fills) if (s.latLngs.some(own)) el.setLatLngs(path(s.latLngs.map(there), true));
     for (const { el, e } of lines) if (own(e.a) || own(e.b)) el.setLatLngs(path([e.a, e.b].map(there)));
-    crosses.update(model.map((s) => (s.latLngs.some(own) ? { ...s, latLngs: s.latLngs.map(there) } : s)));
+    crosses.carry(key, to);
   }
 
   async function clearAll() {
