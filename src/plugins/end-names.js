@@ -4,11 +4,11 @@
 // the requests, each once. No DOM and no requests of its own here.
 const MOST = 10, WINDOW_MS = 20_000;
 
-// known: [(portal) → its name or nothing]; ask(ids) → Promise of a Map with those that
-// came, `known` tells their names then; pause: api/budget.js; onNews(): some have come
+// known: [(portal) → its name or nothing]; ask(ids, signal) → Promise of a Map with those
+// that came, `known` tells their names then; pause: api/budget.js; onNews(): some have come
 export function createEndNames({ known, ask, pause, onNews, now = () => Date.now() }) {
   const asked = new Set();
-  let busy = false, sent = [], timer = null, wanted = []; // sent: the times of the last requests
+  let busy = null, sent = [], timer = null, wanted = []; // busy: what calls the requests off; sent: the times of the last requests
 
   const of = (p) => { for (const name of known) { const got = name(p); if (got) return got; } return ''; };
   async function next() {
@@ -22,18 +22,23 @@ export function createEndNames({ known, ask, pause, onNews, now = () => Date.now
       timer.unref?.();
       return;
     }
-    busy = true; sent.push(...ids.map(() => now()));
-    const got = await ask(ids);
-    busy = false;
-    // what the pause has cut off is asked again, what failed is not
-    for (const id of ids) if (got.has(id) || pause.canStart()) asked.add(id);
+    const { signal } = busy = new AbortController();
+    sent.push(...ids.map(() => now()));
+    const got = await ask(ids, signal);
+    busy = null;
+    // what the pause has cut off, or the player, is asked again, what failed is not
+    for (const id of ids) if (got.has(id) || (!signal.aborted && pause.canStart())) asked.add(id);
     if (got.size) onNews();
     next();
   }
 
   return {
     of,
-    // the portals to be named, all of them each time
-    want(portals) { wanted = portals; return next(); },
+    // the portals to be named, all of them each time; none: nobody looks at them any more
+    want(portals) {
+      wanted = portals;
+      if (portals.length) return next();
+      busy?.abort();
+    },
   };
 }

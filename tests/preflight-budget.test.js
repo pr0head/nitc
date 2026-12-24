@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCooldown } from '../src/api/retry-after.js';
-import { collectPortalDetails } from '../src/plugins/preflight-check.js';
+import { collectPortalDetails, createCards, PORTAL_MAX_AGE } from '../src/plugins/preflight-check.js';
 
 test('fresh cache is free and at most ten new details run two at a time', async () => {
   const ids=Array.from({length:35},(_,i)=>i);
@@ -23,6 +23,15 @@ test('fresh cache is free and at most ten new details run two at a time', async 
   assert.equal(details.size,13);
   assert.equal(details.get(34).cache,true);
   assert.equal(details.has(23),false);
+});
+
+test('the check takes the fresh cards kept, by hand it reads them all; a name does for any age', async () => {
+  const kept=new Map([['a',0],['old',PORTAL_MAX_AGE]]), hits=[]; // id → age
+  const cards=createCards({cached:(id,maxAge)=>(kept.get(id)<maxAge?{}:null),get:async(id)=>{ hits.push(id); return {id}; },cooldown:createCooldown()});
+  const { signal }=new AbortController(), ids=['a','old','new'], read=()=>hits.splice(0).sort();
+  assert.deepEqual([await cards.check(ids,signal,false),read()],[3,['new','old']]);
+  assert.deepEqual([await cards.check(ids,signal,true),read()],[3,['a','new','old']]);
+  assert.deepEqual([(await cards.names(ids,signal)).size,read()],[3,['new']]);
 });
 
 test('Retry-After stops queued reads without discarding available details', async () => {

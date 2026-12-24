@@ -43,7 +43,7 @@ import { me } from '../state/me.js';
 import { FACTION } from '../config.js';
 import { cachedPortal, getInventory, getPortal } from '../api/intel.js';
 import { coordKey, pairKey } from '../game/link-rules.js';
-import { collectPortalDetails, PORTAL_MAX_AGE } from './preflight-check.js';
+import { createCards, PORTAL_MAX_AGE } from './preflight-check.js';
 import { keys } from '../state/keys.js';
 import { greatArc, arcsCross, geodesicPath } from '../map/geo.js';
 import { esc } from '../ui/esc.js';
@@ -253,14 +253,7 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
     const card = cachedPortal(id, PORTAL_MAX_AGE);
     return card?.data.planning ? { ...card.data.planning, at: card.at } : null;
   }
-  const cardsOf = (ids, maxAge, signal = new AbortController().signal) => collectPortalDetails(ids, {
-    peek: (id) => cachedPortal(id, maxAge),
-    read: async (id) => {
-      const data = await getPortal(id, signal, { probe: false });
-      return data ? { data, at: Date.now() } : null;
-    },
-    cooldown: planPause, signal,
-  });
+  const cards = createCards({ cached: cachedPortal, get: (id, signal) => getPortal(id, signal, { probe: false }), cooldown: planPause });
   const items = () => (inv && Date.now() - invAt < ITEMS_MS ? inv : null);
   const problems = () => planProblems({ now, data: planData, level: me.agent?.level, card: cardOf, stock: keys.stock(STOCK_MS), items: inv, self: selfPts.length });
   const check = createPlanCheck({
@@ -272,7 +265,7 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
     recount: () => { if (needsCheck()) compute(); },
     wants: () => (now ? { keys: now.throws.length > 0, cards: cardsWanted(now, planData), items: !items() && wantsItems(problems()) } : { cards: [] }),
     keys,
-    cards: async (ids, signal, again) => (await cardsOf(ids, again ? 0 : PORTAL_MAX_AGE, signal)).size,
+    cards: cards.check,
     items: loadItems,
     pause: planPause, agent: () => me.agent, who: me.load, shownAt: () => loadedAt,
     onChange: showCheck,
@@ -280,11 +273,12 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
   // the portals to take down are often far off the map loaded, those of the player's own to flip too
   const ends = createEndNames({
     known: [(p) => names.at(p)?.name, (p) => keys.get(p.id)?.name, (p) => cachedPortal(p.id, Infinity)?.data.name],
-    ask: (ids) => cardsOf(ids, Infinity), pause: planPause,
+    ask: cards.names, pause: planPause,
     onNews() { asked = null; if (on) compute(); },
   });
   function askNames() {
-    if (!place || !now || document.hidden || (needsCheck() && check.status(checked()).state === 'busy')) return;
+    if (!place || !now || document.hidden) { ends.want([]); return; }
+    if (needsCheck() && check.status(checked()).state === 'busy') return;
     ends.want([...now.hurdles.flatMap((h) => (h.mine && !h.portal ? h.ends : [h.portal])), ...offer].filter((p) => p && !p.name));
   }
   const needsCheck = () => place === 'ground' || place === 'run';
@@ -296,7 +290,7 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
     if (place === 'ground') ground.status(status); else run.status(status);
   }
   // back in sight; the seconds of the limit
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) look(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) look(); askNames(); });
   let waited = false;
   setInterval(() => {
     if (!needsCheck() || !now || document.hidden) return;
@@ -597,6 +591,7 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
     if (place === 'run') run.park();
     if (place === 'ground') ground.leave();
     place = null; focus = null;
+    ends.want([]);
     rings.clearLayers(); ringsDrawn = null;
   }
 

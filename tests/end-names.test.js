@@ -38,6 +38,34 @@ test('ten in twenty seconds; none in a pause', async () => {
   assert.deepEqual(held.log, []);
 });
 
+test('nobody looks any more: what waits is dropped, what is asked for is called off and can be asked again', async () => {
+  const t = setup(), many = Array.from({ length: 14 }, (_, i) => portal(i + 1));
+  await t.names.want(many);
+  t.now += 20_000;
+  t.names.want([]);
+  await t.names.want([]);
+  assert.deepEqual(t.log, [10]);
+  // halfway: two have come, the rest was called off
+  const signals = [];
+  const names = createEndNames({ known: [() => ''], pause: { remaining: () => 0, canStart: () => true }, onNews() {}, now: () => t.now,
+    ask: (ids, signal) => new Promise((ok) => { signals.push([ids, signal]); signal.addEventListener('abort', () => ok(new Map(ids.slice(0, 2).map((id) => [id, {}])))); }) });
+  const first = names.want(many.slice(0, 5));
+  names.want([]);
+  await first;
+  assert.deepEqual([signals.length, signals[0][1].aborted], [1, true]);
+  names.want(many.slice(0, 5));
+  assert.deepEqual(signals[1][0], ['p3', 'p4', 'p5']);
+});
+
+test('the wait for the next ten ends with the place', async (c) => {
+  c.mock.timers.enable({ apis: ['setTimeout'] });
+  const t = setup(), many = Array.from({ length: 14 }, (_, i) => portal(i + 1));
+  await t.names.want(many);
+  t.names.want([]);
+  t.now += 20_000; c.mock.timers.tick(20_000);
+  assert.deepEqual(t.log, [10]);
+});
+
 test('a portal without an answer or a name is not asked for again', async () => {
   const t = setup();
   t.answer = (id) => (id === 'p1' ? null : '');
