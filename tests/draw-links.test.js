@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addShapes, apexes, hasField, hit, linksOf, movePortal, paintLinks, pickField, removeLinks, restore } from '../src/plugins/draw-links.js';
+import { addShapes, apexes, basesOf, hasField, hit, linksOf, movePortal, openBases, paintLinks, pickField, removeLinks, restore } from '../src/plugins/draw-links.js';
 import { coordKey, linkKey, pointSetKey } from '../src/game/link-rules.js';
 import { flip, renumber, unpin } from './fixtures/ground.js';
+import { BASE, nested, OUTER, TOPS } from './fixtures/nested.js';
 
 const p = (lat, lng) => ({ lat, lng });
 const A = p(50, 30), B = p(50, 30.02), C = p(50.01, 30.01), D = p(50.02, 30.01), E = p(49.99, 30.01), F = p(50.005, 30.04);
@@ -166,41 +167,73 @@ test('Л13 undo of a cleared drawing returns all of it', () => {
   assert.deepEqual(captured(restore(entry([full()], now), now)), [2]);
 });
 
-test('Л14 another field: over the outer one, on the busier side, clear of the plan', () => {
+test('Л14 another field: over the outer one, on the side of the picked vertex, clear of the plan', () => {
   const at = (n) => p(50 + n / 1000, 30.01), portals = [-4, 2, 4, 6, 8, 10, 12].map(at);
-  const next = (shapes, list = portals, expect) => pickField(shapes, A, B, list, expect);
+  const next = (shapes, top, list = portals, expect) => pickField(shapes, A, B, list, { top, expect });
   // the first field: the portal nearest to the middle of the link, on either side
   assert.deepEqual(next([line(A, B)]).p, at(2));
-  let shapes = [line(A, B)];
+  assert.deepEqual(next([line(A, B)], undefined, [-4, 6].map(at)).p, at(-4));
+  let shapes = [line(A, B)], top;
   for (const n of [2, 4, 6, 8, 10]) {
-    const { p: apex } = next(shapes);
+    const { p: apex } = next(shapes, top);
     assert.deepEqual(apex, at(n));
     assert.equal(hasField(shapes, [A, B, apex]), false);
     shapes = addShapes(shapes, [tri(A, B, apex)]);
+    top = apex;
   }
   assert.equal(apexes(shapes, A, B).length, 5);
-  // the outermost field counts, not the last one drawn
-  assert.deepEqual(next([tri(A, B, at(2)), tri(A, B, at(8)), tri(A, B, at(4))]).p, at(10));
-  // two below, one above: below first; nothing further there → above
+  // whichever of the vertices is picked, the outermost field counts, not the last one drawn
+  for (const n of [2, 4, 8]) assert.deepEqual(next([tri(A, B, at(2)), tri(A, B, at(8)), tri(A, B, at(4))], at(n)).p, at(10));
+  // the side is that of the vertex, whatever stands on the other; nothing further there → nothing
   const both = [tri(A, B, at(4)), tri(A, B, at(-2)), tri(A, B, at(-4))];
-  assert.deepEqual(next(both, [...portals, at(-6)]).p, at(-6));
-  assert.deepEqual(next(both).p, at(6));
-  // one field on each side: from the bigger one
-  assert.deepEqual(next([tri(A, B, at(4)), tri(A, B, at(-8))], [...portals, at(-10)]).p, at(-10));
+  assert.deepEqual(next(both, at(4)).p, at(6));
+  assert.deepEqual(next(both, at(-2), [...portals, at(-6)]).p, at(-6));
+  assert.deepEqual(next(both, at(-2)), {});
+  assert.deepEqual(next([tri(A, B, at(12))], at(12)), {});
   // a link of the plan in the way
   const wall = line(p(50.005, 29.99), p(50.005, 30.03));
-  assert.deepEqual(next([tri(A, B, at(2)), wall]).p, at(4));
-  assert.deepEqual(next([tri(A, B, at(4)), wall]).p, at(-4));
+  assert.deepEqual(next([tri(A, B, at(2)), wall], at(2)).p, at(4));
+  assert.deepEqual(next([tri(A, B, at(4)), wall], at(4)), {});
   // a field made of lines is a field
-  assert.deepEqual(next([line(A, B), line(at(6), A), line(B, at(6))]).p, at(8));
-  assert.deepEqual(next([tri(A, B, at(12)), tri(A, B, at(-4))]), {});
+  assert.deepEqual(next([line(A, B), line(at(6), A), line(B, at(6))], at(6)).p, at(8));
   // not all the portals known: only the one by the expected spot, over the outer field
   const seen = [];
   const expect = (near) => (cover) => { seen.push(cover); return { at: p(50.0065, 30.01), near }; };
-  assert.deepEqual(next([tri(A, B, at(4))], portals, expect((x) => x.lat === 50.006)), { p: at(6) });
-  assert.deepEqual(next([tri(A, B, at(4))], portals, expect(() => false)), { at: p(50.0065, 30.01) });
-  assert.deepEqual(next([line(A, B)], portals, expect(() => false)), { at: p(50.0065, 30.01) });
+  assert.deepEqual(next([tri(A, B, at(4)), tri(A, B, at(2))], at(2), portals, expect((x) => x.lat === 50.006)), { p: at(6) });
+  assert.deepEqual(next([tri(A, B, at(4))], at(4), portals, expect(() => false)), { at: p(50.0065, 30.01) });
+  assert.deepEqual(next([line(A, B)], undefined, portals, expect(() => false)), { at: p(50.0065, 30.01) });
   assert.deepEqual(seen, [at(4), at(4), null]);
+});
+
+test('Л14 the bases under a vertex, and those a field may still stand on', () => {
+  const [a, b] = BASE, ids = (list) => list.map((e) => e.id).sort();
+  const all = nested();
+  for (const top of TOPS) for (const of of [basesOf, openBases]) assert.deepEqual(ids(of(all, top)), [id(a, b)]);
+  // from an end of the base each field has a base of its own, only the outer one can be covered
+  assert.equal(basesOf(all, a).length, 9);
+  assert.deepEqual(ids(openBases(all, a)), [id(b, OUTER)]);
+  // two fields that share only the vertex
+  const two = [tri(A, B, C), tri(C, D, F)];
+  assert.deepEqual(ids(basesOf(two, C)), [id(A, B), id(D, F)].sort());
+  assert.deepEqual(ids(openBases(two, C)), [id(A, B), id(D, F)].sort());
+  assert.deepEqual(ids(basesOf(two, A)), [id(B, C)]);
+  // lines make a field too, two of them do not, nor do three portals in a row
+  assert.deepEqual(ids(basesOf([line(A, B), line(B, C), line(C, A)], C)), [id(A, B)]);
+  assert.deepEqual(basesOf([line(B, C), line(C, A)], C), []);
+  assert.deepEqual(basesOf([], C), []);
+});
+
+test('Л14 the next layer covers the outermost of nested fields and keeps what they have', () => {
+  const [a, b] = BASE, all = nested(), out = (lat, lng = 37.031) => p(lat, lng);
+  const list = [...TOPS, out(56.2125), out(56.2), out(56.225), out(56.2132, 37.0312), out(56.3)];
+  for (const top of [OUTER, TOPS[7]]) {
+    const { p: apex } = pickField(all, a, b, list, { top });
+    assert.deepEqual(apex, out(56.2125));
+    const got = addShapes(all, [tri(a, b, apex, undefined, BLUE)]);
+    assert.deepEqual(got.slice(0, 9).map((s) => s.nitc), all.map((s) => s.nitc));
+    assert.deepEqual([got[9].color, got[9].nitc], [BLUE, { dir: [0, null, null], step: [1, null, null], ink: ['#a24ac3', null, null] }]);
+    assert.deepEqual(pickField(got, a, b, list, { top: apex }).p, out(56.2));
+  }
 });
 
 test('Л15 a tap: a portal before a link, the middle of a short link is the link, a fill is nothing', () => {
@@ -225,7 +258,7 @@ test('Л16 no edit touches the shapes it was given', () => {
   addShapes(shapes, freeze([tri(A, B, E)]), { drop: shapes[1] });
   paintLinks(shapes, ids, BLUE);
   movePortal(shapes, coordKey(A), F); movePortal(shapes, coordKey(A), C);
-  pickField(shapes, A, B, [E]);
+  pickField(shapes, A, B, [E], { top: C }); openBases(shapes, A);
   const after = freeze(removeLinks(shapes, ids));
   restore(freeze({ model: shapes, after }), after);
   assert.equal(JSON.stringify(shapes), text);

@@ -6,13 +6,15 @@
 // dropped on another portal of the plan it joins them. Let go near where it stood it
 // changes nothing, though its portal may not be on the map now.
 //
-// «Добавить поле» puts one more field over the picked link, past the outermost one;
-// «Матрёшка» works out the deepest stack over it (draw-nest.js).
+// «Добавить поле» covers the fields with a vertex at the picked portal by one more,
+// over the same base; of several bases the player taps one. Over a picked link
+// without a field it puts the first. The new vertex is picked then, for the next layer.
+// «Матрёшка» works out the deepest stack over a link (draw-nest.js).
 import L from 'leaflet';
 import { bus } from '../state/bus.js';
 import { distanceM, geodesicPath } from '../map/geo.js';
 import { coordKey, fieldBank, fieldSize, latLng, linkKey } from '../game/link-rules.js';
-import { addShapes, arcsOf, hasField, hit, linksOf, movePortal, pickField, removeLinks } from './draw-links.js';
+import { addShapes, apexes, arcsOf, basesOf, hasField, hit, linksOf, movePortal, openBases, pickField, removeLinks } from './draw-links.js';
 import { drawingInk } from './draw-color.js';
 import { fmtLen } from './draw-linkplan.js';
 import { createNestBox, nestChains } from './draw-nest.js';
@@ -21,6 +23,8 @@ import { nLinks } from './draw-strip.js';
 
 const CLICK_PX = 6;  // a mouse that moved less has clicked
 const FIELD_PX = 60; // how far out a field's vertex waits for its portal
+const ADD = 'Добавить поле'; // the first of the buttons, so that it stays under the finger
+const NO_FIELD = 'Нет портала, с которым поле не пересечёт другие линки';
 
 // ov, marks, loose, shapes(): as in draw-pen.js; touch(): a finger, not a mouse;
 // edit(message, shapes, moved): a new version of the plan (draw-tools.js), moved: {from, to, free};
@@ -30,9 +34,11 @@ export function createSelect({ map, ov, marks, dock, strip, snap, names, loose, 
   const layer = L.layerGroup(), handles = L.layerGroup();
   let on = false, picked = new Set(), portal = null, side = null; // side: where the link was tapped
   let over = null, drag = null, links = new Map();
+  let asked = null; // the bases to tap one of, for the next field of the picked portal
   const handleSize = () => (touch() ? 44 : 20);
   const px = (p) => map.latLngToContainerPoint([p.lat, p.lng]);
   const back = { label: 'Отменить', onClick: undo };
+  const hush = () => dock.say('flash', null); // why the tap before did nothing is over
 
   // ---- what is under the hand ----
   let seen = null; // the plan in screen pixels, until the map moves
@@ -48,10 +54,22 @@ export function createSelect({ map, ov, marks, dock, strip, snap, names, loose, 
     }
     return (seen = { portals: [...portals.values()], links: out });
   }
-  const under = (latlng) => hit(map.latLngToContainerPoint(latlng), geometry(), touch() ? { portal: 22, link: 14 } : { portal: 10, link: 8 });
+  function under(latlng) {
+    let { portals, links: lines } = geometry();
+    if (asked) {
+      lines = lines.filter(({ id }) => asked.has(id));
+      portals = portals.filter(({ key }) => lines.some(({ ka, kb }) => key === ka || key === kb));
+    }
+    const got = hit(map.latLngToContainerPoint(latlng), { portals, links: lines }, touch() ? { portal: 22, link: 14 } : { portal: 10, link: 8 });
+    return asked && got?.portal ? null : got; // where two bases meet neither is meant
+  }
 
   function tap(latlng) {
     const got = under(latlng);
+    if (asked) {
+      if (got) addField(asked.get(got.link), where(portal)); else flash('Нажмите один из подсвеченных линков');
+      return;
+    }
     if (got?.link) {
       portal = null; side = { lat: latlng.lat, lng: latlng.lng };
       if (!picked.delete(got.link)) picked.add(got.link);
@@ -91,7 +109,8 @@ export function createSelect({ map, ov, marks, dock, strip, snap, names, loose, 
       for (const e of of(drag.key)) halo(e, true, [e.a, e.b].map((p) => (coordKey(p) === drag.key ? drag.at : p)));
       return;
     }
-    const near = portal || over?.portal;
+    if (asked) for (const id of asked.keys()) halo(links.get(id), true);
+    const near = !asked && (portal || over?.portal);
     if (near) for (const e of of(near)) halo(e, near === portal);
     if (over?.link && !picked.has(over.link) && links.has(over.link)) halo(links.get(over.link), false);
     for (const id of picked) halo(links.get(id), true);
@@ -106,7 +125,7 @@ export function createSelect({ map, ov, marks, dock, strip, snap, names, loose, 
       const m = L.marker(latLng(p), { draggable: true, keyboard: false, pane: marks, icon: L.divIcon({ className: 'draw-handle', iconSize: [size, size] }) });
       m.on('click', (ev) => tapped(map.mouseEventToLatLng(ev.originalEvent)));
       m.on('add', () => m.getElement().addEventListener('contextmenu', (e) => e.preventDefault())); // no menu on a long press
-      m.on('dragstart', () => { drag = { key, from: { lat: p.lat, lng: p.lng }, at: p, marker: m }; over = null; nest.close(); draw(); changed(); });
+      m.on('dragstart', () => { drag = { key, from: { lat: p.lat, lng: p.lng }, at: p, marker: m }; over = asked = null; nest.close(); draw(); changed(); });
       m.on('drag', () => {
         if (drag?.marker !== m) return;
         const { lat, lng } = m.getLatLng();
@@ -138,7 +157,8 @@ export function createSelect({ map, ov, marks, dock, strip, snap, names, loose, 
     edit('Удалённое возвращено', removeLinks(shapes(), ids));
     flash(`Удалено: ${nLinks(n)}`, { err: false, button: back });
   }
-  function addField({ a, b, color }) {
+  // over the link a–b; top: a vertex of the fields to cover
+  function addField({ a, b, color }, top) {
     // with the portals not all known the vertex waits out past the field it
     // covers, or aside of the link; only a portal right there is taken
     const expect = (cover) => {
@@ -147,13 +167,23 @@ export function createSelect({ map, ov, marks, dock, strip, snap, names, loose, 
       const spot = top.add(dir.multiplyBy(FIELD_PX / len)), { lat, lng } = map.containerPointToLatLng(spot);
       return { at: { lat, lng }, near: (p) => px(p).distanceTo(spot) <= handleSize() / 2 };
     };
-    const got = pickField(shapes(), a, b, snap.targets().map((t) => t.p), snap.full() ? undefined : expect), p = got.p || got.at;
-    if (!p) { flash('Нет портала, с которым поле не пересечёт другие линки'); return; }
+    const got = pickField(shapes(), a, b, snap.targets().map((t) => t.p), { top, expect: snap.full() ? null : expect }), p = got.p || got.at;
+    if (!p) { flash(NO_FIELD); return; }
     if (!got.p) loose.add(coordKey(p));
+    picked.clear(); portal = coordKey(p);
+    hush();
     edit('Добавление поля отменено', addShapes(shapes(), [{ type: 'polygon', color, latLngs: [a, b, p].map(({ lat, lng }) => ({ lat, lng })) }]));
     if (!got.p) flash(LOOSE, { err: false });
-    L.marker(latLng(p), { interactive: false, keyboard: false, pane: marks, icon: L.divIcon({ className: 'draw-vtx draw-vtx-new', iconSize: [12, 12] }) }).addTo(layer);
   }
+  // the next field of the picked portal; pressed again while a base is asked for, it is off
+  function nextField() {
+    if (asked) { stopAsking(); return; }
+    const top = where(portal), open = openBases(shapes(), top);
+    if (!open.length) flash(NO_FIELD);
+    else if (basesOf(shapes(), top).length === 1) addField(links.get(open[0].id), top);
+    else { asked = new Map(open.map(({ id }) => [id, links.get(id)])); over = null; draw(); changed(); }
+  }
+  function stopAsking() { asked = over = null; hush(); map.getContainer().style.cursor = ''; draw(); changed(); }
 
   // the triangles standing on the link, the farthest vertex of the tapped side first
   function tops({ id, a, b }) {
@@ -194,18 +224,21 @@ export function createSelect({ map, ov, marks, dock, strip, snap, names, loose, 
   function say() {
     if (!links.size) return { title: 'Выбрать', text: 'В плане пока нет линков, менять нечего.' };
     if (portal) {
-      const p = where(portal), id = names.at(p)?.id, own = of(portal);
-      return { title: `${portalName(portal)}, ${nLinks(own.length)}`, text: '', buttons: [
+      const p = where(portal), id = names.at(p)?.id, own = of(portal), field = basesOf(shapes(), p).length > 0;
+      const [title, text] = asked ? ['Выберите основание поля', 'Нажмите подсвеченный линк, над которым нужно поле.']
+        : [`${portalName(portal)}, ${nLinks(own.length)}`, field ? 'Новое поле накроет прежние над тем же основанием.' : ''];
+      return { title, text, still: true, buttons: [
+        field && { label: ADD, onClick: nextField, on: asked ? true : null },
         { label: 'Удалить его линки', onClick: () => remove(new Set(own.map((e) => e.id))) },
         id && { label: 'Карточка', onClick: () => bus.emit('openPortal', { portal: { id, name: names.at(p).name, lat: p.lat, lng: p.lng } }) },
       ] };
     }
     if (picked.size) {
       const one = picked.size === 1 && links.get([...picked][0]);
-      return { title: one ? linkName(one) : `Выбрано: ${nLinks(picked.size)}`, text: 'Можно выбрать ещё линки. Повторное нажатие снимает выбор.', buttons: [
+      return { title: one ? linkName(one) : `Выбрано: ${nLinks(picked.size)}`, text: 'Можно выбрать ещё линки. Нажатие снимает выбор.', still: true, buttons: [
+        one && !apexes(shapes(), one.a, one.b).length && { label: ADD, onClick: () => addField(one) },
         { label: 'Удалить', onClick: () => remove(new Set(picked)) },
         { label: 'Перекрасить', onClick: repaint },
-        one && { label: 'Добавить поле', onClick: () => addField(one) },
         one && tops(one).length && { label: 'Матрёшка', onClick: () => openNest(one) },
       ] };
     }
@@ -220,7 +253,7 @@ export function createSelect({ map, ov, marks, dock, strip, snap, names, loose, 
     links = linksOf(shapes()); forget();
     for (const id of picked) if (!links.has(id)) picked.delete(id);
     if (portal && !where(portal)) portal = null;
-    over = null;
+    over = asked = null;
     drawHandles(); draw();
   }
 
@@ -229,12 +262,18 @@ export function createSelect({ map, ov, marks, dock, strip, snap, names, loose, 
     use(now, tapThrough) {
       if (drag) { drag = null; carry(null); }
       on = now; tapped = tapThrough;
-      picked.clear(); portal = over = at = null; nest.close();
+      picked.clear(); portal = over = at = asked = null; nest.close();
       if (on) { layer.addTo(map); handles.addTo(map); sync(); }
       else { layer.clearLayers(); handles.clearLayers(); layer.remove(); handles.remove(); map.getContainer().style.cursor = ''; }
     },
     tap, hover, sync, say, nest,
-    clear() { picked.clear(); portal = null; draw(); changed(); },
+    // Escape: the question of the base first, then what is picked
+    clear() {
+      if (asked) { stopAsking(); return; }
+      picked.clear(); portal = null; draw(); changed();
+    },
+    // a free vertex has taken its portal: it stays picked
+    settle(key, p) { if (portal === key) portal = coordKey(p); },
     get links() { return picked; },
     get any() { return picked.size > 0 || !!portal; },
     get dragging() { return !!drag; },

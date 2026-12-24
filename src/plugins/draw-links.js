@@ -183,39 +183,52 @@ const ends = (shapes) => {
   return out;
 };
 // the portals linked in the plan to both a and b, whatever shapes the links are in
-export function apexes(shapes, a, b) {
-  const near = ends(shapes), other = near.get(coordKey(b));
+export function apexes(shapes, a, b, near = ends(shapes)) {
+  const other = near.get(coordKey(b));
   return [...(near.get(coordKey(a)) || [])].filter(([k]) => other?.has(k)).map(([, p]) => p);
 }
 export const arcsOf = (shapes) => [...linksOf(shapes).values()].map((e) => greatArc(latLng(e.a), latLng(e.b)));
 const far = (p, q) => distanceM(latLng(p), latLng(q));
 
-// The vertex of the next field over the link a–b, one of `portals`: over the
-// outermost field of the side with more of them, else on the other side.
+// the vertex of the outermost field over a–b on the side of `top`, one of their vertices
+const outermost = (tops, a, b, top) => tops.filter((p) => fieldBank(a, b, p) === fieldBank(a, b, top))
+  .reduce((x, y) => (fieldSize([a, b, y]) > fieldSize([a, b, x]) ? y : x), top);
+
+// the bases of the fields with a vertex at `top`: [{id, a, b}], a link each
+export function basesOf(shapes, top, near = ends(shapes)) {
+  const next = [...(near.get(coordKey(top)) || [])], out = [];
+  next.forEach(([k, a], i) => {
+    for (const [q, b] of next.slice(i + 1)) if (near.get(k).has(q) && fieldBank(a, b, top) !== 0) out.push({ id: pairKey(k, q), a, b });
+  });
+  return out;
+}
+// Those a next field may stand on. On the others none can, whatever its portal: an
+// end of the base is under a field of the plan that the fields to cover are not
+// under, so a link from that end would cross its side.
+export function openBases(shapes, top) {
+  const near = ends(shapes);
+  const fields = shapes.filter((s) => s.type === 'polygon' && s.latLngs.length === 3).map((s) => fieldTest(s.latLngs));
+  return basesOf(shapes, top, near).filter(({ a, b }) => {
+    const cover = outermost(apexes(shapes, a, b, near), a, b, top);
+    return !fields.some((under) => (under(a) || under(b)) && !under(cover));
+  });
+}
+
+// The vertex of the next field over the link a–b, one of `portals`, the nearest
+// that fits. top: a vertex of the fields on it, the outermost on that side is
+// covered; without it the link has no field yet and either side will do.
 // expect(cover) — given while not all the portals are known: {at, near(p)}, the
 // spot the vertex should be at and whether a portal is close enough to it.
 // → {p} a portal, {at} a spot without one, or {} — nothing fits
-export function pickField(shapes, a, b, portals, expect) {
-  const arcs = arcsOf(shapes), tops = apexes(shapes, a, b);
+export function pickField(shapes, a, b, portals, { top, expect } = {}) {
+  const arcs = arcsOf(shapes), tops = apexes(shapes, a, b), cover = top ? outermost(tops, a, b, top) : null;
   const used = new Set([a, b, ...tops].map(coordKey));
-  const fits = (p) => !used.has(coordKey(p)) && fieldBank(a, b, p) !== 0 &&
+  const fits = (p) => !used.has(coordKey(p)) && fieldBank(a, b, p) !== 0 && (!cover || fieldTest([a, b, p])(cover)) &&
     [a, b].every((v) => { const arc = greatArc(latLng(v), latLng(p)); return !arcs.some((x) => arcsCross(arc, x)); });
-  const sides = [1, -1].map((bank) => {
-    const list = tops.filter((p) => fieldBank(a, b, p) === bank).map((p) => ({ p, size: fieldSize([a, b, p]) })).sort((x, y) => y.size - x.size);
-    return { bank, n: list.length, size: list[0]?.size || 0, cover: list[0]?.p || null };
-  }).sort((x, y) => y.n - x.n || y.size - x.size);
-  const tries = sides[0].n ? sides : [{ bank: 0, cover: null }];
-  const [lat, lng] = midpoint(latLng(a), latLng(b)), middle = { lat, lng };
-  const best = ({ bank, cover }, ok = () => true) => {
-    const over = (p) => (cover ? fieldTest([a, b, p])(cover) : !bank || fieldBank(a, b, p) === bank);
-    return portals.map((p) => ({ p, d: far(cover || middle, p) })).sort((x, y) => x.d - y.d).find(({ p }) => ok(p) && over(p) && fits(p))?.p;
-  };
-  if (expect) {
-    const { at, near } = expect(tries[0].cover), p = best(tries[0], near);
-    return p ? { p } : { at };
-  }
-  for (const t of tries) { const p = best(t); if (p) return { p }; }
-  return {};
+  const [lat, lng] = midpoint(latLng(a), latLng(b)), from = cover || { lat, lng };
+  const { at, near = () => true } = expect?.(cover) || {};
+  const p = portals.map((x) => ({ x, d: far(from, x) })).sort((x, y) => x.d - y.d).find(({ x }) => near(x) && fits(x))?.x;
+  return p ? { p } : at ? { at } : {};
 }
 export const hasField = (shapes, points) => shapes.some((s) => s.type === 'polygon' && s.latLngs.length === 3 && pointSetKey(s.latLngs) === pointSetKey(points));
 
