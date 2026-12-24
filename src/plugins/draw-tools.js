@@ -18,7 +18,7 @@
 // plans module persists it; a plan switch hands shapes back via 'drawLoad'.
 //
 // Links are drawn along great circles, one line for each, however many shapes it is
-// in; a triangle is a fill under them. «Длины» labels them (draw-lengths.js). Where the
+// in; a triangle is a fill under them (draw-render.js). «Длины» labels them (draw-lengths.js). Where the
 // plan crosses links already on the map a red cross marks the spot, where it
 // crosses itself a yellow one (draw-crosses.js).
 //
@@ -27,13 +27,10 @@
 import L from 'leaflet';
 import './draw-tools.css';
 import { bus } from '../state/bus.js';
-import { prefs } from '../state/prefs.js';
 import { plans } from './plans.js';
 import { createMapPane } from '../map/panes.js';
-import { ringArea, fmtArea, geodesicPath } from '../map/geo.js';
-import { labelPx, screenArea } from '../map/label.js';
+import { geodesicPath } from '../map/geo.js';
 import { confirmBox } from '../ui/dialog.js';
-import { esc } from '../ui/esc.js';
 import { createPen } from './draw-pen.js';
 import { createSelect } from './draw-select.js';
 import { createPortalNames } from './portal-names.js';
@@ -41,19 +38,19 @@ import { createStrip, restText } from './draw-strip.js';
 import { createPlanDock } from './plan-dock.js';
 import { createPlanScreen } from './plan-screen.js';
 import { createCrossCheck } from './draw-crosses.js';
-import { createDrawColor, drawingInk } from './draw-color.js';
+import { createDrawColor } from './draw-color.js';
 import { DEF_COLOR, fullName, planCounts } from './plan-format.js';
 import { createLengths } from './draw-lengths.js';
 import { createSnap, keyOf } from './draw-snap.js';
 import { loadAreaDraft, normalizeArea } from './area-session.js';
 import { createDrawHistory } from './draw-history.js';
-import { addShapes, linksOf, paintLinks, restore } from './draw-links.js';
+import { addShapes, paintLinks, restore } from './draw-links.js';
+import { createRender } from './draw-render.js';
 
 const coarse = matchMedia('(pointer: coarse)');
 const touch = () => coarse.matches;
 
 const DRAW = ['line', 'tri'];
-const FILL = 0.08; // a polygon's fill at full «Рисунки» opacity
 const svg = (body) => `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
 const ICON = {
   sel: svg('<path d="M5 3l14 8-6 2-2 6z"/>'),
@@ -116,6 +113,7 @@ export function mountDrawTools(container, engine, menu) {
   });
 
   bus.on('routeChanged', () => { model = plans.active()?.shapes ?? []; redraw(); });
+
   // ---- the panels ----
   const dock = createPlanDock({ container, map });
   dock.onClose(() => screen.go({ type: 'home' }));
@@ -265,12 +263,12 @@ export function mountDrawTools(container, engine, menu) {
   });
   function attach() {
     active = true;
-    layer.addTo(map); redraw(); crosses.show(); lengths.show();
+    render.show(); redraw(); crosses.show(); lengths.show();
   }
   function detach() {
     active = false;
     setTool(null);
-    map.removeLayer(layer); crosses.hide(); lengths.hide();
+    render.hide(); crosses.hide(); lengths.hide();
   }
 
   // ---- the taps ----
@@ -326,52 +324,9 @@ export function mountDrawTools(container, engine, menu) {
   }
 
   // ---- render ----
-  const layer = L.layerGroup();
-  let fills = [], lines = [];  // [{el, s}], [{el, e}]
-  let areaLabels = [];         // [{marker, lls}], sized like the field overlay's, by the area on screen
-  const path = (points, closed) => geodesicPath(points.map((p) => [p.lat, p.lng]), closed);
-  // The layers panel's «Рисунки» opacity fades only the polygons' fill: the
-  // lines, vertices and labels stay, so a plan can be read as bare links
-  // without being drawn as them.
-  const fillOpacity = (s) => FILL * drawingInk(s.color).opacity * prefs.layerOpacity.drawings / 100;
-  bus.on('layerOpacityChanged', ({ row }) => { if (row === 'drawings') for (const { el, s } of fills) el.setStyle({ fillOpacity: fillOpacity(s) }); });
-  function sizeLabels() {
-    for (const { marker, lls } of areaLabels) {
-      const el = marker.getElement();
-      if (el) el.style.fontSize = labelPx(screenArea(lls.map((ll) => map.latLngToLayerPoint(ll)))) + 'px';
-    }
-  }
-  map.on('zoomend', sizeLabels);
-
-  // nothing here catches taps: in this raised pane it would swallow those meant
-  // for the portals under it
+  const render = createRender({ map, ov: SHAPE_OV, pane: SHAPES_PANE, loose });
   function redraw() {
-    layer.clearLayers(); fills = []; lines = []; areaLabels = [];
-    const free = new Map();
-    for (const s of model) {
-      for (const v of s.latLngs) if (loose.has(keyOf(v))) free.set(keyOf(v), v);
-      if (s.type !== 'polygon') continue;
-      const ink = drawingInk(s.color);
-      const el = L.polygon(path(s.latLngs, true), { stroke: false, fillColor: ink.color, fillOpacity: fillOpacity(s), interactive: false, ...SHAPE_OV }).addTo(layer);
-      fills.push({ el, s });
-      // toggled by the layers panel's field highlight. No size threshold: drawn
-      // shapes are deliberate and few
-      if (s.latLngs.length < 3 || !prefs.highlight.fieldArea || !ink.opacity) continue;
-      const lls = s.latLngs.map((p) => [p.lat, p.lng]);
-      const marker = L.marker(el.getBounds().getCenter(), {
-        interactive: false, keyboard: false, pane: SHAPES_PANE, opacity: ink.opacity,
-        icon: L.divIcon({ className: 'map-lbl', iconSize: null, html: `<span style="color:${esc(ink.color)}">${fmtArea(ringArea(lls))}</span>` }),
-      }).addTo(layer);
-      areaLabels.push({ marker, lls });
-    }
-    for (const e of linksOf(model).values()) {
-      lines.push({ e, el: L.polyline(path([e.a, e.b]), { ...drawingInk(e.color), weight: 2, interactive: false, ...SHAPE_OV }).addTo(layer) });
-    }
-    for (const v of free.values()) {
-      L.marker([v.lat, v.lng], { interactive: false, keyboard: false, pane: SHAPES_PANE,
-        icon: L.divIcon({ className: 'draw-vtx draw-vtx-loose', iconSize: [14, 14] }) }).addTo(layer);
-    }
-    sizeLabels(); lengths.update(model); select.sync(); crosses.update(model);
+    render.draw(model); lengths.update(model); select.sync(); crosses.update(model);
     hint();
   }
   bus.on('highlightChanged', redraw);
@@ -379,9 +334,7 @@ export function mountDrawTools(container, engine, menu) {
   // the plan while a portal is dragged: only its links and their crosses move
   function carry(key, to) {
     if (!to) { redraw(); return; }
-    const own = (p) => keyOf(p) === key, there = (p) => (own(p) ? to : p);
-    for (const { el, s } of fills) if (s.latLngs.some(own)) el.setLatLngs(path(s.latLngs.map(there), true));
-    for (const { el, e } of lines) if (own(e.a) || own(e.b)) el.setLatLngs(path([e.a, e.b].map(there)));
+    render.carry(key, to);
     crosses.carry(key, to);
   }
 
