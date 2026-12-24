@@ -48,17 +48,22 @@ export async function newPlan() {
 }
 
 export async function editText(id) {
-  const p = plans.get(id);
-  if (!p) return;
+  const now = plans.get(id);
+  if (!now) return;
+  const p = { ...now }; // another tab may change it while the window stands
   let name, note;
   const field = (body, tag, label, value, max) => {
     const row = document.createElement('label'), el = document.createElement(tag);
     row.className = 'plan-field'; row.textContent = label;
     el.className = 'dlg-field'; el.value = value; el.maxLength = max;
     row.append(el); body.append(row);
+    shown.set(el, el.value);
     return el;
   };
-  const text = () => ({ name: cleanText(name.value, NAME_MAX), note: cleanText(note.value, NOTE_MAX, true) });
+  // only what the player has changed
+  const shown = new Map();
+  const changed = (el, max, lines) => (el.value === shown.get(el) ? undefined : cleanText(el.value, max, lines));
+  const text = () => ({ name: changed(name, NAME_MAX), note: changed(note, NOTE_MAX, true) });
   const got = await choiceBox({
     title: 'Название и заметка',
     build(body, done) {
@@ -74,7 +79,7 @@ export async function editText(id) {
     },
     buttons: [{ label: 'Сохранить', value: text, primary: true }, { label: 'Отмена', value: null }],
   });
-  if (got) plans.setText(id, got);
+  if (got) plans.setText(id, got, p);
 }
 
 async function sendPlan(id) {

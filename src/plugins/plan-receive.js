@@ -54,6 +54,7 @@ async function addPlan(plan, skipped) {
   const id = plans.add(plan);
   if (skipped) await alertBox(`Пропущено фигур: ${skipped}`);
   if (!taken) return;
+  const shown = { ...plans.get(id) };
   let field;
   const save = () => cleanText(field.value, NAME_MAX);
   const name = await choiceBox({
@@ -68,7 +69,7 @@ async function addPlan(plan, skipped) {
     },
     buttons: [{ label: 'Сохранить имя', value: save, primary: true }, { label: `Оставить «${plan.name}»`, value: null }],
   });
-  if (name) plans.setText(id, { name });
+  if (name) plans.setText(id, { name }, shown);
 }
 
 // engine: for the portals' names; color: for shapes that come without one;

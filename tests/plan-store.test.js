@@ -181,3 +181,43 @@ test('no second plan over what is not an edit, or over the very same edit', () =
   same.b.draw((m) => m.push(lineNo(2)));
   assert.deepEqual([same.b.forks, same.world.stored().length], [[], 1]);
 });
+
+test('the name is changed while another tab writes a note: both stay', () => {
+  const { world, a, b, id } = two();
+  const shown = { ...b.plans.get(id) }; // the window opens in b
+  a.plans.setText(id, { note: 'сбор в 19:00' });
+  b.plans.setText(id, { name: 'База', note: shown.note }, shown); // no news of it has come yet
+  assert.deepEqual([world.stored().length, world.plan(id).name, world.plan(id).note], [1, 'База', 'сбор в 19:00']);
+  const { updated } = world.plan(id);
+  b.plans.setText(id, { note: 'сбор в 19:00' }, shown); // the very same there already
+  b.plans.setText(id, {}, shown);
+  assert.deepEqual([world.stored().length, world.plan(id).updated], [1, updated]);
+});
+
+test('the same field is changed in both tabs: two plans, each with its text', () => {
+  const { world, a, b, id } = two();
+  b.marks.save(id, ['a|b']);
+  const shown = { ...b.plans.get(id) };
+  a.plans.setText(id, { note: 'сбор в 19:00' });
+  b.deliver();
+  b.plans.setText(id, { note: 'сбор в 20:00' }, shown);
+  const ours = b.plans.active();
+  assert.deepEqual([world.plan(id).note, ours.id === id, world.plan(ours.id).note, ours.name, b.notices.at(-1)],
+    ['сбор в 19:00', false, 'сбор в 20:00', 'Кафе' + FORK, SPLIT]);
+  assert.deepEqual(b.marks.get(ours.id), ['a|b']);
+  b.draw((m) => m.push(lineNo(9))); // the drawing on screen is that plan's
+  assert.deepEqual([count(world, ours.id), count(world, id)], [2, 1]);
+
+  const gone = two(), was = { ...gone.b.plans.get(gone.id) };
+  gone.a.plans.remove(gone.id);
+  gone.b.deliver();
+  gone.b.plans.setText(gone.id, { note: 'сбор в 20:00' }, was);
+  assert.deepEqual(gone.world.stored().map((p) => [p.note, p.shapes.length]), [['сбор в 20:00', 1]]);
+});
+
+test('fields of a plan unknown to this version survive a write over another tab\'s', () => {
+  const { world, b, id } = two();
+  world.disk.data.set('nitc.plan.' + id, JSON.stringify({ ...world.plan(id), steps: [1, 2] }));
+  b.draw((m) => m.push(lineNo(3)));
+  assert.deepEqual([world.stored().length, count(world, id), world.plan(id).steps], [1, 2, [1, 2]]);
+});

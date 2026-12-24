@@ -282,14 +282,23 @@ export function createPlans({ store = createPlanStore(), bus = appBus, now = () 
       const area = normalizeArea(contour), type = area ? TYPE_OF[area.mode] : 'own';
       openNew(make({ type, name: uniqueName(autoName({ now: now(), anchor }), names(type)), shapes, area }));
     },
-    // an empty name is not taken
-    setText(id, { name, note }) {
+    // The name and the note, what is left out or not changed stays; an empty name
+    // is not taken. shown: a copy of the plan as the player saw it while writing.
+    // If another tab has changed the same field since, or deleted the plan, both
+    // texts are kept: ours goes on as a separate plan
+    setText(id, { name, note }, shown) {
+      const was = shown ?? store.get(id);
+      if (!was) return;
+      if (!isUnsaved(id)) hear(id); // its news may not have come yet
       const p = store.get(id);
-      if (!p) return;
-      const next = { name: name || p.name, note: note ?? p.note };
-      if (next.name === p.name && next.note === p.note) return;
-      if (next.name !== p.name) p.auto = false;
-      Object.assign(p, next, { updated: now() });
+      const next = {};
+      if (name && name !== was.name) Object.assign(next, { name, auto: false });
+      if (note !== undefined && note !== was.note) next.note = note;
+      const fields = ['name', 'note'].filter((k) => k in next);
+      if (!fields.length || (p && fields.every((k) => p[k] === next[k]))) return;
+      next.updated = now();
+      if (!p || fields.some((k) => p[k] !== was[k] && p[k] !== next[k])) { fork({ ...(p ?? was), ...next }); return; }
+      Object.assign(p, next);
       save(p);
     },
     // the version of the plan now stored went out to someone
