@@ -215,7 +215,9 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
   // wantPlan: the link plan is needed now though nothing shows it yet (the
   // panel about to open, the ground walk about to start)
   function compute(observed = engine.getData(), updateRun = true, wantPlan = false) {
-    const data = routeSnapshot(plans.active()?.id, planArea(), observed);
+    // the same plan may come back with another area (an update from a chat)
+    const area = planArea();
+    const data = routeSnapshot(plans.active()?.id + JSON.stringify(area?.ring), area, observed);
     planData = data;
     layer.clearLayers();
     const plan = planArcs(model);

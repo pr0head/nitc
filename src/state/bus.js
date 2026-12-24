@@ -17,9 +17,13 @@
 //   commEvents  events[]            COMM loaded events (adapted) — the tracker's data
 //   focusAgent  {id?, nick?}|null   show one agent's track (agent card); null = none
 //   agentFocus  agent|null          the tracker focused an agent (a phone's COMM folds)
-//   drawChanged shapes              draw tools saved its model
+//   drawChanged shapes              the player changed the drawing
 //   drawLoad    shapes              plans hands draw tools a model to show
 //   plansChanged                    the list of plans or one of them changed
+//   planForked  {from, to, moved}   a plan went on under a new id; moved: the
+//                                   open one did, else a copy appeared beside it
+//   planSaveFailed {id}             a plan or its marks did not fit the storage
+//   planNotice  text                a line about a plan for the draw tools' strip
 //   mapData     data                the map loaded a viewport (adapted)
 //   toolActivated name              a map tool took over map clicks
 //   mapTap      {lat, lng, handled?}  a tap no portal took; a handler that

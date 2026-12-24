@@ -55,12 +55,12 @@ import './draw-tools.css';
 import { bus, tools } from '../state/bus.js';
 import { prefs } from '../state/prefs.js';
 import { plans } from './plans.js';
-import { newPlan, openPlans } from './plan-catalog.js';
+import { newPlan, openPlans, sendPlan } from './plan-catalog.js';
 import { createMapPane } from '../map/panes.js';
 import { ringArea, fmtArea, geodesicPath } from '../map/geo.js';
 import { labelPx, screenArea } from '../map/label.js';
 import { confirmBox, alertBox } from '../ui/dialog.js';
-import { exportPlanBox, importPlanBox } from './draw-share.js';
+import { importPlanBox } from './draw-share.js';
 import { esc } from '../ui/esc.js';
 import { backOpen, backClosed } from '../ui/back.js';
 import { STAR } from '../ui/icons.js';
@@ -284,8 +284,8 @@ export function mountDrawTools(container, engine, menu) {
       if (areaRequest !== request) return;
       area = createAreaTool({
         map, engine, container, anchor: panel, ov: OV, markerPane: PANE, getColor: () => color,
-        apply: (shapes, title, area, replacement, snapshot) => {
-          plans.adopt(shapes, title, area);
+        apply: (shapes, anchor, area, replacement, snapshot) => {
+          plans.addCalculated(shapes, area, anchor);
           if (replacement) crosses.continuePlan(snapshot); else crosses.openPlan(snapshot);
         },
         close: () => setTool(null),
@@ -316,7 +316,11 @@ export function mountDrawTools(container, engine, menu) {
 
   const secPlans = section();
   toolBtn(secPlans, null, I.plans, 'Планы: переключить, переименовать, удалить', openPlans);
+  const plansBtn = secPlans.lastChild;
   toolBtn(secPlans, null, I.newPlan, 'Новый план', newPlan);
+  // a dot while a plan is kept only in memory
+  bus.on('plansChanged', () => plansBtn.classList.toggle('draw-unsaved', plans.unsaved.length > 0));
+  bus.on('planNotice', (text) => { if (active) flash(text, false); });
 
   // ---- activate / deactivate ----
   function activate() {
@@ -735,16 +739,7 @@ export function mountDrawTools(container, engine, menu) {
   }
 
   // ---- ops ----
-  // coordinates to 6 decimals (~10 cm): a shorter text, read by IITC all the same
-  const round = (k, v) => ((k === 'lat' || k === 'lng') && typeof v === 'number' ? Math.round(v * 1e6) / 1e6 : v);
-  // the plan's name rides in the first shape's nitc (IITC passes it by), so
-  // the plan arrives under its name
-  function copyJson() {
-    const name = plans.active()?.name;
-    const out = name && model.length
-      ? [{ ...model[0], nitc: { ...model[0].nitc, plan: name } }, ...model.slice(1)] : model;
-    exportPlanBox(JSON.stringify(out, round), name);
-  }
+  function copyJson() { sendPlan(plans.active() ?? { name: '', shapes: [] }); }
   async function importJson() {
     const got = await importPlanBox();
     if (!got?.text) return;
@@ -766,7 +761,8 @@ export function mountDrawTools(container, engine, menu) {
     // its own plan, not mixed into the one on screen; named as it was sent,
     // else after the file
     const sent = typeof arr[0]?.nitc?.plan === 'string' ? arr[0].nitc.plan : got.file;
-    plans.adopt(shapes, 'Импорт', null, String(sent || '').trim().slice(0, 80));
+    const name = String(sent || '').trim().slice(0, 80);
+    plans.add({ shapes, name, auto: !name });
   }
   async function clearAll() {
     if (!model.length) return;

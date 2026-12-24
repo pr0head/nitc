@@ -703,7 +703,9 @@ export function createAreaTool({ map, engine, container, anchor, ov, markerPane,
       clearResult(); paint(); showMessage('Карта изменилась. Пересчитайте план перед сохранением.'); return;
     }
     persistDraft();
-    apply(shapes, mode === 'star' ? 'Звезда' : mode === 'fields' ? 'Поля' : 'Накрытие', contour(), replacement, current);
+    const area = contour();
+    const support = area?.anchor && current.portals.find((p) => String(p.id) === area.anchor);
+    apply(shapes, support?.name || '', area, replacement, current);
   }
   bus.on('mapData', () => {
     if (box.hidden || loading || worker || latest) return;

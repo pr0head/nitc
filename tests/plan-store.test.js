@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPlanStore } from '../src/state/plan-store.js';
 import { createStorage } from './fixtures/storage.js';
-import { A, B, C, shapes } from './fixtures/old-plans.js';
+import { A, B, OLD, shapes } from './fixtures/old-plans.js';
+import { createWorld, lineNo } from './fixtures/tabs.js';
 
 const { line } = shapes;
 const plan = (id, extra) => ({ v: 2, id, type: 'own', name: id, auto: false, note: '', created: 1, updated: 1, view: null, shapes: [line(A, B)], area: null, past: [], ...extra });
@@ -23,4 +24,160 @@ test('a plan of a later version or a broken one is neither shown nor touched', (
   store.take('pextra00001');
   assert.equal(store.put({ ...store.get('pextra00001'), note: 'x' }), 'ok');
   assert.deepEqual(disk.json('nitc.plan.pextra00001').steps, [1]);
+});
+
+const FORK = ' (из другой вкладки)';
+const SPLIT = 'План изменён в другой вкладке. Ваш вариант сохранён отдельно';
+const count = (world, id) => world.plan(id)?.shapes.length;
+// a tab with an open plan of one line; a second tab with the same plan open
+function two(name = 'Кафе') {
+  const world = createWorld();
+  const a = world.openNew();
+  a.plans.start({ name });
+  a.draw((m) => m.push(lineNo(1)));
+  const b = world.openNew(), id = a.plans.active().id;
+  assert.equal(b.plans.active().id, id);
+  return { world, a, b, id };
+}
+
+test('no room: the plan stays in memory, unsaved, and the rest is untouched', () => {
+  const { world, a, id } = two();
+  a.plans.start({ name: 'Музей' }); a.draw((m) => m.push(lineNo(2)));
+  const before = [...world.disk.data];
+  world.disk.setLimit(world.disk.size() + 5);
+  a.draw((m) => m.push(lineNo(3)));
+  assert.deepEqual([...world.disk.data], before);
+  assert.deepEqual([a.failures, a.plans.unsaved.map((p) => p.name), a.plans.active().shapes.length], [1, ['Музей'], 2]);
+  a.plans.select(id); // leaving it doesn't lose it
+  assert.equal(a.plans.unsaved[0].shapes.length, 2);
+});
+
+test('unsaved plans are kept once there is room; a storage that throws stops nothing', () => {
+  const { world, a, id } = two();
+  a.plans.start({ name: 'Музей' }); a.draw((m) => m.push(lineNo(2)));
+  const museum = a.plans.active().id;
+  world.disk.setLimit(world.disk.size() + 5);
+  a.draw((m) => m.push(lineNo(3)));
+  a.plans.remove(id); // deleting a plan makes room
+  assert.deepEqual([a.plans.unsaved, count(world, museum), a.notices], [[], 2, ['План сохранён']]);
+  world.disk.setLimit(world.disk.size() + 5);
+  a.draw((m) => m.push(lineNo(4)));
+  assert.equal(a.plans.unsaved.length, 1);
+  world.disk.setLimit(1e6);
+  a.bus.emit('gpsTracksChanged'); // so does deleting a track
+  assert.deepEqual([a.plans.unsaved, count(world, museum)], [[], 3]);
+
+  const blocked = createWorld().openNew({ blocked: true });
+  blocked.plans.start();
+  blocked.draw((m) => m.push(lineNo(1)));
+  blocked.plans.heard('nitc.plans');
+  blocked.plans.freeOld();
+  blocked.marks.save('x', ['a']);
+  assert.deepEqual([blocked.plans.list().length, blocked.plans.unsaved.length, blocked.plans.hasOld, blocked.marks.failed], [1, 1, false, true]);
+});
+
+test('leaving the page is asked about for an unsaved edit, not for old plans waiting for room', () => {
+  const world = createWorld();
+  world.old(Object.values(OLD));
+  world.disk.setLimit(world.disk.size() + 1500);
+  const t = world.openNew();
+  assert.ok(t.plans.waiting > 0);
+  assert.deepEqual(t.plans.unsaved, []);
+  t.draw((m) => { for (let i = 0; i < 30; i++) m.push(lineNo(i)); });
+  assert.equal(t.plans.unsaved.length, 1);
+});
+
+test('two tabs on different plans do not meet', () => {
+  const { world, a, b, id } = two();
+  b.plans.start({ name: 'Музей' });
+  a.draw((m) => m.push(lineNo(2)));
+  b.draw((m) => m.push(lineNo(3)));
+  a.draw((m) => m.push(lineNo(4)));
+  assert.deepEqual([count(world, id), count(world, b.plans.active().id)], [3, 1]);
+  world.deliver();
+  assert.deepEqual([a.plans.list().length, b.plans.list().length, a.forks, b.forks], [2, 2, [], []]);
+});
+
+test('another tab changed the plan and we did not: its version is shown', () => {
+  const { a, b, id } = two();
+  a.draw((m) => m.push(lineNo(2)));
+  b.deliver();
+  assert.deepEqual([b.model.length, b.notices, b.plans.active().id], [2, ['План изменён в другой вкладке'], id]);
+  a.plans.setText(id, { name: 'База' }); // no lines in it: the drawing is not reloaded
+  const { loads, model } = b;
+  b.deliver();
+  assert.deepEqual([b.plans.active().name, b.loads, b.model === model, b.plans.active().shapes === model], ['База', loads, true, true]);
+});
+
+test('an edit over a change not heard of yet: two plans, the marks with ours', () => {
+  const { world, a, b, id } = two();
+  b.marks.save(id, ['a|b']);
+  a.draw((m) => m.push(lineNo(2)));
+  const loads = b.loads;
+  b.draw((m) => m.push(lineNo(3), lineNo(4)));
+  const ours = b.plans.active();
+  assert.notEqual(ours.id, id);
+  assert.deepEqual([ours.name, b.loads, b.notices.at(-1)], ['Кафе' + FORK, loads, SPLIT]);
+  assert.deepEqual([count(world, id), count(world, ours.id)], [2, 3]);
+  assert.deepEqual(b.marks.get(ours.id), ['a|b']);
+  assert.deepEqual(b.forks, [{ from: id, to: ours.id, moved: true }]);
+  b.draw((m) => m.push(lineNo(5))); // and it goes on as one plan
+  assert.deepEqual([world.stored().length, count(world, ours.id)], [2, 4]);
+});
+
+test('the change is heard of while our edit is unsaved: two plans', () => {
+  const { world, a, b, id } = two();
+  world.disk.setLimit(world.disk.size() + 5);
+  b.draw((m) => m.push(lineNo(3)));
+  world.disk.setLimit(1e6);
+  a.draw((m) => m.push(lineNo(2), lineNo(4)));
+  b.deliver();
+  assert.deepEqual([count(world, id), count(world, b.plans.active().id), b.plans.active().id === id], [3, 2, false]);
+});
+
+test('deleted in another tab: gone, unless edited here', () => {
+  const plain = two();
+  plain.a.plans.remove(plain.id);
+  plain.b.deliver();
+  assert.deepEqual([plain.b.plans.active(), plain.b.model, plain.b.notices], [null, [], ['План удалён в другой вкладке']]);
+
+  const { world, a, b, id } = two();
+  // the link run in tab b, with marks of its own in memory
+  const walk = { id, done: ['a|b', 'c|d'] };
+  b.marks.save(id, ['a|b']);
+  b.bus.on('planForked', ({ from, to, moved }) => { if (moved && walk.id === from) { walk.id = to; b.marks.save(to, walk.done); } });
+  a.plans.remove(id); a.marks.forget(id);
+  b.draw((m) => m.push(lineNo(3)));
+  const ours = b.plans.active();
+  assert.deepEqual([world.stored().map((p) => p.id), ours.shapes.length], [[ours.id], 2]);
+  assert.deepEqual([walk.id, b.marks.get(ours.id)], [ours.id, ['a|b', 'c|d']]);
+});
+
+test('a vertex settling by itself gives way to the other tab', () => {
+  const { world, a, b, id } = two();
+  a.draw((m) => m.push(lineNo(2)));
+  b.settle((m) => { m[0].latLngs[0] = { lat: 1, lng: 1 }; });
+  assert.deepEqual([world.stored().length, b.model.length, b.plans.active().id], [1, 2, id]);
+  assert.equal(b.model[0].latLngs[0].lat, lineNo(1).latLngs[0].lat);
+});
+
+test('no second plan over what is not an edit, or over the very same edit', () => {
+  // only the place on the map and the exchanged versions have changed there
+  const { world, a, b, id } = two();
+  world.map.lat = 60;
+  a.plans.markSent(id);
+  a.plans.start({ name: 'Музей' }); // leaving the plan notes the place
+  const past = world.plan(id).past;
+  assert.equal(past.length, 1);
+  world.map.lat = 55;
+  const { loads } = b;
+  b.draw((m) => m.push(lineNo(3)));
+  assert.deepEqual([b.forks, count(world, id), world.plan(id).view.lat, world.plan(id).past, b.loads], [[], 2, 60, past, loads]);
+  b.deliver(); // the news comes after our own write
+  assert.deepEqual([b.loads, b.model.length], [loads, 2]);
+
+  const same = two();
+  same.a.draw((m) => m.push(lineNo(2)));
+  same.b.draw((m) => m.push(lineNo(2)));
+  assert.deepEqual([same.b.forks, same.world.stored().length], [[], 1]);
 });

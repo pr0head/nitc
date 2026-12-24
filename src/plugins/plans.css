@@ -1,0 +1,6 @@
+/* The plans catalog and its windows (plan-catalog.js) */
+.plan-room {
+  display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px;
+  padding: 9px 11px; border-bottom: 1px solid var(--line); font-size: 12px; color: var(--warn);
+}
+.plan-room[hidden] { display: none; }

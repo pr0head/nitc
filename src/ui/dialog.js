@@ -61,6 +61,51 @@ export const confirmBox = (message, okLabel, cancelLabel) => openDialog({ messag
 export const promptBox = (message, initial, okLabel) => openDialog({ message, okLabel, initial: initial ?? '' });
 export const alertBox = (message) => openDialog({ message, cancel: false });
 
+// A dialog with a title, more than a line of text or more than two answers.
+// text: a paragraph; list: rows under it; note: a muted line at the end;
+// build(body, done): adds its own to the body and returns what to focus.
+// buttons: [{label, value, primary?}]; a value may be a function: its result
+// closes the dialog, unless undefined.
+// → Promise: the pressed button's value, or null.
+export function choiceBox({ title, text, list = [], note, build, buttons = [] }) {
+  return openModal((box, done) => {
+    box.classList.add('dlg-choice');
+    box.setAttribute('role', 'dialog');
+    box.setAttribute('aria-label', title);
+    box.innerHTML = '<div class="ui-head"><b class="ui-title"></b>' +
+      '<button type="button" class="ui-icon" aria-label="Закрыть">×</button></div><div class="dlg-body"></div>';
+    box.querySelector('.ui-title').textContent = title;
+    box.querySelector('.ui-icon').addEventListener('click', () => done(null));
+    const body = box.querySelector('.dlg-body');
+    const add = (into, tag, cls, content) => {
+      const el = document.createElement(tag);
+      el.className = cls; el.textContent = content;
+      into.append(el);
+      return el;
+    };
+    if (text) add(body, 'p', 'dlg-text', text);
+    if (list.length) {
+      const ul = add(body, 'ul', 'dlg-list', '');
+      for (const row of list) add(ul, 'li', '', row);
+    }
+    let focus = build?.(body, done);
+    if (note) add(body, 'p', 'dlg-text dlg-muted', note);
+    if (buttons.length) {
+      const row = add(box, 'div', 'dlg-row', '');
+      for (const { label, value, primary } of buttons) {
+        const b = add(row, 'button', 'ui-btn' + (primary ? ' primary' : ''), label);
+        b.type = 'button';
+        b.addEventListener('click', () => {
+          const v = typeof value === 'function' ? value() : value;
+          if (v !== undefined) done(v);
+        });
+        if (primary) focus ||= b;
+      }
+    }
+    return focus;
+  });
+}
+
 // Centered modal with a title and a scrolling list body (favorites, plans,
 // agent card). cls: an extra class on the box (e.g. a wider layout).
 export function createListModal(title, cls = '') {

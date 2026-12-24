@@ -49,8 +49,9 @@ function button(cls, label, onClick) {
   return b;
 }
 
-// txt: the plan's JSON; name: the plan's name (for the file)
-export async function exportPlanBox(txt, name) {
+// txt: the plan's JSON; name: the plan's name (for the file); titles: what the
+// box says once the text is copied, and when it has to be copied by hand
+export async function exportPlanBox(txt, name, titles = ['План скопирован в буфер', 'Скопируйте план:']) {
   let copied = false;
   try { await navigator.clipboard.writeText(txt); copied = true; } catch { /* the box shows the text */ }
   const file = fileName(name);
@@ -64,7 +65,7 @@ export async function exportPlanBox(txt, name) {
   return openModal((box, done) => {
     const msg = document.createElement('div');
     msg.className = 'dlg-msg';
-    msg.textContent = copied ? 'План скопирован в буфер' : 'Скопируйте план:';
+    msg.textContent = titles[copied ? 0 : 1];
     box.append(msg);
     let field;
     if (!copied) {

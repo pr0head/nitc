@@ -1,177 +1,376 @@
 // Plans: a directory of drawings for the draw tools. One drawing state is never
 // enough — you sketch fields in one place, later something unrelated elsewhere,
 // then want the first variant back. A plan is one such independent drawing:
-// named, listed, switchable, renameable, deletable, and it remembers the map
-// position it was worked at, so switching takes you back to where it lives.
+// named, listed, switchable, deletable, and it remembers the map position it was
+// worked at, so switching takes you back to where it lives.
 //
-// Plans appear on their own: draw anything while no plan is active and it is
-// filed as "Черновик <date>"; empty a plan and it disappears, since a plan with
-// nothing in it is not worth a row. Only plans made deliberately (the New plan
-// button) get the "План" prefix, so the list shows what was meant and what
-// just happened. An import is a plan of its own ("Импорт <date>"): pasting a
-// plan shared from another device or agent never mixes into the one on screen.
+// The draw tools own the live geometry: they work on the open plan's shapes and
+// emit 'drawChanged' on every edit; this module keeps the plan and hands geometry
+// back with 'drawLoad'. Storage is state/plan-store.js, the windows are
+// plan-catalog.js: no DOM here.
 //
-// The draw tools own the live geometry and emit 'drawChanged' on every save;
-// this module owns persistence and hands geometry back with 'drawLoad'. The list
-// on screen is plan-catalog.js.
+// A plan that did not fit stays in memory, unsaved, and is tried again on the next
+// edit and whenever room may have appeared.
 //
-// Stored (localStorage 'nitc.plans'):
-//   { active: id|null, plans: [{id, name, created, updated, view, shapes}] }
-// shapes is the IITC DrawTools array, view is {lat,lng,zoom}.
-import { bus } from '../state/bus.js';
+// Another tab may write the same plan. With no edit of our own at stake its
+// version is taken; otherwise the two are compared, and if both have changed ours
+// goes on as a separate plan under a new id. Neither is lost.
+//
+// The plans of NITC 1.7.7 come over from their own store (plan-legacy.js) at the
+// start and each time that version writes it.
+import { bus as appBus } from '../state/bus.js';
+import { createPlanStore, OLD, PLAN } from '../state/plan-store.js';
+import { autoName, newId, revOf, tooBig, uniqueName, validId, VERSION } from './plan-format.js';
+import { convertOld, readOld, stampOf, stepOld } from './plan-legacy.js';
+import { mergePast } from './plan-merge.js';
 import { normalizeArea } from './area-session.js';
 
-const KEY = 'nitc.plans';
+const FIELDS = new Set(['v', 'id', 'type', 'name', 'auto', 'note', 'created', 'updated', 'view', 'shapes', 'area', 'past']);
+const TYPE_OF = { star: 'star', fields: 'max', layers: 'nest' };
+const FORKED = ' (из другой вкладки)';
 
-function load() {
-  try {
-    const s = JSON.parse(localStorage.getItem(KEY) || 'null');
-    if (s && Array.isArray(s.plans)) {
-      const plans = s.plans.filter((p) => p && p.id && Array.isArray(p.shapes));
-      return { active: plans.some((p) => p.id === s.active) ? s.active : null, plans };
-    }
-  } catch { /* fall through */ }
-  return { active: null, plans: [] };
-}
+export function createPlans({ store = createPlanStore(), bus = appBus, now = () => Date.now() } = {}) {
+  let map = null, active = null;
+  let drawn = '[]'; // the open plan's shapes as last kept or shown: a save with nothing new is told by it
+  let waiting = 0; // old plans that did not fit and stay where they were
 
-let store = load();
-let map = null;
-
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch { /* storage blocked */ } };
-function changed() { save(); bus.emit('plansChanged'); }
-const byId = (id) => store.plans.find((p) => p.id === id) || null;
-const activePlan = () => byId(store.active);
-const uid = () => 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-function stamp(d) {
-  const p = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
-}
-const defaultName = (prefix) => prefix + ' ' + stamp(new Date());
-function newPlan(name, shapes) {
-  const t = Date.now();
-  return { id: uid(), name, created: t, updated: t, view: null, shapes: shapes || [] };
-}
-function view() {
-  const c = map.getCenter();
-  return { lat: c.lat, lng: c.lng, zoom: map.getZoom() };
-}
-
-// The whole lifecycle: an emptied plan is dropped, geometry with no plan behind
-// it gets one, anything else edits the active plan (its viewport taken along,
-// so no unload hook is needed to remember where you were working).
-bus.on('drawChanged', (shapes) => {
-  const cur = activePlan();
-  if (!shapes || !shapes.length) {
-    if (!cur) return;
-    store.plans.splice(store.plans.indexOf(cur), 1);
-    store.active = null;
-  } else if (!cur) {
-    const p = newPlan(defaultName('Черновик'), shapes);
-    p.view = view();
-    store.plans.push(p);
-    store.active = p.id;
-  } else {
-    cur.shapes = shapes;
-    cur.updated = Date.now();
-    cur.view = view();
+  const activePlan = () => (active ? store.get(active) : null);
+  const notice = (text) => bus.emit('planNotice', text);
+  const changed = () => bus.emit('plansChanged');
+  const isUnsaved = (id) => store.unsaved.includes(id);
+  const names = (type) => store.all().filter((p) => !type || p.type === type).map((p) => p.name);
+  function view() {
+    const c = map.getCenter();
+    return { lat: c.lat, lng: c.lng, zoom: map.getZoom() };
   }
-  changed();
-});
-
-// Leaving a plan: remember where it was worked on — unless it holds nothing,
-// in which case it was never really a plan and the list is better without it.
-function leaveCurrent() {
-  const cur = activePlan();
-  if (!cur) return;
-  if (cur.shapes.length) cur.view = view();
-  else store.plans.splice(store.plans.indexOf(cur), 1);
-  store.active = null;
-}
-
-function select(id) {
-  const p = byId(id);
-  if (!p || p.id === store.active) return;
-  leaveCurrent();
-  store.active = p.id;
-  save();
-  bus.emit('drawLoad', p.shapes);
-  if (p.view) map.setView([p.view.lat, p.view.lng], p.view.zoom);
-}
-function create(name) {
-  leaveCurrent();
-  const p = newPlan((name || '').trim() || defaultName('План'), []);
-  store.plans.push(p);
-  store.active = p.id;
-  bus.emit('drawLoad', p.shapes);
-  changed();
-}
-// name: the plan's own (an import that carries one); taken ones get a number
-function adopt(shapes, prefix = 'Импорт', contour = null, name = '') {
-  leaveCurrent();
-  const area = normalizeArea(contour);
-  const own = String(name || '').trim();
-  const base = own || defaultName(prefix);
-  name = base;
-  if (area || own) {
-    const names = new Set(store.plans.map((plan) => plan.name));
-    for (let n = 2; names.has(name); n++) name = `${base} (${n})`;
+  function setOpen(id) {
+    active = id;
+    store.openId(id);
+    drawn = JSON.stringify(activePlan()?.shapes ?? []);
   }
-  const p = newPlan(name, shapes);
-  if (area) p.area = area;
-  store.plans.push(p);
-  store.active = p.id;
-  bus.emit('drawLoad', p.shapes);
-  changed();
-  // remember where it lives once the map has got there
-  map.once('moveend', () => { p.view = view(); save(); });
-  const pts = shapes.flatMap((s) => s.latLngs.map((c) => [c.lat, c.lng]));
-  map.fitBounds(pts, { padding: [40, 40], maxZoom: 17 });
-}
-function remove(id) {
-  const i = store.plans.findIndex((p) => p.id === id);
-  if (i < 0) return;
-  const wasActive = store.active === id;
-  store.plans.splice(i, 1);
-  if (wasActive) {
-    store.active = null;
-    bus.emit('drawLoad', []); // leave the map where it is, just empty
+  function show() {
+    const shapes = activePlan()?.shapes ?? [];
+    drawn = JSON.stringify(shapes);
+    bus.emit('drawLoad', shapes);
   }
-  changed();
-}
-function rename(id, name) {
-  const p = byId(id);
-  if (p && name) p.name = name;
-  changed();
-}
+  function make(fields) {
+    const t = now();
+    return { v: VERSION, id: newId(), type: 'own', name: '', auto: true, note: '', created: t, updated: t, view: null, shapes: [], area: null, past: [], ...fields };
+  }
 
-export const plans = {
-  list: () => store.plans.slice().sort((a, b) => (b.updated || 0) - (a.updated || 0)),
-  active: activePlan,
-  // the draw panel opening: pick up where the last session left off without
-  // moving the map (only an explicit switch does)
-  openLast() {
-    let p = activePlan();
-    if (!p) {
-      p = plans.list()[0] || null;
-      store.active = p ? p.id : null;
-      save();
-    }
-    return p ? p.shapes : [];
-  },
-  // An undo can bring back the plan removed by deleting its last shape.
-  // If it still exists, keep later renames and other plan metadata.
-  restoreDrawing(shapes, previous) {
-    if (!previous) { bus.emit('drawChanged', shapes); return; }
-    const p = byId(previous.id);
-    if (p) p.shapes = shapes;
-    else store.plans.push({ ...previous, shapes });
-    store.active = previous.id;
+  // ---- keeping ----
+  // auto: not the player's doing (a vertex taking its portal, the place on the
+  // map), another tab's version goes first; quiet: may be lost
+  function save(plan, { auto = false, quiet = false } = {}) {
+    const { id } = plan, was = isUnsaved(id);
+    const got = store.put(plan, { quiet });
+    if (got === 'changed' || got === 'gone') {
+      if (auto && !was) take(id); else settle(plan);
+    } else if (got === 'fail') {
+      if (!quiet) bus.emit('planSaveFailed', { id });
+    } else if (was && !store.unsaved.length) notice('План сохранён');
     changed();
-  },
-  // imported shapes become a new active plan, and the map goes to them
-  adopt,
-  select, create, rename, remove,
-  get: byId,
-  defaultName,
-  attach(m) { map = m; },
-};
+  }
+
+  // the storage's version in place of ours
+  function take(id, from = 'tab') {
+    const ours = store.get(id), theirs = store.take(id);
+    if (id !== active) return;
+    if (!theirs) {
+      active = null;
+      show();
+      notice('План удалён в другой вкладке');
+    } else if (JSON.stringify([ours.shapes, ours.area]) === JSON.stringify([theirs.shapes, theirs.area])) {
+      theirs.shapes = ours.shapes; // the draw tools hold this very array
+    } else {
+      show();
+      notice(from === 'old' ? 'План изменён в прежней версии NITC' : 'План изменён в другой вкладке');
+    }
+  }
+
+  // our edit meets a version not seen before: if only one of the two has changed,
+  // ours is written, with what it doesn't touch taken from theirs
+  function settle(plan) {
+    const { now: theirs, seen } = store.versions(plan.id);
+    const stamp = theirs && stampOf(theirs);
+    if (!theirs || (stamp !== stampOf(plan) && !(seen && stamp === stampOf(seen)))) { fork(plan); return; }
+    for (const k of Object.keys(theirs)) if (!FIELDS.has(k)) plan[k] = theirs[k];
+    plan.view = theirs.view;
+    plan.past = mergePast(plan.past, theirs.past);
+    store.accept(plan.id);
+    save(plan);
+  }
+
+  // ours goes on as a new plan, theirs keeps the id. The open plan stays open, its
+  // drawing and undo untouched; the marks follow ('planForked', before any recount)
+  function fork(plan) {
+    const from = plan.id, to = newId();
+    const name = plan.name.endsWith(FORKED) ? plan.name : plan.name + FORKED;
+    store.take(from);
+    const ours = { ...plan, id: to, name: uniqueName(name, names()), past: [] };
+    store.hold(ours);
+    if (active === from) { active = to; store.openId(to); }
+    bus.emit('planForked', { from, to, moved: true });
+    save(ours);
+    notice('План изменён в другой вкладке. Ваш вариант сохранён отдельно');
+  }
+
+  function hear(id, from) {
+    if (!store.heard(id)) return;
+    if (isUnsaved(id)) settle(store.get(id)); else take(id, from);
+  }
+
+  // ---- the draw tools ----
+  bus.on('drawChanged', (shapes) => {
+    const p = activePlan();
+    if (!shapes?.length) {
+      if (!p) return;
+      store.remove(p.id);
+      active = null; drawn = '[]';
+      store.openId(null);
+      changed();
+      return;
+    }
+    if (!p) { plans.start({ shapes, quiet: true }); return; }
+    const text = JSON.stringify(shapes);
+    p.shapes = shapes;
+    if (text === drawn) return;
+    drawn = text;
+    p.updated = now();
+    p.view = view();
+    save(p);
+  });
+
+  // where the plan was worked on, on leaving it
+  function leave() {
+    const p = activePlan();
+    if (!p) return;
+    if (!p.shapes.length) { store.remove(p.id); active = null; return; }
+    p.view = view();
+    save(p, { auto: true, quiet: true });
+  }
+
+  // a new plan, open on screen, the map brought to it
+  function openNew(plan) {
+    leave();
+    store.hold(plan);
+    setOpen(plan.id);
+    save(plan);
+    show();
+    if (!plan.shapes.length) return;
+    // remember where it lives once the map has got there
+    map.once('moveend', () => {
+      const p = activePlan();
+      if (p?.id === plan.id) { p.view = view(); save(p, { auto: true, quiet: true }); }
+    });
+    map.fitBounds(plan.shapes.flatMap((s) => s.latLngs.map((c) => [c.lat, c.lng])), { padding: [40, 40], maxZoom: 17 });
+  }
+
+  // ---- the plans of NITC 1.7.7 ----
+  const { legacy } = store;
+  const step = (record) => {
+    const seen = legacy.seen();
+    return stepOld(record, Object.hasOwn(seen, record.id) ? seen[record.id] : undefined, legacy.at, { now: now() });
+  };
+  // the plans just written by a transfer are news to this tab, as another tab's
+  // would be; a plan beside the entry's own gets a copy of its marks
+  function announce(done) {
+    for (const { plan, copy, from } of done) {
+      if (!plan) continue;
+      hear(plan.id, 'old');
+      if (copy) bus.emit('planForked', { from, to: plan.id, moved: false });
+    }
+    changed();
+  }
+
+  function syncOld() {
+    const { records, active: open, broken, skipped } = readOld(legacy.raw());
+    if (broken) console.warn('nitc.plans: not readable, left as it is');
+    if (skipped) console.warn('nitc.plans: entries or shapes left out as invalid:', skipped);
+    const done = [];
+    waiting = 0;
+    for (const record of records) {
+      const s = step(record);
+      if (!s) continue;
+      if (legacy.putPair(s.plan, record.id, s.entry, now())) done.push({ ...s, from: record.id });
+      else waiting++;
+    }
+    if (done.length || waiting) announce(done); else changed();
+    return { added: done.filter((s) => s.plan).length, waiting, open };
+  }
+
+  const plans = {
+    // The start: nothing is read before it
+    attach(m) {
+      map = m;
+      store.load();
+      const first = !legacy.started, open = store.openId();
+      active = store.get(open) ? open : null;
+      const old = syncOld();
+      const id = first && !active && legacy.seen()[old.open]?.[0];
+      setOpen(store.get(id) ? id : active);
+      legacy.expire(now());
+    },
+    list: () => store.all().sort((a, b) => (b.updated || 0) - (a.updated || 0)),
+    active: activePlan,
+    get: store.get,
+    // plans whose last change is only in memory, and old ones waiting for room
+    get unsaved() { return store.unsaved.map(store.get); },
+    get waiting() { return waiting; },
+    // is the old store there and readable: room that can be freed
+    get hasOld() { const raw = legacy.raw(); return raw !== null && !readOld(raw).broken; },
+    oldText: () => legacy.raw(),
+
+    // another tab wrote to the storage (null: it was cleared)
+    heard(key) {
+      if (key === null) for (const p of store.all()) hear(p.id);
+      else if (key.startsWith(PLAN)) hear(key.slice(PLAN.length));
+      if (key === null || key === OLD) syncOld(); else if (key.startsWith(PLAN)) changed();
+    },
+    // the storage's version of a plan, if its news hasn't come yet
+    refresh(id) { hear(id); },
+    retry() {
+      for (const id of store.unsaved) save(store.get(id));
+      if (waiting) syncOld();
+    },
+
+    // the draw panel opening: pick up where the last session left off without
+    // moving the map (only an explicit switch does)
+    openLast() {
+      if (!activePlan()) setOpen(plans.list()[0]?.id ?? null);
+      return activePlan()?.shapes ?? [];
+    },
+    select(id) {
+      if (id === active || !store.get(id)) return;
+      leave();
+      const p = store.get(id);
+      if (!p) return;
+      setOpen(id);
+      show();
+      changed();
+      if (p.view) map.setView([p.view.lat, p.view.lng], p.view.zoom);
+    },
+    // a drawing of one's own. quiet: it is made around the shapes on screen
+    start({ name = '', shapes = [], quiet = false } = {}) {
+      const plan = make({ name: name || uniqueName(autoName({ now: now() }), names('own')), auto: !name, shapes });
+      if (!quiet) { openNew(plan); return; }
+      plan.view = view();
+      store.hold(plan);
+      setOpen(plan.id);
+      save(plan);
+    },
+    // a plan received (plan-format.js, readPlan). separate: beside the one with its id
+    add(plan, { separate = false } = {}) {
+      const keepId = !separate && validId(plan.id) && legacy.at(plan.id) === null && !store.get(plan.id);
+      const fields = { ...plan, id: keepId ? plan.id : newId(), past: separate ? [] : mergePast(plan.past ?? [], [revOf(plan)]) };
+      if (!plan.name) Object.assign(fields, { name: uniqueName(autoName({ now: now(), imported: true }), names(plan.type ?? 'own')), auto: true });
+      else if (separate) fields.name = uniqueName(plan.name, names());
+      const p = make(fields);
+      openNew(p);
+      return p.id;
+    },
+    // a plan worked out over an area; anchor: the star's anchor portal, by name
+    addCalculated(shapes, contour, anchor = '') {
+      const area = normalizeArea(contour), type = area ? TYPE_OF[area.mode] : 'own';
+      openNew(make({ type, name: uniqueName(autoName({ now: now(), anchor }), names(type)), shapes, area }));
+    },
+    // an empty name is not taken
+    setText(id, { name, note }) {
+      const p = store.get(id);
+      if (!p) return;
+      const next = { name: name || p.name, note: note ?? p.note };
+      if (next.name === p.name && next.note === p.note) return;
+      if (next.name !== p.name) p.auto = false;
+      Object.assign(p, next, { updated: now() });
+      save(p);
+    },
+    // the version of the plan now stored went out to someone
+    markSent(id) {
+      const p = store.get(id);
+      if (!p) return;
+      p.past = mergePast(p.past, [revOf(p)]);
+      save(p, { quiet: true });
+    },
+    remove(id) {
+      if (!store.get(id)) return;
+      store.remove(id);
+      if (id === active) { setOpen(null); show(); } // leave the map where it is, just empty
+      changed();
+      plans.retry();
+    },
+    // An undo can bring back the plan removed by deleting its last shape.
+    // If it still exists, keep later renames and other plan metadata.
+    restoreDrawing(shapes, previous) {
+      if (previous && !store.get(previous.id)) {
+        store.hold({ ...previous, shapes });
+        active = previous.id;
+        store.openId(active);
+      }
+      bus.emit('drawChanged', shapes);
+    },
+
+    syncOld,
+    // Room: the old store shrinks to the plans not here yet, and each of those is
+    // moved. Only a plan that doesn't fit beside its copy leaves the old store
+    // before it is written; one that still doesn't fit goes back. → plans left there
+    freeOld() {
+      const old = readOld(legacy.raw());
+      if (old.broken) return waiting;
+      let rest = old.records.filter((r) => step(r));
+      const done = [];
+      const keep = () => legacy.keepOld(rest, old.active);
+      const move = (record) => {
+        const s = step(record);
+        if (s && !legacy.putPair(s.plan, record.id, s.entry, now())) return false;
+        if (s) done.push({ ...s, from: record.id });
+        return true;
+      };
+      keep();
+      for (let more = true; more && rest.length;) {
+        more = false;
+        for (const record of rest) {
+          const all = rest;
+          let ok = move(record);
+          rest = all.filter((r) => r !== record);
+          const cut = keep();
+          if (!ok && cut) ok = move(record);
+          if (!ok) { rest = all; keep(); }
+          more ||= ok;
+        }
+      }
+      waiting = rest.length;
+      announce(done);
+      plans.retry();
+      return waiting;
+    },
+    // A file with the old store. The open plan doesn't change.
+    // → {added, same, left, big: [names]}
+    importOld(text) {
+      const got = { added: 0, same: 0, left: 0, big: [] }, done = [];
+      const strict = { now: now(), strict: true };
+      for (const record of readOld(text).records) {
+        const { shapes, name } = convertOld(record, strict);
+        if (tooBig(shapes)) { got.big.push(name); continue; }
+        const s = stepOld(record, undefined, legacy.at, strict);
+        if (!s.plan) got.same++;
+        else if (legacy.putPair(s.plan)) { got.added++; done.push({ ...s, from: record.id }); }
+        else got.left++;
+      }
+      announce(done);
+      return got;
+    },
+  };
+
+  // vertices took their portals: not an edit
+  bus.on('drawSettled', (shapes) => {
+    const p = activePlan();
+    if (!p) return;
+    p.shapes = shapes;
+    drawn = JSON.stringify(shapes);
+    save(p, { auto: true });
+  });
+  bus.on('gpsTracksChanged', () => { if (store.unsaved.length || waiting) plans.retry(); });
+  return plans;
+}
+
+export const plans = createPlans();
