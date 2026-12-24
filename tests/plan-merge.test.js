@@ -89,6 +89,14 @@ test('the revisions kept: after a plan is added, replaced, put beside, refused',
   b.receive(text);
   assert.deepEqual([b.get(id).past, revOf(b.get(id)), b.get(id).updated], [[first, second], second, a.get(id).updated]);
 
+  // ours goes, but the version of it sent to someone is still known as an old one
+  b.edit(id, 2);
+  const third = revOf(b.get(id)), mine = b.send(id);
+  a.edit(id, 3);
+  b.world.time += 1000;
+  assert.equal(b.receive(a.send(id)), 'apart');
+  assert.deepEqual([new Set(b.get(id).past), b.receive(mine, 'cancel')], [new Set([first, second, third, revOf(a.get(id))]), 'older']);
+
   assert.deepEqual(mergePast(['a', 'b'], ['c', 'a'], ['b']), ['c', 'a', 'b']);
   const many = Array.from({ length: 25 }, (_, i) => 'r' + i);
   assert.deepEqual(mergePast(many, ['new']), [...many.slice(6), 'new']);
