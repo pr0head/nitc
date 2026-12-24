@@ -35,5 +35,6 @@ export function hasCaptureTargets(preparation, ...statuses) {
 
 export function linkBlockText(block) {
   if (!block) return '';
+  if (block.marks) return 'По отметкам портал под полем. Если линки упали, сбросьте прогресс';
   return block.by == null ? 'Портал уже под полем' : 'Под полем шага ' + block.by + ': отсюда не кинуть';
 }

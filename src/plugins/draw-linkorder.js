@@ -44,10 +44,22 @@ function throwLinks(links, done, fields) {
 }
 // r: the plan from linkPlan (portals, directed links and fields); data: the
 // loaded map, used to identify existing links and fields over plan portals.
+// thrown: the links marked as thrown, in the order of the marks; they stand, seen on
+// the map or not, and their steps go first (after the numbered ones), so that
+// throwing in order moves nothing of what is left.
 // Returns { steps, manual, lost }. Each step lists its portal, links,
-// distance, fields made or lost, and any block from an enclosing field.
-export function orderSteps(r, data) {
-  const { fields, initial, covered } = linkWorld(r,data);
+// distance, fields made or lost, and any block from an enclosing field; marks:
+// the marks alone say so, no such field is on the map.
+export function orderSteps(r, data, thrown = []) {
+  const { fields, initial, covered: seen } = linkWorld(r,data);
+  const known = new Map(r.links.map((e) => [e.id, e]));
+  const marked = [...thrown].filter((id) => known.has(id));
+  const mark = new Map(marked.map((id, i) => [id, i]));
+  const covered = new Set(seen);
+  // what the thrown links have closed, in the order they were thrown
+  const standing = new Set([...initial].filter((id) => !mark.has(id)));
+  for (const f of throwLinks(marked.map((id) => known.get(id)), standing, fields).made) for (const p of f.over) covered.add(p.key);
+  for (const id of marked) initial.add(id);
   const sortLinks = (x,y) => (x.seq ?? Infinity) - (y.seq ?? Infinity) || y.len - x.len;
   const under = new Map(r.portals.map((p) => [p, fields.filter((f) => f.over.includes(p))]));
   // the numbered links as steps (by number, then portal), the rest by portal
@@ -72,6 +84,15 @@ export function orderSteps(r, data) {
   const open = (e) => fields.filter((f) => f.edges.includes(e.id) && !closed(f)).length;
   let rest = [...loose.values()];
   for (const s of rest) s.links.sort(sortLinks);
+  const latest = (s) => Math.max(...s.links.map((e) => mark.get(e.id) ?? -1));
+  const gone = rest.filter((s) => s.links.every((e) => mark.has(e.id))).sort((x, y) => latest(x) - latest(y));
+  // the step begun, while the last throw was from it
+  const begun = rest.filter((s) => marked.length && !gone.includes(s) && latest(s) === marked.length - 1);
+  for (const s of [...gone, ...begun]) {
+    steps.push(s);
+    for (const e of s.links) done.add(e.id);
+  }
+  rest = rest.filter((s) => !steps.includes(s));
   let last = steps.at(-1)?.portal || null;
   while (rest.length) {
     const left = new Set(rest.map((s) => s.portal));
@@ -113,7 +134,7 @@ export function orderSteps(r, data) {
     s.dist = i ? far(steps[i - 1].portal, s.portal) : 0;
     const f = under.get(s.portal).find((x) => at.has(x));
     const pending = s.links.some((e) => !done.has(e.id));
-    s.bad = pending && covered.has(s.portal.key) ? { by: null } : pending && f ? { by: at.get(f) } : null;
+    s.bad = pending && covered.has(s.portal.key) ? { by: null, ...(seen.has(s.portal.key) ? {} : { marks: true }) } : pending && f ? { by: at.get(f) } : null;
     const { made, lost } = throwLinks(s.links, done, fields);
     for (const x of lost) x.gone = true;
     s.fields = made; s.lost = lost.filter((x) => !x.implicit);

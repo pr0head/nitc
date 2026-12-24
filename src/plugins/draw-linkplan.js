@@ -136,8 +136,10 @@ function reach(p, len) {
 // portals seen in any load, by spot: a plan vertex off screen keeps its name
 // and level (the last ones seen)
 const known = new Map();
-// model: the draw tools' shapes; data: the loaded map → the plan, built
-export function linkPlan(model, data) {
+// model: the draw tools' shapes; data: the loaded map → the plan, built.
+// thrown: the links marked as thrown, in the order of the marks; hold: link → the
+// portal it is thrown from, directions the linking goes by already (link-walk.js)
+export function linkPlan(model, data, thrown, hold) {
   for (const p of data.corners || []) if (Number.isFinite(p.lat) && !known.get(keyOf(p))?.name) known.set(keyOf(p), p);
   for (const p of data.portals) if (Number.isFinite(p.lat)) known.set(keyOf(p), p);
 
@@ -200,6 +202,13 @@ export function linkPlan(model, data) {
       e.from = e.pin; e.to = e.pin === e.a ? e.b : e.a; e.from.out++; e.to.inc++;
       continue;
     }
+    const held = hold?.get(e.id);
+    if (held === e.a.key || held === e.b.key) {
+      e.held = true;
+      [e.from, e.to] = held === e.a.key ? [e.a, e.b] : [e.b, e.a];
+      e.from.out++; e.to.inc++;
+      continue;
+    }
     const ours = (p) => holdOf(p) === 'mine';
     const aFirst = e.a.deg !== e.b.deg ? e.a.deg < e.b.deg
       : ours(e.a) !== ours(e.b) ? !ours(e.a) : e.a.key < e.b.key;
@@ -208,9 +217,9 @@ export function linkPlan(model, data) {
     e.from = from; e.to = to; from.out++; to.inc++;
   }
   for (let guard = links.length * 2; guard > 0; guard--) {
-    const over = [...portals.values()].find((p) => p.out > GAME.outLinks && links.some((e) => !e.pin && e.from === p && e.to.out < GAME.outLinks && reach(e.to, e.len) !== false));
+    const over = [...portals.values()].find((p) => p.out > GAME.outLinks && links.some((e) => !e.pin && !e.held && e.from === p && e.to.out < GAME.outLinks && reach(e.to, e.len) !== false));
     if (!over) break;
-    const e = links.filter((x) => !x.pin && x.from === over && x.to.out < GAME.outLinks && reach(x.to, x.len) !== false)
+    const e = links.filter((x) => !x.pin && !x.held && x.from === over && x.to.out < GAME.outLinks && reach(x.to, x.len) !== false)
       .sort((x, y) => x.to.out - y.to.out)[0];
     e.from.out--; e.to.inc--;
     [e.from, e.to] = [e.to, e.from];
@@ -241,7 +250,7 @@ export function linkPlan(model, data) {
     short: list.filter((p) => p.reach === false).length,
     loose: list.filter((p) => !p.onPortal).length,
   };
-  r.order = orderSteps(r,data);
+  r.order = orderSteps(r, data, thrown);
   r.preparation = capturePreview(r, data, me.agent?.faction);
   return r;
 }
