@@ -44,7 +44,7 @@ import { esc } from '../ui/esc.js';
 import { canTurn, fmtLen, planNumbers } from './draw-linkplan.js';
 import { linkBlockText, linkName, nameOf, quoted, taskText } from './plan-steps.js';
 import { checkText, STOCK_MS } from './plan-check.js';
-import { createWalk } from './link-walk.js';
+import { createWalk, readTasks } from './link-walk.js';
 
 const RING = '#ff8c1a';
 const DONE = '#3fca4a';
@@ -56,6 +56,7 @@ const plural = (n, one, few, many) => {
 
 // the done links of the plan on screen (for the steps list), and their reset
 export const doneLinks = () => new Set(planMarks.get(plans.active()?.id));
+export const doneTasks = () => readTasks(planMarks.tasks(plans.active()?.id));
 export function resetDone() {
   planMarks.forget(plans.active()?.id);
   bus.emit('linkRunReset');
@@ -68,7 +69,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, snapshots, 
   const layer = L.layerGroup();
   const el = document.createElement('div'), lead = document.createElement('div');
   el.className = 'lr-body'; lead.className = 'lr-head';
-  const walk = createWalk({ load: (id) => planMarks.get(id), save: (id, ids) => planMarks.save(id, ids),
+  const walk = createWalk({ load: (id) => planMarks.get(id), loadTasks: (id) => planMarks.tasks(id), save: planMarks.save,
     team: () => me.agent?.faction ?? null });
   // now: the steps of the plan with their tasks (plan-steps.js), lp: its links; the panel
   // walks the steps with throws, numbered as in the whole list
@@ -421,6 +422,11 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, snapshots, 
     follow, see,
     // the marks against all that is known: sight (plan-sight.js)
     weigh(sight) { if (walk.on && walk.know(sight.world(), sight.seenAt)) took({ got: true }); },
+    // the marks of the tasks against the steps just counted → whether they have changed
+    settle(now) {
+      const stock = keys.stock(STOCK_MS);
+      return walk.settle(now, { stockAt: stock?.sure ? stock.from : null, at: Date.now() });
+    },
     status(status) { checked = status; if (shown && lp) paintCheck(); },
     update(next, blockedIds, status) {
       const was = steps()[idx]?.portal.key;

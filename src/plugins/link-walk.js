@@ -1,5 +1,5 @@
-// The walk of the linking: which links are thrown, and which step to show when
-// the steps have changed under it. No DOM and no map here; the panel is
+// The walk of the linking: what is done, the links thrown and the other tasks of the
+// steps, and which step to show when the steps have changed under it. No DOM and no map here; the panel is
 // draw-linkrun.js.
 //
 // A plan may be edited in the middle of its linking, and the walk goes on while
@@ -15,19 +15,53 @@
 //
 // The marks are kept in the order they were made: the order of the steps goes by
 // it (draw-linkorder.js).
-import { coordKey, linkKey, validPoint } from '../game/link-rules.js';
+//
+// The player may mark a task before the map shows it. Such a mark is a record of its own
+// besides (state/plan-marks.js), until what the map, COMM or the inventory says agrees:
+// nothing but the player takes it back, or the word that it can't be so any more
+// (another's link in its place, a portal lost). A throw the map goes on not to show is
+// asked about, once. Of the tasks that got done by themselves those of the step on
+// screen are recorded: the step stays where it was done.
+import { coordKey, linkKey, pointSetKey, validPoint } from '../game/link-rules.js';
 import { linksOf } from './draw-links.js';
 import { showsLink } from './plan-sight.js';
 
-const LATE_MS = 30_000; // the map may be that much behind COMM
+const LATE_MS = 30_000; // the map may be that much behind COMM, and behind the player
+
+// A record: [when, state, its place: a link of the next step of throws and the number it
+// had, the links and fields that
+// fell with the portal, a link of the step it was a part of or, of a stop, its tasks, what the
+// task was]. Tasks by their keys, own:, raze: or keys: and the portal's; throws by the link's id.
+// state: 'hand', marked by the player; 'sure', and said so when asked; 'map', seen done
+const pack = (r) => {
+  const row = [r.at, r.state, r.spot ?? null, r.ends ?? null, r.step ?? null, r.info ?? null];
+  while (row.at(-1) === null) row.pop();
+  return row;
+};
+const strings = (x) => (Array.isArray(x) ? x.filter((v) => typeof v === 'string') : null);
+export function readTasks(saved) {
+  const out = new Map();
+  for (const [key, row] of Object.entries(saved ?? {})) {
+    if (!Array.isArray(row) || !Number.isFinite(row[0]) || !['hand', 'sure', 'map'].includes(row[1])) continue;
+    const [at, state, spot, ends, step, info] = row;
+    if (key.includes(':') && !['own', 'raze', 'virus', 'keys'].includes(info?.kind)) continue;
+    out.set(key, { at, state, spot: Array.isArray(spot) && Number.isInteger(spot[1]) ? [spot[0], spot[1]] : null, ends: strings(ends), step: strings(step) ?? (typeof step === 'string' ? step : null), info: info ?? null });
+  }
+  return out;
+}
+// what the task was, to tell of it once the map asks for it no more
+const infoOf = ({ kind, enemy, capture, deploy, resos, count }, { portal }) =>
+  Object.fromEntries(Object.entries({ kind, enemy, capture, deploy, resos, count, name: portal.name }).filter(([, v]) => v));
+const pointAt = (key) => { const [lat, lng] = key.split(',').map(Number); return { lat, lng }; };
+const inBox = (p, b) => p.lat >= b.s && p.lat <= b.n && p.lng >= b.w && p.lng <= b.e;
 
 // what the player has decided about the links, and nothing the app chooses:
 // the automatic direction and order change with the map
 export const printOf = (links, route) => [...links.values()].map((e) => [e.id, e.from, e.step, e.seq].join('>')).sort().join(' ') + (route ? JSON.stringify(route) : '');
 
-// load(planId) → the ids of the marked links; save(planId, ids); team() → the
-// agent's faction, null: not known; without it every link is taken for ours
-export function createWalk({ load, save, team }) {
+// load(planId) → the ids of the marked links, loadTasks(planId) → the records; save(planId,
+// ids, records); team() → the agent's faction, null: not known; without it every link is taken for ours
+export function createWalk({ load, loadTasks = () => ({}), save, team }) {
   let planId = null, links = new Map(), print = '', shown = '', thrown = new Set(), startedAt = 0;
   let seen = null, seenAt = 0;  // the last map snapshot taken in, and its time
   let fallen = new Set();       // links COMM saw destroyed since it
@@ -38,11 +72,21 @@ export function createWalk({ load, save, team }) {
   const lacked = new Set();     // links a load should have shown and didn't: seen later, they are thrown since
   let spent = [];               // the links thrown since asked, see spent()
   const dropped = new Map();    // link → when its mark was taken away: what is older doesn't return it
+  let tasks = new Map();        // the records
+  const misses = new Map();     // throw marked by hand → {n, at}: the loads that should have shown it and didn't
+  const flips = new Map();      // portal flipped by the player's word → the marks there were before
+  let near = new Set(), judged = ''; // records whose hurdles the map still had at the last settling; the plan then
 
   const ours = (faction) => !team || (team() != null && faction === team());
   const theirs = (faction) => !!team?.() && !!faction && faction !== team();
-  const keep = () => save(planId, [...thrown]);
-  const isDone = (st) => st.links.every((e) => thrown.has(e.id));
+  const keep = () => save(planId, [...thrown], Object.fromEntries([...tasks].map(([key, r]) => [key, pack(r)])));
+  const isDone = (st) => st.links.every((e) => thrown.has(e.id)) && (st.tasks ?? []).every((t) => t.mark);
+  const byHand = (id) => tasks.has(id) && tasks.get(id).state !== 'map';
+  // the portals said to be flipped: what the map shows there is from before
+  const turned = () => new Set([...tasks].filter(([, r]) => r.state === 'hand' && r.info?.kind === 'virus').map(([key]) => key.slice(key.indexOf(':') + 1)));
+  const spotOf = (steps, s) => { const i = steps.indexOf(s); return [steps.slice(i + 1).find((x) => x.links.length)?.links[0].id ?? null, i + 1]; };
+  const placeOf = (s) => (s.stop ? s.tasks.map((t) => t.key) : s.links[0]?.id ?? null);
+  const forget = (id) => { tasks.delete(id); misses.delete(id); };
   // marks in the order of the steps last shown, the links out of it at the end
   // at: the time of what shows the links
   function mark(found, at) {
@@ -59,7 +103,7 @@ export function createWalk({ load, save, team }) {
     let n = 0;
     for (const id of thrown) {
       if ((since.get(id) ?? 0) >= at || !gone(id)) continue;
-      thrown.delete(id); dropped.set(id, at); n++;
+      thrown.delete(id); dropped.set(id, at); forget(id); n++;
     }
     if (n) keep();
     return n > 0;
@@ -79,12 +123,35 @@ export function createWalk({ load, save, team }) {
   }
   const touches = (id, keys) => id.split('|').some((k) => keys.has(k));
 
+  // the throws marked by hand that are seen now → whether there are such
+  function confirm(own) {
+    let n = 0;
+    for (const id of own.keys()) if (tasks.has(id)) { forget(id); n++; }
+    return n > 0;
+  }
+  // what stands, without what was there before a portal was flipped
+  function current(data) {
+    const own = standing(data), off = turned();
+    if (off.size) for (const id of [...own.keys()]) if (touches(id, off)) own.delete(id);
+    return own;
+  }
+  // whether the load should have shown these links and fields, and has none of them
+  function shownGone(ends, data) {
+    const up = standing(data, null, () => true), closed = new Set((data.fields || []).filter((f) => f.v?.length === 3).map((f) => pointSetKey(f.v)));
+    return ends.every((id) => {
+      const v = id.split('|').map(pointAt);
+      if (v.length === 2) return !up.has(id) && !data.truncated?.fields && showsLink({ a: v[0], b: v[1] }, data);
+      return !closed.has(id) && !!data.bbox && !data.truncated?.fields && v.some((p) => inBox(p, data.bbox));
+    });
+  }
+
   // what the data says against a mark: another faction's link in its place, or a portal
-  // at its end that is not ours, and our link isn't there. own: standing(data)
+  // at its end that is not ours, and our link isn't there. own: standing(data). Of the marks
+  // by hand only the link counts: the map is behind with the portals
   function against(data, own) {
     const alien = standing(data, null, theirs);
     const lost = new Set([...(data.corners || []), ...(data.portals || [])].filter((p) => validPoint(p) && theirs(p.faction)).map(coordKey));
-    return (id) => !own.has(id) && (alien.has(id) || touches(id, lost));
+    return (id) => !own.has(id) && (alien.has(id) || (!byHand(id) && touches(id, lost)));
   }
 
   const portalsOf = (news) => news.flatMap(([, l]) => l.ends);
@@ -101,14 +168,26 @@ export function createWalk({ load, save, team }) {
     get on() { return planId != null; },
     get planId() { return planId; },
     get thrown() { return thrown; },
+    get tasks() { return tasks; },
     // directions of the plan as it was last on screen; of an edited one, none
     get hold() { return print === shown ? hold : new Map(); },
     start(id, shapes, at, route) {
       planId = id; startedAt = at;
       links = linksOf(shapes); print = shown = printOf(links, route);
-      thrown = new Set(load(id));
+      thrown = new Set(load(id)); tasks = readTasks(loadTasks(id));
       seen = null; seenAt = 0; fallen = new Set(); list = []; open = null; hold.clear();
       since.clear(); dropped.clear(); told.clear(); lacked.clear();
+      misses.clear(); flips.clear(); near = new Set(); judged = '';
+      for (const [key, r] of tasks) if (thrown.has(key)) since.set(key, r.at);
+    },
+    // another tab has marked something of this plan, or taken it back
+    sync(at) {
+      if (planId == null) return;
+      const was = thrown;
+      thrown = new Set(load(planId)); tasks = readTasks(loadTasks(planId));
+      for (const id of was) if (!thrown.has(id)) dropped.set(id, at);
+      for (const id of thrown) if (!was.has(id)) since.set(id, at);
+      for (const id of [...misses.keys()]) if (tasks.get(id)?.state !== 'hand') misses.delete(id);
     },
     stop() { planId = null; links = new Map(); list = []; open = null; hold.clear(); },
     // the plan goes on under another id; its marks may be only here
@@ -130,17 +209,29 @@ export function createWalk({ load, save, team }) {
       shown = print; hold.clear();
       return true;
     },
+    // the edit was made at the linking itself: it goes on by the directions it had
+    accept() { shown = print; },
     // → {got, portals}: whether the marks have changed, the portals of the links
     // that got them. from: a snapshot older than that says nothing new
     seeMap(data, from = 0) {
       const at = data.observedAt ?? 0;
       if (data === seen || at < Math.max(seenAt, from) || (team && !team())) return { got: false, portals: [] };
       seen = data; seenAt = at; fallen = new Set();
-      const own = standing(data), wrong = against(data, own);
+      const all = standing(data), own = current(data), wrong = against(data, all);
       // a side of a field may come with the field alone
-      const missing = new Set(data.truncated?.fields ? [] : [...links.values()].filter((e) => !own.has(e.id) && showsLink(e, data)).map((e) => e.id));
-      const less = drop((id) => wrong(id) || (missing.has(id) && !(told.get(id) > at - LATE_MS)), at);
+      const missing = new Set(data.truncated?.fields ? [] : [...links.values()].filter((e) => !all.has(e.id) && showsLink(e, data)).map((e) => e.id));
+      let less = drop((id) => wrong(id) || (missing.has(id) && !byHand(id) && !(told.get(id) > at - LATE_MS)), at);
       for (const id of thrown) if (own.has(id)) { since.set(id, at); told.delete(id); }
+      let sure = confirm(own);
+      for (const r of tasks.values()) if (r.state === 'hand' && r.ends?.length && r.info?.kind !== 'own' && shownGone(r.ends, data)) { r.state = 'map'; sure = true; }
+      if (sure) keep();
+      for (const id of missing) {
+        const r = tasks.get(id), m = misses.get(id);
+        if (r?.state !== 'hand' || at < (m?.at ?? r.at) + LATE_MS || m?.n > 1) continue;
+        misses.set(id, { n: (m?.n ?? 0) + 1, at });
+        if (m) sure = true; // there is a question now
+      }
+      less ||= sure;
       const news = mark(own, at);
       spend(news.filter(([id]) => lacked.has(id)));
       for (const id of missing) lacked.add(id);
@@ -151,9 +242,10 @@ export function createWalk({ load, save, team }) {
     // the walk with it; heardAt(portal): when it was heard. → whether the marks have changed
     know(world, heardAt) {
       if (planId == null || !team?.()) return false;
-      const own = standing(world), wrong = against(world, own);
-      let less = false;
-      for (const id of [...thrown]) if (wrong(id)) less = drop((x) => x === id, Math.max(...id.split('|').map(heardAt))) || less;
+      const own = current(world), wrong = against(world, standing(world));
+      let less = confirm(own);
+      if (less) keep();
+      for (const id of [...thrown]) if (!byHand(id) && wrong(id)) less = drop((x) => x === id, Math.max(...id.split('|').map(heardAt))) || less;
       return mark(own, seenAt).length > 0 || less;
     },
     // Only events since the start count: a new area brings COMM's history, and an
@@ -174,6 +266,7 @@ export function createWalk({ load, save, team }) {
         const [a, b] = ev.portals, id = linkKey(a, b);
         if (ev.kind === 'link_create' && ours(ev.faction)) {
           fallen.delete(id);
+          if (byHand(id) && !(dropped.get(id) >= ev.time)) { confirm(new Map([[id]])); told.set(id, ev.time); keep(); got = true; }
           const by = mark(new Map([[id, { ends: [a.id, b.id], to: b.id }]]), ev.time);
           if (by.length) { got = true; news.push(...by); told.set(id, ev.time); spend(by); }
         }
@@ -188,7 +281,90 @@ export function createWalk({ load, save, team }) {
     // it may have taken: [[link, [portal ids]]], both ends if it isn't known which
     // way it was thrown
     spent() { const news = spent; spent = []; return news; },
-    reset() { thrown = new Set(); if (planId != null) keep(); list = []; open = null; },
+    reset() { thrown = new Set(); tasks = new Map(); misses.clear(); flips.clear(); if (planId != null) keep(); list = []; open = null; },
+
+    // ---- by the player's hand ----
+    // Throw e, or task t of step s; now: planSteps(). The same press takes it back, unless
+    // what the map has shown stands. → {on, taken: the throw noticed no more} or null
+    press({ e, t, s, now, at }) {
+      if (e) {
+        const { id } = e;
+        if (!thrown.has(id)) {
+          thrown.add(id); since.set(id, at); misses.delete(id);
+          tasks.set(id, { at, state: 'hand' });
+          spent.push([id, [e.to.id]]); keep();
+          return { on: true };
+        }
+        if (!byHand(id) && !lacked.has(id)) return null;
+        thrown.delete(id); dropped.set(id, at); forget(id); keep();
+        spent = spent.filter(([x]) => x !== id);
+        return { on: false, taken: id };
+      }
+      const p = t.key.slice(t.key.indexOf(':') + 1);
+      if (t.mark) {
+        if (t.mark === 'map') return null;
+        tasks.delete(t.key);
+        const was = flips.get(t.key);
+        if (was) {
+          // the marks of its links as they were, in their order
+          const back = was.filter((id) => thrown.has(id) || (touches(id, new Set([p])) && links.has(id)));
+          thrown = new Set([...back, ...thrown]);
+          for (const id of back) { dropped.delete(id); if (!since.has(id)) since.set(id, 0); }
+          flips.delete(t.key);
+        }
+        keep();
+        return { on: false };
+      }
+      const { kind, enemy } = t, info = infoOf(t, s);
+      tasks.set(t.key, { at, state: 'hand', spot: spotOf(now.steps, s), ends: kind === 'keys' || (kind === 'own' && !enemy) ? null : now.thingsOf(p), step: placeOf(s), info });
+      if (kind === 'virus') {
+        flips.set(t.key, [...thrown]);
+        for (const id of [...thrown]) if (touches(id, new Set([p]))) { thrown.delete(id); dropped.set(id, at); forget(id); }
+      }
+      keep();
+      return { on: true };
+    },
+    // the throw to ask the player about, or null
+    question() { return [...misses].find(([id, m]) => m.n > 1 && links.has(id) && thrown.has(id) && tasks.get(id)?.state === 'hand')?.[0] ?? null; },
+    answer(id, yes, at) {
+      if (!tasks.has(id)) return;
+      misses.delete(id);
+      if (yes) tasks.get(id).state = 'sure';
+      else { thrown.delete(id); dropped.set(id, at); forget(id); }
+      keep();
+    },
+    // The records held against the steps just counted. stockAt: when the inventory at hand was
+    // begun to load, null: there is none, or links thrown since may have changed it. → whether they have changed, and the steps with them
+    settle(now, { stockAt = null, at = 0 } = {}) {
+      if (planId == null || !now?.faction) return false;
+      const needed = new Set(now.steps.flatMap((s) => s.tasks.filter((t) => !t.mark).map((t) => t.key)));
+      const same = judged === print, was = near;
+      judged = print; near = new Set();
+      const portal = (key) => key.slice(key.indexOf(':') + 1);
+      // the task is done, by what is known; it isn't asked for any more
+      const met = (key, info, ends) => {
+        if (info.kind === 'keys') return stockAt != null && !now.lacks(portal(key));
+        if (info.kind === 'own') { const p = now.stand(portal(key)); return p.side === 'mine' && (!info.deploy || p.resos === 8); }
+        return !ends?.some(now.onMap);
+      };
+      let news = false;
+      for (const [key, r] of [...tasks]) {
+        if (!key.includes(':')) continue;
+        const hurdle = r.info.kind === 'raze' || r.info.kind === 'virus';
+        if (hurdle && r.ends?.some(now.onMap)) near.add(key);
+        if (needed.has(key) || (r.info.kind === 'keys' && stockAt > r.at && now.lacks(portal(key)))) { tasks.delete(key); news = true; continue; }
+        if (r.state !== 'hand' || now.steps.some((s) => s.tasks.some((t) => t.key === key && t.needed))) continue;
+        if (hurdle ? same && was.has(key) && !near.has(key) : met(key, r.info) && (r.info.kind !== 'keys' || stockAt > r.at)) { r.state = 'map'; news = true; }
+      }
+      // of the step on screen what was to do and isn't any more
+      if (same && open) for (const t of open.tasks) {
+        if (needed.has(t.key) || tasks.has(t.key) || !met(t.key, t.info, t.ends)) continue;
+        tasks.set(t.key, { at, state: 'map', spot: open.spot, ends: t.ends, step: open.step, info: t.info });
+        news = true;
+      }
+      if (news) keep();
+      return news;
+    },
 
     // Directions the app chose while both portals were known stay with the walk: a
     // portal taken on the way must not turn the links of the step it stands in
@@ -198,30 +374,35 @@ export function createWalk({ load, save, team }) {
 
     // step i is on screen; opened: the player came to it now
     show(steps, i, opened = false) {
-      list = steps.map((s) => ({ key: s.portal.key, ids: s.links.map((e) => e.id) }));
+      list = steps.map((s) => ({ key: s.portal.key, ids: s.links.map((e) => e.id), jobs: (s.tasks ?? []).map((t) => t.key), left: (s.tasks ?? []).filter((t) => !t.mark).map((t) => t.key) }));
       const at = list[i];
       if (!at) { open = null; return; }
       const same = open && !opened && open.key === at.key;
-      open = { i, ...at, done: same ? open.done : isDone(steps[i]) };
+      open = { i, ...at, done: same ? open.done : isDone(steps[i]), spot: spotOf(steps, steps[i]), step: placeOf(steps[i]),
+        tasks: (steps[i].tasks ?? []).filter((t) => !t.mark && t.key).map((t) => ({ key: t.key, ends: t.ends?.map((h) => h.id) ?? null,
+          info: infoOf(t, steps[i]) })) };
     },
     // → the number of the step to show among the new steps, anew: as if none were open:
-    // the same portal's, while there is something to throw from it or the player
-    // had opened it done; else the one its portal was carried to; else the next one
+    // the same portal's, while there is something to do at it or the player
+    // had opened it done; a step done is left for good, not for another of its portal: that
+    // one has its own place in the list. left: the player has put it off. Else the one its portal was carried to; else the next one
     // to throw, counted by the unfinished steps before the open one: their numbers
     // shift when the thrown go first
-    choose(steps, anew = false) {
+    choose(steps, anew = false, left = false) {
       const todo = steps.map((s, i) => i).filter((i) => !isDone(steps[i]));
       if (!open || anew) return todo[0] ?? 0;
-      const had = new Set(open.ids);
-      const common = (i) => steps[i].links.filter((e) => had.has(e.id)).length;
-      const most = (among) => among.filter((i) => steps[i].portal.key === open.key)
+      const had = new Set([...open.ids, ...open.jobs]);
+      const common = (i) => steps[i].links.filter((e) => had.has(e.id)).length + (steps[i].tasks ?? []).filter((t) => had.has(t.key)).length;
+      const own = left || !open.ids.length || open.ids.every((id) => thrown.has(id));
+      const most = (among) => among.filter((i) => steps[i].portal.key === open.key && (!own || common(i)))
         .reduce((best, i) => (best == null || common(i) > common(best) ? i : best), null);
       const same = (open.done ? most(steps.map((s, i) => i)) : null) ?? most(todo);
       if (same != null) return same;
       const carried = todo.find((i) => isCarried(steps[i]));
       if (carried != null) return carried;
       if (!todo.length) return Math.max(0, Math.min(open.i, steps.length - 1));
-      const before = list.slice(0, open.i).filter((s) => s.ids.some((id) => links.has(id) && !thrown.has(id))).length;
+      const tasksLeft = new Set(steps.flatMap((s) => (s.tasks ?? []).filter((t) => !t.mark).map((t) => t.key)));
+      const before = list.slice(0, open.i).filter((s) => s.ids.some((id) => links.has(id) && !thrown.has(id)) || s.left.some((key) => tasksLeft.has(key))).length;
       return todo[Math.min(before, todo.length - 1)];
     },
   };

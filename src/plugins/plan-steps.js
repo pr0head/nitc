@@ -18,6 +18,9 @@
 // it (its deadline): in the portal's own step if that is early enough, else in
 // a stop, a step without throws. All tasks of a portal are done together. The order
 // of the throws doesn't depend on the tasks.
+//
+// A task done (link-walk.js keeps the marks) stays in the list where it was done: in the
+// step it was a part of, or in a stop of its own before the throws it stood before.
 import { GAME } from '../config.js';
 import { arcsCross, distanceM, greatArc } from '../map/geo.js';
 import { coordKey, fieldBank, fieldSize, fieldTest, latLng, linkKey, pointSetKey, validPoint } from '../game/link-rules.js';
@@ -107,16 +110,28 @@ export function coverOf(things, cost) {
 // the marks; hold: directions the linking goes by; faction: the agent's, null: not
 // known, then no tasks; data: the map (plan-sight.js); stock(id): the keys of a portal in
 // hand, null: not known; naming(portal): its name, if neither the plan nor the map has it.
+// tasks: what is marked besides, key → record (link-walk.js)
 // → {plan, steps, hurdles, standing, total, own, …}, see the end of it
 export function planSteps(input) {
-  const { shapes, route = null, thrown = [], hold, faction = null, data, stock = () => null, naming = () => '' } = input;
+  const { shapes, route = null, thrown = [], tasks = new Map(), hold, faction = null, data, stock = () => null, naming = () => '' } = input;
   const open = openRoute(route), list = orderOf(shapes, route);
   const seenLinks = mapLinks(data), at = new Map(seenLinks.map((q) => [q.key, q]));
+  // what the player has marked and the map doesn't show yet: a portal down, or flipped
+  const byHand = (key) => ['hand', 'sure'].includes(tasks.get(key)?.state);
+  const down = new Map(), turned = new Set(); // portal → the hurdles that fell with it
+  for (const [key, { state, ends, info }] of tasks) {
+    if (state !== 'hand' || !ends?.length) continue;
+    const p = key.slice(key.indexOf(':') + 1);
+    down.set(p, new Set([...(down.get(p) ?? []), ...ends]));
+    if (info?.kind === 'virus') turned.add(p);
+  }
+  const touches = (id, set) => id.split('|').some((k) => set.has(k));
   // another faction's link in the place of ours: ours isn't there, whatever the mark says
-  const alien = (id) => !!faction && at.has(id) && at.get(id).faction !== faction;
+  const alien = (id) => !!faction && at.has(id) && at.get(id).faction !== faction && !byHand(id);
   const marked = [...thrown].filter((id) => !alien(id)), marks = new Set(marked);
-  const isUp = (id) => marks.has(id) || (at.has(id) && !alien(id));
+  const isUp = (id) => marks.has(id) || (at.has(id) && !alien(id) && !touches(id, turned));
   const plan = planLinks(shapes, data, { faction, hold, route, stands: isUp });
+  const wanting = new Map(); // portal → how many keys to it are missing
   const portals = new Map(plan.portals.map((p) => [p.key, p])), ids = new Set(plan.links.map((e) => e.id));
   const nameAt = (key, p) => portals.get(key)?.name || data.names?.get(key) || open.points.get(key)?.name || naming(p) || '';
   for (const p of plan.portals) {
@@ -126,11 +141,13 @@ export function planSteps(input) {
   const place = (p) => { const key = coordKey(p); return portals.get(key) ?? { key, id: p.id, lat: p.lat, lng: p.lng, name: nameAt(key, p), outside: true }; };
 
   // ---- what is in the way of which throw ----
-  const things = [];
+  const things = [], seenIds = new Set();
+  const fallen = (id, ends) => ends.some((p) => down.get(p.key)?.has(id));
+  const add = (t) => { seenIds.add(t.id); if (!fallen(t.id, t.ends)) things.push(t); };
   for (const q of seenLinks) {
     if (ids.has(q.key)) continue;
     const over = plan.links.filter((e) => arcsCross(e.arc ??= arcOf(e.a, e.b), q.arc)).map((e) => e.id);
-    if (over.length) things.push({ id: q.key, field: false, faction: q.faction, ends: [q.a, q.b].map(place), over });
+    if (over.length) add({ id: q.key, field: false, faction: q.faction, ends: [q.a, q.b].map(place), over });
   }
   const drawn = new Set([...ids, ...plan.skipped.map((e) => e.id)]);
   for (const f of data.fields) {
@@ -138,7 +155,7 @@ export function planSteps(input) {
     if (f.faction === faction && f.v.every((v, i) => drawn.has(linkKey(v, f.v[(i + 1) % 3])))) continue;
     const under = new Set(plan.portals.filter(fieldTest(f.v)).map((p) => p.key));
     const over = under.size ? plan.links.filter((e) => under.has(e.from.key)).map((e) => e.id) : [];
-    if (over.length) things.push({ id: pointSetKey(f.v), field: true, faction: f.faction, ends: f.v.map(place), over, under });
+    if (over.length) add({ id: pointSetKey(f.v), field: true, faction: f.faction, ends: f.v.map(place), over, under });
   }
 
   // ---- the portals that go: taken down, taken over, flipped ----
@@ -154,10 +171,10 @@ export function planSteps(input) {
     for (const h of hurdles) if (h.mine && h.said) virus.add(h.said);
     grown = virus.size > before;
   }
-  const side = (p) => (virus.has(p.key) ? 'enemy' : holdOf(p, faction));
+  const side = (p) => (virus.has(p.key) || turned.has(p.key) ? 'enemy' : holdOf(p, faction));
   const targets = plan.capture.filter(validPoint).map((c) => {
     const now = [...data.portals, ...(data.corners || [])].find((p) => validPoint(p) && coordKey(p) === coordKey(c));
-    return { portal: { ...place(c), id: c.id, name: nameAt(coordKey(c), c) || c.name }, side: holdOf({ onPortal: true, faction: now?.faction }, faction) };
+    return { portal: { ...place(c), id: c.id, name: nameAt(coordKey(c), c) || c.name }, side: turned.has(coordKey(c)) ? 'enemy' : holdOf({ onPortal: true, faction: now?.faction }, faction) };
   });
   leaving = new Set(throws.flatMap((e) => [e.from, e.to]).filter((p) => ['neu', 'enemy'].includes(side(p))).map((p) => p.key));
   for (const t of targets) if (t.side && t.side !== 'mine') leaving.add(t.portal.key);
@@ -170,7 +187,7 @@ export function planSteps(input) {
   };
   const free = foreign.filter((h) => !h.ends.some((p) => leaving.has(p.key) || razed.has(p.key)));
   for (const key of coverOf(free.map((h) => h.ends.map((p) => p.key)), cost)) razed.add(key);
-  const goes = (key) => leaving.has(key) || razed.has(key) || virus.has(key);
+  const goes = (key) => leaving.has(key) || razed.has(key) || virus.has(key) || down.has(key);
   // how each hurdle is dealt with: others — somebody else does it; from — the portals
   // taken down or flipped that end it; none of both: it stays
   for (const h of hurdles) {
@@ -224,6 +241,45 @@ export function planSteps(input) {
     }
   }
 
+  // ---- what of it is done ----
+  // A mark of the portal holds until the map says worse of it than it was, or shows a hurdle
+  // there that wasn't known. → the tasks done, portal → [task]
+  const finished = new Map(), rank = (t) => (t.enemy ? 2 : t.capture ? 1 : 0);
+  const finish = (key, t) => { if (!finished.has(key)) finished.set(key, []); finished.get(key).push(t); };
+  for (const [key, n] of needs) for (const t of n.tasks) {
+    t.key = (t.kind === 'virus' ? 'raze' : t.kind) + ':' + key;
+    const r = tasks.get(t.key);
+    if (t.kind !== 'own' || r?.state !== 'hand' || rank(t) > rank(r.info ?? {}) || hurdles.some((h) => h.from.includes(key))) continue;
+    n.tasks = n.tasks.filter((x) => x !== t);
+    finish(key, { ...t, ...r.info, mark: r.state, needed: true });
+  }
+  for (const [key, n] of needs) if (!n.tasks.length) needs.delete(key);
+  const crossed = new Map();
+  const crosses = (id) => { if (!crossed.has(id)) crossed.set(id, across(id)); return crossed.get(id); };
+  const across = (id) => {
+    const v = id.split('|').map((k) => { const [lat, lng] = k.split(',').map(Number); return { lat, lng }; });
+    if (v.length === 3) return plan.portals.some(fieldTest(v));
+    const arc = arcOf(...v);
+    return plan.links.some((e) => arcsCross(e.arc ??= arcOf(e.a, e.b), arc));
+  };
+  // and those the map doesn't ask for any more
+  const kept = (needed) => {
+    const out = new Map([...finished].map(([key, list]) => [key, [...list]]));
+    for (const [key, r] of tasks) {
+      const i = key.indexOf(':'), p = key.slice(i + 1);
+      if (i < 0 || !r.info || needed.has(key) || out.get(p)?.some((t) => t.key === key)) continue;
+      if (r.info.kind === 'own' || r.info.kind === 'keys' ? !portals.has(p) && !targets.some((t) => t.portal.key === p) : !r.ends?.some(crosses)) continue;
+      if (!out.has(p)) out.set(p, []);
+      out.get(p).push({ ...r.info, key, mark: r.state });
+    }
+    return out;
+  };
+  const spotAt = (key, name = '') => {
+    const [lat, lng] = key.split(',').map(Number), known = data.portals.find((p) => validPoint(p) && coordKey(p) === key);
+    const p = targets.find((t) => t.portal.key === key)?.portal ?? place(known ?? { lat, lng });
+    return p.name ? p : { ...p, name };
+  };
+
   // ---- a list of throw steps → the whole list ----
   // base: [{portal, links}]; spots: [{key, at}], the player's places for the stops: before
   // the step of that number in base
@@ -233,7 +289,7 @@ export function planSteps(input) {
     left.forEach((links, i) => links.forEach((e) => { if (!pos.has(e.id)) pos.set(e.id, i); }));
     const f = left.findIndex((links) => links.length);
     const steps = base.map((s, i) => ({ ...s, i, todo: left[i], tasks: [] }));
-    if (f < 0) return number(steps);
+    if (f < 0) return number(settled(steps, new Set()));
     const first = (of) => { let min = Infinity; for (const id of of) min = Math.min(min, pos.get(id) ?? Infinity); return min; };
     const jobs = new Map([...needs].map(([key, n]) => [key, { portal: n.portal, tasks: n.tasks.map((t) => ({ ...t })), needed: new Set(n.ids), due: first(n.ids) }]));
     // A hurdle that several of these portals end falls with the first of them in the list.
@@ -267,10 +323,12 @@ export function planSteps(input) {
       for (const [key, of] of onto) {
         const portal = portals.get(key), have = portal.id != null ? stock(portal.id) : null;
         if (have == null || have >= of.length) continue; // enough, or not known
+        wanting.set(key, of.length - have);
         const short = of.slice(have);
         if (!jobs.has(key)) jobs.set(key, { portal, tasks: [], needed: new Set(), ids: new Set(), due: Infinity });
-        const j = jobs.get(key);
-        j.tasks.push({ kind: 'keys', count: of.length - have, ids: new Set(short) });
+        const j = jobs.get(key), t = { key: 'keys:' + key, kind: 'keys', count: of.length - have, ids: new Set(short) };
+        if (tasks.has(t.key)) { if (!j.tasks.length) jobs.delete(key); continue; }
+        j.tasks.push(t);
         for (const id of short) { j.needed.add(id); j.ids.add(id); }
         j.due = Math.min(j.due, pos.get(short[0]));
       }
@@ -328,9 +386,31 @@ export function planSteps(input) {
       }
     }
     for (const { step, ids, due: last } of jobs.values()) if (step) { step.ids = ids; if (step.stop) { step.due = last; step.late = step.want > last; } }
-    return number(seq);
+    return number(settled(seq, new Set([...jobs.values()].flatMap((j) => (j.step ? j.tasks.map((t) => t.key) : [])))));
   }
-  const number = (seq) => seq.map((s, i) => Object.assign(s, { n: i + 1, done: !s.todo.length && !s.tasks.length, dist: i ? far(seq[i - 1].portal, s.portal) : 0 }));
+  // the list with the tasks done in it. needed: the keys of those still to do
+  function settled(seq, needed) {
+    const stops = [];
+    for (const [key, list] of kept(needed)) for (const t of list) {
+      const { spot, step, at: time } = tasks.get(t.key), beside = (s) => s.tasks.some((x) => step?.includes(x.key));
+      const own = seq.find((s) => s.portal.key === key && (s.stop ? beside(s) : s.links.some((e) => e.id === step)));
+      if (own) { own.tasks = [t, ...own.tasks]; continue; }
+      const same = stops.find((s) => s.portal.key === key && (beside(s) || s.with.has(t.key)));
+      if (!same) { stops.push({ portal: spotAt(key, t.name), links: [], todo: [], tasks: [t], ids: new Set(), stop: true, bad: null, lost: [], put: spot, time, with: new Set(step) }); continue; }
+      same.tasks.push(t);
+      for (const k of step ?? []) same.with.add(k);
+      if (time > same.time) Object.assign(same, { put: spot, time });
+    }
+    for (const s of stops.sort((x, y) => (x.put?.[1] ?? 0) - (y.put?.[1] ?? 0) || x.time - y.time)) {
+      // before the throws it was done before, there with the number it had
+      const [link, n = 1] = s.put ?? [], next = seq.findIndex((x) => x.links.some((e) => e.id === link));
+      let from = next;
+      while (from > 0 && seq[from - 1].stop) from--;
+      seq.splice(Math.max(next < 0 ? 0 : from, Math.min(n - 1, next < 0 ? seq.length : next)), 0, s);
+    }
+    return seq;
+  }
+  const number = (seq) => seq.map((s, i) => Object.assign(s, { n: i + 1, done: !s.todo.length && s.tasks.every((t) => t.mark), dist: i ? far(seq[i - 1].portal, s.portal) : 0 }));
 
   // ---- what comes of it ----
   const byLink = new Map();
@@ -418,7 +498,7 @@ export function planSteps(input) {
   function relist(all) {
     const next = all.filter((s) => !s.stop), at = [];
     let i = 0;
-    for (const s of all) if (s.stop) at.push({ key: s.portal.key, at: i }); else i++;
+    for (const s of all) if (s.stop) s.done || at.push({ key: s.portal.key, at: i }); else i++;
     return arrange(next.map(({ portal, links, bad, lost }) => ({ portal, links, bad, lost })), at);
   }
 
@@ -433,7 +513,13 @@ export function planSteps(input) {
     barred, side, places, faction,
     // the portals whose tasks step s waits for in other steps: [{step, tasks}]
     before: (s) => steps.filter((x) => x !== s && x.ids && s.todo.some((e) => x.ids.has(e.id)))
-      .map((x) => ({ step: x, tasks: x.tasks.filter((t) => t.kind !== 'keys' || s.todo.some((e) => t.ids.has(e.id))) })).filter((x) => x.tasks.length),
+      .map((x) => ({ step: x, tasks: x.tasks.filter((t) => !t.mark && (t.kind !== 'keys' || s.todo.some((e) => t.ids.has(e.id)))) })).filter((x) => x.tasks.length),
+    // what is on the map: the links and fields in the way of the plan, those of a portal
+    onMap: (id) => seenIds.has(id),
+    thingsOf: (key) => [...seenIds].filter((id) => id.split('|').includes(key)),
+    lacks: (key) => wanting.get(key) ?? 0,
+    // and how a portal stands: {side, resos}
+    stand: (key) => { const p = portals.get(key); return { side: p ? side(p) : targets.find((t) => t.portal.key === key)?.side ?? null, resos: p?.resos ?? null }; },
   };
 }
 

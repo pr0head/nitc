@@ -47,7 +47,7 @@ import { createCards, PORTAL_MAX_AGE } from './preflight-check.js';
 import { keys } from '../state/keys.js';
 import { greatArc, arcsCross, geodesicPath } from '../map/geo.js';
 import { esc } from '../ui/esc.js';
-import { createRun, doneLinks, emptyHtml, resetDone } from './draw-linkrun.js';
+import { createRun, doneLinks, doneTasks, emptyHtml, resetDone } from './draw-linkrun.js';
 import { plans } from './plans.js';
 import { areaButtons, loadAreaDraft, normalizeArea } from './area-session.js';
 import { createAreaSnapshotLoader } from './area-snapshot.js';
@@ -147,7 +147,8 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
   let arcs = [], still = null; // the plan's edges; while a portal is dragged: {own, plan, links}, its edges and what they may cross
 
   // the marked links, held against the map once a place of the plan has been open
-  const thrown = () => (run.walk.on && run.walk.planId === plans.active()?.id ? run.walk.thrown : doneLinks());
+  const walked = () => run.walk.on && run.walk.planId === plans.active()?.id;
+  const thrown = () => (walked() ? run.walk.thrown : doneLinks());
   // the edges but the links left out; one that stands is never left out
   function planned(edges, links) {
     const { skip } = openRoute(plans.active()?.route);
@@ -213,6 +214,8 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
 
     // the steps only where they show
     now = place && !empty ? count(data) : null;
+    // what is done by them may be news for the marks, and the steps go by the marks
+    if (updateRun && walked()) for (let k = 0; k < 5 && now && run.settle(now); k++) now = count(data);
     offer = makeOffer(data, place === 'sky' ? now : null);
     const blockedIds = new Set(now?.plan.links.filter((e) => crossed.has(e.id)).map((e) => e.id));
     if (updateRun && place === 'run') run.update(now, blockedIds, check.status(checked()));
@@ -230,13 +233,13 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
   // the marks, what is known of the map or of the keys has changed
   let input = null, asked = null;
   function count(data) {
-    const { walk } = run, plan = plans.active(), walked = walk.on && walk.planId === plan?.id;
-    const done = [...thrown()], hold = walked ? walk.hold : undefined;
+    const { walk } = run, plan = plans.active(), on = walked();
+    const done = [...thrown()], hold = on ? walk.hold : undefined, tasks = on ? walk.tasks : doneTasks();
     const faction = me.agent?.faction ?? null, stock = keys.stock(STOCK_MS), route = plan?.route ?? null;
-    const ask = JSON.stringify([plan?.id, model, route, done, hold && [...hold], faction, stock && keys.list().map((k) => stock.left(k.id))]);
+    const ask = JSON.stringify([plan?.id, model, route, done, [...tasks], hold && [...hold], faction, stock && keys.list().map((k) => stock.left(k.id))]);
     if (now && ask === asked && input.data === data) return now;
     asked = ask;
-    input = { shapes: model, route, thrown: done, hold, faction, data, naming: ends.of, stock: stock ? stock.left : undefined };
+    input = { shapes: model, route, thrown: done, tasks, hold, faction, data, naming: ends.of, stock: stock ? stock.left : undefined };
     return planSteps(input);
   }
 

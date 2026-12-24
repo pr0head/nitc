@@ -56,7 +56,7 @@ export function planProblems({ now, data, level = 0, card = () => null, stock = 
   }
   const HURDLES = ['blocked', 'stays', 'raze', 'flip', 'others'];
   out.push(...[...groups.values()].sort((x, y) => HURDLES.indexOf(x.code) - HURDLES.indexOf(y.code) || (x.step?.n ?? 0) - (y.step?.n ?? 0)));
-  const viruses = now.steps.filter((s) => s.tasks.some((t) => t.kind === 'virus')).length, kind = VIRUS[now.faction];
+  const viruses = now.steps.filter((s) => s.tasks.some((t) => t.kind === 'virus' && !t.mark)).length, kind = VIRUS[now.faction];
   if (viruses && kind && items && have(kind) < viruses) out.push({ code: 'virus', kind, need: viruses, have: have(kind) });
 
   // the plan's own order

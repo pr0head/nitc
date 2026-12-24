@@ -327,7 +327,7 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
   function stepHtml(s) {
     const id = stepId(s), on = open === id, p = s.portal, links = s.todo.length ? s.todo : s.links;
     const throwing = links.length ? linksText(links.length) + (s.fields.length ? `, +${fieldsText(s.fields.length)}` : '') : '';
-    const meta = [s.tasks.map(taskText).join(', '), throwing, s.n > 1 ? pathText(s.dist) : ''].filter(Boolean).join(' · ');
+    const meta = [s.tasks.filter((t) => s.done || !t.mark).map(taskText).join(', '), throwing, s.n > 1 ? pathText(s.dist) : ''].filter(Boolean).join(' · ');
     const next = s.late && it.now.steps.slice(s.n).find((x) => !x.stop);
     const notes = [s.bad && !s.done && linkBlockText(s.bad), next && `Стояла позже, чем нужно: перенесена перед шагом ${next.n}`].filter(Boolean);
     const may = !s.done && s.todo.length === s.links.length;
