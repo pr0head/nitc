@@ -39,7 +39,9 @@ function analyze(shapes, data, allowed) {
   const plan = linkPlan(shapes, data);
   if (plan.links.some((e)=>e.sides.some(({s,i})=>s.nitc?.live?.[i]))
     || !allowed(plan.links) || plan.order.lost || plan.order.steps.some((s) => s.bad)) return null;
-  return { shapes, plan, ...summarize(plan), walk: plan.order.steps.reduce((n, s) => n + s.dist, 0) };
+  // all that close by this order, drawn or not, as «Земля» will count them
+  const fields = plan.order.steps.reduce((n, s) => n + s.fields.length, 0);
+  return { shapes, plan, fields, ...summarize(plan), walk: plan.order.steps.reduce((n, s) => n + s.dist, 0) };
 }
 
 function summarize(plan) {
@@ -315,7 +317,7 @@ export function createAreaTool({ map, engine, dock, ov, markerPane, getColor, ap
   function render() {
     const { candidate: v } = options[selected];
     const refreshed = summarize(v.plan);
-    const { plan, walk, shapes, depth, prep, before } = v;
+    const { plan, fields, walk, shapes, depth, prep, before } = v;
     const repeated = plan.order.steps.filter((s,i,all) => all.slice(0,i).some((other) => other.portal.key === s.portal.key)).length;
     const savings = before && (before.walk - walk > 1 || before.stops > plan.order.steps.length)
       ? '<p>При тех же полях: ' + fmtLength(before.walk) + ' → ' + fmtLength(walk) +
@@ -335,14 +337,14 @@ export function createAreaTool({ map, engine, dock, ov, markerPane, getColor, ap
       plan.portals.some((p) => !p.level) ? 'проверьте захват порталов и наличие восьми резонаторов' : '',
     ].filter(Boolean);
     results.innerHTML = '<p>План по снимку карты, не гарантия игры. Исходящие из-под поля не планируются. Проверьте фракцию, резонаторы, моды и ключи перед выходом.</p><div class="draw-area-actions">' + options.map(({ title, candidate }, i) => {
-        const { plan, depth } = candidate, { missing } = summarize(plan);
+        const { plan, fields, depth } = candidate, { missing } = summarize(plan);
         const layer = mode === 'layers' ? ' · слоёв: ' + depth : '';
         const stock = missing == null ? 'ключи: ?' : 'не хватает: ' + missing;
         return '<button class="ui-btn draw-area-choice" type="button" data-index="' + i + '" aria-pressed="' + (i === selected) + '">' +
-          '<b>' + title + '</b><span>Порталов: ' + plan.portals.length + layer + ' · полей: ' + plan.fields +
+          '<b>' + title + '</b><span>Порталов: ' + plan.portals.length + layer + ' · полей: ' + fields +
           ' · остановок: ' + plan.order.steps.length + ' · ' + stock + '</span></button>';
       }).join('') + '</div>' +
-      '<p><b>' + (mode !== 'layers' ? 'Полей: ' + plan.fields : 'Вложенных слоёв: ' + depth + ' · полей всего: ' + plan.fields) + ' · ' + plan.links.length + ' линков · ' + fmtLength(walk) + ' по прямой</b><br>' +
+      '<p><b>' + (mode !== 'layers' ? 'Полей: ' + fields : 'Вложенных слоёв: ' + depth + ' · полей всего: ' + fields) + ' · ' + plan.links.length + ' линков · ' + fmtLength(walk) + ' по прямой</b><br>' +
       'Ключи: нужно ' + plan.keys + (missing == null ? '; остаток по инвентарю неизвестен' : ', есть ' + (plan.keys - missing) + ', не хватает ' + missing) + '.</p>' +
       '<p>Порталы в плане: ' + plan.portals.length + ' / ' + total + '.</p>' +
       (mode === 'fields' ? '<p>Поиск пробует заполнить внутренние пустоты; некоторые могут остаться из-за препятствий, порядка бросков или лимита поиска.</p>' : '') +
@@ -504,9 +506,9 @@ export function createAreaTool({ map, engine, dock, ov, markerPane, getColor, ap
       }
       const violations = (v) => v.plan.overLimit + v.plan.short;
       const modes = [
-        [mode === 'star' ? 'Звезда' : mode === 'fields' ? 'Больше полей' : 'Больше слоёв', (a,b) => b.depth - a.depth || b.plan.fields - a.plan.fields || (a.missing ?? 0) - (b.missing ?? 0) || a.walk - b.walk],
-        ['Больше порталов', (a,b) => b.plan.portals.length - a.plan.portals.length || b.plan.fields - a.plan.fields || b.depth - a.depth || a.walk - b.walk],
-        ...(keys.ready ? [['Меньше добора', (a,b) => a.missing - b.missing || b.plan.fields - a.plan.fields || a.walk - b.walk]] : []),
+        [mode === 'star' ? 'Звезда' : mode === 'fields' ? 'Больше полей' : 'Больше слоёв', (a,b) => b.depth - a.depth || b.fields - a.fields || (a.missing ?? 0) - (b.missing ?? 0) || a.walk - b.walk],
+        ['Больше порталов', (a,b) => b.plan.portals.length - a.plan.portals.length || b.fields - a.fields || b.depth - a.depth || a.walk - b.walk],
+        ...(keys.ready ? [['Меньше добора', (a,b) => a.missing - b.missing || b.fields - a.fields || a.walk - b.walk]] : []),
       ];
       const nextOptions = [];
       let improved = false;
@@ -523,7 +525,7 @@ export function createAreaTool({ map, engine, dock, ov, markerPane, getColor, ap
       }
       const exterior = possible.find(v => v.exterior);
       if (refining && exterior && !violations(exterior) &&
-          [...options, ...nextOptions].every(({candidate}) => candidate.plan.fields < exterior.plan.fields)) {
+          [...options, ...nextOptions].every(({candidate}) => candidate.fields < exterior.fields)) {
         nextOptions.push({title:'Глубокий поиск: еще больше полей',candidate:exterior});
         improved = true;
       }

@@ -127,7 +127,7 @@ test('NITC 1.7.7 reads a plan with a route: its links and the order', () => {
 
 test('an old plan is read as before and gets no route', () => {
   for (const old of Object.values(OLD)) {
-    const { own, links, stops } = orderOf(old.shapes, undefined), parts = planParts(old.shapes).links;
+    const { own, links, stops } = orderOf(old.shapes, undefined), parts = planParts(old.shapes);
     assert.equal(own, [...parts.values()].some((e) => e.step != null), old.name);
     for (const [id, e] of parts) assert.deepEqual([links.get(id)?.step ?? null, links.get(id)?.seq ?? null], [e.step, e.seq], old.name);
     assert.equal(stops.size, 0);

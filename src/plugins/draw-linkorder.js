@@ -32,14 +32,20 @@ import { closedFields } from '../game/link-rules.js';
 
 const far = (a, b) => distanceM([a.lat, a.lng], [b.lat, b.lng]);
 
+// link → the fields it is a side of
+export function fieldsByLink(fields) {
+  const out = new Map();
+  for (const f of fields) for (const id of f.edges) { if (!out.has(id)) out.set(id, []); out.get(id).push(f); }
+  return out;
+}
 // throw links in turn over the done set (changed): → {made, lost} fields
-function throwLinks(links, done, fields) {
+function throwLinks(links, done, byLink) {
   const made = [], lost = [];
   for (const e of links) {
     if (done.has(e.id)) continue;
     done.add(e.id);
-    const fresh = fields.filter((f) => f.edges.includes(e.id) && !made.includes(f) && !lost.includes(f) &&
-      f.edges.every((id) => done.has(id)) && !f.gone);
+    const fresh = (byLink.get(e.id) ?? []).filter((f) => !f.gone && f.edges.every((id) => done.has(id)) && !made.includes(f) && !lost.includes(f));
+    if (!fresh.length) continue;
     const closing = closedFields(e, fresh);
     made.push(...closing.made);
     lost.push(...closing.lost);
@@ -52,21 +58,23 @@ function throwLinks(links, done, fields) {
 // the map or not, and their steps go first (after the numbered ones), so that
 // throwing in order moves nothing of what is left.
 // start, end: portal keys.
-// Returns { steps, manual, lost }. Each step lists its portal, links,
-// distance, fields made or lost, and any block from an enclosing field; marks:
+// Returns { steps, manual, lost }, lost: how many of the drawn triangles don't form. Each step
+// lists its portal, links, distance, fields made or lost, drawn or not, and any block from an enclosing field; marks:
 // the marks alone say so, no such field is on the map.
 export function orderSteps(r, data, thrown = [], { start = null, end = null } = {}) {
   const { fields, initial, covered: seen } = linkWorld(r,data);
+  const byLink = fieldsByLink(fields);
   const known = new Map(r.links.map((e) => [e.id, e]));
   const marked = [...thrown].filter((id) => known.has(id));
   const mark = new Map(marked.map((id, i) => [id, i]));
   const covered = new Set(seen);
   // what the thrown links have closed, in the order they were thrown
   const standing = new Set([...initial].filter((id) => !mark.has(id)));
-  for (const f of throwLinks(marked.map((id) => known.get(id)), standing, fields).made) for (const p of f.over) covered.add(p.key);
+  for (const f of throwLinks(marked.map((id) => known.get(id)), standing, byLink).made) for (const p of f.over) covered.add(p.key);
   for (const id of marked) initial.add(id);
   const sortLinks = (x,y) => (x.seq ?? Infinity) - (y.seq ?? Infinity) || y.len - x.len;
-  const under = new Map(r.portals.map((p) => [p, fields.filter((f) => f.over.includes(p))]));
+  const under = new Map(r.portals.map((p) => [p, []]));
+  for (const f of fields) for (const p of f.over) under.get(p).push(f);
   // the numbered links as steps (by number, then portal), the rest by portal
   const manual = r.links.some((e) => e.step != null);
   const steps = [];
@@ -86,8 +94,9 @@ export function orderSteps(r, data, thrown = [], { start = null, end = null } = 
   for (const s of steps) s.links.sort(sortLinks);
   const done = new Set([...initial,...steps.flatMap((s) => s.links.map((e) => e.id))]);
   const closed = (f) => f.edges.every((id) => done.has(id));
-  const open = (e) => fields.filter((f) => f.edges.includes(e.id) && !closed(f)).length;
-  let rest = [...loose.values()];
+  const open = (e) => (byLink.get(e.id) ?? []).filter((f) => !closed(f)).length;
+  // of two alike the same one is taken however the plan is drawn, as lines or as triangles
+  let rest = [...loose.values()].sort((x, y) => (x.portal.key < y.portal.key ? -1 : 1));
   for (const s of rest) s.links.sort(sortLinks);
   const latest = (s) => Math.max(...s.links.map((e) => mark.get(e.id) ?? -1));
   const gone = rest.filter((s) => s.links.every((e) => mark.has(e.id))).sort((x, y) => latest(x) - latest(y));
@@ -116,12 +125,12 @@ export function orderSteps(r, data, thrown = [], { start = null, end = null } = 
       const ids = new Set(s.links.map((e) => e.id));
 
       // a field these links close, over a portal still to come
-      return !fields.some((f) => !closed(f) && f.edges.every((id) => done.has(id) || ids.has(id)) &&
-        f.over.some((p) => left.has(p) && p !== s.portal));
+      return !s.links.some((e) => byLink.get(e.id)?.some((f) => f.over.length && !closed(f) && f.edges.every((id) => done.has(id) || ids.has(id)) &&
+        f.over.some((p) => left.has(p) && p !== s.portal)));
     });
 
     // fields this step would lose
-    const loses = (s) => throwLinks(s.links, new Set(done), fields).lost.length;
+    const loses = (s) => throwLinks(s.links, new Set(done), byLink).lost.length;
     const whole = safe.filter((s) => !loses(s));
     const pool = whole.length ? whole : safe.length ? safe : free.length ? free : able;
     const score = (s) => [
@@ -150,10 +159,10 @@ export function orderSteps(r, data, thrown = [], { start = null, end = null } = 
     const f = under.get(s.portal).find((x) => at.has(x));
     const pending = s.links.some((e) => !done.has(e.id));
     s.bad = pending && covered.has(s.portal.key) ? { by: null, ...(seen.has(s.portal.key) ? {} : { marks: true }) } : pending && f ? { by: at.get(f) } : null;
-    const { made, lost } = throwLinks(s.links, done, fields);
+    const { made, lost } = throwLinks(s.links, done, byLink);
     for (const x of lost) x.gone = true;
-    s.fields = made; s.lost = lost.filter((x) => !x.implicit);
-    lostAll.push(...s.lost);
+    s.fields = made; s.lost = lost;
+    lostAll.push(...lost.filter((x) => !x.implicit)); // a scheme of the area planner promises each triangle it draws
     for (const x of made) at.set(x, s.n);
   });
   for (const f of fields) delete f.gone;

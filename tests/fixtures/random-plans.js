@@ -72,6 +72,19 @@ export function pinSome(r, { shapes, links }, { dir = 0, step = 0 } = {}) {
 export const covers = (field, p) => fieldTest(field.v)(p);
 export const emptyMap = (portals) => ({ portals, links: [], fields: [], corners: [], truncated: {}, observedAt: 1 });
 
+// the fields a throw a → b closes with these links standing: the largest on each side of it
+const turn = (a, b, p) => {
+  const [u, v, w] = [a, b, p].map(({ lat, lng }) => { const [f, l] = [lat, lng].map((x) => x * Math.PI / 180); return [Math.cos(f) * Math.cos(l), Math.cos(f) * Math.sin(l), Math.sin(f)]; });
+  const [d, e] = [v, w].map((q) => q.map((x, i) => x - u[i]));
+  return u[0] * (d[1] * e[2] - d[2] * e[1]) + u[1] * (d[2] * e[0] - d[0] * e[2]) + u[2] * (d[0] * e[1] - d[1] * e[0]);
+};
+export function closedBy(links, [a, b]) {
+  const near = (p) => { const k = coordKey(p); return new Map(links.flatMap(([x, y]) => (coordKey(x) === k ? [[coordKey(y), y]] : coordKey(y) === k ? [[coordKey(x), x]] : []))); };
+  const x = near(a), y = near(b), both = [...x].filter(([k]) => y.has(k)).map(([, p]) => p);
+  return [1, -1].map((side) => both.filter((p) => Math.sign(turn(a, b, p)) === side).sort((p, q) => Math.abs(turn(a, b, q)) - Math.abs(turn(a, b, p)))[0])
+    .filter(Boolean).map((p) => [a, b, p]);
+}
+
 // ---- a plan in the middle of the enemy's land ----
 // Everything the steps have to reckon with: portals of others, grey ones, ours not
 // complete, some lost after a throw; the enemy's links across the plan and in the
@@ -102,12 +115,18 @@ export function randomWar(r, { order = r.chance(0.5) } = {}) {
   const link = ([a, b], faction) => ({ id: a.id + '-' + b.id, a, b, faction });
   const seen = up.filter(() => r.chance(0.7)); // the map shows a share of them, the marks have the rest
   const marks = r.shuffle([...up.filter((e) => !seen.includes(e) || r.chance(0.7)), ...places.filter(() => r.chance(0.4))]).map(([a, b]) => linkKey(a, b));
+  // what of ours stands, as if thrown in the order of the marks, the rest after that; the map
+  // shows a field with the last of its sides
+  const byMark = (l) => (marks.indexOf(linkKey(...l)) + marks.length + 1) % (marks.length + 1), stood = [], thrown = [];
+  for (const l of [...up].sort((x, y) => byMark(x) - byMark(y))) { stood.push(...closedBy(thrown, l)); thrown.push(l); }
+  const shown = new Set(seen.map(([a, b]) => linkKey(a, b)));
+  const ours = stood.filter((v) => v.every((p, i) => shown.has(linkKey(p, v[(i + 1) % 3])))).map((v, i) => ({ id: 'o' + i, faction: 'res', v }));
   const keys = r.chance(0.7) ? new Map([...portals, ...camp].map((p) => [p.id, r.int(4)])) : null;
   const all = [...portals, ...camp.filter((p) => r.chance(0.8) || capture.includes(p))];
   return {
-    portals, camp, links, up, enemy, capture, keys, full, arcs,
+    portals, camp, links, up, enemy, capture, keys, full, arcs, stood,
     input: { shapes, route: null, thrown: marks, faction: 'res', stock: keys ? (id) => keys.get(id) ?? 0 : () => null,
-      data: { portals: all, corners: [], links: [...seen.map((e) => link(e, 'res')), ...enemy.map((e) => link(e, 'enl'))], fields, names: new Map(all.map((p) => [coordKey(p), p.name])) } },
+      data: { portals: all, corners: [], links: [...seen.map((e) => link(e, 'res')), ...enemy.map((e) => link(e, 'enl'))], fields: [...fields, ...ours], names: new Map(all.map((p) => [coordKey(p), p.name])), whole: () => 1 } },
   };
 }
 
@@ -135,24 +154,7 @@ export function walkSteps(war, steps, late = new Set(), built = {}) {
   const land = new Map([...war.portals, ...war.camp].map((p) => [coordKey(p), { ...p, own: p.faction === 'res' }]));
   const keys = war.keys && new Map(war.keys), faction = (k) => land.get(k)?.faction;
   let links = [...war.up, ...war.enemy].map(([a, b]) => ({ a, b, id: linkKey(a, b), of: war.enemy.some((e) => e[0] === a && e[1] === b) ? 'enl' : 'res' }));
-  let fields = war.input.data.fields.map((f) => f.v);
-  // ours: a throw closes the largest on each side of it; from before, those drawn and those the map
-  // hasn't shown yet: it would have shown the others
-  const near = (k) => new Map(links.filter((l) => l.of === 'res').flatMap((l) => { const [a, b] = [coordKey(l.a), coordKey(l.b)]; return a === k ? [[b, l.b]] : b === k ? [[a, l.a]] : []; }));
-  const turn = (a, b, p) => (b.lng - a.lng) * (p.lat - a.lat) - (b.lat - a.lat) * (p.lng - a.lng);
-  const up = new Set(war.up.map(([a, b]) => linkKey(a, b))), seen = new Set(war.input.data.links.map((l) => linkKey(l.a, l.b)));
-  const drawn = new Set(war.input.shapes.filter((s) => s.type === 'polygon').map((s) => pointSetKey(s.latLngs))), ends = [...new Set(war.up.flat())];
-  let mine = ends.flatMap((a, i) => ends.slice(i + 1).flatMap((b, j) => ends.slice(i + j + 2).map((c) => [a, b, c]))).filter((v) => {
-    const sides = v.map((p, i) => linkKey(p, v[(i + 1) % 3]));
-    return sides.every((id) => up.has(id)) && (drawn.has(pointSetKey(v)) || sides.some((id) => !seen.has(id)));
-  });
-  const close = (a, b) => {
-    const [x, y] = [near(coordKey(a)), near(coordKey(b))], both = [...x].filter(([k]) => y.has(k)).map(([, p]) => p);
-    for (const side of [1, -1]) {
-      const top = both.filter((p) => Math.sign(turn(a, b, p)) === side).sort((p, q) => Math.abs(turn(a, b, q)) - Math.abs(turn(a, b, p)))[0];
-      if (top) mine.push([a, b, top]);
-    }
-  };
+  let fields = war.input.data.fields.filter((f) => f.faction !== 'res').map((f) => f.v), mine = [...war.stood];
   const falls = (key) => {
     mine = mine.filter((v) => !v.some((p) => coordKey(p) === key));
     links = links.filter((l) => coordKey(l.a) !== key && coordKey(l.b) !== key);
@@ -179,9 +181,9 @@ export function walkSteps(war, steps, late = new Set(), built = {}) {
       const way = greatArc([e.from.lat, e.from.lng], [e.to.lat, e.to.lng]);
       const over = links.find((l) => (l.of === 'enl' && l.id === e.id) || arcsCross(way, arc(l.a, l.b)));
       if (over) return what + `crosses ${over.a.name}–${over.b.name}`;
-      if (fields.some((v) => fieldTest(v)(e.from))) return what + 'under a field';
+      if ([...fields, ...mine].some((v) => fieldTest(v)(e.from))) return what + 'under a field';
       if (keys) { const n = keys.get(to.id) ?? 0; if (n < 1) return what + 'no key'; keys.set(to.id, n - 1); }
-      close(e.from, e.to);
+      mine.push(...closedBy(links.filter((l) => l.of === 'res').map((l) => [l.a, l.b]), [e.from, e.to]));
       links.push({ a: e.from, b: e.to, id: e.id, of: 'res' });
     }
   }

@@ -1,5 +1,5 @@
-// Combines a plan with the map snapshot, including undrawn triangles that
-// close when a planned throw meets two sides already on the map.
+// Combines a plan with the map snapshot: every triangle its links close, drawn as one
+// or not, among themselves or with links already on the map.
 import { coordKey, fieldSize, fieldTest, pairKey, validPoint } from '../game/link-rules.js';
 
 const stamp = (ps) => ps.map((p) => p.key).sort().join('|');
@@ -37,16 +37,21 @@ export function linkWorld(plan, data = {}) {
   }
   const coverTests = active.map((vertices) => fieldTest(vertices));
   const covered = new Set(plan.portals.filter((p) => coverTests.some((fn) => fn(p))).map((p) => p.key));
-  const fields = new Map((plan.fieldList || []).map((f) => [stamp(f.ps), { ...f }]));
+  // Of links that all stand the map tells whether there is a field, once a load with all of
+  // them has shown everything around one of the portals (plan-sight.js); until then they may have one
+  const own = new Set(plan.links.map((e) => e.id)), shown = new Set(active.map(stamp));
+  const whole = (ps, since) => ps.some((p) => (data.whole?.(p.key) ?? 0) >= since);
+  const never = (ps, ids) => ids.every((id) => initial.has(id)) && !shown.has(stamp(ps)) && whole(ps, Math.max(1, ...ids.map((id) => data.since?.(id) ?? 0)));
+  const fields = new Map((plan.fieldList || []).filter((f) => !never(f.ps, f.edges)).map((f) => [stamp(f.ps), { ...f }]));
   for (const e of plan.links) {
-    if (initial.has(e.id)) continue;
-    const left = adj.get(e.from.key), right = adj.get(e.to.key);
+    const stands = initial.has(e.id), left = adj.get(e.from.key), right = adj.get(e.to.key);
     if (!left || !right) continue;
     const small = left.size <= right.size ? left : right, large = small === left ? right : left;
     for (const [k, { p, id }] of small) {
       const match = large.get(k);
-      if (!match) continue;
+      if (!match || (stands && !(own.has(id) && own.has(match.id) && initial.has(id) && initial.has(match.id)))) continue;
       const ps = [e.from, e.to, p], key = stamp(ps);
+      if (stands && never(ps, [e.id, id, match.id])) continue;
       if (!fields.has(key) && fieldSize(ps) > 1e-18) fields.set(key, { ps, edges: [e.id, id, match.id], implicit: true });
     }
   }

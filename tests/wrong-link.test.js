@@ -33,7 +33,7 @@ test('Н1 the wrong link gone round: what is thrown first, what it crosses at th
   for (const { war, input, now, h, data, tell } of cases(2000)) {
     assert.equal(h?.id, linkKey(...war.stray), tell);
     const way = goRound(input, now, data, h), after = planSteps({ ...input, ...way.change }), clear = planSteps({ ...input, ...setRaze(input, [h], null) });
-    assert.equal(after.total.real - clear.total.real, way.fields, tell);
+    assert.equal(after.total.fields - clear.total.fields, way.fields, tell);
     const order = after.steps.flatMap((s) => s.links.map((e) => e.id)), late = way.late.map(({ e }) => e.id);
     assert.deepEqual(order.slice(0, now.marks.length), now.marks, tell + 'the thrown are not first');
     assert.deepEqual(order.slice(order.length - late.length), late, tell + 'the put off are not last');
@@ -54,7 +54,7 @@ test('Н2 a virus on an end of it: a stop for it, the links it takes thrown agai
   for (const { war, input, now, h, data, tell } of cases(2000)) {
     for (const p of h.ends) {
       const way = flip(input, now, data, h, p), after = planSteps({ ...input, ...way.change }), clear = planSteps({ ...input, ...setRaze(input, [h], null) });
-      assert.equal(after.total.real - clear.total.real, way.fields, tell);
+      assert.equal(after.total.fields - clear.total.fields, way.fields, tell);
       const stop = after.steps.find((s) => s.tasks.some((t) => t.kind === 'virus'));
       assert.equal(stop?.portal.key, p.key, tell + 'no virus');
       const on = now.plan.links.filter((e) => now.standing.has(e.id) && e.id.includes(p.key));
@@ -113,6 +113,8 @@ test('whose link it is: of the step\'s portal first, one spoken of already isn\'
   assert.deepEqual(strays(now, { portal: { key: key(U) } }).map((h) => h.id), [linkKey(U, V), linkKey(S, T)]);
   const h = now.hurdles.find((x) => x.id === linkKey(S, T)), way = flip(input, now, zone(input.data), h, h.ends.find((p) => p.key === key(S)));
   assert.deepEqual([way.fall, way.more, way.far], [0, 1, false]);
+  const field = (...v) => ({ id: v.map((p) => p.id).join(''), faction: 'res', v }), near = { ...zone(input.data), fields: [field(S, W, T), field(A, B, S), field(U, V, T)] };
+  assert.equal(flip(input, now, near, h, h.ends.find((p) => p.key === key(S))).moreFields, 1); // A–B–S has a side in the plan, U–V–T stays
   assert.ok(flip(input, now, { ...zone(input.data), bbox: { w: 37.6, s: 55.7, e: 37.7, n: 55.8 } }, h, h.ends.find((p) => p.key === key(S))).far);
   const said = planSteps({ ...input, ...way.change });
   assert.deepEqual(strays(said, said.steps[0]).map((x) => x.id), [linkKey(U, V)]);

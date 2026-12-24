@@ -21,7 +21,7 @@ test('Ш12 the price of each way out is what the press brings; no throw gets imp
       if (way.why) { seen.no++; assert.ok(['last', 'cover', 'other', 'slots', 'range', 'covered'].includes(way.why), way.why); continue; }
       seen[name]++;
       const after = planSteps({ ...input, ...way.change }), t = after.steps.find((x) => x.links.some((q) => q.id === e.id));
-      assert.equal(after.total.real - now.total.real, way.fields, tell + name);
+      assert.equal(after.total.fields - now.total.fields, way.fields, tell + name);
       assert.ok(after.total.bad.length <= now.total.bad.length, tell + name + ' makes throws impossible');
       // and what comes of it when the list is walked
       const [was, then] = [{}, {}], went = walkSteps(war, after.steps, bads(after), then);

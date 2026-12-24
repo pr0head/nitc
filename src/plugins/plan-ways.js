@@ -3,7 +3,7 @@
 // portal: gone round, or taken off with a virus. Each way is an edit of the plan
 // (plan-edits.js) with its price in fields. The price is read off the steps as they come
 // out of that very edit, so it is what the press brings: every field that closes counts,
-// drawn as a triangle or not (total.real). No DOM here.
+// drawn as a triangle or not. No DOM here.
 import { GAME } from '../config.js';
 import { coordKey, linkKey, validPoint } from '../game/link-rules.js';
 import { keepOrder, priceOf, setRaze, skipLinks, turnLink } from './plan-edits.js';
@@ -19,9 +19,9 @@ const has = (s, e) => s.links.some((x) => x.id === e.id);
 // the list without throw e; a step left with none is no more
 const without = (steps, e) => steps.map((s) => (has(s, e) ? { ...s, links: s.links.filter((x) => x.id !== e.id) } : s)).filter((s) => s.stop || s.links.length);
 
-function result(input, now, change, base = now.total.real) {
+function result(input, now, change, base = now.total.fields) {
   const after = planSteps({ ...input, ...change });
-  return { change, after, fields: after.total.real - base };
+  return { change, after, fields: after.total.fields - base };
 }
 
 // The best of these places in the list for step x: the fewest throws that can't be made,
@@ -86,7 +86,7 @@ export function throwBack(input, now, s, e) {
 // Throw e left out of the plan
 export function leaveOut(input, now, e) {
   const change = skipLinks(input, now, [e.id]);
-  return { change, fields: priceOf(input, now, change, 'real') };
+  return { change, fields: priceOf(input, now, change) };
 }
 // Hurdle h falls with this portal; null: others see to it
 export const takeDown = (input, now, h, portal) => result(input, now, setRaze(input, [h], portal));
@@ -99,7 +99,7 @@ export function strays(now, s, e = null) {
   return now.hurdles.filter((h) => h.mine && !h.field && h.said === undefined).sort((x, y) => rank(x) - rank(y));
 }
 // the fields of the plan if link h were not there
-const clear = (input, now, h) => (h ? planSteps({ ...input, ...setRaze(input, [h], null) }).total.real : now.total.real);
+const clear = (input, now, h) => (h ? planSteps({ ...input, ...setRaze(input, [h], null) }).total.fields : now.total.fields);
 
 // The rest of the throws in a new order, with all that stands on the map (data: the whole
 // zone of the plan, loaded now) in reckoning, link h with it: the thrown first, as they were
@@ -125,15 +125,15 @@ export function goRound(input, now, data, h = null) {
   for (const { e } of late) { if (first) steps.push({ portal: e.from, links: [e] }); else put(e); first = false; }
   const got = result(input, now, keepOrder(input, steps), clear(input, now, h));
   if (!h) {
-    const worse = got.after.total.bad.length - now.total.bad.length || now.total.real - got.after.total.real;
+    const worse = got.after.total.bad.length - now.total.bad.length || now.total.fields - got.after.total.fields;
     if (worse >= 0) return { why: 'same' };
   }
   return { ...got, late };
 }
 
 // A virus on portal p, an end of link h: {change, fields, fall: how many links of the plan
-// fall with it, more: and how many others of the player's side, as far as the data shows,
-// far: p lies outside it, so there may be more}
+// fall with it, more: and how many others of the player's side, as far as the data shows, with
+// moreFields fields (those with a side in the plan are in the price), far: p lies outside it, so there may be more}
 export function flip(input, now, data, h, p) {
   const said = { ...input, ...setRaze(input, [h], p) };
   const got = result(input, now, keepOrder(said, planSteps(said).steps), clear(input, now, h));
@@ -141,5 +141,7 @@ export function flip(input, now, data, h, p) {
   const see = (a, b, faction) => { if (validPoint(a) && validPoint(b) && faction === now.faction && !known.has(linkKey(a, b)) && at(linkKey(a, b))) more.add(linkKey(a, b)); };
   for (const l of data.links) see(l.a, l.b, l.faction);
   for (const f of data.fields || []) if (f.v?.length === 3) f.v.forEach((v, i) => see(v, f.v[(i + 1) % 3], f.faction));
-  return { ...got, fall: [...now.standing].filter(at).length, more: more.size, far: !data.bbox || !inside(p, data.bbox) };
+  const sides = (f) => f.v.map((v, i) => linkKey(v, f.v[(i + 1) % 3])), plan = new Set([...now.plan.links, ...now.plan.skipped].map((e) => e.id));
+  const others = (data.fields || []).filter((f) => f.v?.length === 3 && f.v.every(validPoint) && f.faction === now.faction && f.v.some((v) => coordKey(v) === p.key) && !sides(f).some((id) => plan.has(id)));
+  return { ...got, fall: [...now.standing].filter(at).length, more: more.size, moreFields: others.length, far: !data.bbox || !inside(p, data.bbox) };
 }

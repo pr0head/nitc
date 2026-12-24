@@ -5,6 +5,7 @@ import { GAME } from '../config.js';
 import { linkRangeM, linkKey, coordKey } from '../game/link-rules.js';
 import { rangeMods } from '../state/mods.js';
 import { ampsFor, need as takes, soloMean } from './link-plan.js';
+import { lostIn } from './plan-steps.js';
 
 const KEYS_FROM = 3; // fewer keys to a portal are left to the steps
 export const VIRUS = { enl: { kind: 'ada', name: 'ADA Refactor' }, res: { kind: 'jarvis', name: 'JARVIS Virus' } }; // the one that flips a portal of the agent's own faction
@@ -64,7 +65,7 @@ export function planProblems({ now, data, level = 0, card = () => null, stock = 
     const under = now.total.bad.find((b) => b.step === s && 'cover' in b.by);
     if (under) out.push({ code: 'step', step: s, by: under.by.cover });
   }
-  for (const s of now.steps) if (s.lost.length && s.todo.length) out.push({ code: 'lost', step: s, n: s.lost.length + 1 });
+  for (const s of now.steps) if (s.todo.length && lostIn(now, s)) out.push({ code: 'lost', step: s, n: lostIn(now, s) + 1 });
 
   // portals: what one agent lacks there
   const standing = outgoing(now, data), from = byPortal(throws, 'from'), onto = byPortal(throws, 'to');

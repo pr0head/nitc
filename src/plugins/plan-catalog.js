@@ -8,9 +8,10 @@ import { plans } from './plans.js';
 import { exportPlanBox } from './draw-share.js';
 import { receivePlan, showPlan } from './plan-receive.js';
 import {
-  cleanText, dayText, fullName, linksText, NAME_MAX, NOTE_MAX, overLimit, planCounts, plural, timeText,
+  cleanText, dayText, fullName, linkCount, linksText, NAME_MAX, NOTE_MAX, overLimit, timeText,
   TYPES, writePlan,
 } from './plan-format.js';
+import { fieldsOf, fieldsText } from './plan-steps.js';
 import { alertBox, choiceBox, createListModal, confirmBox } from '../ui/dialog.js';
 import { esc } from '../ui/esc.js';
 import { TRASH } from '../ui/icons.js';
@@ -163,10 +164,25 @@ function whenText(ts) {
   const now = Date.now();
   return dayText(ts, now) === dayText(now, now) ? `сегодня, ${timeText(ts)}` : dayText(ts, now);
 }
-function metaHtml(p, unsaved) {
-  const { links, fields } = planCounts(p.shapes);
-  return esc([p.shapes.length ? `${plural(fields, 'поле', 'поля', 'полей')}, ${linksText(links)}` : 'пусто', whenText(p.updated),
+// fields: null while they aren't counted
+function metaHtml(p, unsaved, fields) {
+  return esc([p.shapes.length ? (fields == null ? '' : fieldsText(fields) + ', ') + linksText(linkCount(p.shapes)) : 'пусто', whenText(p.updated),
     p.note && 'есть заметка'].filter(Boolean).join(', ')) + (unsaved ? ', <b class="plan-bad">не сохранён</b>' : '');
+}
+// The fields of a plan come of the whole order of its throws, a part of a second for a big
+// one on a phone: the list opens at once, and what isn't counted yet comes row by row
+const COUNT_MS = 40;
+let counting = null;
+function countRest(rows) {
+  clearTimeout(counting);
+  if (rows.length) counting = setTimeout(() => {
+    const from = performance.now();
+    while (rows.length && modal.isOpen && performance.now() - from < COUNT_MS) {
+      const p = rows.shift(), el = [...modal.list.children].find((x) => x.dataset.id === p.id)?.querySelector('.lm-meta');
+      if (el) el.innerHTML = metaHtml(p, plans.unsaved.includes(p), fieldsOf(p.shapes, p.route));
+    }
+    if (modal.isOpen) countRest(rows);
+  }, 30);
 }
 function renderList() {
   const items = plans.list(), unsaved = plans.unsaved, open = plans.active()?.id;
@@ -176,17 +192,19 @@ function renderList() {
     modal.list.innerHTML = '<div class="lm-empty">Планов пока нет. Нажмите «Новый план» или «Импорт», чтобы добавить присланный.</div>';
     return;
   }
+  const later = [], fields = (p) => fieldsOf(p.shapes, p.route, { known: true }) ?? (p.shapes.length && later.push(p), null);
   modal.list.innerHTML = items.map((p) => `<div class="lm-item${p.id === open ? ' on' : ''}" data-id="${esc(p.id)}">` +
     `<button type="button" class="lm-row"><span class="plan-name">${TYPES[p.type]} · <b>${esc(p.name)}</b></span>` +
-    `<span class="lm-meta">${metaHtml(p, unsaved.includes(p))}</span></button>` +
+    `<span class="lm-meta">${metaHtml(p, unsaved.includes(p), fields(p))}</span></button>` +
     `<button type="button" class="ui-btn plan-send"${p.shapes.length ? '' : ' disabled'}>Отправить</button>` +
     `<button type="button" class="lm-del" aria-label="Удалить «${esc(fullName(p))}»" title="Удалить">${TRASH}</button></div>`).join('');
+  countRest(later);
 }
 
 async function deletePlan(id) {
   const p = plans.get(id);
   if (!p) { renderList(); return; }
-  const { links } = planCounts(p.shapes);
+  const links = linkCount(p.shapes);
   const msg = [`Удалить план «${fullName(p)}»?`, links && `В нём ${linksText(links)}.`,
     planMarks.count(id) && 'Вместе с ним пропадут отметки линковки.', 'Вернуть его будет нельзя.'].filter(Boolean).join(' ');
   if (!await confirmBox(msg, 'Удалить')) return;

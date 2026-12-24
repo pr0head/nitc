@@ -88,7 +88,7 @@ export function createFail({ edit, look, items, askItems, refresh, onChange }) {
     const flips = h.ends.map((p) => ({ p, got: once(`flip ${h.id} ${p.key}`, () => flip(input, now, data, h, p)) }));
     return beside(`${cap(linkName(h.ends))}, ${pathText(distanceM([a.lat, a.lng], [b.lat, b.lng]))}. Пересекает ${linksText(h.over.length)} плана`, hs.length > 1 ? btn('next', 'Следующий') : '') + sorry + (zone?.data ? round(h) : '') +
       flips.map(({ p, got }) => way('flip', flipWords(got, p), ` data-p="${esc(p.key)}"`)).join('') +
-      flips.filter(({ got }) => got.more).map(({ p, got }) => say(`С порталом ${quoted(p)} упадут и ваши линки не из плана: ${got.more}`)).join('') +
+      flips.filter(({ got }) => got.more).map(({ p, got }) => say(`С порталом ${quoted(p)} упадут и ваши линки не из плана: ${got.more}${got.moreFields ? `, полей: ${got.moreFields}` : ''}`)).join('') +
       (zone?.data ? flips.filter(({ got }) => got.far).map(({ p }) => say(`Портал ${quoted(p)} вне области плана: какие ещё линки с ним упадут, не видно`)).join('') : '') +
       say(`После вируса портал чужой: снести и захватить заново. Нужен ${v?.name ?? 'вирус'}` + (have == null && !items() ? '' : `, в инвентаре ${have || 'нет'}`));
   }
@@ -152,7 +152,7 @@ export function createFail({ edit, look, items, askItems, refresh, onChange }) {
     raze(ids, value) {
       const of = new Set(ids.split(' ')), hs = ctx?.now.hurdles.filter((h) => of.has(h.id)) ?? [];
       if (!hs.length) return;
-      const p = razeValue(hs, value), change = setRaze(ctx.input, hs, p), after = planSteps({ ...ctx.input, ...change }), n = after.total.real - ctx.now.total.real;
+      const p = razeValue(hs, value), change = setRaze(ctx.input, hs, p), after = planSteps({ ...ctx.input, ...change }), n = after.total.fields - ctx.now.total.fields;
       take({ change }, razeText(after, hs, p) + besides(n));
     },
   };

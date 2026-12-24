@@ -2,6 +2,7 @@
 // Which is newer is told by the revisions already exchanged (`past`), never by
 // the clocks of two phones. No DOM and no map here.
 import { PAST_MAX, planParts, revOf, round6, sentParts } from './plan-format.js';
+import { fieldsOf } from './plan-steps.js';
 import { mapRoute } from './plan-route.js';
 
 // the revisions exchanged, the latest last, each once
@@ -34,9 +35,9 @@ export function planDiff(ours, file) {
   const route = !same(a.route, b.route), what = (e) => (route ? e.from : e);
   return {
     portals: { added: missing(pb, pa).map((k) => pb.get(k)), removed: missing(pa, pb).map((k) => pa.get(k)) },
-    links: { from: from.links.size, to: to.links.size, added: missing(to.links, from.links).length, removed: missing(from.links, to.links).length },
-    fields: { from: from.fields.size, to: to.fields.size },
-    order: [...to.links].some(([id, e]) => from.links.has(id) && !same(what(e), what(from.links.get(id)))),
+    links: { from: from.size, to: to.size, added: missing(to, from).length, removed: missing(from, to).length },
+    fields: { from: fieldsOf(a.shapes, a.route), to: fieldsOf(b.shapes, b.route) },
+    order: [...to].some(([id, e]) => from.has(id) && !same(what(e), what(from.get(id)))),
     route,
     area: !same(a.area, b.area),
     note: a.note !== b.note,

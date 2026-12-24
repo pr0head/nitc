@@ -39,7 +39,7 @@ import { distanceM, geodesicPath } from '../map/geo.js';
 import { myPosition } from '../ui/locate.js';
 import { esc } from '../ui/esc.js';
 import { planNumbers } from './draw-linkplan.js';
-import { cap, changeText, fieldsText, nameOf, pathText, quoted, taskText } from './plan-steps.js';
+import { cap, changeText, fieldsText, lostIn, nameOf, pathText, quoted, taskText } from './plan-steps.js';
 import { plural } from './plan-format.js';
 import { VIRUS } from './plan-problems.js';
 import { checkText, pauseText, STOCK_MS } from './plan-check.js';
@@ -215,7 +215,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
       write('<div class="lr-scroll">' +
         (asked ? askHtml(lp.links.find((e) => e.id === asked)) : '') +
         (edited ? '<p class="lr-note" role="status">План изменён, остаток пересчитан</p>' : '') +
-        (finished ? `<div class="lr-fin"><span>Все линки кинуты: ${lp.links.length}</span>${btn('reset', 'Сбросить прогресс')}</div>` : '<div class="lr-check pg-check"></div>') +
+        (finished ? `<div class="lr-fin"><span>Все линки кинуты: ${lp.links.length}, полей: ${now.total.fields}</span>${btn('reset', 'Сбросить прогресс')}</div>` : '<div class="lr-check pg-check"></div>') +
         metaHtml(p, cut, count) +
         (warn.length ? `<ul class="lr-warn">${warn.map((w) => `<li>${w}</li>`).join('')}</ul>` : '') + restHtml(st, finished) +
         `<div class="lr-tasks">${st.tasks.map((t) => rowHtml(st, null, t)).join('')}${st.links.map((e) => rowHtml(st, e)).join('')}</div>` +
@@ -255,14 +255,15 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
       if (now.faction && q.onPortal && now.side(q) == null) warn.push(esc(q.name ? `Портал «${q.name}» не проверен` : 'Портал без имени не проверен'));
     }
     if (!keys.stock(STOCK_MS)) warn.push('Сколько у вас ключей, неизвестно');
-    if (st.lost?.length) warn.push(`${cap(fieldsText(st.lost.length))} на этом шаге не ${st.lost.length > 1 ? 'образуются' : 'образуется'}`);
+    const lost = lostIn(now, st);
+    if (lost) warn.push(`${cap(fieldsText(lost))} на этом шаге не ${lost > 1 ? 'образуются' : 'образуется'}`);
     const ahead = steps().slice(idx + 1).filter((x) => x.todo.some((e) => now.barred.has(e.id))).length;
     if (ahead) warn.push(`Дальше: ${plural(ahead, 'шаг', 'шага', 'шагов')} с помехами`);
     return warn;
   }
   // another order may help the throws of this step
   function restHtml(st, finished) {
-    const helps = !finished && (st.lost?.length > 0 || st.todo.some((e) => { const by = badOf(now, e); return !!by && ('cover' in by || by.self); }));
+    const helps = !finished && (lostIn(now, st) > 0 || st.todo.some((e) => { const by = badOf(now, e); return !!by && ('cover' in by || by.self); }));
     return (helps || working ? `<div class="pg-row lr-rest"><button type="button" class="ui-btn" data-act="round"${working ? ' disabled' : ''}>${working ? 'Обновляю карту…' : 'Пересчитать остаток'}</button></div>` : '') +
       (report ? `<p class="lr-note" role="status">${esc(report)}</p>` : '');
   }
