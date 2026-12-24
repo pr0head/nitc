@@ -59,10 +59,10 @@ test('a tool pressed again goes; the area editor returns where it was opened fro
 });
 
 test('Escape closes one layer at a time and never hides the plan', () => {
-  const all = { menu: true, color: true, nest: true, favorites: true, half: true, selection: true };
+  const all = { menu: true, color: true, nest: true, favorites: true, half: true, selection: true, fail: true };
   const state = at('draw', { tool: 'line' }), order = [];
   for (let k; (k = escapes(state, all)) !== 'home'; all[k] = false) order.push(k);
-  assert.deepEqual(order, ['menu', 'color', 'nest', 'favorites', 'half', 'selection']);
+  assert.deepEqual(order, ['menu', 'color', 'nest', 'favorites', 'half', 'selection', 'fail']);
   assert.equal(escapes(at('ground'), {}), 'home');
   assert.equal(escapes(at('draw'), {}), null);
   assert.deepEqual([deep(at('draw')), deep(at('sky')), deep(at('draw', { tool: 'sel' })), deep(hidden('sky'))], [false, true, true, false]);
