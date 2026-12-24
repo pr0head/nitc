@@ -66,6 +66,7 @@ export function createWalk({ load, save }) {
     // Another drawing of the same plan. A link that is new in it may stand on the map already: only those are looked
     // up in the old snapshot, or it would return the mark of a fallen link
     edit(shapes) {
+      if (planId == null) return;
       const was = links;
       links = linksOf(shapes);
       const added = new Set([...links.keys()].filter((id) => !was.has(id) && !fallen.has(id)));

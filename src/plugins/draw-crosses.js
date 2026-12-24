@@ -1,20 +1,20 @@
-// Crossings: where the plan on screen crosses links already on the map — a
-// planned link over an existing one can't be thrown. Each crossing gets a red
-// cross (crosses a few pixels apart merge into one with a count). The badge in
-// the draw panel counts what stands in the plan's way and opens a panel with
-// what to do about it: docked by the draw tools, a bottom sheet on an upright
-// phone, and with no backdrop, so the map stays in sight.
-// The panel has a second tab, the link plan (draw-linkplan.js): what building
-// the plan takes. It shows the links' directions on the map instead of rings.
+// The sky and the ground: two places of the planning, in one panel, and the
+// marks on the map that go with them.
+//
+// The sky: where the plan crosses links already on the map — a planned link over
+// an existing one can't be thrown. Each crossing gets a red cross (crosses a few
+// pixels apart merge into one with a count), at every place of the plan. The
+// panel says what to do about them.
+// The ground: the link plan (draw-linkplan.js), what building the plan takes. It
+// shows the links' directions on the map instead of rings. The linking
+// (draw-linkrun.js) is counted here too: the three share the plan and the map.
 //
 // A link falls with either of its portals: an enemy one is destroyed, one's
 // own is flipped by a virus (a flip drops the portal's links by itself). The
 // panel offers the fewest portals that take down every blocking link, and
 // among equally few the one needing fewer viruses; viruses are its price, set
-// against the inventory. While the panel is open the offered portals are
-// ringed on the map, brought into its free part on opening; a jump to a
-// portal on an upright phone gives the bottom to the portal card and keeps
-// the rings. Closing the panel clears them.
+// against the inventory. While the sky is open the offered portals are ringed
+// on the map, brought into its free part when the player comes to it.
 //
 // A row picked in the panel is the focus: its row lights up, its ring pulses
 // while the others fade, and the links that portal takes down are traced
@@ -25,7 +25,7 @@
 // (portal names come only from the loaded portals): at a far zoom short links
 // are left out (lod.min_link_length_m), a dense area may be cut
 // (truncated.links), and a plan running off the screen is checked only where
-// it is on it. The badge then carries a "?" and the panel says why — zoom in
+// it is on it. The sky then counts with a "?" and the panel says why — zoom in
 // on the area to check it in full.
 //
 // Every loaded link counts, whatever the layer filters hide: a link blocks a
@@ -36,8 +36,8 @@
 // one can be thrown, so the plan has to change. A link standing where a plan
 // edge is (that part of the plan already built) is the plan's own, not a
 // blocking link: its crossings with the plan count here, and no portal is
-// offered against it. Such crossings get a yellow cross and count on the
-// badge along with the blocking links.
+// offered against it. Such crossings get a yellow cross and count at the
+// drawing.
 import { preflightCooldown } from '../api/retry-after.js';
 import L from 'leaflet';
 import { bus } from '../state/bus.js';
@@ -49,11 +49,9 @@ import { collectPortalDetails, pendingPortalIds, DETAIL_LIMIT, KEY_MAX_AGE, PORT
 import { keys } from '../state/keys.js';
 import { routeCheck } from './route-check.js';
 import { greatArc, arcsCross, geodesicPath } from '../map/geo.js';
-import { backOpen, backClosed } from '../ui/back.js';
-import { narrow } from '../ui/phone.js';
 import { esc } from '../ui/esc.js';
 import { linkPlan, planHtml, planArrows, planNumbers, flipLink, unpinAll, moveStep } from './draw-linkplan.js';
-import { createRun, doneLinks, resetDone } from './draw-linkrun.js';
+import { createRun, doneLinks, emptyHtml, resetDone } from './draw-linkrun.js';
 import { plans } from './plans.js';
 import { areaButtons, loadAreaDraft, normalizeArea } from './area-session.js';
 import { createRouteSnapshot } from './area-snapshot.js';
@@ -117,7 +115,7 @@ function planArcs(model) {
       const key = pairKey(ka, kb);
       if (seen.has(key)) continue;
       seen.add(key);
-      out.push({ spot: spot(a, b), arc: greatArc([a.lat, a.lng], [b.lat, b.lng]) });
+      out.push({ spot: spot(a, b), a, b, arc: greatArc([a.lat, a.lng], [b.lat, b.lng]) });
     }
   }
   return out;
@@ -174,47 +172,44 @@ function coverOf(links, cost) {
   return best.ids;
 }
 
-export function createCrossCheck({ map, engine, ov, markerPane, btn, container, dock, save, onArea }) {
+// ov: {pane, renderer}; dock (plan-dock.js) stands the panel; save() stores the
+// model (a link turned by hand); goTo(place): the player is sent to another place;
+// onArea(action): the area editor; onCounts({own, sky, why, empty}): after a recount
+export function createCrossCheck({ map, engine, ov, markerPane, dock, save, goTo, onArea, onCounts }) {
   const layer = L.layerGroup();
   const rings = L.layerGroup();
-// { map, engine, ov: {pane, renderer}, btn, container, dock, save } →
-// { show, hide, update(model) }; btn is the badge, dock (plan-dock.js) stands
-// the panel, save() stores the model (a link turned by hand)
   let on = false, model = [], empty = true;
   let points = [], blocking = [], selfPts = [], why = [], offer = [];
-  let ringsOn = false;
 
   // the picked row: {portal: key} or {self: [lat,lng]}; kept across recounts
   // while it is still there
   let focus = null;
   let inv = null, invState = 'idle';
 
-  // the panel's tab: 'cross' (what stands in the way) or 'plan' (the link
-  // plan, draw-linkplan.js); the plan tab's picked portal is its own focus
-  let tab = 'cross', lp = null, pfocus = null;
+  // the open place: 'sky' (what stands in the way), 'ground' (the link plan) or
+  // 'run', null at any other; the ground's picked portal is its own focus
+  let place = null, lp = null, pfocus = null;
   let pview = 'portals';
   let loadedAt = 0, reloading = false;
 
   const routeSnapshot = createRouteSnapshot();
   let planData = null, planBlocked = new Set();
-  const run = createRun({ map, engine, ov, container, dock, onOpenSky: () => { setTab('cross'); open(); },
+  const run = createRun({ map, engine, ov, dock, goTo,
     onSnapshot: (data) => compute(data, false),
     onFlip: (e) => flip(e),
+    recount: () => compute(),
   });
-  // the steps walked on the ground (draw-linkrun.js); its warning about a
-  // crossing opens the sky tab
   try {
-    if (localStorage.getItem('nitc.dx.tab') === 'plan') tab = 'plan';
     if (localStorage.getItem('nitc.dx.pview') === 'steps') pview = 'steps';
   } catch {}
 
   // the plan's own crossings depend on its edges alone, not on the map: kept
   // until an edge changes
+  // each: {x: the point, links: [[a, b], [a, b]]}
   let selfKey = null, selfCache = [];
 
-  // wantPlan: the link plan is needed now though nothing shows it yet (the
-  // panel about to open, the ground walk about to start)
-  function compute(observed = engine.getData(), updateRun = true, wantPlan = false) {
+  // updateRun: whether the linking takes it as its recount
+  function compute(observed = engine.getData(), updateRun = true) {
     // the same plan may come back with another area (an update from a chat)
     const area = planArea();
     const data = routeSnapshot(plans.active()?.id + JSON.stringify(area?.ring), area, observed);
@@ -243,11 +238,11 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
       for (let i = 0; i < plan.length; i++) {
         for (let k = i + 1; k < plan.length; k++) {
           const x = arcsCross(plan[i].arc, plan[k].arc);
-          if (x) selfCache.push(x);
+          if (x) selfCache.push({ x, links: [plan[i], plan[k]].map((p) => [p.a, p.b]) });
         }
       }
     }
-    selfPts = selfCache;
+    selfPts = selfCache.map((c) => c.x);
 
     marks(points.map((h) => h.x), X_LINK);
     marks(selfPts, X_SELF);
@@ -263,21 +258,19 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
     empty = !plan.length;
 
     offer = makeOffer(data);
-    // the plan tab's steps only where they show (the panel, its rings on the
-    // map) or are walked: a closed panel does not recount them on every load
-    const shown = tab === 'plan' && (isOpen() || ringsOn || wantPlan);
-    lp = (shown || run.active()) && !empty ? linkPlan(model, data) : null;
+    // the steps only where they show: the other places do not recount them on
+    // every load. What is thrown sets their order, so the map is read for it first
+    if (place === 'run' && updateRun) run.see(data, observed);
+    const { walk } = run, walked = walk.on && walk.planId === plans.active()?.id;
+    lp = (place === 'ground' || place === 'run') && !empty
+      ? linkPlan(model, data, walked ? walk.thrown : doneLinks(), walked ? walk.hold : undefined) : null;
     const blockedIds = planBlocked = new Set(lp?.links.filter((e) => crossed.has(spot(e.a, e.b))).map((e) => e.id));
-    if (updateRun && run.active()) {
-      if (lp) run.update(lp, blockedIds, data, observed);
-      else run.stop();
-    }
+    if (updateRun && place === 'run') run.update(lp, blockedIds, data, observed);
     if (pfocus && !lp?.portals.some((p) => p.key === pfocus)) pfocus = null;
     if (focus?.portal && !offer.some((o) => o.key === focus.portal)) focus = null;
     if (focus?.self && !selfPts.some((x) => x[0] === focus.self[0] && x[1] === focus.self[1])) focus = null;
-    badge();
-    if (ringsOn) paintRings();
-    if (isOpen()) paint();
+    onCounts({ own: selfPts.length, sky: blocking.length, why, empty });
+    if (panelOpen()) { paintRings(); paint(); }
     return { plan: lp, blockedIds, data };
   }
 
@@ -316,45 +309,31 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
       .sort((x, y) => y.links - x.links);
   }
 
-  function badge() {
-    const n = blocking.length + selfPts.length;
-    btn.classList.toggle('dx-none', empty);
-    btn.classList.toggle('dx-bad', !empty && n > 0);
-    btn.classList.toggle('dx-ok', !empty && n === 0);
-    btn.classList.toggle('on', isOpen());
-    if (empty) { btn.innerHTML = '×'; btn.title = 'Пересечения плана с линками — нарисуйте линию или треугольник'; return; }
-    btn.innerHTML = (n ? (n > 99 ? '99+' : `×${n}`) : '✓') + (why.length ? '<sup>?</sup>' : '');
-    btn.title = n
-      ? [blocking.length && `План пересекают ${nLinks(blocking.length)}`, selfPts.length && `План пересекает сам себя: ${selfPts.length}`].filter(Boolean).join('. ')
-      : 'План не пересекает загруженные линки и сам себя';
-    if (why.length) btn.title += ' (проверено не всё)';
-  }
+  // the portal's card: by itself where it stands beside the panel, else by the
+  // button in the row (it takes the panel's place while it is open)
+  const card = (p) => bus.emit('openPortal', { portal: { id: p.id, name: p.name, lat: p.lat, lng: p.lng, faction: p.faction } });
+  const cardBeside = (p) => { if (p.id && dock.cardFits) card(p); };
 
-  // a portal picked in the plan tab: its row opens with its links, the card
-  // beside it where there is room (an upright phone keeps the sheet: the card
-  // is a button in the row)
+  // a portal picked on the ground: its row opens with its links
   // (a step: the map on it at a zoom with every portal shown)
   function pickPlan(p, step) {
     pfocus = p.key; paintRings(); paint();
-    if (step) {
-      if (narrow.matches) close(true);
-      map.setView([p.lat, p.lng], Math.max(map.getZoom(), MAP.minPortalZoom));
-    } else bringIn([[p.lat, p.lng]]);
-    if (p.id && !narrow.matches) bus.emit('openPortal', { portal: { id: p.id, name: p.name, lat: p.lat, lng: p.lng, faction: p.faction } });
+    dock.center(p, step ? Math.max(map.getZoom(), MAP.minPortalZoom) : undefined);
+    cardBeside(p);
   }
 
   // a link turned by hand: pinned in the model, stored, counted anew
   function flip(e) {
     flipLink(e); save();
-    compute(); if (!ringsOn) paintRings();
+    compute();
   }
 
   const planArea = () => normalizeArea(plans.active()?.area);
 
-  // what the plan tab's rings show; a zoom draws them at once (zoomend) and
+  // what the ground's rings show; a zoom draws them at once (zoomend) and
   // the map load that follows finds them as they are, not drawing them twice
   let ringsDrawn = null;
-  const ringsKey = (area) => [map.getZoom(), pview, pfocus, run.active(), area ? JSON.stringify(area.ring) : '',
+  const ringsKey = (area) => [map.getZoom(), pview, pfocus, area ? JSON.stringify(area.ring) : '',
     lp ? lp.links.map((e) => e.id + '>' + e.from.key + (e.pin ? '!' : '')).join(',') : '',
     lp && pview === 'steps' ? lp.order.steps.map((st) => st.n + '@' + st.portal.key + (st.bad || st.lost.length ? '!' : '')).join(',') : ''].join(';');
 
@@ -363,12 +342,12 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
   const flipById = (e) => { const l = lp?.links.find((x) => x.id === e.id); if (l) flip(l); };
 
   function paintRings() {
-    if (tab === 'plan') {
+    if (place === 'ground') {
       const area = planArea();
       const key = ringsKey(area);
       if (key === ringsDrawn) return;
       rings.clearLayers(); ringsDrawn = key;
-      if (area && !run.active()) L.polygon(area.ring, { ...ov, color:'#ffc16e', weight:2,
+      if (area) L.polygon(area.ring, { ...ov, color:'#ffc16e', weight:2,
         dashArray:'5 5', fillOpacity:0.04, interactive:false, className:'dx-area-outline' }).addTo(rings);
       if (lp) planArrows(lp, map, rings, markerPane, flipById);
       if (lp && pview === 'steps') planNumbers(lp, map, rings, markerPane);
@@ -405,78 +384,23 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
 
   // ---- the panel ----
   const panel = document.createElement('div');
-  panel.className = 'dx-panel'; panel.hidden = true;
-  panel.innerHTML = '<div class="dx-head"><div class="seg dx-tabs"><button type="button" data-tab="cross">Небо</button>' +
-    '<button type="button" data-tab="plan">Земля</button></div>' +
-    '<button type="button" class="dx-close" title="Закрыть">×</button></div><div class="dx-area lr-area" role="group" aria-label="Область плана" hidden></div><div class="dx-body"></div>';
-  container.append(panel);
-  dock.add(panel);
-  L.DomEvent.disableClickPropagation(panel);
-  L.DomEvent.disableScrollPropagation(panel);
+  panel.className = 'dx-panel';
+  panel.innerHTML = '<div class="dx-area lr-area" role="group" aria-label="Область плана" hidden></div><div class="dx-body"></div>';
+  dock.add('sky', { el: panel, title: 'Небо' });
+  dock.add('ground', { el: panel, title: 'Земля' });
   const body = panel.querySelector('.dx-body');
   const areaDock = panel.querySelector('.dx-area');
   areaDock.addEventListener('click', (e) => {
     const action = e.target.closest('[data-area-action]')?.dataset.areaAction;
     if (!action) return;
-    if (action === 'fit') {
-      const area = planArea();
-      if (area) map.fitBounds(L.latLngBounds(area.ring), { padding:[40,40], maxZoom:17, animate:false });
-      return;
-    }
-    close(); onArea?.(action);
+    const area = planArea();
+    if (action === 'fit') { if (area) dock.fit(area.ring, { pad: 24, animate: false }); } else onArea(action);
   });
-  const isOpen = () => !panel.hidden;
-  const tabs = panel.querySelector('.dx-tabs');
-  const markTab = () => tabs.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
-  markTab();
-  tabs.addEventListener('click', (e) => {
-    const b = e.target.closest('button[data-tab]');
-    if (b) setTab(b.dataset.tab);
-  });
-  function setTab(t, update = true) {
-    if (t === tab) return;
-    tab = t; markTab();
-    try { localStorage.setItem('nitc.dx.tab', tab); } catch {}
-    focus = null; pfocus = null;
-    if (update) { compute(); paintRings(); }
-    body.scrollTop = 0;
-  }
-
-  function open(data) {
-    compute(data, true, true);
-    if (empty) return;
-    if (narrow.matches) bus.emit('closePortal');
-
-    // a virus count only matters with own portals to flip; asked once per opening
-    if (offer.some((p) => p.own)) loadInv();
-    panel.hidden = false; backOpen(close);
-    run.sheet(true);
-    ringsOn = true; paintRings();
-    paint(); badge();
-    bringIn(tab === 'plan' ? (planArea()?.ring || lp?.portals || []).map((p) => [p.lat, p.lng]) : [...offer.map((p) => [p.lat, p.lng]), ...selfPts]);
-  }
-
-  // keepRings: a jump to a portal on an upright phone hands the bottom to its card
-  function close(keepRings) {
-    if (panel.hidden) return;
-    panel.hidden = true; backClosed(close);
-    run.sheet(false);
-    if (keepRings !== true) { ringsOn = false; focus = null; pfocus = null; rings.clearLayers(); ringsDrawn = null; }
-    badge();
-  }
-  panel.querySelector('.dx-close').addEventListener('click', close);
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && isOpen()) close(); });
+  const panelOpen = () => place === 'sky' || place === 'ground';
 
   // points into the free part, at this zoom if they fit (a zoom-in would load
   // other links), zoomed out just enough if they don't
-  function bringIn(pts) {
-    if (!pts.length) return;
-    const m = map.getContainer(), f = dock.free();
-    if (f.r - f.l < 40 || f.b - f.t < 40) return;
-    map.fitBounds(L.latLngBounds(pts), {
-      paddingTopLeft: [f.l, f.t], paddingBottomRight: [m.clientWidth - f.r, m.clientHeight - f.b], maxZoom: map.getZoom(),
-    });
-  }
+  const bringIn = (pts) => dock.fit(pts, { maxZoom: map.getZoom() });
 
   let check = null, retryTimer, expiryTimer;
   const signature = () => lp ? [plans.active()?.id, me.agent?.faction,
@@ -509,7 +433,7 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
     token.details = details;
     token.busy = false;
     token.at = Date.now();
-    if (isOpen() && tab === 'plan') paint();
+    if (place === 'ground') paint();
   }
 
   function prepHtml() {
@@ -517,7 +441,7 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
     const wait = preflightCooldown.remaining();
     if (wait) {
       clearTimeout(retryTimer);
-      retryTimer = setTimeout(() => { if (isOpen() && tab === 'plan') paint(); }, Math.min(wait + 10, 2147483647));
+      retryTimer = setTimeout(() => { if (place === 'ground') paint(); }, Math.min(wait + 10, 2147483647));
     }
     const cooldown = wait ? '<p role="status">Лимит запросов. Повторите проверку позже.</p>' : '';
     const button = '<button class="lp-unpin lp-preflight" type="button"' + (current?.busy || wait ? ' disabled' : '') + '>' +
@@ -540,7 +464,7 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
       const expires = Math.min(current.at + PRECHECK_FRESHNESS,
         ...[...current.details.values()].map(({ at }) => at + PORTAL_MAX_AGE).filter((at) => at > now),
         ...(inventory ? [inventory.at + KEY_MAX_AGE] : []));
-      expiryTimer = setTimeout(() => { if (check === current && isOpen() && tab === 'plan') paint(); }, expires - now + 10);
+      expiryTimer = setTimeout(() => { if (check === current && place === 'ground') paint(); }, expires - now + 10);
     }
     const done = doneLinks(), ids = pendingPortalIds(lp, done);
     const detailsMap = new Map();
@@ -575,13 +499,14 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
   }
 
   function paint() {
-    areaDock.hidden = tab !== 'plan' || !lp;
+    areaDock.hidden = place !== 'ground' || !lp;
     if (!areaDock.hidden) {
       const area = planArea();
       const html = areaButtons(area, !area && loadAreaDraft());
       if (areaDock.innerHTML !== html) areaDock.innerHTML = html;
     }
-    if (tab === 'plan') {
+    if (empty) { fill(emptyHtml()); return; }
+    if (place === 'ground') {
       fill(lp ? prepHtml() + planHtml(lp, pfocus, UNFOCUS, { links: blocking.length, self: selfPts.length, partial: why.length > 0 }, pview, doneLinks()) : '');
       return;
     }
@@ -651,15 +576,15 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
     if (invState === 'loading') return;
     invState = 'loading';
     try { inv = (await getInventory())?.items || []; invState = 'ready'; } catch { invState = 'error'; }
-    if (isOpen()) paint();
+    if (place === 'sky') paint();
   }
 
   // a row: its spot into the free part of the map; a portal's card opens too
-  // (on an upright phone it takes the bottom, the rings stay). The row in
-  // focus, pressed again, lets go of it.
+  // where it stands beside the panel. The row in focus, pressed again, lets go of it.
   body.addEventListener('click', (e) => {
     if (e.target.closest('.lp-preflight')) { checkPlan(); return; }
-    if (e.target.closest('.lp-go')) { setTab('cross'); return; }
+    if (e.target.closest('.plan-empty button')) { goTo('draw'); return; }
+    if (e.target.closest('.lp-go')) { goTo('sky'); return; }
     const g = e.target.closest('.lp-to[data-go-p]');
     if (g) {
       const p = lp?.portals.find((q) => q.key === g.dataset.goP);
@@ -671,7 +596,7 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
     if (e.target.closest('.dx-reload')) {
       reloading = true; paint();
       engine.load();
-      setTimeout(() => { if (reloading) { reloading = false; if (isOpen()) paint(); } }, 15000);
+      setTimeout(() => { if (reloading) { reloading = false; if (place === 'sky') paint(); } }, 15000);
       return;
     }
     const v = e.target.closest('[data-view]');
@@ -684,18 +609,14 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
     if (mv) { if (lp) { moveStep(lp, +mv.dataset.mv, +mv.dataset.d); save(); compute(); } return; }
     if (e.target.closest('.lp-reprog')) { resetDone(); paint(); return; }
     if (e.target.closest('.lp-start')) {
-      if (!lp) return;
-      if (narrow.matches) close();
-      run.start(lp, undefined, planData, planBlocked);
+      goTo('run');
       return;
     }
     if (e.target.closest('.lp-unorder')) { unpinAll(model, 'step'); save(); compute(); return; }
     if (e.target.closest('.lp-unpin')) { unpinAll(model, 'dir'); save(); compute(); return; }
     if (e.target.closest('.lp-card')) {
-      const p = lp?.portals.find((q) => q.key === pfocus);
-      if (!p?.id) return;
-      if (narrow.matches) close(true);
-      bus.emit('openPortal', { portal: { id: p.id, name: p.name, lat: p.lat, lng: p.lng, faction: p.faction } });
+      const p = place === 'sky' ? offer.find((q) => q.key === focus?.portal) : lp?.portals.find((q) => q.key === pfocus);
+      if (p?.id) card(p);
       return;
     }
     const r = e.target.closest('.lm-row');
@@ -717,11 +638,9 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
     const p = offer.find((q) => q.key === r.dataset.k);
     if (!p) return;
     focus = { portal: p.key }; paintRings(); paint();
-    if (narrow.matches && p.id) close(true);
     bringIn([[p.lat, p.lng]]);
-    if (p.id) bus.emit('openPortal', { portal: { id: p.id, name: p.name, lat: p.lat, lng: p.lng, faction: p.faction } });
+    cardBeside(p);
   });
-  btn.addEventListener('click', () => (isOpen() ? close() : open()));
 
   // a drag moves a vertex on every pointer event: recount once per frame
   let raf = 0;
@@ -732,26 +651,50 @@ export function createCrossCheck({ map, engine, ov, markerPane, btn, container, 
   }
   bus.on('mapData', () => { loadedAt = Date.now(); reloading = false; if (on) compute(); });
 
-  // the age line keeps up while the sky tab is open
-  setInterval(() => { if (isOpen() && tab === 'cross' && !reloading) paint(); }, 15000);
+  // the age line keeps up while the sky is open
+  setInterval(() => { if (place === 'sky' && !reloading) paint(); }, 15000);
   bus.on('modsLearned', () => { if (on) compute(); });
-  bus.on('keysChanged', () => { if (isOpen() && tab === 'plan' && (pview === 'steps' || check?.at)) paint(); });
-  bus.on('linkRunProgress', () => { if (isOpen() && tab === 'plan') paint(); });
-  bus.on('linkRunReset', () => { if (isOpen() && tab === 'plan') paint(); });
+  bus.on('keysChanged', () => { if (place === 'ground' && (pview === 'steps' || check?.at)) paint(); });
+  // links got their marks, or lost them: the order of the steps goes by it
+  bus.on('linkRunProgress', () => { if (place === 'ground' || place === 'run') compute(); });
+  bus.on('linkRunReset', () => { if (place === 'ground') compute(); });
 
   // arrows show on links long enough on screen: a zoom changes which (a turn
   // only turns them, planArrows)
-  map.on('zoomend', () => { if (on && ringsOn && tab === 'plan') paintRings(); });
+  map.on('zoomend', () => { if (on && place === 'ground') paintRings(); });
+
+  function leave() {
+    if (place === 'run') run.park();
+    place = null; focus = null; pfocus = null;
+    rings.clearLayers(); ringsDrawn = null;
+  }
 
   return {
+    // the plan on screen, with its crosses, and off it
     show() { on = true; layer.addTo(map); rings.addTo(map); compute(); },
     hide() {
-      on = false; close(); run.stop(); check?.controller.abort(); check = null;
-      layer.clearLayers(); rings.clearLayers(); ringsDrawn = null; map.removeLayer(layer); map.removeLayer(rings);
+      on = false; leave(); check?.controller.abort(); check = null;
+      layer.clearLayers(); map.removeLayer(layer); map.removeLayer(rings);
     },
-    openPlan(data) { pview = 'steps'; setTab('plan', false); open(data); body.scrollTop = 0; },
-    continuePlan(data) { setTab('plan', false); compute(data, true, true); close(); if (lp) run.start(lp, undefined, planData, planBlocked); },
-    areaEditor(open) { if (open) close(); run.areaEditor(open); },
+    // A place opens (null: none of ours). tap: by the player's hand, only then may
+    // the map move; steps: the ground at its steps; data: the area's own snapshot
+    open(next, { tap = false, steps = false, data } = {}) {
+      if (steps) pview = 'steps';
+      if (next === place && !data) return;
+      leave();
+      place = next;
+      if (!place) return;
+      const entered = place === 'run' ? run.enter(model, tap) : null;
+      compute(data);
+      entered?.();
+      body.scrollTop = 0;
+      if (empty || !panelOpen()) return;
+      // a virus count only matters with own portals to flip; asked once per opening
+      if (place === 'sky' && offer.some((p) => p.own)) loadInv();
+      if (tap) bringIn(place === 'ground' ? planArea()?.ring || lp?.portals || [] : [...offer, ...selfPts]);
+    },
+    // crossings of the plan with itself: [{x, links}]
+    get own() { return selfCache; },
     update,
   };
 }

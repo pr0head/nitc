@@ -148,25 +148,21 @@ export function mountDrawTools(container, engine, menu) {
     screen.go({ type: 'loaded', id: plans.active()?.id ?? null });
   });
 
-  // ---- the panel ----
-  const panel = document.createElement('div'); panel.className = 'draw-panel'; panel.hidden = true;
-  container.append(panel);
-  L.DomEvent.disableClickPropagation(panel);
+  // ---- the panels ----
+  const dock = createPlanDock({ container, map });
+  dock.onClose(() => screen.go({ type: 'home' }));
+  for (const el of [dock.tools, dock.strip, dock.dock]) L.DomEvent.disableClickPropagation(el);
+  L.DomEvent.disableScrollPropagation(dock.dock);
 
-  // the hint strip, right of the panel's top: the tool's next step, or for a
-  // moment why the last tap did nothing
-  const hintEl = document.createElement('div'); hintEl.className = 'draw-hint'; hintEl.hidden = true;
-  hintEl.setAttribute('role', 'status');
-  container.append(hintEl);
-  let flashT = 0, saidT = 0;
-  let said = '', shown = { html: '' }; // a line about the plan, and what the tool says under it
+  // the strip: what the tool expects next
+  const hintEl = document.createElement('div'); hintEl.className = 'draw-hint';
+  dock.strip.append(hintEl);
   const HINTS = {
     clone: ['Клон', 'Нажмите вершину — копия фигуры встанет на ближайший свободный портал за ней'],
     nest: ['Матрёшка', 'Нажмите вершину треугольника — над двумя другими встанут вложенные поля по порталам на экране'],
     delete: ['Удаление', 'Нажмите на фигуру, чтобы удалить её'],
   };
   function hint() {
-    clearTimeout(flashT);
     let title, text;
     if (DRAW.includes(tool)) {
       const need = tool === 'line' ? 2 : 3;
@@ -179,38 +175,15 @@ export function mountDrawTools(container, engine, menu) {
         ? 'Удержание, затем перетаскивание — все фигуры на этом портале'
         : `С ${/Mac|iP/.test(navigator.platform) ? 'Cmd' : 'Ctrl'} — все фигуры на этом портале`);
     } else if (HINTS[tool]) [title, text] = HINTS[tool];
-    strip({ html: title ? `<b>${esc(title)}</b><span>${esc(text)}</span>` : '' });
+    hintEl.hidden = !title || !!nestBox?.isOpen;
+    hintEl.innerHTML = title ? `<b>${esc(title)}</b><span>${esc(text)}</span>` : '';
+    dock.fill(!!title);
   }
-  function flash(msg, err = true) {
-    clearTimeout(flashT);
-    strip({ html: `<span>${esc(msg)}</span>`, err, clear: true });
-    flashT = setTimeout(hint, 3500);
-  }
-  function strip(next) {
-    shown = next;
-    hintEl.hidden = !active || !(said || shown.html);
-    if (hintEl.hidden) return;
-    hintEl.classList.toggle('err', !!shown.err);
-    hintEl.innerHTML = (said && `<span class="draw-said">${esc(said)}</span>`) + shown.html;
-    placeHint(!!(said || shown.clear));
-  }
-  // what happened to the plan stays for its time, whatever the tool says meanwhile
-  function say(text) {
-    clearTimeout(saidT);
-    said = text; strip(shown);
-    saidT = setTimeout(() => { said = ''; strip(shown); }, 5000);
-  }
-  // clear: beside the panel docked in the strip's place, not under it
-  function placeHint(clear = false) {
-    const docked = clear && [...container.querySelectorAll('.dx-panel, .draw-area-box')]
-      .find((el) => el.offsetWidth && el.offsetTop < hintEl.offsetTop + hintEl.offsetHeight);
-    const at = docked || panel, left = at.offsetLeft + at.offsetWidth + 8;
-    hintEl.style.left = left + 'px';
-    hintEl.style.maxWidth = docked ? Math.min(340, container.clientWidth - left - 8) + 'px' : '';
-  }
+  // why the last tap did nothing, or what the edit did
+  const flash = (text, err = true) => dock.say('flash', { text, err }, 3500);
 
   const toolBtns = {};
-  function section() { const s = document.createElement('div'); s.className = 'draw-sec'; panel.append(s); return s; }
+  function section() { const s = document.createElement('div'); s.className = 'draw-sec'; dock.tools.append(s); return s; }
   function toolBtn(sec, key, icon, title, onClick) {
     const b = document.createElement('button'); b.type = 'button';
     b.className = 'draw-btn'; b.title = title; b.innerHTML = icon;
@@ -219,11 +192,7 @@ export function mountDrawTools(container, engine, menu) {
     return b;
   }
 
-  // crossings with existing links, on top: a low screen scrolls the panel
-  const secCross = section();
-  toolBtn(secCross, null, '', '', () => {});
-  const crossBtn = secCross.lastChild; crossBtn.classList.add('draw-xbtn');
-  const undoBtn = toolBtn(secCross, null, I.undo, 'Отменить', undo);
+  const undoBtn = toolBtn(section(), null, I.undo, 'Отменить', undo);
   undoBtn.setAttribute('aria-label', 'Отменить изменение рисунка');
   undoBtn.setAttribute('aria-keyshortcuts', 'Control+Z Meta+Z');
   undoBtn.disabled = true;
@@ -242,12 +211,12 @@ export function mountDrawTools(container, engine, menu) {
     flash(entry.message, false);
   }
 
-  const dock = createPlanDock({ container, anchor: panel });
-  const crosses = createCrossCheck({ map, engine, ov: OV, markerPane: PANE, btn: crossBtn, container, dock,
-    save: () => save(), onArea: (action) => {
+  const crosses = createCrossCheck({ map, engine, ov: OV, markerPane: PANE, dock,
+    save: () => save(), goTo: (place) => screen.go({ type: 'place', place, tap: true }),
+    onCounts: (n) => screen.counts(n), onArea: (action) => {
       const area = action === 'restore' ? loadAreaDraft()
         : action === 'create' ? null : normalizeArea(plans.active()?.area);
-      if (area || action === 'create') screen.go({ type: 'tool', tool: 'area', options: {
+      if (area || action === 'create') screen.go({ type: 'params', options: {
         area, fromRoute: true, savedPlan: action === 'edit' || action === 'recalculate',
         recalculate: action === 'recalculate',
       } });
@@ -257,10 +226,9 @@ export function mountDrawTools(container, engine, menu) {
   const secDraw = section();
   toolBtn(secDraw, 'line', I.line, 'Линия (2 точки) — повторный клик отменяет', () => toggleTool('line'));
   toolBtn(secDraw, 'triangle', I.tri, 'Треугольник (3 точки) — повторный клик отменяет', () => toggleTool('triangle'));
-  toolBtn(secDraw, 'area', '<b>⬠</b>', 'План по произвольной области', () => {
-    // a cleared plan has no ground tab to change its area from: open it here
-    const area = tool !== 'area' && !model.length && normalizeArea(plans.active()?.area);
-    toggleTool('area', area ? { area, savedPlan: true } : undefined);
+  toolBtn(secDraw, 'params', '<b>⬠</b>', 'План по произвольной области', () => {
+    const area = tool !== 'params' && normalizeArea(plans.active()?.area);
+    toggleTool('params', area ? { area, savedPlan: true } : undefined);
   });
   toolBtn(secDraw, null, STAR(16), 'Вершины из избранного', () => picker.open());
   const favBtn = secDraw.lastChild; favBtn.hidden = true; // only with line/triangle on
@@ -289,12 +257,11 @@ export function mountDrawTools(container, engine, menu) {
     areaLoad.then(({ createAreaTool }) => {
       if (areaRequest !== request) return;
       area = createAreaTool({
-        map, engine, container, dock, ov: OV, markerPane: PANE, getColor: () => color,
+        map, engine, dock, ov: OV, markerPane: PANE, getColor: () => color,
         apply: (shapes, anchor, area, replacement, snapshot) => {
           plans.addCalculated(shapes, area, anchor);
-          if (replacement) crosses.continuePlan(snapshot); else crosses.openPlan(snapshot);
+          screen.go({ type: 'made', place: replacement ? 'run' : 'ground', data: snapshot, tap: true });
         },
-        close: () => toggleTool('area'),
       });
       areaRequest = null;
       const fitted = area.show(request.options);
@@ -302,7 +269,7 @@ export function mountDrawTools(container, engine, menu) {
       if (!fitted) for (const at of request.taps) area.tap(at);
     }, () => {
       if (areaRequest !== request) return;
-      toggleTool('area');
+      screen.go({ type: 'home' });
       flash('Не удалось загрузить планировщик. Обновите страницу или повторите попытку.');
     });
   }
@@ -315,31 +282,35 @@ export function mountDrawTools(container, engine, menu) {
   toolBtn(secEdit, 'edit', I.edit, 'Правка: перетаскивание вершин', () => toggleTool('edit'));
   toolBtn(secEdit, 'delete', I.del, 'Удаление: нажмите на фигуру', () => toggleTool('delete'));
 
-  bus.on('planNotice', (text) => { if (active) say(text); });
+  // what happened to the plan stays for its time, whatever the tool says meanwhile
+  bus.on('planNotice', (text) => dock.say('notice', { text }, 5000));
 
   // ---- the plan shown and hidden ----
   const screen = createPlanScreen({
-    container, menu, undo, clear: clearAll, getColor: () => color,
-    onState(state, was, { options }) {
+    container, menu, dock, undo, clear: clearAll, getColor: () => color,
+    onState(state, was, { tap, data, options }) {
       if (state.shown !== was.shown) (state.shown ? attach : detach)();
+      const params = state.tool === 'params';
+      dock.open(!state.shown ? null : params ? 'params' : state.place);
       if (state.tool !== tool || options) setTool(state.tool, options);
+      crosses.open(state.shown && state.place !== 'draw' ? state.place : null, { tap, data, steps: !!data && state.place === 'ground' });
     },
     // the map to the plan, unless a portal of it is in sight already
     look() {
       const b = map.getBounds(), all = model.flatMap((s) => s.latLngs);
-      if (all.length && !all.some((p) => b.contains(p))) fit(L.latLngBounds(all));
+      if (all.length && !all.some((p) => b.contains(p))) dock.fit(all);
     },
     layers: {
-      nest: { open: () => nestBox.isOpen, close: () => { nestBox.close(); hint(); } },
+      nest: { open: () => nestBox.isOpen, close: () => nestBox.close() },
       half: { open: () => pts.length > 0, close: () => { cancelDraw(); hint(); } },
     },
   });
   function attach() {
-    active = true; panel.hidden = false;
+    active = true;
     layer.addTo(map); crosses.show(); lengths.show(); redraw();
   }
   function detach() {
-    active = false; panel.hidden = true;
+    active = false;
     setTool(null);
     map.removeLayer(layer); map.removeLayer(editLayer); crosses.hide(); lengths.hide();
   }
@@ -355,15 +326,14 @@ export function mountDrawTools(container, engine, menu) {
     areaRequest = null;
     area?.hide();
     tool = t;
-    crosses.areaEditor(t === 'area');
-    if (t === 'area') {
+    if (t === 'params') {
       lastPt = null; openArea(options);
     }
     Object.values(toolBtns).forEach((b) => b.classList.remove('on'));
     if (t && toolBtns[t]) toolBtns[t].classList.add('on');
     favBtn.hidden = !DRAW.includes(t);
     clearPreview(); hint(); nestBox?.close();
-    map.getContainer().style.cursor = DRAW.includes(t) || t === 'area' || t === 'delete' ? 'crosshair' : '';
+    map.getContainer().style.cursor = DRAW.includes(t) || t === 'params' || t === 'delete' ? 'crosshair' : '';
     if (t === 'edit' || t === 'clone' || t === 'nest') { editLayer.addTo(map); renderHandles(); }
     else { editLayer.clearLayers(); map.removeLayer(editLayer); }
     redraw(); // shapes only take clicks while deleting
@@ -432,7 +402,7 @@ export function mountDrawTools(container, engine, menu) {
   }
   map.on('click', (e) => {
     const at = e.originalEvent ? map.mouseEventToLatLng(e.originalEvent) : e.latlng;
-    if (active && tool === 'area') {
+    if (active && tool === 'params') {
       if (area) area.tap(at);
       else areaRequest?.taps.push(at);
     } else onTap(at);
@@ -482,9 +452,9 @@ export function mountDrawTools(container, engine, menu) {
       pts.push(L.latLng(f.lat, f.lng)); ptIds.push(f.id);
       lastPt = null; // never merged with a map tap
       if (pts.length < (tool === 'line' ? 2 : 3)) { updateTemp(true); hint(); return false; }
-      const b = L.latLngBounds(pts);
+      const all = pts;
       finalize(); hint();
-      fit(b);
+      dock.fit(all);
       return true;
     },
     onUndo() { pts.pop(); ptIds.pop(); if (pts.length) updateTemp(); else cancelDraw(); hint(); },
@@ -493,12 +463,8 @@ export function mountDrawTools(container, engine, menu) {
       if (!pts.length) return;
       const b = map.getBounds();
       if (pts.every((p) => b.contains(p))) return;
-      fit(L.latLngBounds(pts).extend(b.getCenter()));
+      dock.fit([...pts, b.getCenter()]);
     },
-  });
-  // the whole shape in view, clear of the panel on the left and the plate on top
-  const fit = (b) => map.fitBounds(b, {
-    paddingTopLeft: [panel.offsetLeft + panel.offsetWidth + 24, 90], paddingBottomRight: [40, 40], maxZoom: 17,
   });
 
   // added: the last vertex was just put — it pulses once, to show where it landed
@@ -700,15 +666,9 @@ export function mountDrawTools(container, engine, menu) {
 
   // ---- matryoshka ----
   // the two other vertices are the base; the stacks come from draw-nest.js
-  // and a box in the hint's place offers them, previewed on the map
+  // and a box in the strip offers them, previewed on the map
   nestBox = createNestBox({
-    map, pane: OV.pane, container,
-    place: (box) => {
-      clearTimeout(flashT); strip({ html: '' });
-      box.style.left = panel.offsetLeft + panel.offsetWidth + 8 + 'px';
-      box.style.top = `calc(${getComputedStyle(hintEl).top} + ${said ? hintEl.offsetHeight + 8 : 0}px)`;
-    },
-    onCancel: () => hint(),
+    map, pane: OV.pane, container: dock.strip, onToggle: () => hint(),
     onApply(s, C, o) {
       if (!model.includes(s) || (!o.add.length && !o.drop)) return;
       const vi = s.latLngs.findIndex((v) => keyOf(v) === keyOf(C));

@@ -1,16 +1,10 @@
-/* Docked left under the identity plate, as in IITC. An expanded COMM (z 1000)
-   covers it. One map tool is open at a time. */
-.draw-panel {
-  position: absolute; top: var(--plan-top); left: 10px; z-index: 990;
-  display: flex; flex-direction: column; gap: 14px; padding: 6px;
-  background: var(--panel-bg); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 6px 26px #000a;
-}
-.draw-panel[hidden] { display: none !important; }
-/* never past the screen (or an upright phone's portal sheet): the rest scrolls */
-.draw-panel { box-sizing: border-box; max-height: calc(100dvh - 72px - var(--safe-t) - var(--safe-b) - max(var(--sheet-h, 0px), var(--dock-h, 0px))); overflow-y: auto; overscroll-behavior-y: contain; }
+/* The drawing: its tools, marks on the map and what the panels of the places
+   have inside (plan-dock.css stands them). */
+.plan-tools { padding: 6px; }
 .draw-sec { display: flex; flex: 0 0 auto; flex-direction: column; gap: 4px; }
+.draw-sec + .draw-sec { margin-top: 14px; }
 .draw-btn {
-  width: 30px; height: 30px; display: flex; align-items: center; justify-content: center;
+  width: 34px; height: 34px; display: flex; align-items: center; justify-content: center;
   background: var(--panel); border: 1px solid var(--line); border-radius: 6px; color: var(--text); cursor: pointer;
 }
 .draw-btn:not(:disabled):hover { background: var(--hover); }
@@ -65,31 +59,26 @@
 .draw-vtx-new { animation: draw-vtx-pulse 0.6s ease-out; }
 @keyframes draw-vtx-pulse { from { box-shadow: 0 0 0 0 #fffc; } to { box-shadow: 0 0 0 14px #fff0; } }
 
-/* the hint strip right of the panel's top: the next step, or why a tap did
-   nothing (.err); it never takes a tap from the map */
-.draw-hint {
-  position: absolute; top: var(--plan-top); z-index: 990; max-width: min(340px, calc(100vw - 80px));
-  display: flex; flex-direction: column; gap: 2px; padding: 6px 10px; pointer-events: none;
-  background: var(--panel-bg); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 4px 16px #0008;
-  font-size: 12px; line-height: 1.35; color: var(--muted);
-}
+/* the strip's text */
+.draw-hint { display: flex; flex-direction: column; gap: 2px; }
 .draw-hint[hidden] { display: none; }
 .draw-hint b { color: var(--text); font-weight: 600; }
-.draw-said { color: var(--text); }
-.draw-hint.err { border-color: var(--danger); color: var(--text); }
 
 @media (pointer: coarse) {
   .draw-btn { width: 40px; height: 40px; }
   .draw-handle::after { width: 14px; height: 14px; margin: -9px 0 0 -9px; }
 }
 
-/* a low screen (a phone on its side): two buttons a row, the sections kept
-   apart by a rule so they still read as groups */
-@media (max-height: 500px) {
-  .draw-panel { gap: 8px; }
+/* a phone on its side: two buttons a row; an upright one: a row in the sheet */
+@media (max-height: 500px) and (min-width: 561px) {
   .draw-sec { display: grid; grid-template-columns: repeat(2, auto); }
-  .draw-sec + .draw-sec { border-top: 1px solid var(--line); padding-top: 8px; }
-  .draw-panel .draw-btn { width: 36px; height: 36px; }
+  .draw-sec + .draw-sec { margin-top: 8px; border-top: 1px solid var(--line); padding-top: 8px; }
+  .draw-btn { width: 36px; height: 36px; }
+}
+@media (max-width: 560px) {
+  .plan-tools { display: flex; flex-wrap: wrap; gap: 6px; }
+  .draw-sec { flex-flow: wrap; gap: 6px; }
+  .draw-sec + .draw-sec { margin-top: 0; }
 }
 
 /* vertices from the favorites (draw-favorites.js) */
@@ -100,20 +89,14 @@
 .dfav-n { flex: none; margin-left: 8px; font-size: 16px; line-height: 1; color: var(--accent); }
 .lm-row:disabled { cursor: default; opacity: 0.55; }
 
-/* crossings with existing links (draw-crosses.js): a count on the badge, a
-   cross on the map */
-.draw-xbtn { font: 700 12px var(--font); white-space: nowrap; }
-.draw-xbtn sup { font-size: 9px; margin-left: 1px; color: var(--warn); }
-.draw-xbtn.dx-bad { color: var(--danger); border-color: var(--danger); }
-.draw-xbtn.dx-ok { color: var(--accent); }
-.draw-xbtn.dx-none { color: var(--dim); cursor: default; }
+/* crossings with existing links (draw-crosses.js): a cross on the map */
 .draw-x { background: none; border: 0; pointer-events: none; }
 .draw-x svg { display: block; }
 .draw-x b {
   position: absolute; left: 11px; top: -7px; font: 700 10px var(--font); color: #fff;
   text-shadow: 0 0 2px #000, 0 0 2px #000, 0 0 2px #000;
 }
-/* the crossings window */
+/* the sky */
 .dx-sum { padding: 6px 9px 8px; line-height: 1.45; }
 .dx-sum-ok { color: var(--accent); }
 .dx-h { display: flex; align-items: center; gap: 7px; padding: 10px 9px 4px; font-weight: 700; color: var(--muted); }
@@ -122,36 +105,14 @@
 .dx-dot { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; vertical-align: 1px; }
 .dx-why { margin: 0; padding: 0 9px 0 27px; color: var(--warn); line-height: 1.45; }
 .dx-note { padding: 4px 9px 8px; color: var(--muted); line-height: 1.45; }
-.draw-xbtn.on { background: var(--accent-bg); }
-
-/* the crossings panel: docked by the draw tools (draw-crosses.js sets where),
-   no backdrop — the rings on the map stay in sight */
-.dx-panel {
-  position: absolute; z-index: 995; width: 320px; max-width: calc(100% - 80px);
-  display: flex; flex-direction: column;
-  background: var(--panel-bg); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 6px 26px #000a;
-  font-size: 13px; color: var(--text);
-}
-.dx-panel[hidden] { display: none !important; }
-.dx-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 11px; border-bottom: 1px solid var(--line); }
-.dx-title { font-weight: 700; font-size: 14px; }
-.dx-close { background: none; border: 0; color: var(--muted); font-size: 20px; line-height: 1; cursor: pointer; padding: 0 2px; min-width: 28px; min-height: 28px; }
-.dx-close:hover { color: #fff; }
-.dx-body { overflow: auto; padding: 6px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
-/* an upright phone: a bottom sheet across the width, the map above it */
-@media (max-width: 560px) {
-  .dx-panel {
-    position: fixed; left: var(--safe-l); right: var(--safe-r); bottom: var(--safe-b); width: auto; max-width: none;
-    max-height: 45dvh; border-width: 1px 0 0; border-radius: 14px 14px 0 0; background: var(--panel);
-  }
-}
+.dx-panel { display: flex; flex-direction: column; }
+.dx-body { overflow: auto; padding: 6px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; overscroll-behavior: contain; }
 /* the row in focus: its ring pulses, its crossings stand out */
 .dx-pulse { animation: dx-pulse 1.1s ease-in-out infinite; }
 @keyframes dx-pulse { 50% { stroke-opacity: 0.3; stroke-width: 7px; } }
 .draw-x--focus { z-index: 10000 !important; }
 .draw-x--focus svg { transform: scale(1.45); transform-origin: 50% 50%; }
-/* the link plan tab (draw-linkplan.js) */
-.dx-tabs { flex: 1; max-width: 240px; }
+/* the ground (draw-linkplan.js) */
 .lp-sum b { color: var(--text); }
 .lp-meta span { white-space: nowrap; }
 .lp-keys { color: var(--accent); font-weight: 600; }
@@ -191,8 +152,8 @@
 .lp-go { padding: 0; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
 .lp-go:hover { color: #fff; }
 .lp-meta .lp-alt { display: block; white-space: normal; color: var(--muted); }
-/* the card opens by itself beside a wide panel: the button is for phones */
-@media (min-width: 561px) { .lp-card { display: none; } }
+/* where the card stands beside the panel it opens by itself */
+.plan-dock:not(.no-card) .lp-card { display: none; }
 /* the link plan's order (draw-linkorder.js) */
 .lp-view { margin: 4px 6px 6px; }
 .lp-n {
@@ -217,21 +178,15 @@
 .dx-refresh .dx-reload { margin: 4px 0 4px 6px; }
 .dx-reload:disabled { opacity: 0.6; cursor: default; }
 .dx-age { color: var(--dim); font-size: 11px; }
-/* the link run's plate (draw-linkrun.js): one step at the bottom, the map above */
+/* the linking (draw-linkrun.js): one step */
 .lp-start { margin: 4px 6px 8px; width: calc(100% - 12px); color: var(--accent); }
-.lr-bar {
-  position: absolute; z-index: 994; left: 50%; bottom: 16px; transform: translateX(-50%); width: 360px; max-width: calc(100% - 32px);
-  max-height: 45%; overflow: auto; display: flex; flex-direction: column;
-  background: var(--panel-bg); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 6px 26px #000a;
-  font-size: 13px; color: var(--text);
-}
-.lr-bar[hidden] { display: none !important; }
-.lr-head { display: flex; align-items: center; gap: 8px; padding: 8px 6px 6px 11px; border-bottom: 1px solid var(--line); }
+.lr-body { display: flex; flex-direction: column; }
+.lr-scroll { min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.lr-head { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; }
+.plan-dock > .lr-head { flex: none; padding: 8px 11px; border-bottom: 1px solid var(--line); }
 .lr-n { padding: 1px 6px; border-radius: 5px; background: #ffe14a; color: #000; font-size: 12px; white-space: nowrap; }
 .lr-name { flex: 1; min-width: 0; font-weight: 700; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lr-count { color: var(--muted); font-size: 11px; white-space: nowrap; }
-.lr-x { background: none; border: 0; color: var(--muted); font-size: 20px; line-height: 1; cursor: pointer; min-width: 32px; min-height: 32px; }
-.lr-x:hover { color: #fff; }
 .lr-links { padding: 4px 6px; }
 .lr-link {
   display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 0 5px; background: none; border: 0;
@@ -246,7 +201,7 @@
 .lr-meta a { color: var(--accent); }
 .lr-warn { margin: 0; padding: 0 11px 6px 27px; color: var(--warn); line-height: 1.45; }
 .lr-sky { padding: 0; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
-.lr-nav { display: flex; gap: 6px; padding: 6px; border-top: 1px solid var(--line); }
+.lr-nav { flex: none; display: flex; gap: 6px; padding: 6px; border-top: 1px solid var(--line); }
 .lr-nav button {
   min-height: 38px; background: var(--input); border: 1px solid var(--line); border-radius: 7px; color: var(--text);
   font: 600 13px var(--font); cursor: pointer;
@@ -255,13 +210,6 @@
 .lr-reload { flex: 1; color: var(--accent) !important; }
 .lr-nav button:disabled { opacity: 0.35; cursor: default; }
 .lr-nav button:not(:disabled):hover { border-color: var(--accent); }
-/* an upright phone: a bottom sheet across the width */
-@media (max-width: 560px) {
-  .lr-bar {
-    position: fixed; left: var(--safe-l); right: var(--safe-r); bottom: var(--safe-b); transform: none; width: auto; max-width: none;
-    max-height: 45dvh; border-width: 1px 0 0; border-radius: 14px 14px 0 0; background: var(--panel);
-  }
-}
 .lp-run { display: flex; gap: 6px; margin: 4px 6px 8px; }
 .lp-run .lp-unpin { margin: 0; }
 .lp-run .lp-start { flex: 1; width: auto; }
@@ -271,15 +219,7 @@
   margin-left: auto; min-height: 32px; padding: 4px 9px; background: var(--input); border: 1px solid var(--line);
   border-radius: 6px; color: var(--text); font: 600 12px var(--font); cursor: pointer;
 }
-.lr-fold { background: none; border: 0; color: var(--muted); font-size: 16px; line-height: 1; cursor: pointer; min-width: 32px; min-height: 32px; }
-.lr-fold:hover { color: #fff; }
-.lr-bar.folded .lr-head { border-bottom: 0; cursor: pointer; }
 .lr-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--warn); }
-.draw-nest {
-  position: absolute; z-index: 990; width: min(300px, calc(100vw - 80px)); padding: 8px 10px;
-  background: var(--panel-bg); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 4px 16px #0008;
-  font-size: 12px; line-height: 1.35; color: var(--muted);
-}
 .draw-nest[hidden] { display: none; }
 .draw-nest .dn-h { display: block; margin-bottom: 4px; color: var(--text); font-weight: 600; }
 .dn-opt { display: flex; align-items: flex-start; gap: 8px; min-height: 36px; padding: 4px 0; cursor: pointer; }
@@ -320,16 +260,8 @@
 .draw-area-handle:active { cursor: grabbing; }
 @media (pointer: coarse) { .draw-area-handle::after { width: 12px; height: 12px; } }
 
-/* the area planner (draw-area.js): a panel beside the draw tools, as the
-   crossings one (draw-area.js sets where); an upright phone's bottom sheet */
-.draw-area-box {
-  position: absolute; z-index: 991; top: var(--plan-top); width: min(360px, calc(100vw - 80px)); box-sizing: border-box;
-  max-height: calc(100dvh - 74px - var(--safe-t) - var(--safe-b));
-  display: flex; flex-direction: column;
-  background: var(--panel-bg); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 6px 26px #000a;
-  font-size: 13px; line-height: 1.4; color: var(--text);
-}
-.draw-area-box[hidden] { display: none; }
+/* the area planner (draw-area.js), «Параметры» */
+.draw-area-box { display: flex; flex-direction: column; }
 .draw-area-box p { margin: 6px 0; }
 .draw-area-box .draw-area-msg { flex-shrink: 0; margin: 0; padding: 8px 11px 0; color: var(--muted); }
 .draw-area-box .draw-area-deep-status { flex-shrink: 0; margin: 0; padding: 4px 11px 0; font-size: 12px; color: var(--muted); }
@@ -355,9 +287,3 @@
 .draw-area-portal.on, .draw-area-portal:hover { color: var(--accent); }
 @media (pointer: coarse) { .draw-area-portal { min-height: 32px; } }
 .draw-area-box .draw-area-open { width: 100%; min-height: 36px; margin-top: 4px; }
-@media (max-width: 560px) {
-  .draw-area-box {
-    position: fixed; top: auto; left: var(--safe-l); right: var(--safe-r); bottom: var(--safe-b); width: auto;
-    max-height: 45dvh; border-width: 1px 0 0; border-radius: 14px 14px 0 0; background: var(--panel);
-  }
-}

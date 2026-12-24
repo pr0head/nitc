@@ -50,15 +50,11 @@ function summarize(plan) {
   return { needs, missing };
 }
 
-export function createAreaTool({ map, engine, container, dock, ov, markerPane, getColor, apply, close }) {
+export function createAreaTool({ map, engine, dock, ov, markerPane, getColor, apply }) {
   const box = document.createElement('div');
   box.className = 'draw-area-box';
-  box.hidden = true;
-  box.innerHTML = '<div class="ui-head"><b class="ui-title">План по области</b>' +
-    '<button type="button" class="ui-icon ui-fold" data-do="toggle" title="Свернуть" aria-expanded="true" aria-controls="draw-area-content">▾</button>' +
-    '<button type="button" class="ui-icon" data-do="close" title="Закрыть">×</button></div>' +
-    '<p class="draw-area-msg" role="status"></p><p class="draw-area-deep-status" role="status" hidden></p>' +
-    '<div id="draw-area-content" class="draw-area-content">' +
+  box.innerHTML = '<p class="draw-area-msg" role="status"></p><p class="draw-area-deep-status" role="status" hidden></p>' +
+    '<div class="draw-area-content">' +
     '<div class="draw-area-actions"><button type="button" class="ui-btn" data-do="undo">Убрать точку</button>' +
     '<button type="button" class="ui-btn" data-do="delete-vertex" disabled>Удалить вершину</button>' +
     '<button type="button" class="ui-btn" data-do="layers">Вложенные слои</button>' +
@@ -72,18 +68,8 @@ export function createAreaTool({ map, engine, container, dock, ov, markerPane, g
     '<label data-anchor-row hidden>Портал-опора <select class="ui-select" data-anchor><option value="">Выбрать портал</option></select></label></div>' +
     '<div class="draw-area-deep" hidden><button type="button" class="ui-btn" data-do="deep">Глубокий поиск</button>' +
     '<p>Дольше проверяет варианты на том же снимке карты.</p></div><div class="draw-area-results"></div></div>';
-  container.append(box);
-  dock.add(box);
-  L.DomEvent.disableClickPropagation(box);
-  L.DomEvent.disableScrollPropagation(box);
-  const content = box.querySelector('.draw-area-content');
-  const toggle = box.querySelector('[data-do="toggle"]');
-  function setCollapsed(collapsed) {
-    content.hidden = collapsed;
-    toggle.textContent = collapsed ? '▴' : '▾';
-    toggle.title = collapsed ? 'Развернуть' : 'Свернуть';
-    toggle.setAttribute('aria-expanded', String(!collapsed));
-  }
+  dock.add('params', { el: box, title: 'Параметры' });
+  let shown = false;
   const msg = box.querySelector('.draw-area-msg');
   const capture = box.querySelector('[data-capture]'), startChoice = box.querySelector('[data-start]');
   const anchorRow = box.querySelector('[data-anchor-row]'), anchorChoice = box.querySelector('[data-anchor]');
@@ -407,7 +393,7 @@ export function createAreaTool({ map, engine, container, dock, ov, markerPane, g
       showMessage();
       paint();
       const response = await snapshots.load(ring, { refresh, signal: controller.signal });
-      if (current !== revision || box.hidden || pending !== controller) return;
+      if (current !== revision || !shown || pending !== controller) return;
       pending = null;
       loading = false;
       if (response.status !== 'ready') { showMessage(snapshotError(response)); return; }
@@ -607,7 +593,6 @@ export function createAreaTool({ map, engine, container, dock, ov, markerPane, g
     e.stopPropagation(); // A rerender can detach the clicked card before the map handles the event.
     const btn = e.target.closest('button');
     if (!btn) return;
-    if (btn.dataset.do === 'toggle') { setCollapsed(!content.hidden); return; }
     if ((loading || checking) && ['layers', 'fields', 'star', 'recalculate', 'apply'].includes(btn.dataset.do)) return;
     if (btn.dataset.prep != null) {
       const target = options[selected]?.candidate.prep[Number(btn.dataset.prep)];
@@ -616,7 +601,7 @@ export function createAreaTool({ map, engine, container, dock, ov, markerPane, g
       focusedLinks = [];
       showArrows();
       highlight.addLayer(L.circleMarker([target.lat,target.lng], { ...ov, color:'#ffc16e', radius:8, interactive:false }));
-      if (!map.getBounds().contains([target.lat,target.lng])) map.panTo([target.lat,target.lng]);
+      if (!dock.sees(target)) dock.center(target);
     }
     else if (btn.dataset.step != null) {
       const step = options[selected]?.candidate.plan.order.steps[Number(btn.dataset.step)];
@@ -632,7 +617,7 @@ export function createAreaTool({ map, engine, container, dock, ov, markerPane, g
       }
       highlight.addLayer(L.circleMarker([step.portal.lat,step.portal.lng], { ...ov, color: '#fff', radius: 8, interactive: false }));
       showArrows();
-      if (!map.getBounds().contains([target.lat,target.lng])) map.panTo([target.lat,target.lng]);
+      if (!dock.sees(target)) dock.center(target);
       results.querySelector('.draw-area-portal.on')?.classList.remove('on');
       btn.classList.add('on');
     }
@@ -645,7 +630,6 @@ export function createAreaTool({ map, engine, container, dock, ov, markerPane, g
       ring = []; vertex = -1; rememberedAnchor = anchorChoice.value = ''; rememberedStart = startChoice.value = '';
       changed(); paintHandles();
     }
-    else if (btn.dataset.do === 'close') close();
     else if (btn.dataset.do === 'undo') removeVertex(ring.length - 1);
     else if (btn.dataset.do === 'delete-vertex') removeVertex(vertex);
     else if (btn.dataset.do === 'apply' && options[selected]) savePlan();
@@ -662,7 +646,7 @@ export function createAreaTool({ map, engine, container, dock, ov, markerPane, g
       results.querySelector('[data-do="apply"]').disabled = true;
       showMessage('Проверяю свежие данные карты…');
       const response = await snapshots.load(ring, { signal: controller.signal });
-      if (stamp !== revision || box.hidden || pending !== controller) return;
+      if (stamp !== revision || !shown || pending !== controller) return;
       pending = null;
       checking = false;
       if (choice !== options[selected] || response.status !== 'ready') {
@@ -690,13 +674,13 @@ export function createAreaTool({ map, engine, container, dock, ov, markerPane, g
     apply(shapes, support?.name || '', area, replacement, current);
   }
   bus.on('mapData', () => {
-    if (box.hidden || loading || worker || latest) return;
+    if (!shown || loading || worker || latest) return;
     refreshStarts(mode === 'star' ? scenario?.starts : undefined);
   });
-  bus.on('keysChanged', () => { if (!box.hidden && options.length) render(); });
+  bus.on('keysChanged', () => { if (shown && options.length) render(); });
   return {
     show({ area = loadAreaDraft(), fromRoute = false, savedPlan = false, recalculate = false } = {}) {
-      box.hidden = false;
+      shown = true;
       replacement = fromRoute;
       fromSavedPlan = savedPlan;
       ring = area?.ring.map(point) || [];
@@ -706,22 +690,19 @@ export function createAreaTool({ map, engine, container, dock, ov, markerPane, g
       capture.value = area?.capture ? 'capture' : 'keep';
       preview.addTo(map); highlight.addTo(map); arrows.addTo(map); handles.addTo(map); startMarker.addTo(map); anchorMarker.addTo(map);
       const fitted = shouldFitArea(ring, map.getBounds(), { recalculate });
-      if (fitted) {
-        map.fitBounds(L.latLngBounds(ring), { padding: [40,40], maxZoom: 17, animate: false });
-      }
+      if (fitted) dock.fit(ring, { pad: 24, animate: false });
       refreshStarts(); paint(); paintHandles();
       showMessage(ring.length ? 'Контур восстановлен. Можно изменить его или пересчитать план.' : '');
       if (recalculate && ring.length >= 3) calculate(mode);
       return fitted;
     },
     hide() {
-      box.hidden = true;
+      shown = false;
       startMarker.clearLayers(); startMarker.remove(); anchorMarker.clearLayers(); anchorMarker.remove();
       ring = []; vertex = -1; replacement = fromSavedPlan = false;
       rememberedStart = startChoice.value = ''; rememberedAnchor = anchorChoice.value = ''; capture.value = 'keep';
       handles.clearLayers(); handles.remove(); clearResult();
       preview.clearLayers(); preview.remove(); highlight.remove(); arrows.remove();
-      setCollapsed(false);
     },
     tap(p) {
       if (ring.length >= 40) { showMessage('Максимум 40 вершин. Уберите последнюю точку или рассчитайте план.'); return; }

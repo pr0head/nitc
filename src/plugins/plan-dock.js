@@ -1,40 +1,213 @@
-// Where the panels of the plan stand: beside the draw tools, down to the compact
-// COMM; on an upright phone one of them is a sheet at the bottom, as high as
-// --dock-h, and the rest of the layout keeps clear of it.
+// Where the planning stands on the map: the tools, the hint strip and the dock —
+// the one panel of the open place (or of «Параметры»), under one head. On a wide
+// screen the dock is a column on the left; on an upright phone a sheet at the
+// bottom, with the tools in it. --dock-h and --strip-h are what they take from the
+// bottom, and the rest of the page keeps clear of it. Styles: plan-dock.css.
+//
+// A portal card takes the room first: the dock hides while the card leaves no
+// place for the whole of it, the strip gets narrower (plan-state.js, roomBy).
+//
+// What happened to the plan is said here too, where the player looks: under the
+// head of the dock, atop the strip, or at the top of the map when neither shows.
+import './plan-dock.css';
+import { bus } from '../state/bus.js';
 import { narrow } from '../ui/phone.js';
+import { cardFits, roomBy } from './plan-state.js';
 
-const root = document.documentElement.style;
+const low = matchMedia('(max-height: 500px) and (min-width: 561px)'); // a phone on its side
+const EDGE = 10, GAP = 8, WIDE = 360, LOW = 330;
+const FOLD = 'nitc.lp.fold'; // the linking stays folded between visits
 
-// anchor: the draw tools the panels stand by
-export function createPlanDock({ container, anchor }) {
-  const panels = []; // [{el, beside}]
-  const shown = () => panels.find(({ el }) => el.offsetHeight)?.el;
+export function createPlanDock({ container, map }) {
+  const vars = document.documentElement.style;
+  const make = (cls, html = '') => {
+    const el = document.createElement('div');
+    el.className = cls; el.hidden = true; el.innerHTML = html;
+    container.append(el);
+    return el;
+  };
+  const SAID = '<div class="plan-said" role="status" hidden></div>';
+  const tools = make('plan-tools');
+  const strip = make('plan-strip', SAID);
+  const dock = make('plan-dock', '<div class="ui-head"><b class="ui-title"></b>' +
+    '<button type="button" class="ui-icon ui-fold"></button><button type="button" class="ui-icon plan-dock-x" title="Закрыть" aria-label="Закрыть">×</button></div>' +
+    SAID + '<div class="plan-dock-body"></div>');
+  const note = make('plan-note', SAID);
+  const head = dock.querySelector('.ui-head'), title = dock.querySelector('.ui-title'), body = dock.querySelector('.plan-dock-body');
+  const fold = dock.querySelector('.ui-fold');
 
-  function place() {
-    for (const { el, beside } of panels) {
-      if (!beside) continue;
-      const wide = !narrow.matches, top = anchor.offsetTop;
-      el.style.left = wide ? anchor.offsetLeft + anchor.offsetWidth + 8 + 'px' : '';
-      el.style.top = wide ? top + 'px' : '';
-      el.style.maxHeight = wide ? `calc(100% - ${top}px - var(--comm-compact-h, 0px) - 20px)` : '';
-    }
-    root.setProperty('--dock-h', (narrow.matches && shown()?.offsetHeight || 0) + 'px');
+  // key → {el, title, lead}: the tools and «Параметры», which come later, at least by name
+  const bare = document.createElement('div');
+  const contents = new Map([['draw', { el: bare, title: 'Рисунок' }], ['params', { el: bare, title: 'Параметры' }]]);
+  let key = null, filled = false, shut = () => {};
+  const folded = new Set();
+  try { if (localStorage.getItem(FOLD) === '1') folded.add('run'); } catch {}
+
+  function setFold(on) {
+    if (on) folded.add(key); else folded.delete(key);
+    if (key === 'run') try { localStorage.setItem(FOLD, on ? '1' : '0'); } catch {}
+    paint(); place();
   }
-  addEventListener('resize', place);
-  const resized = new ResizeObserver(place);
+  head.addEventListener('click', (e) => {
+    if (e.target.closest('.plan-dock-x')) shut();
+    // the fold button, or anywhere on a folded head
+    else if (e.target.closest('.ui-fold') || (folded.has(key) && !e.target.closest('button'))) setFold(!folded.has(key));
+  });
+
+  // the content of the open place under the head
+  function paint() {
+    const now = contents.get(key), shutFold = folded.has(key);
+    for (const c of contents.values()) if (c.el !== now?.el) c.el.hidden = true;
+    if (now) now.el.hidden = false;
+    title.textContent = now?.title ?? '';
+    for (const c of contents.values()) if (c.lead && c !== now) c.lead.remove();
+    if (now?.lead) { // the line that stays when folded: a phone has it for a title
+      if (narrow.matches) title.after(now.lead); else head.after(now.lead);
+    }
+    title.hidden = !!now?.lead && narrow.matches;
+    dock.classList.toggle('folded', shutFold);
+    fold.textContent = shutFold ? '▴' : '▾';
+    fold.title = shutFold ? 'Развернуть' : 'Свернуть';
+    fold.setAttribute('aria-label', fold.title);
+    fold.setAttribute('aria-expanded', String(!shutFold));
+    dock.querySelector('.plan-dock-x').hidden = key !== 'params' || !narrow.matches;
+  }
+
+  // ---- what is said ----
+  const said = { notice: null, flash: null }, timers = {};
+  // {text, err, button: {label, onClick}} for ms; null takes it back
+  function say(slot, what, ms = 0) {
+    clearTimeout(timers[slot]);
+    said[slot] = what;
+    if (what && ms) timers[slot] = setTimeout(() => say(slot, null), ms);
+    place();
+  }
+  let shownIn = null, shownWhat = '';
+  function speak(where) {
+    const now = [said.notice, said.flash].filter(Boolean), print = JSON.stringify(now);
+    if (where === shownIn && print === shownWhat) return;
+    if (shownIn && shownIn !== where) shownIn.querySelector('.plan-said').hidden = true;
+    shownIn = where; shownWhat = print;
+    const box = where.querySelector('.plan-said');
+    box.hidden = !now.length;
+    box.replaceChildren(...now.map(({ text, err, button }) => {
+      const row = document.createElement('p'), line = document.createElement('span');
+      line.textContent = text;
+      row.append(line);
+      row.classList.toggle('err', !!err);
+      if (button) {
+        const b = document.createElement('button');
+        b.type = 'button'; b.textContent = button.label;
+        b.addEventListener('click', button.onClick);
+        row.append(b);
+      }
+      return row;
+    }));
+  }
+
+  // ---- where ----
+  // the left edge of the open portal card or of the tracker's window
+  function cardLeft() {
+    const at = [...document.querySelectorAll(narrow.matches ? '.pd:not([hidden])' : '.pd:not([hidden]), .trk-lm:not([hidden]) .lm-box')]
+      .map((el) => el.getBoundingClientRect().left);
+    return at.length ? Math.min(...at) - container.getBoundingClientRect().left : null;
+  }
+  const right = (el) => el.offsetLeft + el.offsetWidth;
+  const dockWidth = () => (low.matches ? LOW : WIDE);
+  let hold = false;
+  function place() {
+    if (hold) return;
+    hold = true;
+    const upright = narrow.matches, card = cardLeft();
+    if (upright !== (tools.parentNode === body)) { if (upright) body.append(tools); else container.append(tools); paint(); }
+    tools.hidden = key !== 'draw' && (key !== 'params' || upright);
+    const beside = upright ? 0 : right(tools) + GAP, left = key === 'params' && !upright ? beside : EDGE;
+    const room = roomBy({ narrow: upright, card, width: container.clientWidth, dock: left + dockWidth(), strip: beside });
+    dock.hidden = key == null || (key === 'draw' && !upright) || !room.dock;
+    dock.style.left = upright ? '' : left + 'px';
+    const talk = !!(said.notice || said.flash);
+    strip.hidden = key !== 'draw' || !room.strip || !(filled || talk);
+    strip.style.left = upright ? '' : beside + 'px';
+    strip.style.maxWidth = upright ? '' : room.strip + 'px';
+    const where = key != null && room.dock && key !== 'draw' ? dock : strip.hidden ? note : strip;
+    speak(where);
+    note.hidden = where !== note || !talk;
+    const chip = container.querySelector('.trk-chip:not([hidden])');
+    note.style.top = !note.hidden && chip?.offsetTop < 120 ? chip.offsetTop + chip.offsetHeight + GAP + 'px' : '';
+    dock.classList.toggle('no-card', !fitsCard());
+    measure();
+    hold = false;
+  }
+  function measure() {
+    vars.setProperty('--dock-h', (narrow.matches ? dock.offsetHeight : 0) + 'px');
+    const under = (narrow.matches || low.matches) && !strip.classList.contains('tall');
+    vars.setProperty('--strip-h', (under && strip.offsetHeight ? strip.offsetHeight + GAP : 0) + 'px');
+  }
+  // whether a portal card would stand beside the dock as it is now
+  const fitsCard = () => cardFits({ narrow: narrow.matches, width: container.clientWidth, dock: EDGE + dockWidth() });
+
+  addEventListener('resize', () => { paint(); place(); });
+  bus.on('portalCardBox', place);
+  const sized = new ResizeObserver(measure);
+  sized.observe(dock); sized.observe(strip);
+  requestAnimationFrame(() => { // the rest of the page is there by now
+    const seen = new MutationObserver(place);
+    for (const el of document.querySelectorAll('.pd, .trk-lm, .trk-chip')) seen.observe(el, { attributes: true, attributeFilter: ['hidden'] });
+    place();
+  });
+
+  // the map's part left free, in its pixels
+  function free() {
+    const m = container.getBoundingClientRect(), card = cardLeft();
+    const f = { l: 16, t: tools.offsetParent && !narrow.matches ? tools.offsetTop : 70, r: (narrow.matches ? null : card) ?? m.width, b: m.height - 16 };
+    f.r -= 16;
+    const box = (el) => (el.offsetHeight ? el.getBoundingClientRect() : null);
+    const d = box(dock), s = box(strip), t = box(tools);
+    if (narrow.matches || (low.matches && s && !strip.classList.contains('tall'))) f.b = Math.min(f.b, (s ?? d ?? { top: m.bottom }).top - m.top - 12);
+    if (!narrow.matches) f.l = Math.max(f.l, ...[d, t].filter(Boolean).map((r) => r.right - m.left + 16));
+    return f;
+  }
 
   return {
-    // beside: it stands by the tools, not at a place of its own (the CSS says)
-    add(el, { beside = true } = {}) { panels.push({ el, beside }); resized.observe(el); },
-    place,
-    // the map's part left free, in its pixels
-    free() {
-      const m = container.getBoundingClientRect(), el = shown(), r = el?.getBoundingClientRect();
-      const f = { l: 16, t: 70, r: m.width - 16, b: m.height - 16 };
-      if (!r) return f;
-      if (narrow.matches) f.b = Math.min(f.b, r.top - m.top - 12);
-      else f.l = Math.max(f.l, r.right - m.left + 16);
-      return f;
+    tools, strip, dock,
+    // key: a place or 'params'; lead: a line of its own that stays when folded
+    add(name, content) {
+      contents.set(name, content); content.el.hidden = true;
+      if (content.el.parentNode !== body) body.append(content.el);
+      if (name === key) paint();
+    },
+    // what is open: a key, 'draw' for the tools, null with the plan hidden
+    open(name) {
+      if (name !== key && name === 'params') folded.delete(name);
+      key = name; paint(); place();
+    },
+    // the places in the head of the sheet
+    lead(node) { if (node.parentNode !== head) head.prepend(node); },
+    onClose(fn) { shut = fn; },
+    // whether the strip has something to say by itself
+    fill(on) { filled = on; place(); },
+    say, place, free, setFold,
+    get cardFits() { return fitsCard(); },
+    // a point into the middle of the free part, whichever way the map is turned
+    center({ lat, lng }, zoom = map.getZoom()) {
+      const f = free(), size = map.getSize(), mid = size.divideBy(2);
+      // the same step on screen is the same in projected pixels at any zoom
+      const now = map.getZoom(), at = (p) => map.project(map.containerPointToLatLng(p), now);
+      const shift = f.r - f.l < 80 || f.b - f.t < 80 ? null : at([(f.l + f.r) / 2, (f.t + f.b) / 2]).subtract(at(mid));
+      map.setView(shift ? map.unproject(map.project([lat, lng], zoom).subtract(shift), zoom) : [lat, lng], zoom);
+    },
+    sees({ lat, lng }) {
+      const p = map.latLngToContainerPoint([lat, lng]), f = free();
+      return p.x >= f.l - 16 && p.x <= f.r + 16 && p.y >= f.t - 16 && p.y <= f.b + 16;
+    },
+    // points into the free part
+    fit(points, { maxZoom = 17, pad = 0, ...options } = {}) {
+      if (!points.length) return;
+      const f = free(), size = map.getSize();
+      if (f.r - f.l < 40 || f.b - f.t < 40) return;
+      map.fitBounds(points.map((p) => (Array.isArray(p) ? p : [p.lat, p.lng])), {
+        paddingTopLeft: [f.l + pad, f.t + pad], paddingBottomRight: [size.x - f.r + pad, size.y - f.b + pad], maxZoom, ...options,
+      });
     },
   };
 }

@@ -324,9 +324,9 @@ export function planHtml(r, focusKey, unfocus, cross, view = 'portals', done = n
   if (r.preparation) parts.push(preparationHtml(r.preparation));
   const warn = [];
   const go = (t) => `<button type="button" class="lp-go" data-go="cross">${esc(t)} →</button>`;
-  if (cross?.links) warn.push(go(`План пересекают ${plural(cross.links, 'линк', 'линка', 'линков')} — сначала их нужно убрать (вкладка «Небо»)`));
+  if (cross?.links) warn.push(go(`План пересекают ${plural(cross.links, 'линк', 'линка', 'линков')} — сначала их нужно убрать («Небо»)`));
   if (cross?.self) warn.push(go(`План пересекает сам себя: ${plural(cross.self, 'раз', 'раза', 'раз')} — один из линков не построить`));
-  if (cross?.partial && !cross.links && !cross.self) warn.push(go('Пересечения проверены не полностью (вкладка «Небо»)'));
+  if (cross?.partial && !cross.links && !cross.self) warn.push(go('Пересечения проверены не полностью («Небо»)'));
   if (r.overLimit) warn.push(esc(`${plural(r.overLimit, 'портал', 'портала', 'порталов')} с исходящими сверх ${GAME.outLinks} — нужен SoftBank Ultra Link`));
   if (r.short) warn.push(esc(`${plural(r.short, 'портал', 'портала', 'порталов')} не добивают по уровню на карте — нужно поднять уровень или поставить Link Amp`));
   const bad = r.order.steps.filter((x) => x.bad).length;
