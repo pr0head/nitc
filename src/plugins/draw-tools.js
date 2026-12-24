@@ -1,3 +1,4 @@
+// Attribution for original additions in NITC PR #33: see repository-root NOTICE.md (GPLv3 section 7(b)).
 // Draw tools: a drawing layer over the map (line / triangle), with colour,
 // clone, edit (drag vertices), delete, clear and IITC
 // DrawTools JSON import/export. Switched on and off from the plate menu (the

@@ -1,3 +1,4 @@
+// Attribution for original additions in NITC PR #33: see repository-root NOTICE.md (GPLv3 section 7(b)).
 // Compare complete small visible areas, not a census or proof of deletion.
 import { MAP } from '../config.js';
 import { validReferencePhotoUrl } from './reference-photo.js';

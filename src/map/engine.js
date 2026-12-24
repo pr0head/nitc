@@ -1,3 +1,4 @@
+// Attribution for original additions in NITC PR #33: see repository-root NOTICE.md (GPLv3 section 7(b)).
 // Leaflet engine: base tiles, viewport→bbox map loading (debounced, abortable,
 // generation-guarded, ETag-cached via the client), and render. One load wins:
 // a newer request supersedes an older in-flight one.

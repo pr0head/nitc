@@ -1,3 +1,4 @@
+// Attribution for original additions in NITC PR #33: see repository-root NOTICE.md (GPLv3 section 7(b)).
 import { esc } from './esc.js';
 
 const PHOTO_TIP = 'Портал без фото может быть удалён. За одобренную замену +500 AP.';

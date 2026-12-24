@@ -1,3 +1,4 @@
+// Attribution for original additions in NITC PR #33: see repository-root NOTICE.md (GPLv3 section 7(b)).
 import L from 'leaflet';
 import { createMapPane } from '../map/panes.js';
 import { bus, tools } from '../state/bus.js';

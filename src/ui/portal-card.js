@@ -1,3 +1,4 @@
+// Attribution for original additions in NITC PR #33: see repository-root NOTICE.md (GPLv3 section 7(b)).
 // Portal card: click a portal → GET /portals/{id} → a card docked top-right:
 // a photo thumbnail beside the stats grid (a tap shows it full size), the 4
 // mod slots and the 8 resonators as a compass rose.

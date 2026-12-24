@@ -1,3 +1,4 @@
+// Attribution for original additions in NITC PR #33: see repository-root NOTICE.md (GPLv3 section 7(b)).
 // Persisted UI preferences: base map, overlays and controls. localStorage only,
 // per-viewer convenience — safe to come back empty (private mode, cleared data).
 const KEY = 'nitc.prefs';

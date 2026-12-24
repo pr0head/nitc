@@ -1,3 +1,4 @@
+// Attribution for original additions in NITC PR #33: see repository-root NOTICE.md (GPLv3 section 7(b)).
 // Tiny app-wide event bus: features talk through named events instead of
 // importing each other (map ↔ portal card ↔ favorites ↔ draw tools).
 //

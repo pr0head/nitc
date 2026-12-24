@@ -1,3 +1,4 @@
+// Attribution for original additions in NITC PR #33: see repository-root NOTICE.md (GPLv3 section 7(b)).
 // Public lookup. Never use the authenticated Netgress transport here.
 const ENDPOINT = 'https://lanched.ru/PortalGet/getPortals.php';
 const IMAGE = /^https:\/\/lh3\.googleusercontent\.com\/[A-Za-z0-9_-]+(?:=s\d+)?$/;

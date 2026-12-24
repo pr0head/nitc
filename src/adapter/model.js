@@ -1,3 +1,4 @@
+// Attribution for original additions in NITC PR #33: see repository-root NOTICE.md (GPLv3 section 7(b)).
 // Adapter: raw API JSON → internal model. All contract rules that the renderer
 // must not get wrong live here:
 //   - faction blue|green|neutral → res|enl|neu

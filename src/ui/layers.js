@@ -1,3 +1,4 @@
+// Attribution for original additions in NITC PR #33: see repository-root NOTICE.md (GPLv3 section 7(b)).
 // The layers toolbar item, a two-column panel (stacked on narrow screens):
 //   left  — base map, its theme and tune + portal/field highlight
 //   right — portal levels, type × faction filters and layer opacity, applied

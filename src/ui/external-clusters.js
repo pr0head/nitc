@@ -1,3 +1,4 @@
+// Attribution for original additions in NITC PR #33: see repository-root NOTICE.md (GPLv3 section 7(b)).
 // Cluster only external reference markers by projected screen pixel distance.
 // A stable GUID key keeps the same marker instance across panning.
 const GAP = 42; // greater than the 36 px cluster icon; single dots are smaller

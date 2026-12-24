@@ -1,3 +1,4 @@
+// Attribution for original additions in NITC PR #33: see repository-root NOTICE.md (GPLv3 section 7(b)).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { clusterExternalRows, firstSplitZoom } from '../src/ui/external-clusters.js';

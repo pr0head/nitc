@@ -195,6 +195,8 @@ Android-оболочка — в `android/` (см. [docs/architecture.md](docs/ar
 NITC распространяется под [GPL-3.0](LICENSE); картинки медалей — под своей
 лицензией (см. «Благодарности»).
 
+Указание авторства собственных дополнений: [NOTICE.md](NOTICE.md).
+
 ## Благодарности
 
 Картинки медалей — Vector Badges Set by DabelCODY из

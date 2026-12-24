@@ -1,3 +1,4 @@
+/* Attribution for original additions in NITC PR #33: see repository-root NOTICE.md (GPLv3 section 7(b)). */
 /* Portal card, docked top-right as in IITC (the layers button moves to its left). */
 .pd {
   position: fixed; right: calc(10px + var(--safe-r)); top: calc(10px + var(--safe-t)); z-index: 1050;

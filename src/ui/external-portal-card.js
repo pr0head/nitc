@@ -1,3 +1,4 @@
+// Attribution for original additions in NITC PR #33: see repository-root NOTICE.md (GPLv3 section 7(b)).
 import { bus } from '../state/bus.js';
 
 // An external marker is a read-only reference, not a Netgress portal model.
