@@ -318,7 +318,7 @@ export function createRun({ map, engine, ov, dock, goTo, onFlip, onSnapshot, rec
   }
   function empty() {
     layer.clearLayers();
-    lead.innerHTML = '<span class="lr-name">Линковка</span>';
+    lead.innerHTML = '<span class="lr-name lr-none">Линковка</span>';
     write(emptyHtml());
   }
 

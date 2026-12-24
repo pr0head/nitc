@@ -66,6 +66,7 @@
 @media (pointer: coarse) {
   .draw-btn { width: 40px; height: 40px; }
   .draw-handle::after { width: 14px; height: 14px; margin: -9px 0 0 -9px; }
+  .plan-dock :is(.lp-to, .lp-flip, .lp-card, .lp-unpin, .lr-reset, .lr-turn, .lp-view button) { min-height: 36px; }
 }
 
 /* a phone on its side: two buttons a row; an upright one: a row in the sheet */
@@ -174,6 +175,7 @@
 .lr-body { display: flex; flex-direction: column; }
 .lr-scroll { min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 .lr-head { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; }
+.plan-dock > .lr-head:has(.lr-none) { display: none; } /* no steps: the dock's title says it */
 .plan-dock > .lr-head { flex: none; padding: 8px 11px; border-bottom: 1px solid var(--line); }
 .lr-n { padding: 1px 6px; border-radius: 5px; background: #ffe14a; color: #000; font-size: 12px; white-space: nowrap; }
 .lr-name { flex: 1; min-width: 0; font-weight: 700; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -276,5 +278,5 @@
   text-decoration: underline dotted; text-underline-offset: 3px;
 }
 .draw-area-portal.on, .draw-area-portal:hover { color: var(--accent); }
-@media (pointer: coarse) { .draw-area-portal { min-height: 32px; } }
+@media (pointer: coarse) { .draw-area-portal { min-height: 36px; } }
 .draw-area-box .draw-area-open { width: 100%; min-height: 36px; margin-top: 4px; }
