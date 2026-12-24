@@ -193,10 +193,17 @@ export function mountDrawTools(container, engine, menu) {
     hint();
     hintEl.hidden = false; hintEl.classList.toggle('err', err);
     hintEl.innerHTML = `<span>${esc(msg)}</span>`;
-    placeHint();
+    placeHint(true);
     flashT = setTimeout(hint, 3500);
   }
-  const placeHint = () => { hintEl.style.left = panel.offsetLeft + panel.offsetWidth + 8 + 'px'; };
+  // clear: beside the panel docked in the strip's place, not under it
+  function placeHint(clear = false) {
+    const docked = clear && [...container.querySelectorAll('.dx-panel, .draw-area-box')]
+      .find((el) => el.offsetWidth && el.offsetTop < hintEl.offsetTop + hintEl.offsetHeight);
+    const at = docked || panel, left = at.offsetLeft + at.offsetWidth + 8;
+    hintEl.style.left = left + 'px';
+    hintEl.style.maxWidth = docked ? Math.min(340, container.clientWidth - left - 8) + 'px' : '';
+  }
 
   const toolBtns = {};
   function section() { const s = document.createElement('div'); s.className = 'draw-sec'; panel.append(s); return s; }
