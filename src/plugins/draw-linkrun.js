@@ -385,9 +385,12 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
       shown = entering = true; layer.addTo(map);
       return () => { // once it is here
         entering = false;
-        if (!tap || !lp) return;
+        const p = steps()[idx]?.portal;
+        // the page reloaded: the map stays as it was, unless the panel lies over the portal
+        if (!tap) { if (p && inView(p) && !dock.sees(p)) toStep(); return; }
+        if (!lp) return;
         if (first) { if (!fitArea()) toStep(); }
-        else if (steps()[idx] && !dock.sees(steps()[idx].portal)) toStep();
+        else if (p && !dock.sees(p)) toStep();
       };
     },
     // another place, or the plan hidden: marks only
