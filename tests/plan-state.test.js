@@ -15,6 +15,7 @@ test('«Планы»: the list, or the hidden plan where it was left, without a 
 test('a plan picked or received opens on the drawing; the open one too, the map moves only if it is out of sight', () => {
   assert.deepEqual(go(at('run', { planId: 'b' }), 'open', { id: 'b', same: true }), { state: at('draw', { planId: 'b' }), look: true });
   assert.deepEqual(go(hidden('ground'), 'open', { id: 'a', same: true }), { state: at('draw'), look: true });
+  assert.deepEqual(go(at('sky'), 'open', { id: 'd', added: true }), { state: at('draw', { planId: 'd' }), look: 'whole' });
   assert.deepEqual(go(at('sky'), 'open', { id: 'c' }), { state: at('draw', { planId: 'c' }), look: false });
   assert.deepEqual(go(at('sky'), 'new', { id: 'c' }).state, at('draw', { planId: 'c', tool: 'line' }));
 });

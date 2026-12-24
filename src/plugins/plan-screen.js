@@ -35,7 +35,8 @@ const OVER = '.dlg, .lm:not([hidden]), .pd-lb:not([hidden]), .who .menu:not([hid
 
 // dock: plan-dock.js, its head takes the places on an upright phone; getColor():
 // the colour a plan pasted without its own takes; onState(state, was,
-// ev): show what is open; look(): bring the map to the plan if it is out of sight;
+// ev): show what is open; look(whole): bring the map to the plan if it is out of
+// sight, whole: in any case;
 // undo(), clear(): of the drawing; layers: {name: {open(), close()}}, what
 // Escape closes before the tool (plan-state.js, escapes)
 export function createPlanScreen({ container, menu, dock, getColor, onState, look, undo, clear, layers = {} }) {
@@ -83,10 +84,10 @@ export function createPlanScreen({ container, menu, dock, getColor, onState, loo
     if (!deep(state)) backClosed(home);
     if (state.shown) backOpen(hide); else backClosed(hide);
     if (deep(state)) backOpen(home);
-    if (got.look) look();
+    if (got.look) look(got.look === 'whole');
   }
   bus.on('toolActivated', (n) => { if (n !== 'draw' && state.shown) hide(); });
-  bus.on('planShow', ({ id, same, made }) => go({ type: made ? 'new' : 'open', id, same }));
+  bus.on('planShow', ({ id, same, made, added }) => go({ type: made ? 'new' : 'open', id, same, added }));
   bus.on('planForked', ({ to, moved }) => { if (moved) go({ type: 'forked', id: to }); });
 
   menu.add({ icon: PLANS, label: 'Планы', onClick: () => go({ type: 'plans' }) });

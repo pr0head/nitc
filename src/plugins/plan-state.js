@@ -13,7 +13,7 @@ const to = (state, place, tool = null) => ({ ...state, place, tool, back: null }
 const home = (state) => to(state, state.tool === 'params' && state.back || 'draw');
 
 // → {state, catalog, look}: catalog — open the list of plans; look — bring the
-// map to the plan if none of its portals is in sight
+// map to the plan if none of its portals is in sight, 'whole': in any case
 export function next(state, ev) {
   const only = (s) => ({ state: s });
   switch (ev.type) {
@@ -21,8 +21,8 @@ export function next(state, ev) {
     case 'start': return only({ ...EMPTY, shown: ev.draw && !!ev.id, place: cleanPlace(ev.place), planId: ev.id });
     // «Планы» in the menu
     case 'plans': return !state.planId || state.shown ? { state, catalog: true } : { state: { ...state, shown: true, tool: null }, look: true };
-    // picked in the catalog or received; same: it was open already
-    case 'open': return { state: { ...to(state, 'draw'), shown: true, planId: ev.id }, look: !!ev.same };
+    // picked in the catalog or received; same: it was open already; added: just received
+    case 'open': return { state: { ...to(state, 'draw'), shown: true, planId: ev.id }, look: ev.added ? 'whole' : !!ev.same };
     case 'new': return only({ ...to(state, 'draw', 'line'), shown: true, planId: ev.id });
     // worked out by the area editor
     case 'made': return only({ ...to(state, cleanPlace(ev.place)), shown: true });

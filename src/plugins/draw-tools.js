@@ -249,10 +249,10 @@ export function mountDrawTools(container, engine, menu) {
       crosses.open(state.shown && state.place !== 'draw' ? state.place : null, { tap, data, steps: !!data && state.place === 'ground' });
       hint();
     },
-    // the map to the plan, unless a portal of it is in sight already
-    look() {
-      const b = map.getBounds(), all = model.flatMap((s) => s.latLngs);
-      if (all.length && !all.some((p) => b.contains(p))) dock.fit(all);
+    // the map to the plan; not whole: unless a portal of it is in sight already
+    look(whole) {
+      const all = model.flatMap((s) => s.latLngs);
+      if (whole || !all.some(dock.sees)) dock.fit(all);
     },
     layers: {
       color: { open: () => palette.isOpen, close: () => palette.close() },

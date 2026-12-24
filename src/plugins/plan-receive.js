@@ -59,7 +59,7 @@ function receiveOld(text) {
 async function addPlan(plan, skipped) {
   const taken = plan.name && plans.list().some((p) => p.name === plan.name && (!plan.auto || p.type === plan.type));
   const id = plans.add(plan);
-  bus.emit('planShow', { id });
+  bus.emit('planShow', { id, added: true });
   if (skipped) await alertBox(`Пропущено фигур: ${skipped}`);
   if (!taken || !plans.get(id)) return; // another tab may have deleted it meanwhile
   const shown = { ...plans.get(id) };
@@ -103,7 +103,7 @@ export async function receivePlan(engine, { color, shown }) {
     const how = compareVersions(ours, plan), rev = revOf(ours);
     const answer = await choiceBox({ ...ASK[how](fullName(ours)), list: how === 'same' ? [] : diffLines(planDiff(ours, plan), nameOf) });
     if (!answer) return;
-    if (answer === 'separate') { shown(); bus.emit('planShow', { id: plans.add(plan, { separate: true }) }); return; }
+    if (answer === 'separate') { shown(); bus.emit('planShow', { id: plans.add(plan, { separate: true }), added: true }); return; }
     // another tab may have changed the plan while the question stood
     plans.refresh(id);
     const now = plans.get(id);

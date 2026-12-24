@@ -146,7 +146,7 @@ export function createPlans({ store = createPlanStore(), bus = appBus, now = () 
     save(p, { auto: true, quiet: true });
   }
 
-  // a new plan, open on screen, the map brought to it
+  // a new plan, open; the screen shows it and brings the map to it (planShow)
   function openNew(plan) {
     leave();
     store.hold(plan);
@@ -159,7 +159,6 @@ export function createPlans({ store = createPlanStore(), bus = appBus, now = () 
       const p = activePlan();
       if (p?.id === plan.id) { p.view = view(); save(p, { auto: true, quiet: true }); }
     });
-    map.fitBounds(plan.shapes.flatMap((s) => s.latLngs.map((c) => [c.lat, c.lng])), { padding: [40, 40], maxZoom: 17 });
   }
 
   // ---- the plans of NITC 1.7.7 ----

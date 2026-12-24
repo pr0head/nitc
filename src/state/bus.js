@@ -23,8 +23,9 @@
 //   plansChanged                    the list of plans or one of them changed
 //   planForked  {from, to, moved}   a plan went on under a new id; moved: the
 //                                   open one did, else a copy appeared beside it
-//   planShow    {id, same, made}    the player opened a plan (same: it was open
-//                                   already) or made an empty one (made): show it
+//   planShow    {id, same, made, added}  the player opened a plan (same: it was
+//                                   open already), received one (added) or made an
+//                                   empty one (made): show it
 //   planSaveFailed {id}             a plan or its marks did not fit the storage
 //   planNotice  text                a line about a plan for the planning screen
 //   mapData     data                the map loaded a viewport (adapted)

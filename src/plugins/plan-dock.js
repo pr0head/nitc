@@ -179,11 +179,22 @@ export function createPlanDock({ container, map }) {
     const m = container.getBoundingClientRect(), card = cardLeft();
     const f = { l: 16, t: tools.offsetParent && !narrow.matches ? tools.offsetTop : 70, r: (narrow.matches ? null : card) ?? m.width, b: m.height - 16 };
     f.r -= 16;
-    const box = (el) => (el.offsetHeight ? el.getBoundingClientRect() : null);
-    const d = box(dock), s = box(strip), t = box(tools);
-    if (narrow.matches || (low.matches && s && !tall())) f.b = Math.min(f.b, (s ?? d ?? { top: m.bottom }).top - m.top - 12);
+    const box = (el) => (el?.offsetHeight ? el.getBoundingClientRect() : null);
+    const d = box(dock), s = box(strip), t = box(tools), sheet = narrow.matches ? box(document.querySelector('.pd')) : null;
+    if (narrow.matches || (low.matches && s && !tall())) f.b = Math.min(f.b, (s ?? d ?? sheet ?? { top: m.bottom }).top - m.top - 12);
     if (!narrow.matches) f.l = Math.max(f.l, ...[d, t, tall() && s].filter(Boolean).map((r) => r.right - m.left + 16));
     return f;
+  }
+  // points into the free part, or into all of the map when next to nothing is free
+  function fit(points, { maxZoom = 17, pad = 0, ...options } = {}) {
+    if (!points.length) return;
+    // a zoom under way would end where it was going, whatever is asked meanwhile
+    if (map._animatingZoom) { map.once('moveend', () => fit(points, { maxZoom, pad, ...options })); return; }
+    const size = map.getSize(), now = free();
+    const f = now.r - now.l < 40 || now.b - now.t < 40 ? { l: 16, t: 70, r: size.x - 16, b: size.y - 16 } : now;
+    map.fitBounds(points.map((p) => (Array.isArray(p) ? p : [p.lat, p.lng])), {
+      paddingTopLeft: [f.l + pad, f.t + pad], paddingBottomRight: [size.x - f.r + pad, size.y - f.b + pad], maxZoom, ...options,
+    });
   }
 
   return {
@@ -207,7 +218,7 @@ export function createPlanDock({ container, map }) {
     // a list is open in the strip; its field has the focus
     tall(on) { strip.classList.toggle('tall', on); place(); },
     typing(on) { typing = on && touch.matches; place(); },
-    say, retract, place, free, setFold,
+    say, retract, place, free, fit, setFold,
     get cardFits() { return fitsCard(); },
     // a point into the middle of the free part, whichever way the map is turned
     center({ lat, lng }, zoom = map.getZoom()) {
@@ -220,15 +231,6 @@ export function createPlanDock({ container, map }) {
     sees({ lat, lng }) {
       const p = map.latLngToContainerPoint([lat, lng]), f = free();
       return p.x >= f.l - 16 && p.x <= f.r + 16 && p.y >= f.t - 16 && p.y <= f.b + 16;
-    },
-    // points into the free part
-    fit(points, { maxZoom = 17, pad = 0, ...options } = {}) {
-      if (!points.length) return;
-      const f = free(), size = map.getSize();
-      if (f.r - f.l < 40 || f.b - f.t < 40) return;
-      map.fitBounds(points.map((p) => (Array.isArray(p) ? p : [p.lat, p.lng])), {
-        paddingTopLeft: [f.l + pad, f.t + pad], paddingBottomRight: [size.x - f.r + pad, size.y - f.b + pad], maxZoom, ...options,
-      });
     },
   };
 }
