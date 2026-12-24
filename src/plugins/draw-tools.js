@@ -112,7 +112,7 @@ export function mountDrawTools(container, engine, menu) {
   bus.on('drawLoad', (arr) => {
     model = Array.isArray(arr) ? arr : [];
     history.clear(); loose.clear();
-    setTool(null);
+    setTool(null); redraw();
     screen.go({ type: 'loaded', id: plans.active()?.id ?? null });
   });
 
@@ -264,7 +264,7 @@ export function mountDrawTools(container, engine, menu) {
   });
   function attach() {
     active = true;
-    layer.addTo(map); crosses.show(); lengths.show(); redraw();
+    layer.addTo(map); redraw(); crosses.show(); lengths.show();
   }
   function detach() {
     active = false;

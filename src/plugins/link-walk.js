@@ -48,6 +48,14 @@ export function createWalk({ load, save }) {
     return out;
   }
 
+  // whether the open step's portal has been carried to this step's: the one is in
+  // no link of the plan any more, the other was in none, and both link to the same
+  function isCarried(step) {
+    const ends = (ids) => new Set(ids.flatMap((id) => id.split('|')));
+    const was = ends(list.flatMap((s) => s.ids)), to = ends(open.ids);
+    return !ends([...links.keys()]).has(open.key) && !was.has(step.portal.key) && step.links.some((e) => to.has(e.to.key));
+  }
+
   const walk = {
     get on() { return planId != null; },
     get planId() { return planId; },
@@ -128,8 +136,9 @@ export function createWalk({ load, save }) {
     },
     // → the number of the step to show among the new steps:
     // the same portal's, while there is something to throw from it or the player
-    // had opened it done; else the next one to throw, counted by the unfinished
-    // steps before the open one: their numbers shift when the thrown go first
+    // had opened it done; else the one its portal was carried to; else the next one
+    // to throw, counted by the unfinished steps before the open one: their numbers
+    // shift when the thrown go first
     choose(steps) {
       const todo = steps.map((s, i) => i).filter((i) => !isDone(steps[i]));
       if (!open) return todo[0] ?? 0;
@@ -139,6 +148,8 @@ export function createWalk({ load, save }) {
         .reduce((best, i) => (best == null || common(i) > common(best) ? i : best), null);
       const same = (open.done ? most(steps.map((s, i) => i)) : null) ?? most(todo);
       if (same != null) return same;
+      const carried = todo.find((i) => isCarried(steps[i]));
+      if (carried != null) return carried;
       if (!todo.length) return Math.max(0, Math.min(open.i, steps.length - 1));
       const before = list.slice(0, open.i).filter((s) => s.ids.some((id) => links.has(id) && !thrown.has(id))).length;
       return todo[Math.min(before, todo.length - 1)];

@@ -134,6 +134,14 @@ test('В7 the open step\'s portal carried: the step on the new place, its links 
   assert.ok(t.steps()[t.i].links.every((e) => !t.walk.thrown.has(e.id)));
 });
 
+test('В7 the same where links of the portal were thrown: they stand first, and are to be thrown anew', () => {
+  for (const thrown of [[B, T1], [T2, T1]]) {
+    const t = run(undefined, { throws: [thrown], at: 'T1' });
+    t.edit(movePortal(t.shapes, coordKey(T1), N));
+    assert.equal(t.back(), 'N');
+  }
+});
+
 test('В8 a thrown link taken out and brought back: marked, the step and the route as they were', () => {
   const t = run(), was = t.shapes, marks = t.marks();
   const after = removeLinks(was, ids([P1, A]));
