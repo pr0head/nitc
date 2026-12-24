@@ -16,8 +16,9 @@ export function photoRewardNotice(portal, reference) {
   const label = portal.photoRewardAvailable ? 'Требуется обновить фото' : 'Нет фото';
   const notice = `<button type="button" class="pd-photo-reward" data-tip="${esc(tip)}">📷 ${label}</button>`;
   if (!reference) return `<div class="pd-photo-update">${notice}</div>`;
-  const button = reference.status === 'preview-error' ? 'Открыть полное фото' : 'Старое фото';
-  const inactive = ['loading', 'missing', 'error'].includes(reference.status) ? ' aria-disabled="true"' : '';
+  const button = reference.status === 'preview-error' ? 'Открыть полное фото' :
+    reference.status === 'error' ? 'Повторить запрос' : 'Старое фото';
+  const inactive = ['loading', 'missing'].includes(reference.status) ? ' aria-disabled="true"' : '';
   return `<div class="pd-photo-update">${notice}<button type="button" class="pd-photo-reference"${inactive}>${button}</button></div>` +
     `<p class="pd-photo-status" role="status">${STATUS[reference.status] || ''}</p>`;
 }

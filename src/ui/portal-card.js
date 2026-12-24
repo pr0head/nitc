@@ -105,12 +105,12 @@ function routeUrl(d) {
 function photoThumbnail(url, { title = 'Фото портала', alt = '' } = {}) {
   return url ? `<button type="button" class="pd-thumb" title="${esc(title)}"><img src="${esc(url)}" alt="${esc(alt)}" loading="lazy" referrerpolicy="no-referrer"></button>` : '';
 }
-function coordinateRow(d, extra = '') {
+function coordinateRow(d, extra = '', copyTitle = 'Скопировать координаты') {
   const lat = d.lat.toFixed(6), lng = d.lng.toFixed(6);
-  return `<div class="pd-coords">${lat}, ${lng}<button type="button" class="pd-copy" data-copy="${lat},${lng}" title="Копировать координаты">${COPY}</button>${extra}</div>`;
+  return `<div class="pd-coords">${lat}, ${lng}<button type="button" class="pd-copy" data-copy="${lat},${lng}" title="${esc(copyTitle)}">${COPY}</button>${extra}</div>`;
 }
-function routeLink(d) {
-  return `<a class="pd-route" href="${esc(routeUrl(d))}" target="_blank" rel="noopener">Маршрут</a>`;
+function routeLink(d, label = 'маршрут') {
+  return `<a class="pd-route" href="${esc(routeUrl(d))}" target="_blank" rel="noopener">${esc(label)}</a>`;
 }
 export function mountPortalCard(engine) {
   const map = engine.map;
@@ -232,7 +232,7 @@ export function mountPortalCard(engine) {
       if (e.target.closest('.pd-thumb, .pd-external-photo-action')) {
         const picture = externalPhotos.read(externalShown);
         if (picture?.full) openPhoto(picture.full, externalShown.guid);
-        else loadExternalPhoto(externalShown);
+        else loadExternalPhoto(externalShown, { retryError: true });
         return;
       }
       if (!e.target.closest('.pd-copy, .pd-route')) return;
@@ -629,7 +629,7 @@ export function mountPortalCard(engine) {
 
   // A result updates only the current matching card. Reopening while the request
   // is pending uses the same lookup instead of sending it to the provider again.
-  const referencePhotos = createReferencePhotos();
+  const referencePhotos = createReferencePhotos({ minIntervalMs: 750, maxPerMinute: 12 });
   async function loadReferencePhoto() {
     const key = referencePhotoKey(shown);
     if (!key || panel.hidden || histMode || !cur || shown.id !== openId) return;
@@ -672,7 +672,7 @@ export function mountPortalCard(engine) {
       title: 'Открыть старое фото', alt: 'Старое фото для ориентира',
     }) : '';
     const action = reference?.status === 'preview-error' ? 'Открыть полное фото' :
-      reference?.status === 'idle' || reference?.status === 'limited' ? 'Повторить запрос' : '';
+      ['idle', 'limited', 'error'].includes(reference?.status) ? 'Повторить запрос' : '';
     const address = reference?.address
       ? '<p class="pd-external-address">' + esc(reference.address) + '</p>' : '';
     bodyEl.innerHTML = '<div class="pd-photo-update pd-external-badge"><strong>Нет в Netgress</strong>' +
@@ -680,7 +680,7 @@ export function mountPortalCard(engine) {
       '<div class="pd-top pd-external-top">' + thumb + '<div class="pd-external-info">' +
       '<p class="pd-photo-status" role="status">' + esc(status) + '</p>' + address +
       (action ? '<button type="button" class="ui-btn pd-external-photo-action">' + esc(action) + '</button>' : '') +
-      coordinateRow(portal, ' · ' + routeLink(portal)) + '</div></div>';
+      coordinateRow(portal, ' · ' + routeLink(portal, 'Маршрут'), 'Копировать координаты') + '</div></div>';
     bodyEl.querySelector('.pd-thumb img')?.addEventListener('error', (event) => {
       if (!event.target.isConnected || externalShown !== portal) return;
       externalPhotos.failThumbnail(portal, reference.preview);
@@ -689,9 +689,9 @@ export function mountPortalCard(engine) {
     if (narrow.matches && sheet === 'low') setSheet('low');
   }
 
-  async function loadExternalPhoto(portal) {
+  async function loadExternalPhoto(portal, { retryError = false } = {}) {
     const generation = externalGeneration;
-    const pending = externalPhotos.request(portal);
+    const pending = externalPhotos.request(portal, { retryError });
     renderExternalPortal(portal);
     await pending;
     if (externalGeneration === generation && externalShown === portal && !panel.hidden) renderExternalPortal(portal);

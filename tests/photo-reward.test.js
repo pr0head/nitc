@@ -102,16 +102,68 @@ test('loading is explicit, cache isolated per portal, and duplicate requests sha
   assert.equal(store.read(portal).full, photo.full);
 });
 
-test('a provider timeout produces an error without another request', async () => {
+test('a provider timeout does not retry automatically; a new explicit request can succeed', async () => {
   let calls = 0;
   const store = createReferencePhotos({ timeoutMs: 5, lookup: (_, { signal }) => {
-    calls++;
+    if (++calls > 1) return photo;
     return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
   } });
   await store.request(portal);
   assert.equal(store.read(portal).status, 'error');
-  await store.request(portal);
+  await new Promise(resolve => setTimeout(resolve, 10));
+  await store.request(portal, { retryError:false });
   assert.equal(calls, 1);
+  await store.request(portal);
+  assert.equal(calls, 2);
+  assert.deepEqual(store.read(portal), {status:'found',...photo});
+});
+
+test('failed photo button stays usable; explicit retry shares one new request and caches success', async () => {
+  let calls=0, finish;
+  const store=createReferencePhotos({lookup:()=>{
+    if (++calls===1) throw new TypeError('Network');
+    return new Promise(resolve => {finish=resolve;});
+  }});
+  await store.request(portal);
+  const notice=photoRewardNotice(portal,store.read(portal));
+  assert.match(notice,/Повторить запрос/);
+  assert.doesNotMatch(notice,/aria-disabled/);
+  assert.equal(calls,1);
+  await store.request(portal,{retryError:false});
+  assert.equal(calls,1);
+  const a=store.request(portal);
+  assert.equal(store.request(portal),a);
+  assert.equal(store.read(portal).status,'loading');
+  await Promise.resolve();
+  finish(photo); await a;
+  await store.request(portal);
+  assert.equal(calls,2);
+  assert.deepEqual(store.read(portal),{status:'found',...photo});
+});
+
+test('complete empty answer stays cached even when explicitly requested again', async () => {
+  let calls=0;
+  const store=createReferencePhotos({lookup:async()=>{calls++;return null;}});
+  await store.request(portal);
+  assert.equal(store.read(portal).status,'missing');
+  assert.match(photoRewardNotice(portal,store.read(portal)),/aria-disabled="true"/);
+  await store.request(portal);
+  assert.equal(calls,1);
+});
+
+test('retry cannot bypass the provider Retry-After or concurrent request cap', async () => {
+  let clock=1000, calls=0;
+  const store=createReferencePhotos({now:()=>clock,maxPerMinute:2,lookup:async()=>{
+    if (++calls===1) throw Object.assign(new Error('throttled'),{retryAfterMs:60_000});
+    return photo;
+  }});
+  await store.request(portal); await store.request(portal);
+  assert.equal(calls,1);
+  assert.equal(store.read(portal).status,'limited');
+  clock+=60_001;
+  await store.request(portal);
+  assert.equal(calls,2);
+  assert.deepEqual(store.read(portal),{status:'found',...photo});
 });
 
 test('the actual Netgress empty-photo image must allow old-photo lookup, not take precedence', async () => {

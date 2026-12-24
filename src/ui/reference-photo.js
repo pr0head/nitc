@@ -83,12 +83,14 @@ export function createReferencePhotos({ lookup = fetchReferencePhoto, timeoutMs 
   }
   return {
     read,
-    request(portal) {
+    request(portal, { retryError = true } = {}) {
       const key = referencePhotoKey(portal);
       if (!key) return null;
       read(portal);
       const previous = entries.get(key);
-      if (previous) return previous.done;
+      // A network/server failure is not a completed catalogue answer.
+      // Keep it visible until an explicit retry; never retry in the background.
+      if (previous && (previous.result.status !== 'error' || !retryError)) return previous.done;
       const controller = new AbortController();
       const entry = { result: { status: 'loading' }, controller };
       entries.set(key, entry);
