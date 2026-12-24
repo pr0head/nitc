@@ -143,6 +143,7 @@ export function createPen({ map, ov, marks, dock, snap, names, loose, reach, col
       if (tool !== 'line') return true;
       const got = chainUndo(chain, shapes());
       chain = got.chain;
+      if (!got.undo) { draw(); list.render(); changed(); }
       return got.undo;
     },
     // vertices without a portal: fix(points, i) may move one onto its portal
