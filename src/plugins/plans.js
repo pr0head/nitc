@@ -230,12 +230,6 @@ export function createPlans({ store = createPlanStore(), bus = appBus, now = () 
       if (waiting) syncOld();
     },
 
-    // the draw panel opening: pick up where the last session left off without
-    // moving the map (only an explicit switch does)
-    openLast() {
-      if (!activePlan()) setOpen(plans.list()[0]?.id ?? null);
-      return activePlan()?.shapes ?? [];
-    },
     select(id) {
       if (id === active || !store.get(id)) return;
       leave();
@@ -246,14 +240,9 @@ export function createPlans({ store = createPlanStore(), bus = appBus, now = () 
       changed();
       if (p.view) map.setView([p.view.lat, p.view.lng], p.view.zoom);
     },
-    // a drawing of one's own. quiet: it is made around the shapes on screen
-    start({ name = '', shapes = [], quiet = false } = {}) {
-      const plan = make({ name: name || uniqueName(autoName({ now: now() }), names('own')), auto: !name, shapes });
-      if (!quiet) { openNew(plan); return; }
-      plan.view = view();
-      store.hold(plan);
-      setOpen(plan.id);
-      save(plan);
+    // a drawing of one's own
+    start({ name = '', shapes = [] } = {}) {
+      openNew(make({ name: name || uniqueName(autoName({ now: now() }), names('own')), auto: !name, shapes }));
     },
     // a plan received (plan-format.js, readPlan). separate: beside the one with its id
     add(plan, { separate = false } = {}) {

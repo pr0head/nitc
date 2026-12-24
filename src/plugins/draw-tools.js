@@ -51,19 +51,18 @@
 // (nitc: link directions pinned in the link plan, draw-linkplan.js)
 import L from 'leaflet';
 import './draw-tools.css';
-import { bus, tools } from '../state/bus.js';
+import { bus } from '../state/bus.js';
 import { prefs } from '../state/prefs.js';
 import { plans } from './plans.js';
-import { editText, newPlan, openPlans } from './plan-catalog.js';
 import { createMapPane } from '../map/panes.js';
 import { ringArea, fmtArea, geodesicPath } from '../map/geo.js';
 import { labelPx, screenArea } from '../map/label.js';
 import { confirmBox } from '../ui/dialog.js';
 import { esc } from '../ui/esc.js';
-import { backOpen, backClosed } from '../ui/back.js';
 import { STAR } from '../ui/icons.js';
 import { createFavPicker } from './draw-favorites.js';
 import { createPlanDock } from './plan-dock.js';
+import { createPlanScreen } from './plan-screen.js';
 import { createCrossCheck } from './draw-crosses.js';
 import { createDrawColor, drawingInk } from './draw-color.js';
 import { DEF_COLOR, fullName, planCounts } from './plan-format.js';
@@ -71,7 +70,7 @@ import { createLengths } from './draw-lengths.js';
 import { createSnap, keyOf, LOOSE, planArcs } from './draw-snap.js';
 import { loadAreaDraft, normalizeArea } from './area-session.js';
 import { nestChains, createNestBox } from './draw-nest.js';
-import { createDrawHistory, isDrawUndoKey } from './draw-history.js';
+import { createDrawHistory } from './draw-history.js';
 import { addShapes, restore } from './draw-links.js';
 
 // a vertex handle's grab area around its dot: a finger needs far more room
@@ -84,7 +83,6 @@ const DRAW = ['line', 'triangle'];
 const FILL = 0.08; // a polygon's fill at full «Рисунки» opacity
 const svg = (s, body) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
 const I = {
-  draw: svg(16, '<path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><path d="M2 2l7.586 7.586"/><circle cx="11" cy="11" r="2"/>'),
   line: svg(16, '<circle cx="5" cy="19" r="2"/><circle cx="19" cy="5" r="2"/><line x1="6.5" y1="17.5" x2="17.5" y2="6.5"/>'),
   tri: svg(16, '<polygon points="12,4 20,20 4,20"/>'),
   clone: svg(16, '<polygon points="9,2 16,14 2,14"/><polygon points="15,10 22,22 8,22"/>'),
@@ -93,14 +91,7 @@ const I = {
   // a ruler laid aslant, its ticks along the top edge
   ruler: svg(16, '<path d="M3 15.5L15.5 3 21 8.5 8.5 21z"/><path d="M7.5 11l2 2M10.5 8l2 2M13.5 5l2 2"/>'),
   del: svg(16, '<circle cx="12" cy="12" r="9"/><line x1="8" y1="8" x2="16" y2="16"/><line x1="16" y1="8" x2="8" y2="16"/>'),
-  copy: svg(16, '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>'),
-  // lines of text: the name and the note
-  text: svg(16, '<path d="M5 4h14M12 4v9M9 13h6"/><path d="M4 17.5h16M4 21h10"/>'),
   undo: svg(16, '<path d="M9 5l-5 5 5 5M4 10h10a5 5 0 0 1 0 10h-2"/>'),
-  clear: svg(16, '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>'),
-  // a stack of sheets (the list) and a sheet with a plus (a new one)
-  plans: svg(16, '<path d="M8 3h9a2 2 0 0 1 2 2v11"/><rect x="3" y="7" width="12" height="14" rx="2"/><path d="M6.5 12h5M6.5 16h3"/>'),
-  newPlan: svg(16, '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M12 8v8M8 12h8"/>'),
 };
 
 export function mountDrawTools(container, engine, menu) {
@@ -154,13 +145,10 @@ export function mountDrawTools(container, engine, menu) {
     model = Array.isArray(arr) ? arr : [];
     history.clear(); loose.clear(); drag = null;
     setTool(null);
+    screen.go({ type: 'loaded', id: plans.active()?.id ?? null });
   });
 
-  // ---- menu item + panel ----
-  menu.add({
-    icon: I.draw, label: 'Рисование', isOn: () => active,
-    onClick: () => (active ? deactivate() : activate()),
-  });
+  // ---- the panel ----
   const panel = document.createElement('div'); panel.className = 'draw-panel'; panel.hidden = true;
   container.append(panel);
   L.DomEvent.disableClickPropagation(panel);
@@ -231,15 +219,6 @@ export function mountDrawTools(container, engine, menu) {
     return b;
   }
 
-  // Run before either picker handles Escape, so closing it keeps the vertices.
-  document.addEventListener('keydown', (e) => {
-    if (active && !drag && history.available && isDrawUndoKey(e) &&
-        !document.querySelector('.dlg, .lm:not([hidden])')) {
-      e.preventDefault(); undo(); return;
-    }
-    if (active && e.key === 'Escape' && !picker.isOpen && !colorPicker.isOpen) { if (tool === 'area') setTool(null); else { cancelDraw(); nestBox?.close(); hint(); } }
-  });
-
   // crossings with existing links, on top: a low screen scrolls the panel
   const secCross = section();
   toolBtn(secCross, null, '', '', () => {});
@@ -268,10 +247,10 @@ export function mountDrawTools(container, engine, menu) {
     save: () => save(), onArea: (action) => {
       const area = action === 'restore' ? loadAreaDraft()
         : action === 'create' ? null : normalizeArea(plans.active()?.area);
-      if (area || action === 'create') setTool('area', {
+      if (area || action === 'create') screen.go({ type: 'tool', tool: 'area', options: {
         area, fromRoute: true, savedPlan: action === 'edit' || action === 'recalculate',
         recalculate: action === 'recalculate',
-      });
+      } });
     },
   });
 
@@ -281,7 +260,7 @@ export function mountDrawTools(container, engine, menu) {
   toolBtn(secDraw, 'area', '<b>⬠</b>', 'План по произвольной области', () => {
     // a cleared plan has no ground tab to change its area from: open it here
     const area = tool !== 'area' && !model.length && normalizeArea(plans.active()?.area);
-    if (area) setTool('area', { area, savedPlan: true }); else toggleTool('area');
+    toggleTool('area', area ? { area, savedPlan: true } : undefined);
   });
   toolBtn(secDraw, null, STAR(16), 'Вершины из избранного', () => picker.open());
   const favBtn = secDraw.lastChild; favBtn.hidden = true; // only with line/triangle on
@@ -315,7 +294,7 @@ export function mountDrawTools(container, engine, menu) {
           plans.addCalculated(shapes, area, anchor);
           if (replacement) crosses.continuePlan(snapshot); else crosses.openPlan(snapshot);
         },
-        close: () => setTool(null),
+        close: () => toggleTool('area'),
       });
       areaRequest = null;
       const fitted = area.show(request.options);
@@ -323,7 +302,7 @@ export function mountDrawTools(container, engine, menu) {
       if (!fitted) for (const at of request.taps) area.tap(at);
     }, () => {
       if (areaRequest !== request) return;
-      setTool(null);
+      toggleTool('area');
       flash('Не удалось загрузить планировщик. Обновите страницу или повторите попытку.');
     });
   }
@@ -336,45 +315,36 @@ export function mountDrawTools(container, engine, menu) {
   toolBtn(secEdit, 'edit', I.edit, 'Правка: перетаскивание вершин', () => toggleTool('edit'));
   toolBtn(secEdit, 'delete', I.del, 'Удаление: нажмите на фигуру', () => toggleTool('delete'));
 
-  const secTools = section();
-  const planBtns = [
-    toolBtn(secTools, null, I.text, 'Название и заметка', () => editText(plans.active()?.id)),
-    toolBtn(secTools, null, I.copy, 'Дублировать план', () => plans.duplicate(plans.active()?.id)),
-  ];
-  const clearBtn = toolBtn(secTools, null, I.clear, 'Очистить рисунок', clearAll);
-  function planButtons() {
-    const open = !!plans.active();
-    for (const b of planBtns) b.disabled = !open;
-    clearBtn.disabled = !open || !model.length;
-  }
-
-  const secPlans = section();
-  const plansBtn = toolBtn(secPlans, null, I.plans, 'Планы', () => openPlans({ color }));
-  toolBtn(secPlans, null, I.newPlan, 'Новый план', newPlan);
-  // a dot while a plan is kept only in memory
-  bus.on('plansChanged', () => { plansBtn.classList.toggle('draw-unsaved', plans.unsaved.length > 0); planButtons(); });
   bus.on('planNotice', (text) => { if (active) say(text); });
 
-  // ---- activate / deactivate ----
-  function activate() {
-    tools.activate('draw'); // closes any other open map tool
-    active = true; panel.hidden = false; prefs.set({ draw: true });
-    backOpen(deactivate); // Back leaves the drawing mode
-    model = plans.openLast(); // the same drawing if it is still open: its undo stays
+  // ---- the plan shown and hidden ----
+  const screen = createPlanScreen({
+    container, menu, undo, clear: clearAll, getColor: () => color,
+    onState(state, was, { options }) {
+      if (state.shown !== was.shown) (state.shown ? attach : detach)();
+      if (state.tool !== tool || options) setTool(state.tool, options);
+    },
+    // the map to the plan, unless a portal of it is in sight already
+    look() {
+      const b = map.getBounds(), all = model.flatMap((s) => s.latLngs);
+      if (all.length && !all.some((p) => b.contains(p))) fit(L.latLngBounds(all));
+    },
+    layers: {
+      nest: { open: () => nestBox.isOpen, close: () => { nestBox.close(); hint(); } },
+      half: { open: () => pts.length > 0, close: () => { cancelDraw(); hint(); } },
+    },
+  });
+  function attach() {
+    active = true; panel.hidden = false;
     layer.addTo(map); crosses.show(); lengths.show(); redraw();
   }
-  function deactivate() {
-    active = false; panel.hidden = true; prefs.set({ draw: false });
-    backClosed(deactivate);
-    cancelDraw(); setTool(null);
+  function detach() {
+    active = false; panel.hidden = true;
+    setTool(null);
     map.removeLayer(layer); map.removeLayer(editLayer); crosses.hide(); lengths.hide();
-    tools.drawMode = false;
-    tools.release('draw');
   }
-  bus.on('toolActivated', (n) => { if (n !== 'draw' && active) deactivate(); });
   // pressing the lit-up tool again turns it off (and drops an unfinished shape)
-  function toggleTool(t) { setTool(tool === t ? null : t); }
-  const closeArea = () => setTool(null);
+  const toggleTool = (t, options) => screen.go({ type: 'tool', tool: t, options });
   function setTool(t, options) {
     if (drag) {
       // Switching tools during a pointer gesture is not a completed edit.
@@ -382,13 +352,12 @@ export function mountDrawTools(container, engine, menu) {
       drag = null;
     }
     cancelDraw();
-    if (tool === 'area' && t !== 'area') backClosed(closeArea);
     areaRequest = null;
     area?.hide();
     tool = t;
     crosses.areaEditor(t === 'area');
     if (t === 'area') {
-      lastPt = null; openArea(options); backOpen(closeArea);
+      lastPt = null; openArea(options);
     }
     Object.values(toolBtns).forEach((b) => b.classList.remove('on'));
     if (t && toolBtns[t]) toolBtns[t].classList.add('on');
@@ -398,7 +367,6 @@ export function mountDrawTools(container, engine, menu) {
     if (t === 'edit' || t === 'clone' || t === 'nest') { editLayer.addTo(map); renderHandles(); }
     else { editLayer.clearLayers(); map.removeLayer(editLayer); }
     redraw(); // shapes only take clicks while deleting
-    tools.drawMode = active && (DRAW.includes(t) || t === 'area');
   }
 
   // ---- drawing ----
@@ -549,16 +517,10 @@ export function mountDrawTools(container, engine, menu) {
     }).addTo(temp));
   }
   function cancelDraw() { pts = []; ptIds = []; temp?.remove(); temp = null; }
-  async function finalize() {
+  function finalize() {
     const line = tool === 'line';
     const shape = { type: line ? 'polyline' : 'polygon', color, latLngs: pts.map((p) => ({ lat: p.lat, lng: p.lng })) };
     cancelDraw();
-    if (!plans.active()) {
-      const ok = await confirmBox(`Нет открытого плана. Создать новый и добавить в него ${line ? 'эту линию' : 'этот треугольник'}?`, 'Создать');
-      if (!active) return;
-      if (!ok) { flash(`${line ? 'Линия не добавлена' : 'Треугольник не добавлен'}: план не создан`); return; }
-      if (!plans.active()) plans.start({ shapes: model, quiet: true });
-    }
     edit(line ? 'Добавление линии отменено' : 'Добавление треугольника отменено', addShapes(model, [shape]));
   }
 
@@ -575,7 +537,6 @@ export function mountDrawTools(container, engine, menu) {
 
   function redraw() {
     undoBtn.disabled = !!drag || !history.available;
-    planButtons();
     layer.clearLayers(); shapeLayers = []; areaLabels = [];
     model.forEach((s, idx) => {
       const lls = s.latLngs.map((p) => [p.lat, p.lng]);
@@ -783,5 +744,6 @@ export function mountDrawTools(container, engine, menu) {
     edit('Рисунок восстановлен', []);
   }
 
-  if (prefs.draw) activate(); // it was on when the page was left
+  model = plans.active()?.shapes ?? [];
+  screen.start();
 }

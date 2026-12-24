@@ -18,7 +18,7 @@ export const printOf = (links) => [...links.values()].map((e) => [e.id, e.from, 
 
 // load(planId) → the ids of the marked links; save(planId, ids)
 export function createWalk({ load, save }) {
-  let planId = null, links = new Map(), print = '', thrown = new Set(), startedAt = 0;
+  let planId = null, links = new Map(), print = '', shown = '', thrown = new Set(), startedAt = 0;
   let seen = null, seenAt = 0;  // the last map snapshot taken in, and its time
   let fallen = new Set();       // links COMM saw destroyed since it
   let list = [], open = null;   // the steps as last shown, and the one on screen
@@ -52,10 +52,11 @@ export function createWalk({ load, save }) {
     get on() { return planId != null; },
     get planId() { return planId; },
     get thrown() { return thrown; },
-    get hold() { return hold; },
+    // directions of the plan as it was last on screen; of an edited one, none
+    get hold() { return print === shown ? hold : new Map(); },
     start(id, shapes, at) {
       planId = id; startedAt = at;
-      links = linksOf(shapes); print = printOf(links);
+      links = linksOf(shapes); print = shown = printOf(links);
       thrown = new Set(load(id));
       seen = null; seenAt = 0; fallen = new Set(); list = []; open = null; hold.clear();
     },
@@ -69,13 +70,13 @@ export function createWalk({ load, save }) {
       links = linksOf(shapes);
       const added = new Set([...links.keys()].filter((id) => !was.has(id) && !fallen.has(id)));
       if (seen && added.size) mark(standing(seen, added));
+      print = printOf(links);
     },
     // → whether the plan is another than the last time asked, that is when it was
     // last on screen: an edit undone meanwhile has changed nothing
     changed() {
-      const now = printOf(links);
-      if (now === print) return false;
-      print = now; hold.clear();
+      if (print === shown) return false;
+      shown = print; hold.clear();
       return true;
     },
     // → {got, portals}: whether a link got its mark, the portals of such links.

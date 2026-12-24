@@ -32,9 +32,9 @@ export function next(state, ev) {
     // the tool put away: Back, Escape, ×
     case 'home': return only(home(state));
     case 'hide': return only({ ...state, shown: false, tool: null, back: null });
-    // the drawing was handed over anew: another plan, another tab's version of
-    // this one, or none left
-    case 'loaded': return only(ev.id ? { ...state, planId: ev.id, tool: null, back: null } : { ...state, planId: null, shown: false, tool: null, back: null });
+    // the drawing was handed over anew: another tab's version of this plan keeps
+    // its place, another plan starts at the drawing, with none there is nothing to show
+    case 'loaded': return only({ ...state, planId: ev.id, tool: null, back: null, shown: state.shown && !!ev.id, place: ev.id && ev.id !== state.planId ? 'draw' : state.place });
     case 'forked': return only({ ...state, planId: ev.id });
     default: return only(state);
   }

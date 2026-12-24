@@ -1,5 +1,5 @@
-// Link lengths on the plan: every link gets its
-// great-circle length at the middle of its arc, turned along it — for reading
+// Link lengths on the plan: every link gets its great-circle length at the
+// middle of its arc, turned along it — for reading
 // a finished plan (ranges, link amps), not for the drawing itself. Toggled by
 // the ruler in the draw panel, remembered in prefs.
 //

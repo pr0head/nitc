@@ -35,6 +35,7 @@ test('the plan is gone: nothing on screen; changed elsewhere or split: the place
   assert.deepEqual(go(at('ground'), 'loaded', { id: 'a' }).state, at('ground'));
   assert.deepEqual(go(at('draw', { tool: 'line' }), 'loaded', { id: 'a' }).state, at('draw'));
   assert.deepEqual(go(hidden('run'), 'loaded', { id: 'a' }).state, hidden('run'));
+  assert.deepEqual(go(at('run'), 'loaded', { id: 'b' }).state, at('draw', { planId: 'b' })); // no linking of a plan just picked
   assert.deepEqual(go(at('draw', { tool: 'line' }), 'forked', { id: 'b' }).state, at('draw', { tool: 'line', planId: 'b' }));
 });
 

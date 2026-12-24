@@ -1,7 +1,7 @@
 /* Docked left under the identity plate, as in IITC. An expanded COMM (z 1000)
    covers it. One map tool is open at a time. */
 .draw-panel {
-  position: absolute; top: 62px; left: 10px; z-index: 990;
+  position: absolute; top: var(--plan-top); left: 10px; z-index: 990;
   display: flex; flex-direction: column; gap: 14px; padding: 6px;
   background: var(--panel-bg); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 6px 26px #000a;
 }
@@ -16,9 +16,6 @@
 .draw-btn:not(:disabled):hover { background: var(--hover); }
 .draw-btn:disabled { opacity: 0.45; cursor: default; }
 .draw-btn.on { border-color: var(--accent); color: var(--accent); }
-.draw-unsaved { position: relative; }
-.draw-unsaved::after { content: ''; position: absolute; top: 3px; right: 3px; width: 7px; height: 7px; border-radius: 50%; background: var(--danger); }
-/* export copied: a brief tick */
 
 .draw-swatch {
   position: relative; display: block; width: 20px; height: 20px; border-radius: 4px; overflow: hidden;
@@ -71,7 +68,7 @@
 /* the hint strip right of the panel's top: the next step, or why a tap did
    nothing (.err); it never takes a tap from the map */
 .draw-hint {
-  position: absolute; top: 62px; z-index: 990; max-width: min(340px, calc(100vw - 80px));
+  position: absolute; top: var(--plan-top); z-index: 990; max-width: min(340px, calc(100vw - 80px));
   display: flex; flex-direction: column; gap: 2px; padding: 6px 10px; pointer-events: none;
   background: var(--panel-bg); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 4px 16px #0008;
   font-size: 12px; line-height: 1.35; color: var(--muted);
@@ -326,7 +323,7 @@
 /* the area planner (draw-area.js): a panel beside the draw tools, as the
    crossings one (draw-area.js sets where); an upright phone's bottom sheet */
 .draw-area-box {
-  position: absolute; z-index: 991; top: 62px; width: min(360px, calc(100vw - 80px)); box-sizing: border-box;
+  position: absolute; z-index: 991; top: var(--plan-top); width: min(360px, calc(100vw - 80px)); box-sizing: border-box;
   max-height: calc(100dvh - 74px - var(--safe-t) - var(--safe-b));
   display: flex; flex-direction: column;
   background: var(--panel-bg); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 6px 26px #000a;

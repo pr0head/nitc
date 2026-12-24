@@ -58,7 +58,7 @@ export function createWorld({ limit, random = Math.random } = {}) {
       bus.on('planForked', (fork) => t.forks.push(fork));
       fresh.add(t);
       plans.attach(map);
-      t.model = plans.openLast();
+      t.model = plans.active()?.shapes ?? [];
       return t;
     },
     deliver() { for (const t of fresh) t.deliver(); },
