@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { autoName, dayText, DEF_COLOR, fullName, LINKS_MAX, NOTE_MAX, planCounts, readPlan, revOf, SHAPES_MAX, sideCount, TEXT_MAX,
-  overLimit, tooBig, uniqueName, VERTICES_MAX, writePlan } from '../src/plugins/plan-format.js';
+  overLimit, tooBig, typeByLines, uniqueName, VERTICES_MAX, writePlan } from '../src/plugins/plan-format.js';
 import { importJson } from './fixtures/nitc-1.7.7.js';
 import { A, B, C, D, NOW, OLD, shapes } from './fixtures/old-plans.js';
+import { BASE, nested, OUTER, TOPS } from './fixtures/nested.js';
 
 const { line, tri } = shapes;
 const plan = (extra) => ({ v: 2, id: 'pmbabcd1234', type: 'own', name: 'Кафе', auto: false, note: '', created: NOW - 9, updated: NOW - 5,
@@ -68,6 +69,37 @@ test('NITC 1.7.7 reads a sent plan: its shapes, name and directions', () => {
   assert.deepEqual([inked.shapes[0].color, inked.shapes[0].nitc.dir], ['#5fe3c4', [1, null, null]]);
   const bare = JSON.parse(writePlan(plan({ shapes: [{ type: 'polyline', latLngs: [A, B] }] })));
   assert.equal(bare[0].color, DEF_COLOR); // or it would take the receiver's tool colour
+});
+
+test('nested fields are told by their lines, whatever the order of the shapes and the points', () => {
+  assert.equal(typeByLines(nested()), 'nest');
+  assert.equal(typeByLines(nested().slice(0, 3)), 'nest');
+  const turned = nested().reverse().map((s, i) => {
+    const v = i % 2 ? s.latLngs.toReversed() : s.latLngs;
+    return { ...s, latLngs: [...v.slice(i % 3), ...v.slice(0, i % 3)] };
+  });
+  assert.equal(typeByLines(turned), 'nest');
+  const [a, b] = BASE, all = nested();
+  const beyond = { lat: 56.34, lng: 37.09 }, aside = { lat: 56.24, lng: 37.2 };
+  for (const [why, shapes] of Object.entries({
+    'two layers': all.slice(0, 2), nothing: [],
+    'a link more': [...all, line(a, OUTER)],
+    'another shape': [...all, { ...tri(a, b, OUTER), latLngs: [a, b, beyond, OUTER] }],
+    'a field on the other side': [...all, tri(a, b, beyond)],
+    'a field across the others': [...all, tri(a, b, aside)],
+    'the same field twice': [...all, tri(b, OUTER, a)],
+    'another base': [...all, tri(a, TOPS[0], TOPS[7])],
+    'a flat one': [...all, tri(a, b, a)],
+    'a vertex on the side of the next': [tri(a, b, OUTER), tri(a, b, TOPS[0]), tri(a, b, { lat: (a.lat + TOPS[0].lat) / 2, lng: (a.lng + TOPS[0].lng) / 2 }), tri(a, b, beyond)],
+  })) assert.equal(typeByLines(shapes), 'own', why);
+});
+
+test('the type a plan comes with stays, without one it is told by the lines', () => {
+  const bare = read(JSON.stringify(nested())).plan;
+  assert.deepEqual([bare.type, bare.name, bare.area], ['nest', '', null]);
+  assert.equal(revOf(read(plan({ ...bare, id: 'pmbabcd1234' })).plan), revOf(bare));
+  for (const type of ['own', 'max', 'nest']) assert.equal(read(plan({ type, shapes: nested() })).plan.type, type);
+  assert.equal(read(JSON.stringify(nested().slice(0, 2))).plan.type, 'own');
 });
 
 test('an id that is not ours makes it a plan without a number', () => {

@@ -1,12 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createDrawHistory } from '../src/plugins/draw-history.js';
-import { addShapes, movePortal, removeLinks, restore } from '../src/plugins/draw-links.js';
+import { addShapes, movePortal, openBases, pickField, removeLinks, restore } from '../src/plugins/draw-links.js';
 import { editRoute, undoRoute } from '../src/plugins/draw-route.js';
 import { changeRoute, moveRoute, openRoute, orderOf, pinOrder } from '../src/plugins/plan-route.js';
-import { planParts } from '../src/plugins/plan-format.js';
+import { planParts, readPlan, typeByLines, writePlan } from '../src/plugins/plan-format.js';
+import { planSteps } from '../src/plugins/plan-steps.js';
 import { coordKey as key, linkKey } from '../src/game/link-rules.js';
+import { BASE, nested, OUTER, TOPS } from './fixtures/nested.js';
 import { A, B, C, D, E, shapes } from './fixtures/old-plans.js';
+import { emptyMap } from './fixtures/random-plans.js';
 
 const { line, tri } = shapes;
 const F = { lat: 55.77, lng: 37.65 }, G = { lat: 55.78, lng: 37.66 }; // free, and an enemy portal
@@ -169,4 +172,59 @@ test('a portal carried takes its role along: nothing is left of the old place', 
   const t = open();
   t.carry(A, F, true);
   assert.deepEqual(said(t).roles, [[key(F), 'in'], [key(C), 'out']].sort((x, y) => (x[0] === key(F)) - (y[0] === key(F))));
+});
+
+// the next layer over the picked vertex, as «Добавить поле» draws it
+function cover(t, top, portals) {
+  const [{ a, b }] = openBases(t.shapes, top), { p } = pickField(t.shapes, a, b, portals, { top });
+  t.edit(addShapes(t.shapes, [{ type: 'polygon', color: '#a24ac3', latLngs: [a, b, p] }]));
+  return p;
+}
+const over = [{ lat: 56.2125, lng: 37.031 }, { lat: 56.2, lng: 37.031 }];
+const order = (t) => planSteps({ shapes: t.shapes, route: t.route, data: emptyMap([...BASE, ...TOPS, ...over].map((p, i) => ({ ...p, id: 'n' + i }))), faction: 'res', stock: () => 99 });
+
+test('layers added over a picked vertex: the steps of the player stay, the new links go where the app puts them', () => {
+  const [a, b] = BASE;
+  for (const own of [true, false]) { // the list, or the numbers of NITC 1.7.7
+    const t = open(false);
+    Object.assign(t, { shapes: nested(), route: null });
+    if (own) {
+      t.order([a, b], ...[...TOPS].reverse().map((p) => [p, a, b]));
+      t.change((r, note) => { r.roles.set(note(a), 'in'); r.start = note(a); r.skip.add([note(TOPS[4]), note(b)].sort().join('|')); });
+    }
+    const before = structuredClone({ shapes: t.shapes, route: t.route }), was = said(t), ids = new Set(planParts(t.shapes).links.keys());
+    const inOrder = () => order(t).steps.flatMap((s) => s.links.map((e) => e.id)), thrown = inOrder();
+    let top = OUTER;
+    for (const [i, want] of over.entries()) {
+      assert.deepEqual(top = cover(t, top, [...TOPS, ...over]), want);
+      assert.deepEqual(said(t), was);
+      for (const v of BASE) assert.equal(orderOf(t.shapes, t.route).links.get(linkKey(v, want))?.step ?? null, null);
+      const now = inOrder();
+      assert.deepEqual(now.filter((id) => ids.has(id)), thrown, `the old links as they were, ${own}`);
+      assert.equal(now.length, thrown.length + 2 * (i + 1));
+      if (own) same(t);
+    }
+    assert.equal(order(t).total.fields, order({ ...before }).total.fields + over.length);
+    t.undo(); t.undo();
+    assert.deepEqual({ shapes: t.shapes, route: t.route }, before);
+    // ordered since: that stays, the layer goes
+    top = cover(t, OUTER, over);
+    t.order([a, b], [top, b, a], [TOPS[0], a, b]);
+    t.undo();
+    assert.deepEqual(said(t).steps.map((s) => s.p), [key(a), key(top), key(TOPS[0])]);
+    assert.ok(!planParts(t.shapes).links.has(linkKey(top, a)));
+    same(t);
+  }
+});
+
+test('nested fields with steps of the player: the type sent stays, one told by the lines takes no steps', () => {
+  const [a, b] = BASE, t = open(false);
+  Object.assign(t, { shapes: nested(), route: null });
+  t.order([a, b], [TOPS[1], b, a]);
+  assert.equal(typeByLines(t.shapes), 'nest'); // the copy of the order is no part of the lines
+  const sent = (type) => readPlan(writePlan({ id: 'pmbabcd1234', type, name: 'A', note: '', area: null, past: [], updated: 1, shapes: t.shapes, route: t.route }), { now: 2 }).plan;
+  for (const type of ['nest', 'own']) assert.deepEqual([sent(type).type, openRoute(sent(type).route).steps.length], [type, 2]);
+  const { plan } = readPlan(JSON.stringify(t.shapes));
+  assert.deepEqual([plan.type, 'route' in plan], ['nest', false]);
+  assert.deepEqual([...orderOf(plan.shapes, null).links.values()].filter((e) => e.step).length, 3);
 });
