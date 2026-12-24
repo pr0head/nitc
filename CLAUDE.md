@@ -93,7 +93,7 @@ See `docs/architecture.md` for the detailed module plan and data model.
   landscape (~360px tall). Touch targets ≥ ~36px; no rows that only fit a desktop.
 - One visual language: follow `docs/ui.md` — tokens from `:root` only (no raw
   colours or fallbacks), the font scale 14/13/12/11 px, the shared `.ui-head`,
-  `.ui-btn`, `.ui-select`, `.seg`, panels docked 8px right of the draw panel
+  `.ui-btn`, `.ui-select`, `.seg`, one panel of a plan at a time in the dock on the left
   (bottom sheet on an upright phone). UI and player-doc text addresses the
   player formally («вы»: «Нажмите», «Выберите»), never «ты» (`docs/ui.md`, «Тексты»). A UI change is done only after screenshots
   next to a neighbouring panel, on desktop and a phone in both orientations;

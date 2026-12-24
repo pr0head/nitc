@@ -4,11 +4,10 @@
 // box of nested fields (draw-nest.js).
 import { esc } from '../ui/esc.js';
 
-const nLinks = (n) => {
+export const nLinks = (n) => {
   const d = n % 10, h = n % 100;
   return n + ' ' + (d === 1 && h !== 11 ? 'линк' : d >= 2 && d <= 4 && (h < 12 || h > 14) ? 'линка' : 'линков');
 };
-export { nLinks };
 
 export function createStrip(dock) {
   const el = document.createElement('div');

@@ -16,10 +16,10 @@
 import { portalVisible, cornerVisible, ll } from '../map/render.js';
 import { coordKey } from '../game/link-rules.js';
 
-export const NO_PORTALS = 'Нет порталов для привязки — приблизьте карту или сместитесь туда, где они есть';
-export const NO_FREE = 'Свободных порталов на экране нет';
+const NO_PORTALS = 'Нет порталов для привязки — приблизьте карту или сместитесь туда, где они есть';
+const NO_FREE = 'Свободных порталов на экране нет';
 export const LOOSE = 'Вершина не привязана — приблизьте карту, она встанет на портал';
-export const LOOSE_FAR = 'Вершина не привязана — рядом нет портала';
+const LOOSE_FAR = 'Вершина не привязана — рядом нет портала';
 const AUTO_PX = 30; // a free vertex this close to a portal takes it on zoom-in
 
 export const keyOf = coordKey;
