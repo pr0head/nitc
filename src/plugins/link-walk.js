@@ -50,8 +50,8 @@ export function readTasks(saved) {
   return out;
 }
 // what the task was, to tell of it once the map asks for it no more
-const infoOf = ({ kind, enemy, capture, deploy, resos, count }, { portal }) =>
-  Object.fromEntries(Object.entries({ kind, enemy, capture, deploy, resos, count, name: portal.name }).filter(([, v]) => v));
+const infoOf = ({ kind, enemy, capture, deploy, resos, count, of }, { portal }) =>
+  Object.fromEntries(Object.entries({ kind, enemy, capture, deploy, resos, count, of, name: portal.name }).filter(([, v]) => v));
 const pointAt = (key) => { const [lat, lng] = key.split(',').map(Number); return { lat, lng }; };
 const inBox = (p, b) => p.lat >= b.s && p.lat <= b.n && p.lng >= b.w && p.lng <= b.e;
 
@@ -385,15 +385,16 @@ export function createWalk({ load, loadTasks = () => ({}), save, team }) {
     // → the number of the step to show among the new steps, anew: as if none were open:
     // the same portal's, while there is something to do at it or the player
     // had opened it done; a step done is left for good, not for another of its portal: that
-    // one has its own place in the list. left: the player has put it off. Else the one its portal was carried to; else the next one
+    // one has its own place in the list. left: the throw the player has put off or left out: no
+    // reason to stay. Else the one its portal was carried to; else the next one
     // to throw, counted by the unfinished steps before the open one: their numbers
     // shift when the thrown go first
-    choose(steps, anew = false, left = false) {
+    choose(steps, anew = false, left = null) {
       const todo = steps.map((s, i) => i).filter((i) => !isDone(steps[i]));
       if (!open || anew) return todo[0] ?? 0;
-      const had = new Set([...open.ids, ...open.jobs]);
+      const had = new Set([...open.ids, ...open.jobs].filter((id) => id !== left));
       const common = (i) => steps[i].links.filter((e) => had.has(e.id)).length + (steps[i].tasks ?? []).filter((t) => had.has(t.key)).length;
-      const own = left || !open.ids.length || open.ids.every((id) => thrown.has(id));
+      const own = left != null || !open.ids.length || open.ids.every((id) => thrown.has(id));
       const most = (among) => among.filter((i) => steps[i].portal.key === open.key && (!own || common(i)))
         .reduce((best, i) => (best == null || common(i) > common(best) ? i : best), null);
       const same = (open.done ? most(steps.map((s, i) => i)) : null) ?? most(todo);

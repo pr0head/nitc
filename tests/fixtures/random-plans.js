@@ -111,9 +111,27 @@ export function randomWar(r, { order = r.chance(0.5) } = {}) {
   };
 }
 
+// A link of the player's own thrown to the wrong portal: between two portals of theirs
+// beside the plan, across a throw still to make, nothing else that stands. → the war with
+// it, or null: there is no such place. stray: it, [a, b]
+export function withStray(r, war, throws) {
+  for (let tries = 60; tries > 0 && throws.length; tries--) {
+    const e = r.pick(throws), m = { lat: (e.a.lat + e.b.lat) / 2, lng: (e.a.lng + e.b.lng) / 2 };
+    const at = (i) => { const t = r.next() * 6.28, d = 0.002 + r.next() * 0.006; return { id: 's' + i, name: 'С' + i, lat: seven(m.lat + d * Math.sin(t)), lng: seven(m.lng + 1.7 * d * Math.cos(t)), faction: 'res', level: 8, resoCount: 8 }; };
+    const own = war.portals.filter((p) => war.full(p)), stray = [own.length && r.chance(0.5) ? r.pick(own) : at(0), at(1)], id = linkKey(...stray), way = arc(...stray);
+    if (war.links.some(([a, b]) => linkKey(a, b) === id) || ![...throws].some((x) => arcsCross(arc(x.a, x.b), way))) continue;
+    if ([...war.up, ...war.enemy].some(([a, b]) => arcsCross(arc(a, b), way)) || war.input.data.fields.some((f) => fieldTest(f.v)(stray[0]))) continue;
+    const added = stray.filter((p) => !war.portals.includes(p)), data = war.input.data;
+    return { ...war, stray, camp: [...war.camp, ...added], up: [...war.up, stray], input: { ...war.input, data: { ...data, portals: [...data.portals, ...added],
+      links: [...data.links, { id: 'stray', a: stray[0], b: stray[1], faction: 'res' }], names: new Map([...data.names, ...added.map((p) => [coordKey(p), p.name])]) } } };
+  }
+  return null;
+}
+
 // The list walked on the spot, by none of the app's own calculation: every task done,
-// every link thrown as the game would take it. → what went wrong, '' if nothing
-export function walkSteps(war, steps) {
+// every link thrown as the game would take it; late: the throws known to be impossible,
+// passed over. → what went wrong, '' if nothing
+export function walkSteps(war, steps, late = new Set()) {
   const land = new Map([...war.portals, ...war.camp].map((p) => [coordKey(p), { ...p, own: p.faction === 'res' }]));
   const keys = war.keys && new Map(war.keys), faction = (k) => land.get(k)?.faction;
   let links = [...war.up, ...war.enemy].map(([a, b]) => ({ a, b, id: linkKey(a, b), of: war.enemy.some((e) => e[0] === a && e[1] === b) ? 'enl' : 'res' }));
@@ -137,16 +155,17 @@ export function walkSteps(war, steps) {
     }
     for (const e of s.links) {
       if (links.some((l) => l.id === e.id && l.of === 'res')) continue;
+      if (late.has(e.id)) continue;
       const what = `step ${s.n}, ${p.name} → ${e.to.name}: `, to = land.get(e.to.key);
       for (const q of [p, to]) if (faction(coordKey(q)) !== 'res' || q.resoCount !== 8) return what + `${q.name} is ${q.faction}, ${q.resoCount}`;
       const way = greatArc([e.from.lat, e.from.lng], [e.to.lat, e.to.lng]);
-      const over = links.find((l) => l.of === 'enl' && (l.id === e.id || arcsCross(way, arc(l.a, l.b))));
+      const over = links.find((l) => (l.of === 'enl' && l.id === e.id) || arcsCross(way, arc(l.a, l.b)));
       if (over) return what + `crosses ${over.a.name}–${over.b.name}`;
       if (fields.some((v) => fieldTest(v)(e.from))) return what + 'under a field';
       if (keys) { const n = keys.get(to.id) ?? 0; if (n < 1) return what + 'no key'; keys.set(to.id, n - 1); }
       links.push({ a: e.from, b: e.to, id: e.id, of: 'res' });
     }
   }
-  const missing = war.links.filter(([a, b]) => !links.some((l) => l.id === linkKey(a, b) && l.of === 'res'));
+  const missing = war.links.filter(([a, b]) => !late.has(linkKey(a, b)) && !links.some((l) => l.id === linkKey(a, b) && l.of === 'res'));
   return missing.length ? `not built: ${missing.length}` : '';
 }

@@ -8,12 +8,14 @@ const inBox = (p, b) => validPoint(p) && b && p.lat >= b.s && p.lat <= b.n && p.
 
 // Keep completed links in the simulation. Prefer the original order when
 // moving a throw earlier would not save another source from being covered.
-export function remainingRoute(plan, done, data, outLimit, blocked = new Set()) {
+// under: portals the links in done have covered, whatever the map shows yet.
+export function remainingRoute(plan, done, data, outLimit, blocked = new Set(), under = []) {
   const pending = plan.links.filter((e) => !done.has(e.id)), accepted = [], steps = [], deferred = [];
   const partial = !data.bbox || data.portalsOmitted || data.lod?.has_portals === false || data.lod?.min_link_length_m ||
     data.truncated?.links || data.truncated?.fields || data.truncated?.portals;
   const allowed = areaRestrictions(data, outLimit);
   const { fields, initial, covered } = linkWorld(plan, data);
+  for (const key of under) covered.add(key);
   const added = new Set([...initial, ...done]);
   const byLink = new Map();
   const rank = new Map(plan.order.steps.flatMap((s) => s.links.map((e, i) => [e.id, [s.n, i]])));

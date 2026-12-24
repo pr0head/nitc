@@ -326,8 +326,10 @@ export function planSteps(input) {
         wanting.set(key, of.length - have);
         const short = of.slice(have);
         if (!jobs.has(key)) jobs.set(key, { portal, tasks: [], needed: new Set(), ids: new Set(), due: Infinity });
-        const j = jobs.get(key), t = { key: 'keys:' + key, kind: 'keys', count: of.length - have, ids: new Set(short) };
-        if (tasks.has(t.key)) { if (!j.tasks.length) jobs.delete(key); continue; }
+        const j = jobs.get(key), t = { key: 'keys:' + key, kind: 'keys', count: of.length - have, ids: new Set(short), of };
+        // marked: they were taken for the throws there were then
+        const had = tasks.get(t.key)?.info;
+        if (had && (!had.of || of.every((id) => had.of.includes(id)))) { if (!j.tasks.length) jobs.delete(key); continue; }
         j.tasks.push(t);
         for (const id of short) { j.needed.add(id); j.ids.add(id); }
         j.due = Math.min(j.due, pos.get(short[0]));
@@ -502,6 +504,12 @@ export function planSteps(input) {
     return arrange(next.map(({ portal, links, bad, lost }) => ({ portal, links, bad, lost })), at);
   }
 
+  // what comes of another list of the same throws, see places()
+  function reorder(all) {
+    const next = relist(all), t = tally(next);
+    return { steps: next, fields: t.fields, path: t.path, bad: t.bad };
+  }
+
   // what of the plan is made: the links that can be thrown, the fields that close
   const failed = new Set(sum.bad.map(({ e }) => e.id)), made = plan.links.length - failed.size;
   return {
@@ -510,7 +518,7 @@ export function planSteps(input) {
     own: list.own,                // is the order the player's
     marks: up,                    // the marked links that stand
     total: { fields: sum.fields, of: plan.fields, path: sum.path, bad: sum.bad, ap: made * GAME.apMake.link + sum.fields * GAME.apMake.field },
-    barred, side, places, faction,
+    barred, side, places, reorder, goes, faction, covered,
     // the portals whose tasks step s waits for in other steps: [{step, tasks}]
     before: (s) => steps.filter((x) => x !== s && x.ids && s.todo.some((e) => x.ids.has(e.id)))
       .map((x) => ({ step: x, tasks: x.tasks.filter((t) => !t.mark && (t.kind !== 'keys' || s.todo.some((e) => t.ids.has(e.id)))) })).filter((x) => x.tasks.length),

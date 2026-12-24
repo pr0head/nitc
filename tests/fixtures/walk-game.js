@@ -60,7 +60,7 @@ export function createGame({ portals, links = [], fields = [], keys = null, shap
   g.count = () => { g.input = { shapes: g.shapes, route: g.route, thrown: [...g.walk.thrown], tasks: g.walk.tasks, hold: g.walk.hold, faction: 'res', data: g.sight.world(),
     stock: inventory ? (id) => Math.max(0, (inventory.of.get(id) ?? 0) - spent.filter(([, ids]) => ids.includes(id)).length) : undefined }; return planSteps(g.input); };
   // a recount, with a load of the map if there is one
-  g.turn = (data, anew = false, left = false) => {
+  g.turn = (data, anew = false, left = null) => {
     if (data) { g.sight.take(data); g.walk.seeMap(data); }
     g.walk.know(g.sight.world(), g.sight.seenAt);
     notice();

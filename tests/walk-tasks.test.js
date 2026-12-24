@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createGame, gameOf } from './fixtures/walk-game.js';
 import { randomWar, rng } from './fixtures/random-plans.js';
 import { changeRoute } from '../src/plugins/plan-route.js';
+import { leaveOut, putOff, throwBack } from '../src/plugins/plan-ways.js';
 import { createPlanMarks } from '../src/state/plan-marks.js';
 import { createBus } from './fixtures/tabs.js';
 import { createStorage } from './fixtures/storage.js';
@@ -278,4 +279,60 @@ test('two tabs: what one has marked the other takes over, and does not write awa
 test('records of another make are left out, none of them breaks the walk', () => {
   const g = game({ tasks: { 'own:x': 5, 'raze:y': [1, 'done'], 'keys:z': [1, 'hand', 3, 'x', 7, null], [linkKey(A, B)]: [1, 'hand', {}, {}, {}, {}] } });
   assert.deepEqual([...g.walk.tasks.keys()], [linkKey(A, B)]);
+});
+
+test('Д9 a throw put off or left out: the step stays while there is something to do in it, else the next one opens', () => {
+  for (const way of [putOff, (input, now, s, e) => leaveOut(input, now, e)]) for (const rest of [0, 1]) {
+    const g = game({ links: [], shapes: [line(A, B), line(A, C), line(B, C)].map((s) => ({ ...s, nitc: { dir: [1] } })) }), s = g.step(), next = g.steps()[1];
+    assert.equal(s.todo.length, 2);
+    const [x, e] = s.todo;
+    if (!rest) { g.throw(x); g.press({ e: x }); g.turn(); }
+    const got = way(g.input, g.now, g.step(), e);
+    g.setRoute(got.change.route, got.change.shapes); g.walk.accept(); g.turn(null, false, e.id);
+    assert.deepEqual(g.step().todo.map((q) => q.id), rest ? [x.id] : next.links.map((q) => q.id));
+  }
+});
+
+test('put off, thrown back, left out at random in the middle of a linking: the thrown stay thrown, the price is what comes', () => {
+  const did = { putOff: 0, throwBack: 0, leaveOut: 0 };
+  for (let seed = 1; seed <= 400; seed++) {
+    const r = rng(seed), g = gameOf(randomWar(r)), tell = `seed ${seed}: `;
+    g.stock(); g.turn(g.load());
+    for (let k = 0; k < 12 && g.steps().some((s) => !s.done); k++) {
+      // «Сначала: …»: a stop may have come before the open step
+      if (g.now.before(g.step()).length) g.go(g.steps().findIndex((x) => !x.done));
+      const s = g.step();
+      if (r.chance(0.5) && s.todo.length) {
+        const e = r.pick(s.todo), name = r.pick(Object.keys(did));
+        const got = { putOff: () => putOff(g.input, g.now, s, e), throwBack: () => throwBack(g.input, g.now, s, e), leaveOut: () => leaveOut(g.input, g.now, e) }[name]();
+        if (got.change) {
+          const was = g.now.total.fields, thrown = [...g.walk.thrown], other = s.todo.length > 1 || s.tasks.some((t) => !t.mark);
+          g.setRoute(got.change.route, got.change.shapes); g.walk.accept();
+          assert.equal(g.walk.changed(), false);
+          g.turn(null, false, name === 'throwBack' ? null : e.id);
+          assert.deepEqual([...g.walk.thrown], thrown, tell);
+          assert.equal(g.now.total.fields - was, got.fields, tell + name);
+          if (!other && name === 'putOff' && got.behind) assert.ok(!g.step().links.some((x) => x.id === e.id), tell + 'the same throw again: ' + e.from.name + '→' + e.to.name + ' behind ' + got.behind.n + ' open ' + g.i + ' ' + list(g).join('; '));
+          did[name]++;
+          continue;
+        }
+      }
+      for (const t of s.tasks.filter((x) => !x.mark)) { assert.equal(g.act(s, t), '', tell); g.press({ t }); }
+      for (const e of s.todo) if (!g.now.total.bad.some((b) => b.e.id === e.id)) { assert.equal(g.throw(e), '', tell); g.press({ e }); }
+      if (g.step().todo.some((e) => g.now.total.bad.some((b) => b.e.id === e.id))) break; // can't be made: a war has such
+      g.turn(g.load());
+    }
+  }
+  assert.ok(Object.values(did).every((n) => n > 60), JSON.stringify(did));
+});
+
+test('Д4 keys marked by hand were taken for the throws of then: one turned since asks for its own', () => {
+  const hub = at('H', -3, 5), shapes = [line(A, hub), line(hub, B)].map((s) => ({ ...s, nitc: { dir: [1] } }));
+  const g = createGame({ portals: [A, B, hub], shapes, keys: new Map([['B', 1]]) });
+  g.stock(); g.turn(g.load());
+  g.press({ t: g.now.steps.flatMap((s) => s.tasks).find((t) => t.kind === 'keys') }); g.turn();
+  const need = () => g.steps().flatMap((s) => s.tasks).map((t) => [t.mark ?? null, t.count]);
+  assert.deepEqual(need(), [['hand', 1]]);
+  g.setRoute(null, [shapes[0], { ...shapes[1], nitc: { dir: [0] } }]); g.turn();
+  assert.deepEqual(need(), [[null, 2]]);
 });
