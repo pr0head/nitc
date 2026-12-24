@@ -11,17 +11,23 @@
 // takes it away only if it should have shown it (canShow).
 import { arcsCross, distanceM, greatArc } from '../map/geo.js';
 import { coordKey, fieldTest, latLng, linkKey, pointSetKey, validPoint } from '../game/link-rules.js';
+import { areaCovered } from './area-session.js';
 import { eachSide } from './plan-format.js';
 
 const LOADS = 8; // recent loads, looked through again when the plan gets new links
 const arcOf = (a, b) => greatArc(latLng(a), latLng(b));
 const inside = (p, b) => p.lat >= b.s && p.lat <= b.n && p.lng >= b.w && p.lng <= b.e;
+// whether the load has all the links as long as {a, b}, and those with an end in it
+const hasLinksOf = ({ a, b }, data) => !!data.bbox && !data.truncated?.links && distanceM(latLng(a), latLng(b)) > (data.lod?.min_link_length_m || 0);
+export const showsLink = (e, data) => hasLinksOf(e, data) && [e.a, e.b].some((p) => inside(p, data.bbox));
 
 export function createSight() {
   let planId = null, drawn = '', arcs = [], own = new Set(); // the plan's links and portals (keys)
   let portals = new Map(), links = new Map(), fields = new Map(); // key → {it, at}
   let gone = new Map(), taken = new Map(); // link or field, portal → the time COMM saw it go
   let loads = [], crossings = new Map();   // link → its crossings with the plan, [lat, lng]
+  let zone = null;                         // the last load of all the plan's surroundings: looked through whatever has come since
+  let wholes = new Map();                  // portal → the time of the last load with nothing left out around it
   let names = new Map();                   // the portals of the kept links and fields → name
   let world = null;
 
@@ -32,7 +38,8 @@ export function createSight() {
   };
   const sides = (v) => v.map((p, i) => [p, v[(i + 1) % v.length]]);
   const near = (a, b) => own.has(coordKey(a)) || own.has(coordKey(b)) || crossed(a, b).length > 0;
-  const points = () => [...own].map((k) => { const [lat, lng] = k.split(',').map(Number); return { lat, lng }; });
+  const pointOf = (key) => { const [lat, lng] = key.split(',').map(Number); return { lat, lng }; };
+  const points = () => [...own].map(pointOf);
   const over = (v) => points().filter(fieldTest(v));
   // whose ends COMM saw taken down, or itself destroyed, after the time
   const ended = (key, ps, at) => (gone.get(key) ?? 0) > at || ps.some((p) => (taken.get(coordKey(p)) ?? 0) > at);
@@ -53,6 +60,7 @@ export function createSight() {
       const same = was?.it.faction === p.faction && p.resoCount == null;
       portals.set(key, { it: same ? was.it : { ...(p.name == null && was && { name: was.it.name }), ...p }, at });
     }
+    for (const key of own) if (at > (wholes.get(key) ?? 0) && areaCovered([pointOf(key)], data)) wholes.set(key, at);
     const shown = new Set(), closed = new Set();
     for (const l of data.links) {
       if (!validPoint(l.a) || !validPoint(l.b)) continue;
@@ -75,13 +83,15 @@ export function createSight() {
     for (const p of data.portals || []) if (p.name && validPoint(p) && ends.has(coordKey(p))) names.set(coordKey(p), p.name);
   }
 
+  const whole = (key) => wholes.get(key) ?? 0;
+
   const sight = {
     get planId() { return planId; },
     // The plan looked after; another drawing of it keeps what is known
     watch(id, shapes) {
       if (id !== planId) {
         planId = id; drawn = '';
-        portals = new Map(); links = new Map(); fields = new Map(); gone = new Map(); taken = new Map(); loads = []; names = new Map();
+        portals = new Map(); links = new Map(); fields = new Map(); gone = new Map(); taken = new Map(); loads = []; zone = null; wholes = new Map(); names = new Map();
       }
       const ends = new Map();
       eachSide(shapes, (key, s, i) => ends.set(key, [s.latLngs[i], s.latLngs[(i + 1) % s.latLngs.length]]));
@@ -92,13 +102,15 @@ export function createSight() {
       arcs = [...ends.values()].map(([a, b]) => arcOf(a, b));
       own = new Set([...ends.keys()].flatMap((key) => key.split('|')).concat(capture));
       crossings = new Map();
-      loads.forEach(read);
+      [...new Set([...loads, zone])].filter(Boolean).sort((a, b) => (a.observedAt ?? 0) - (b.observedAt ?? 0)).forEach(read);
     },
 
-    // A load of the map, whole or cut
-    take(data) {
-      if (!data?.links || planId == null || loads.includes(data)) return;
-      loads = [...loads, data].sort((a, b) => (a.observedAt ?? 0) - (b.observedAt ?? 0)).slice(-LOADS);
+    // A load of the map, whole or cut. around: it was asked for all the plan
+    take(data, around = false) {
+      if (!data?.links || planId == null) return;
+      if (around) zone = data;
+      if (loads.includes(data)) return;
+      if (!around) loads = [...loads, data].sort((a, b) => (a.observedAt ?? 0) - (b.observedAt ?? 0)).slice(-LOADS);
       read(data);
     },
 
@@ -144,15 +156,15 @@ export function createSight() {
       const box = data.bbox;
       if (!box) return false;
       if (it.v) return !data.truncated?.fields && [...it.v, ...over(it.v)].some((p) => inside(p, box));
-      if (data.truncated?.links || distanceM(latLng(it.a), latLng(it.b)) <= (data.lod?.min_link_length_m || 0)) return false;
-      return [it.a, it.b].some((p) => inside(p, box)) || crossed(it.a, it.b).some(([lat, lng]) => inside({ lat, lng }, box));
+      return showsLink(it, data) || hasLinksOf(it, data) && crossed(it.a, it.b).some(([lat, lng]) => inside({ lat, lng }, box));
     },
 
-    // → what is known, as a load of the map: the same object until it changes
+    // → what is known, as a load of the map: the same object until it changes. whole(key):
+    // when a load last had all there is around the plan's portal, 0: never
     world() {
       const all = [...portals.values()].map((e) => e.it), full = (p) => p.resoCount != null;
       return world ??= { portals: all.filter(full), corners: all.filter((p) => !full(p)),
-        links: [...links.values()].map((e) => e.it), fields: [...fields.values()].map((e) => e.it), names };
+        links: [...links.values()].map((e) => e.it), fields: [...fields.values()].map((e) => e.it), names, whole };
     },
     // when a portal of the plan was last heard of, 0: never
     seenAt: (key) => portals.get(key)?.at ?? 0,

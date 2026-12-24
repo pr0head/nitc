@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createSight } from '../src/plugins/plan-sight.js';
+import { coordKey } from '../src/game/link-rules.js';
 
 const p = (id, lat, lng) => ({ id, lat, lng });
 // a plan link from A to B along the parallel, the enemy's X–Y across it
@@ -139,4 +140,23 @@ test('a full look at the plan holds through the partial ones after it', () => {
   for (const at of [110, 111, 90]) { s.take(load(at, at === 90 ? {} : partial)); assert.deepEqual(ids(s)[0], ['xy']); }
   s.take(load(120));
   assert.deepEqual(ids(s)[0], []);
+});
+
+test('the load of all the plan is looked through for a new link, however many came since', () => {
+  const s = open();
+  s.take(load(10, { links: [link(Y, Z)] }), true);
+  for (let i = 0; i < 12; i++) s.take(load(20 + i, { bbox: { w: 38, s: 55, e: 39, n: 56 } }));
+  assert.deepEqual(ids(s)[0], []);
+  const C = p('c', 55.72, 37.64), D = p('d', 55.70, 37.65);
+  s.watch('one', [...plan, { type: 'polyline', latLngs: [C, D] }]); // across Y–Z
+  assert.deepEqual(ids(s)[0], ['yz']);
+});
+
+test('whether all there is around a portal has been seen, and when', () => {
+  const s = open(), at = () => s.world().whole(coordKey(A));
+  assert.equal(at(), 0);
+  s.take(load(10, { truncated: { links: true } })); assert.equal(at(), 0);
+  s.take(load(11, { lod: { min_link_length_m: 500 } })); assert.equal(at(), 0);
+  s.take(load(12)); assert.equal(at(), 12);
+  s.take(load(13, { bbox: { w: 38, s: 55, e: 39, n: 56 } })); assert.equal(at(), 12);
 });

@@ -14,10 +14,11 @@
 // not done. Since it is all read from the map, the sky with the same plan
 // sees the same progress, no talk needed.
 //
-// The run starts on entering the place and lasts while the plan is open: with
-// another place open or the plan hidden it goes on unseen, only taking marks,
-// and the plan may be edited meanwhile (link-walk.js keeps the marks and finds
-// the step to come back to). The map moves only while the place is open.
+// The marks are kept from the first place of the plan opened, whichever it is, and
+// while the plan is open: with another place on screen or the plan hidden they are
+// taken all the same, and the plan may be edited meanwhile (link-walk.js keeps
+// the marks and finds the step to come back to). The map moves only while this
+// place is open.
 //
 // The line of the step (its number, portal, count; a dot when there is a
 // warning) stays when the panel is folded.
@@ -76,7 +77,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, snapshots, 
   let reloading = false, edited = false, entering = false;
   // the walk has just begun and the plan isn't checked yet: what the check brings may
   // put another step first. Over with the first mark or the player's own move
-  let early = false, tapped = false;
+  let early = false, tapped = false, entered = null; // entered: the plan this place has been opened with
   let remainder = null, version = 0, working = false, report = '';
   let detailRequest = null;
   dock.add('run', { el, title: 'Линковка', lead });
@@ -382,7 +383,13 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, snapshots, 
 
   function stop() {
     clearRemainder();
-    walk.stop(); now = lp = null; idx = 0;
+    walk.stop(); now = lp = null; idx = 0; entered = null;
+  }
+  // The marks of the plan are held against the map from now on
+  function follow(id, shapes) {
+    if (id != null && walk.on && walk.planId === id) return;
+    stop();
+    if (id != null) walk.start(id, shapes, Date.now(), plans.active()?.route);
   }
 
   return {
@@ -390,8 +397,10 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, snapshots, 
     // The place opens. shapes: the plan's; tap: the player came to it, the map may
     // move. The plan itself comes with the recount that follows (update)
     enter(shapes, tap) {
-      const id = plans.active()?.id ?? null, first = !walk.on || walk.planId !== id;
-      if (first) { stop(); walk.start(id, shapes, Date.now(), plans.active()?.route); early = true; }
+      const id = plans.active()?.id ?? null;
+      follow(id, shapes);
+      const first = entered !== id || id == null;
+      if (first) { entered = id; early = true; }
       tapped = tap;
       shown = entering = true; layer.addTo(map);
       return () => { // once it is here
@@ -410,7 +419,9 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, snapshots, 
     },
     // a recount (a map load, a mark, an edit): the map's news first, they set the
     // order; then the plan anew, and the step the player was at
-    see,
+    follow, see,
+    // the marks against all that is known: sight (plan-sight.js)
+    weigh(sight) { if (walk.on && walk.know(sight.world(), sight.seenAt)) took({ got: true }); },
     status(status) { checked = status; if (shown && lp) paintCheck(); },
     update(next, blockedIds, status) {
       const was = steps()[idx]?.portal.key;

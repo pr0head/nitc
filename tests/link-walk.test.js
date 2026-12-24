@@ -354,3 +354,55 @@ test('a walk that has just begun goes to the first step the check has brought, a
   assert.equal(w.choose(now, true), 0);
   assert.equal(w.choose(now), 1);
 });
+
+const BOX = { w: 29.9, s: 49.9, e: 30.1, n: 50.1 };
+const load = (observedAt, links = [], over = {}) => ({ ...map(observedAt), bbox: BOX, lod: { min_link_length_m: 0 }, truncated: null, portals: [], corners: [],
+  links: links.map(([a, b, faction = 'res']) => ({ a, b, faction })), ...over });
+const owned = (stored, clock = 100_000) => {
+  const walk = createWalk({ load: () => stored.map(([a, b]) => linkKey(a, b)), save: () => {}, team: () => 'res' });
+  walk.start('a', PLAN(), clock);
+  return { walk, names: () => [...walk.thrown].map((x) => x.split('|').map(nameOf).sort().join('')).sort() };
+};
+
+test('a marked link a load should have shown and did not has fallen', () => {
+  const kept = [[A, B], [P1, A]];
+  // a part of the map, a cut answer, short links left out, a load of unknown bounds: nothing is said
+  for (const over of [{ bbox: { w: 31, s: 50, e: 32, n: 51 } }, { truncated: { links: true } }, { truncated: { fields: true } }, { lod: { min_link_length_m: 5000 } }, { bbox: null }]) {
+    const { walk, names } = owned(kept);
+    assert.equal(walk.seeMap(load(200_000, [], over)).got, false, JSON.stringify(over));
+    assert.deepEqual(names(), ['AB', 'AP1']);
+  }
+  const { walk, names } = owned(kept);
+  assert.equal(walk.seeMap(load(200_000, [[A, B]])).got, true);
+  assert.deepEqual(names(), ['AB']);
+});
+
+test('a link COMM has just told of may be late on the map, not for long', () => {
+  const { walk, names } = owned([]);
+  walk.seeComm([{ ...create(200_000, A, B), faction: 'res' }]);
+  walk.seeMap(load(210_000)); assert.deepEqual(names(), ['AB']);
+  walk.seeMap(load(240_000)); assert.deepEqual(names(), []);
+  walk.seeMap(load(250_000, [[A, B]])); assert.deepEqual(names(), ['AB']);
+  walk.seeMap(load(251_000)); assert.deepEqual(names(), []); // the map had it already: there is no lateness
+});
+
+test('what was heard before the walk counts too: a captured portal, a link in the place of ours, ours standing', () => {
+  const { walk, names } = owned([[A, B], [P1, A], [P1, B]]);
+  const heard = () => 50_000;
+  assert.equal(walk.know({ portals: [{ ...P1, faction: 'enl' }], corners: [], links: [{ a: A, b: B, faction: 'res' }], fields: [] }, heard), true);
+  assert.deepEqual(names(), ['AB']);
+  assert.equal(walk.know({ portals: [], corners: [], links: [{ a: A, b: B, faction: 'enl' }, { a: B, b: T1, faction: 'res' }], fields: [] }, heard), true);
+  assert.deepEqual(names(), ['BT1']);
+  assert.equal(walk.know({ portals: [], corners: [], links: [{ a: B, b: T1, faction: 'res' }], fields: [] }, heard), false);
+});
+
+test('a key is spent by a throw, not by a link found standing', () => {
+  const { walk } = owned([]);
+  walk.seeMap(load(200_000, [[A, B]]));
+  assert.deepEqual(walk.spent(), []);
+  walk.seeMap(load(201_000, [[A, B], [P1, A]])); // absent a moment ago
+  assert.deepEqual(walk.spent().map(([id]) => id), [linkKey(P1, A)]);
+  walk.seeComm([{ ...create(202_000, P1, B), faction: 'res' }]);
+  assert.deepEqual(walk.spent().map(([id]) => id), [linkKey(P1, B)]);
+  assert.deepEqual(walk.spent(), []);
+});

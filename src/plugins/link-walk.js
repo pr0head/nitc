@@ -10,12 +10,16 @@
 // Only a link of the agent's own faction is a thrown one: another's in its place
 // makes no mark and takes away the one there was, and so does a portal of the
 // link that is not ours any more. Whose the agent is may not be known yet: then
-// nothing is marked.
+// nothing is marked. A link that a load should have shown and didn't has fallen;
+// only one COMM has just told of may be late there.
 //
 // The marks are kept in the order they were made: the order of the steps goes by
 // it (draw-linkorder.js).
 import { coordKey, linkKey, validPoint } from '../game/link-rules.js';
 import { linksOf } from './draw-links.js';
+import { showsLink } from './plan-sight.js';
+
+const LATE_MS = 30_000; // the map may be that much behind COMM
 
 // what the player has decided about the links, and nothing the app chooses:
 // the automatic direction and order change with the map
@@ -30,7 +34,9 @@ export function createWalk({ load, save, team }) {
   let list = [], open = null;   // the steps as last shown, and the one on screen
   const hold = new Map();
   const since = new Map();      // mark → the time of the last load or event that showed its link
-  let spent = [];               // the links marked since asked, see spent()
+  const told = new Map();       // mark → when COMM told of its link, until a load shows it
+  const lacked = new Set();     // links a load should have shown and didn't: seen later, they are thrown since
+  let spent = [];               // the links thrown since asked, see spent()
   const dropped = new Map();    // link → when its mark was taken away: what is older doesn't return it
 
   const ours = (faction) => !team || (team() != null && faction === team());
@@ -45,10 +51,9 @@ export function createWalk({ load, save, team }) {
       .sort((a, b) => (rank.get(a) ?? Infinity) - (rank.get(b) ?? Infinity) || 0);
     for (const id of fresh) { thrown.add(id); since.set(id, at); }
     if (fresh.length) keep();
-    const news = fresh.map((id) => [id, found.get(id)]);
-    for (const [id, { ends, to }] of news) spent.push([id, to != null ? [to] : ends]);
-    return news;
+    return fresh.map((id) => [id, found.get(id)]);
   }
+  const spend = (news) => { for (const [id, { ends, to }] of news) spent.push([id, to != null ? [to] : ends]); };
   // the marks for which gone(id) is true, made before `at`, are taken away
   function drop(gone, at) {
     let n = 0;
@@ -74,6 +79,14 @@ export function createWalk({ load, save, team }) {
   }
   const touches = (id, keys) => id.split('|').some((k) => keys.has(k));
 
+  // what the data says against a mark: another faction's link in its place, or a portal
+  // at its end that is not ours, and our link isn't there. own: standing(data)
+  function against(data, own) {
+    const alien = standing(data, null, theirs);
+    const lost = new Set([...(data.corners || []), ...(data.portals || [])].filter((p) => validPoint(p) && theirs(p.faction)).map(coordKey));
+    return (id) => !own.has(id) && (alien.has(id) || touches(id, lost));
+  }
+
   const portalsOf = (news) => news.flatMap(([, l]) => l.ends);
 
   // whether the open step's portal has been carried to this step's: the one is in
@@ -95,7 +108,7 @@ export function createWalk({ load, save, team }) {
       links = linksOf(shapes); print = shown = printOf(links, route);
       thrown = new Set(load(id));
       seen = null; seenAt = 0; fallen = new Set(); list = []; open = null; hold.clear();
-      since.clear(); dropped.clear();
+      since.clear(); dropped.clear(); told.clear(); lacked.clear();
     },
     stop() { planId = null; links = new Map(); list = []; open = null; hold.clear(); },
     // the plan goes on under another id; its marks may be only here
@@ -123,12 +136,25 @@ export function createWalk({ load, save, team }) {
       const at = data.observedAt ?? 0;
       if (data === seen || at < Math.max(seenAt, from) || (team && !team())) return { got: false, portals: [] };
       seen = data; seenAt = at; fallen = new Set();
-      const own = standing(data), alien = standing(data, null, theirs);
-      const lost = new Set([...(data.corners || []), ...(data.portals || [])].filter((p) => validPoint(p) && theirs(p.faction)).map(coordKey));
-      const less = drop((id) => !own.has(id) && (alien.has(id) || touches(id, lost)), at);
-      for (const id of thrown) if (own.has(id)) since.set(id, at);
+      const own = standing(data), wrong = against(data, own);
+      // a side of a field may come with the field alone
+      const missing = new Set(data.truncated?.fields ? [] : [...links.values()].filter((e) => !own.has(e.id) && showsLink(e, data)).map((e) => e.id));
+      const less = drop((id) => wrong(id) || (missing.has(id) && !(told.get(id) > at - LATE_MS)), at);
+      for (const id of thrown) if (own.has(id)) { since.set(id, at); told.delete(id); }
       const news = mark(own, at);
+      spend(news.filter(([id]) => lacked.has(id)));
+      for (const id of missing) lacked.add(id);
+      for (const id of own.keys()) lacked.delete(id);
       return { got: less || news.length > 0, portals: portalsOf(news) };
+    },
+    // All that is known of the plan's portals and links (plan-sight.js), COMM from before
+    // the walk with it; heardAt(portal): when it was heard. → whether the marks have changed
+    know(world, heardAt) {
+      if (planId == null || !team?.()) return false;
+      const own = standing(world), wrong = against(world, own);
+      let less = false;
+      for (const id of [...thrown]) if (wrong(id)) less = drop((x) => x === id, Math.max(...id.split('|').map(heardAt))) || less;
+      return mark(own, seenAt).length > 0 || less;
     },
     // Only events since the start count: a new area brings COMM's history, and an
     // old link_create may be of a link long gone (a neutralized portal drops its
@@ -149,7 +175,7 @@ export function createWalk({ load, save, team }) {
         if (ev.kind === 'link_create' && ours(ev.faction)) {
           fallen.delete(id);
           const by = mark(new Map([[id, { ends: [a.id, b.id], to: b.id }]]), ev.time);
-          if (by.length) { got = true; news.push(...by); }
+          if (by.length) { got = true; news.push(...by); told.set(id, ev.time); spend(by); }
         }
         if (ev.kind === 'link_destroy') {
           fallen.add(id);
@@ -158,7 +184,7 @@ export function createWalk({ load, save, team }) {
       }
       return { got, portals: portalsOf(news) };
     },
-    // → the links that got their marks since asked, each with the portals whose key
+    // → the links thrown since asked, not those that stood before the walk, each with the portals whose key
     // it may have taken: [[link, [portal ids]]], both ends if it isn't known which
     // way it was thrown
     spent() { const news = spent; spent = []; return news; },

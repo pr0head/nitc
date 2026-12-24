@@ -127,7 +127,7 @@ export function createCrossCheck({ map, engine, ov, markerPane, dock, goTo, onAr
     readViewport: () => engine.getSnapshot(),
     async fetchDetail(bbox, zoom, signal) {
       const data = await engine.loadDetail(bbox, zoom, signal);
-      if (data) { sight.take(data); check.seen(data); }
+      if (data) { sight.take(data); run.see(data); check.seen(data); }
       return data;
     },
     cooldown: planPause,
@@ -146,11 +146,13 @@ export function createCrossCheck({ map, engine, ov, markerPane, dock, goTo, onAr
   let selfKey = null, selfCache = [];
   let arcs = [], still = null; // the plan's edges; while a portal is dragged: {own, plan, links}, its edges and what they may cross
 
+  // the marked links, held against the map once a place of the plan has been open
+  const thrown = () => (run.walk.on && run.walk.planId === plans.active()?.id ? run.walk.thrown : doneLinks());
   // the edges but the links left out; one that stands is never left out
   function planned(edges, links) {
     const { skip } = openRoute(plans.active()?.route);
     if (!skip.size) return edges;
-    const up = new Set([...doneLinks(), ...links.filter((q) => q.faction === me.agent?.faction).map((q) => q.key)]);
+    const up = new Set([...thrown(), ...links.filter((q) => q.faction === me.agent?.faction).map((q) => q.key)]);
     return edges.filter((p) => !skip.has(p.spot) || up.has(p.spot));
   }
 
@@ -160,6 +162,8 @@ export function createCrossCheck({ map, engine, ov, markerPane, dock, goTo, onAr
     if (id !== sight.planId && needsCheck()) due = true;
     sight.watch(id, model);
     sight.take(observed);
+    // What is thrown sets the order of the steps, so the map is read for it first
+    if (place && updateRun) { run.follow(id, model); run.see(observed); run.weigh(sight); }
     const data = sight.world();
     planData = data;
     layer.clearLayers(); dragged.clearLayers(); still = null;
@@ -207,9 +211,7 @@ export function createCrossCheck({ map, engine, ov, markerPane, dock, goTo, onAr
     if (!why.length) whole = drawing; else if (whole === drawing) why = [];
     empty = !plan.length;
 
-    // the steps only where they show. What is thrown sets their order, so the map
-    // is read for it first
-    if (place === 'run' && updateRun) run.see(observed);
+    // the steps only where they show
     now = place && !empty ? count(data) : null;
     offer = makeOffer(data, place === 'sky' ? now : null);
     const blockedIds = new Set(now?.plan.links.filter((e) => crossed.has(e.id)).map((e) => e.id));
@@ -228,12 +230,12 @@ export function createCrossCheck({ map, engine, ov, markerPane, dock, goTo, onAr
   let input = null, asked = null;
   function count(data) {
     const { walk } = run, plan = plans.active(), walked = walk.on && walk.planId === plan?.id;
-    const thrown = [...(walked ? walk.thrown : doneLinks())], hold = walked ? walk.hold : undefined;
+    const done = [...thrown()], hold = walked ? walk.hold : undefined;
     const faction = me.agent?.faction ?? null, stock = keys.stock(STOCK_MS), route = plan?.route ?? null;
-    const ask = JSON.stringify([plan?.id, model, route, thrown, hold && [...hold], faction, stock && keys.list().map((k) => stock.left(k.id))]);
+    const ask = JSON.stringify([plan?.id, model, route, done, hold && [...hold], faction, stock && keys.list().map((k) => stock.left(k.id))]);
     if (now && ask === asked && input.data === data) return now;
     asked = ask;
-    input = { shapes: model, route, thrown, hold, faction, data, stock: stock ? stock.left : undefined };
+    input = { shapes: model, route, thrown: done, hold, faction, data, stock: stock ? stock.left : undefined };
     return planSteps(input);
   }
 
@@ -250,7 +252,11 @@ export function createCrossCheck({ map, engine, ov, markerPane, dock, goTo, onAr
   const items = () => (inv && Date.now() - invAt < ITEMS_MS ? inv : null);
   const problems = () => planProblems({ now, data: planData, level: me.agent?.level, card: cardOf, stock: keys.stock(STOCK_MS), items: inv, self: selfPts.length });
   const check = createPlanCheck({
-    zone: (points, options) => snapshots.load(points, options),
+    async zone(points, options) {
+      const got = await snapshots.load(points, options);
+      if (got.data) sight.take(got.data, true);
+      return got;
+    },
     recount: () => { if (needsCheck()) compute(); },
     wants: () => (now ? { keys: now.throws.length > 0, cards: cardsWanted(now, planData), items: !items() && wantsItems(problems()) } : { cards: [] }),
     keys,
@@ -351,7 +357,7 @@ export function createCrossCheck({ map, engine, ov, markerPane, dock, goTo, onAr
   function showGround() {
     if (place !== 'ground') return;
     if (now) {
-      const done = doneLinks(), { links } = now.plan;
+      const done = new Set(thrown()), { links } = now.plan;
       ground.update({ input, now, problems: problems(), status: check.status(checked()), keysState: keys.state, stock: keys.stock(STOCK_MS), level: me.agent?.level || 0,
         progress: [links.filter((e) => done.has(e.id)).length, links.length], draw: paintRings });
     }
