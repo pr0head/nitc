@@ -166,6 +166,10 @@ test('В10 throws out of order, known by their marks alone: the portals under th
   const bad = Object.fromEntries(t.steps().map((s) => [nameOf(s.portal.key), s.bad]));
   assert.deepEqual([bad.P1, bad.P2, bad.P4, bad.P3], [{ by: null, marks: true }, { by: null, marks: true }, null, null]);
   assert.match(linkBlockText(bad.P1), /^По отметкам портал под полем/);
+  // a step thrown before the field closed over it is in nobody's way
+  const early = run(PLAN(), { throws: [[A, B], [P1, A], [P1, B], [P3, A], [P3, B]], at: 'P2' });
+  const inside = early.steps().find((s) => s.portal.key === coordKey(P1));
+  assert.deepEqual([inside.bad, inside.fields.length], [null, 0]);
   // the same field on the map: no doubt left
   t.data = { ...map(20, [A, B], [P3, A], [P3, B]), fields: [{ v: [A, B, P3] }] };
   assert.deepEqual(t.steps().find((s) => s.portal.key === coordKey(P1)).bad, { by: null });
@@ -185,6 +189,11 @@ test('В12 a step opened done stays open when something else is edited', () => {
   const other = run();
   other.throwAll([[P2, A], [P2, B]]);
   assert.equal(other.back(), 'P3');
+  // also if it was painted once more meanwhile
+  const again = run();
+  again.throwAll([[P2, A], [P2, B]]);
+  again.walk.show(again.steps(), again.names().indexOf('P2'));
+  assert.equal(again.back(), 'P3');
 });
 
 test('В13 what the map does to the plan is no edit of it', () => {
@@ -202,7 +211,12 @@ test('В13 what the map does to the plan is no edit of it', () => {
   const { links } = linkPlan(held.shapes, { hold: held.walk.hold, turned: held.turned });
   assert.equal(links.find((e) => ids([P3, A]).has(e.id)).from.key, coordKey(P3));
   assert.equal(links.find((e) => ids([T1, T2]).has(e.id)).from.key, coordKey(T1)); // not known then
-  held.change((s) => flip(s, T1, B)).back();
+  // held once, a direction is not taken over by a later one
+  held.walk.holdOn(linkPlan(held.shapes, { turned: held.turned }).links, () => true);
+  assert.equal(held.walk.hold.get([...ids([P3, A])][0]), coordKey(P3));
+  held.change((s) => flip(s, T1, B));
+  assert.equal(held.walk.hold.size, 0); // an edited plan is free of them, before it is on screen too
+  held.back();
   assert.deepEqual([held.resets, held.walk.hold.size], [1, 0]);
 });
 

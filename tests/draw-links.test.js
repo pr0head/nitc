@@ -76,6 +76,10 @@ test('Л5 a portal carried onto one of the plan: links and fields merge', () => 
   assert.deepEqual(told(same), { AB: ['A', 1, null, null, RED], AC: [null, null, null, null, RED], BC: ['B', 4, null, null, RED] });
   // the same with the field that stays drawn later
   assert.deepEqual(kinds(movePortal([tri(A, B, D), tri(A, B, C)], coordKey(D), C)), ['*ABC']);
+  // the direction of either is the direction of both
+  for (const model of [[line(A, C), line(A, D, { dir: [0] })], [line(A, D, { dir: [0] }), line(A, C)]]) {
+    assert.deepEqual(told(movePortal(model, coordKey(D), C)).AC[0], 'C');
+  }
   // a line on a side of the field is that link
   assert.deepEqual(kinds(movePortal([line(A, D), tri(A, B, C)], coordKey(D), C)), ['*ABC']);
   // a quadrilateral folds over its diagonal

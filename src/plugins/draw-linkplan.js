@@ -33,6 +33,7 @@ import { distanceM, geodesicPath, midpoint } from '../map/geo.js';
 import { keyOf } from './draw-snap.js';
 import { rangeMods } from '../state/mods.js';
 import { orderSteps } from './draw-linkorder.js';
+import { directLinks } from './link-directions.js';
 import { capturePreview, hasCaptureTargets, linkBlockText } from './capture-preview.js';
 import { reusableAreaEdges } from './area-rules.js';
 import { esc } from '../ui/esc.js';
@@ -195,36 +196,8 @@ export function linkPlan(model, data, thrown, hold) {
       }
     }
   }
-  // directions: toward the busier end; reach and the outgoing limit correct it
   const links = [...edges.values()];
-  for (const e of links) {
-    if (e.pin) {
-      e.from = e.pin; e.to = e.pin === e.a ? e.b : e.a; e.from.out++; e.to.inc++;
-      continue;
-    }
-    const held = hold?.get(e.id);
-    if (held === e.a.key || held === e.b.key) {
-      e.held = true;
-      [e.from, e.to] = held === e.a.key ? [e.a, e.b] : [e.b, e.a];
-      e.from.out++; e.to.inc++;
-      continue;
-    }
-    const ours = (p) => holdOf(p) === 'mine';
-    const aFirst = e.a.deg !== e.b.deg ? e.a.deg < e.b.deg
-      : ours(e.a) !== ours(e.b) ? !ours(e.a) : e.a.key < e.b.key;
-    let [from, to] = aFirst ? [e.a, e.b] : [e.b, e.a];
-    if (reach(from, e.len) === false && reach(to, e.len) !== false) [from, to] = [to, from];
-    e.from = from; e.to = to; from.out++; to.inc++;
-  }
-  for (let guard = links.length * 2; guard > 0; guard--) {
-    const over = [...portals.values()].find((p) => p.out > GAME.outLinks && links.some((e) => !e.pin && !e.held && e.from === p && e.to.out < GAME.outLinks && reach(e.to, e.len) !== false));
-    if (!over) break;
-    const e = links.filter((x) => !x.pin && !x.held && x.from === over && x.to.out < GAME.outLinks && reach(x.to, x.len) !== false)
-      .sort((x, y) => x.to.out - y.to.out)[0];
-    e.from.out--; e.to.inc--;
-    [e.from, e.to] = [e.to, e.from];
-    e.from.out++; e.to.inc++;
-  }
+  directLinks(links, [...portals.values()], { hold, ours: (p) => holdOf(p) === 'mine', reach, limit: GAME.outLinks });
   for (const e of links) e.from.longest = Math.max(e.from.longest, e.len);
 
   const list = [...portals.values()].sort((x, y) => y.inc - x.inc || y.out - x.out || y.longest - x.longest);
