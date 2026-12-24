@@ -1,8 +1,7 @@
 // Draw tools: a drawing layer over the map (line / triangle), with colour,
-// clone, edit (drag vertices), delete, clear and IITC
-// DrawTools JSON import/export. Switched on and off from the plate menu (the
-// state is remembered): on shows the tool panel, docked left as in IITC, and
-// the drawings; off hides both (drawings kept).
+// clone, edit (drag vertices), delete and clear. Switched on and off from the
+// plate menu (the state is remembered): on shows the tool panel, docked left as
+// in IITC, and the drawings; off hides both (drawings kept).
 //
 // Every vertex stands on a portal (draw-snap.js): a tap anywhere puts it on
 // the nearest portal shown on screen that the shape doesn't use yet, and a
@@ -33,9 +32,8 @@
 //
 // Geometry belongs to a plan: every save is announced as 'drawChanged' and the
 // plans module persists it; a plan switch hands shapes back via 'drawLoad'. With
-// no plan open, the first finished shape asks for one.
-// Export copies the plan on screen and offers it as a file; import (text or a
-// file, draw-share.js) files what it reads as a new plan.
+// no plan open, the first finished shape asks for one. The panel names, copies
+// and clears the open plan; the rest is in the catalog (plan-catalog.js).
 //
 // While the line or triangle tool is on, ★ picks vertices from the favorites
 // (draw-favorites.js) — for portals too far apart to tap on one screen.
@@ -56,19 +54,18 @@ import './draw-tools.css';
 import { bus, tools } from '../state/bus.js';
 import { prefs } from '../state/prefs.js';
 import { plans } from './plans.js';
-import { newPlan, openPlans, sendPlan } from './plan-catalog.js';
+import { editText, newPlan, openPlans } from './plan-catalog.js';
 import { createMapPane } from '../map/panes.js';
 import { ringArea, fmtArea, geodesicPath } from '../map/geo.js';
 import { labelPx, screenArea } from '../map/label.js';
-import { confirmBox, alertBox } from '../ui/dialog.js';
-import { importPlanBox } from './draw-share.js';
+import { confirmBox } from '../ui/dialog.js';
 import { esc } from '../ui/esc.js';
 import { backOpen, backClosed } from '../ui/back.js';
 import { STAR } from '../ui/icons.js';
 import { createFavPicker } from './draw-favorites.js';
 import { createCrossCheck } from './draw-crosses.js';
 import { createDrawColor, drawingInk } from './draw-color.js';
-import { cleanNitc, DEF_COLOR, fullName, planCounts } from './plan-format.js';
+import { DEF_COLOR, fullName, planCounts } from './plan-format.js';
 import { createLengths } from './draw-lengths.js';
 import { createSnap, keyOf, LOOSE, planArcs } from './draw-snap.js';
 import { loadAreaDraft, normalizeArea } from './area-session.js';
@@ -95,7 +92,8 @@ const I = {
   ruler: svg(16, '<path d="M3 15.5L15.5 3 21 8.5 8.5 21z"/><path d="M7.5 11l2 2M10.5 8l2 2M13.5 5l2 2"/>'),
   del: svg(16, '<circle cx="12" cy="12" r="9"/><line x1="8" y1="8" x2="16" y2="16"/><line x1="16" y1="8" x2="8" y2="16"/>'),
   copy: svg(16, '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>'),
-  imp: svg(16, '<path d="M12 16V4M6 10l6-6 6 6"/><path d="M4 20h16"/>'),
+  // lines of text: the name and the note
+  text: svg(16, '<path d="M5 4h14M12 4v9M9 13h6"/><path d="M4 17.5h16M4 21h10"/>'),
   undo: svg(16, '<path d="M9 5l-5 5 5 5M4 10h10a5 5 0 0 1 0 10h-2"/>'),
   clear: svg(16, '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>'),
   // a stack of sheets (the list) and a sheet with a plus (a new one)
@@ -315,16 +313,22 @@ export function mountDrawTools(container, engine, menu) {
   toolBtn(secEdit, 'delete', I.del, 'Удаление: нажмите на фигуру', () => toggleTool('delete'));
 
   const secTools = section();
-  toolBtn(secTools, null, I.imp, 'Импорт IITC JSON (текст или файл) — новым планом', importJson);
-  toolBtn(secTools, null, I.copy, 'Экспорт текущего плана: IITC JSON в буфер или файлом', copyJson);
-  toolBtn(secTools, null, I.clear, 'Очистить всё', clearAll);
+  const planBtns = [
+    toolBtn(secTools, null, I.text, 'Название и заметка', () => editText(plans.active()?.id)),
+    toolBtn(secTools, null, I.copy, 'Дублировать план', () => plans.duplicate(plans.active()?.id)),
+  ];
+  const clearBtn = toolBtn(secTools, null, I.clear, 'Очистить рисунок', clearAll);
+  function planButtons() {
+    const open = !!plans.active();
+    for (const b of planBtns) b.disabled = !open;
+    clearBtn.disabled = !open || !model.length;
+  }
 
   const secPlans = section();
-  toolBtn(secPlans, null, I.plans, 'Планы: переключить, переименовать, удалить', openPlans);
-  const plansBtn = secPlans.lastChild;
+  const plansBtn = toolBtn(secPlans, null, I.plans, 'Планы', () => openPlans({ color }));
   toolBtn(secPlans, null, I.newPlan, 'Новый план', newPlan);
   // a dot while a plan is kept only in memory
-  bus.on('plansChanged', () => plansBtn.classList.toggle('draw-unsaved', plans.unsaved.length > 0));
+  bus.on('plansChanged', () => { plansBtn.classList.toggle('draw-unsaved', plans.unsaved.length > 0); planButtons(); });
   bus.on('planNotice', (text) => { if (active) flash(text, false); });
 
   // ---- activate / deactivate ----
@@ -549,6 +553,7 @@ export function mountDrawTools(container, engine, menu) {
 
   function redraw() {
     undoBtn.disabled = !!drag || !history.available;
+    planButtons();
     layer.clearLayers(); shapeLayers = []; areaLabels = [];
     model.forEach((s, idx) => {
       const lls = s.latLngs.map((p) => [p.lat, p.lng]);
@@ -752,31 +757,6 @@ export function mountDrawTools(container, engine, menu) {
   }
 
   // ---- ops ----
-  function copyJson() { sendPlan(plans.active() ?? { name: '', shapes: [] }); }
-  async function importJson() {
-    const got = await importPlanBox();
-    if (!got?.text) return;
-    const raw = got.text;
-    let arr;
-    try { arr = JSON.parse(raw); } catch { alertBox('Некорректный JSON'); return; }
-    if (!Array.isArray(arr)) { alertBox('Ожидается массив'); return; }
-    const shapes = [];
-    for (const it of arr) {
-      if (!it || (it.type !== 'polyline' && it.type !== 'polygon') || !Array.isArray(it.latLngs)) continue;
-      if (it.latLngs.length < (it.type === 'polyline' ? 2 : 3)) continue;
-      if (!it.latLngs.every((c) => c && typeof c.lat === 'number' && typeof c.lng === 'number')) continue;
-      const sh = { type: it.type, latLngs: it.latLngs.map((c) => ({ lat: c.lat, lng: c.lng })), color: it.color || color };
-      const nitc = cleanNitc(it); // link directions pinned in the link plan
-      if (nitc) sh.nitc = nitc;
-      shapes.push(sh);
-    }
-    if (!shapes.length) { alertBox('Не найдено ни одной корректной фигуры polyline/polygon'); return; }
-    // its own plan, not mixed into the one on screen; named as it was sent,
-    // else after the file
-    const sent = typeof arr[0]?.nitc?.plan === 'string' ? arr[0].nitc.plan : got.file;
-    const name = String(sent || '').trim().slice(0, 80);
-    plans.add({ shapes, name, auto: !name });
-  }
   async function clearAll() {
     const p = plans.active();
     if (!p || !model.length) return;

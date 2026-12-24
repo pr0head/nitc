@@ -95,6 +95,7 @@
 @media (pointer: coarse) {
   .lm-row { padding: 11px 9px; }
   .lm-ren, .lm-del { width: 38px; height: 38px; }
+  .dlg-field { min-height: 36px; }
   .dlg-ok { padding: 10px 20px; }
   .dlg-cancel { padding: 10px 16px; }
 }

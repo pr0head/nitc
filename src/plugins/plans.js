@@ -257,8 +257,9 @@ export function createPlans({ store = createPlanStore(), bus = appBus, now = () 
     add(plan, { separate = false } = {}) {
       const keepId = !separate && validId(plan.id) && legacy.at(plan.id) === null && !store.get(plan.id);
       const fields = { ...plan, id: keepId ? plan.id : newId(), past: separate ? [] : mergePast(plan.past ?? [], [revOf(plan)]) };
-      if (!plan.name) Object.assign(fields, { name: uniqueName(autoName({ now: now(), imported: true }), names(plan.type ?? 'own')), auto: true });
-      else if (separate) fields.name = uniqueName(plan.name, names());
+      if (!plan.name) Object.assign(fields, { name: autoName({ now: now(), imported: true }), auto: true });
+      if (separate) fields.name = uniqueName(fields.name, names());
+      else if (fields.auto) fields.name = uniqueName(fields.name, names(plan.type));
       const p = make(fields);
       openNew(p);
       return p.id;

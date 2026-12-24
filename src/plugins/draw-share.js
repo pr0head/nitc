@@ -7,10 +7,11 @@
 // its own: the app lends them (window.NitcShell, and its file chooser). An
 // older app has neither: there the box keeps to the clipboard.
 import { openModal } from '../ui/dialog.js';
+import { TEXT_MAX } from './plan-format.js';
 
 // a chat message's limit (Telegram's)
 const MESSAGE_MAX = 4096;
-const FILE_MAX = 20 * 1024 * 1024;
+const FILE_MAX = 3 * TEXT_MAX; // in bytes: a Cyrillic letter takes two
 
 const shell = typeof window !== 'undefined' && window.NitcShell && typeof window.NitcShell.shareFile === 'function'
   ? window.NitcShell : null;
@@ -117,7 +118,7 @@ export function importPlanBox() {
       '<div class="dlg-btns"><button type="button" class="dlg-cancel">Отмена</button>' +
       '<button type="button" class="dlg-ok">Импорт</button></div>';
     box.querySelector('.dlg-msg').textContent = canPick
-      ? 'Вставьте IITC JSON или выберите файл:' : 'Вставьте IITC DrawTools JSON:';
+      ? 'Вставьте план (IITC JSON) или выберите файл:' : 'Вставьте план (IITC JSON):';
     const field = box.querySelector('.dlg-field');
     accept = () => done({ text: field.value, file: '' });
     box.querySelector('.dlg-ok').addEventListener('click', accept);

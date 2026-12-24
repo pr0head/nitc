@@ -12,6 +12,7 @@
 .plan-name { max-width: 100%; color: var(--muted); overflow-wrap: anywhere; }
 .plan-name b { color: var(--text); }
 .plan-bad { color: var(--danger); }
+.plan-send { flex: none; margin: 0 4px; }
 .lm-foot { display: flex; flex: none; flex-wrap: wrap; gap: 6px; padding: 9px 11px; border-top: 1px solid var(--line); }
 
 /* a new plan: a card per type */
@@ -25,6 +26,12 @@
 .plan-type svg { width: 40px; height: 33px; margin-bottom: 3px; color: var(--accent); }
 .plan-type span { font-size: 12px; color: var(--muted); }
 
+/* the name and the note */
+.plan-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.plan-field .dlg-field { min-height: 32px; margin: 0; }
+textarea.dlg-field { display: block; resize: vertical; line-height: 1.45; }
+
 @media (pointer: coarse) {
+  .plan-field .dlg-field { min-height: 36px; font-size: 16px; } /* smaller, an iPhone zooms the page in */
   .lm-plans .lm-close { width: 36px; height: 36px; }
 }

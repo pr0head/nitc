@@ -1,19 +1,21 @@
-// The plans on screen: the catalog, a new plan, sending, and what is said when
-// the browser has no room.
-// What a plan is and how it is kept: plans.js.
+// The plans on screen: the catalog, a new plan, the name and the note, sending,
+// and what is said when the browser has no room.
+// What a plan is and how it is kept: plans.js; a plan coming in: plan-receive.js.
 import './plans.css';
 import { bus } from '../state/bus.js';
 import { planMarks } from '../state/plan-marks.js';
 import { plans } from './plans.js';
 import { exportPlanBox } from './draw-share.js';
-import { dayText, fullName, linksText, planCounts, plural, timeText, TYPES } from './plan-format.js';
+import { receivePlan } from './plan-receive.js';
+import { cleanText, dayText, fullName, linksText, NAME_MAX, NOTE_MAX, planCounts, plural, timeText, TYPES } from './plan-format.js';
 import { alertBox, choiceBox, createListModal, confirmBox } from '../ui/dialog.js';
 import { esc } from '../ui/esc.js';
 import { TRASH } from '../ui/icons.js';
 
 let modal = null;
+let drawColor; // the draw tools' colour, for a plan that comes without its own
 
-export function openPlans() { renderList(); modal.open(); }
+export function openPlans({ color } = {}) { drawColor = color; renderList(); modal.open(); }
 
 // the ways to make a plan, a card each
 const CARDS = [
@@ -40,6 +42,36 @@ export async function newPlan() {
   if (!make) return;
   modal.close();
   make();
+}
+
+export async function editText(id) {
+  const p = plans.get(id);
+  if (!p) return;
+  let name, note;
+  const field = (body, tag, label, value, max) => {
+    const row = document.createElement('label'), el = document.createElement(tag);
+    row.className = 'plan-field'; row.textContent = label;
+    el.className = 'dlg-field'; el.value = value; el.maxLength = max;
+    row.append(el); body.append(row);
+    return el;
+  };
+  const text = () => ({ name: cleanText(name.value, NAME_MAX), note: cleanText(note.value, NOTE_MAX, true) });
+  const got = await choiceBox({
+    title: 'Название и заметка',
+    build(body, done) {
+      name = field(body, 'input', 'Название', p.name, NAME_MAX);
+      name.placeholder = p.name; // cleared, it stays as it was
+      name.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); done(text()); } });
+      const type = document.createElement('p');
+      type.className = 'dlg-text dlg-muted'; type.textContent = `Тип «${TYPES[p.type]}» показывается перед названием и не меняется.`;
+      body.append(type);
+      note = field(body, 'textarea', 'Заметка для команды', p.note, NOTE_MAX);
+      note.rows = 4;
+      return name;
+    },
+    buttons: [{ label: 'Сохранить', value: text, primary: true }, { label: 'Отмена', value: null }],
+  });
+  if (got) plans.setText(id, got);
 }
 
 // coordinates to 6 decimals (~10 cm): a shorter text, read by IITC all the same
@@ -126,6 +158,7 @@ function renderList() {
   modal.list.innerHTML = items.map((p) => `<div class="lm-item${p.id === open ? ' on' : ''}" data-id="${esc(p.id)}">` +
     `<button type="button" class="lm-row"><span class="plan-name">${TYPES[p.type]} · <b>${esc(p.name)}</b></span>` +
     `<span class="lm-meta">${metaHtml(p, unsaved.includes(p))}</span></button>` +
+    `<button type="button" class="ui-btn plan-send"${p.shapes.length ? '' : ' disabled'}>Отправить</button>` +
     `<button type="button" class="lm-del" aria-label="Удалить «${esc(fullName(p))}»" title="Удалить">${TRASH}</button></div>`).join('');
 }
 
@@ -151,8 +184,9 @@ export function mountPlans(engine) {
   modal.list.before(room);
   const foot = document.createElement('div');
   foot.className = 'lm-foot';
-  foot.innerHTML = '<button type="button" class="ui-btn primary">Новый план</button>';
+  foot.innerHTML = '<button type="button" class="ui-btn primary">Новый план</button><button type="button" class="ui-btn">Импорт</button>';
   foot.firstChild.addEventListener('click', newPlan);
+  foot.lastChild.addEventListener('click', () => receivePlan({ color: drawColor, added: modal.close }));
   modal.list.after(foot);
   watchStorage();
   plans.attach(engine.map);
@@ -161,6 +195,7 @@ export function mountPlans(engine) {
     const id = e.target.closest('.lm-item')?.dataset.id;
     if (!id) return;
     if (e.target.closest('.lm-del')) deletePlan(id);
+    else if (e.target.closest('.plan-send')) sendPlan(plans.get(id));
     else if (e.target.closest('.lm-row')) { modal.close(); plans.select(id); }
   });
 }
