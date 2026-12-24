@@ -1,6 +1,6 @@
 // The walk of the linking: what is done, the links thrown and the other tasks of the
-// steps, and which step to show when the steps have changed under it. No DOM and no map here; the panel is
-// draw-linkrun.js.
+// steps, and which step to show when the steps have changed under it. No DOM and no map
+// here; the panel is draw-linkrun.js.
 //
 // A plan may be edited in the middle of its linking, and the walk goes on while
 // another place is open or the plan is hidden: marks come from the map and COMM
@@ -24,14 +24,14 @@
 // screen are recorded: the step stays where it was done.
 import { coordKey, linkKey, pointSetKey, validPoint } from '../game/link-rules.js';
 import { linksOf } from './draw-links.js';
-import { showsLink } from './plan-sight.js';
+import { inside, showsLink } from './plan-sight.js';
 
 const LATE_MS = 30_000; // the map may be that much behind COMM, and behind the player
 
 // A record: [when, state, its place: a link of the next step of throws and the number it
-// had, the links and fields that
-// fell with the portal, a link of the step it was a part of or, of a stop, its tasks, what the
-// task was]. Tasks by their keys, own:, raze: or keys: and the portal's; throws by the link's id.
+// had, the links and fields that fell with the portal, a link of the step it was a part of
+// or, of a stop, its tasks, what the task was]. Tasks by their keys, own:, raze: or keys:
+// and the portal's; throws by the link's id.
 // state: 'hand', marked by the player; 'sure', and said so when asked; 'map', seen done
 const pack = (r) => {
   const row = [r.at, r.state, r.spot ?? null, r.ends ?? null, r.step ?? null, r.info ?? null];
@@ -53,7 +53,6 @@ export function readTasks(saved) {
 const infoOf = ({ kind, enemy, capture, deploy, resos, count, of }, { portal }) =>
   Object.fromEntries(Object.entries({ kind, enemy, capture, deploy, resos, count, of, name: portal.name }).filter(([, v]) => v));
 const pointAt = (key) => { const [lat, lng] = key.split(',').map(Number); return { lat, lng }; };
-const inBox = (p, b) => p.lat >= b.s && p.lat <= b.n && p.lng >= b.w && p.lng <= b.e;
 
 // what the player has decided about the links, and nothing the app chooses:
 // the automatic direction and order change with the map
@@ -141,7 +140,7 @@ export function createWalk({ load, loadTasks = () => ({}), save, team }) {
     return ends.every((id) => {
       const v = id.split('|').map(pointAt);
       if (v.length === 2) return !up.has(id) && !data.truncated?.fields && showsLink({ a: v[0], b: v[1] }, data);
-      return !closed.has(id) && !!data.bbox && !data.truncated?.fields && v.some((p) => inBox(p, data.bbox));
+      return !closed.has(id) && !!data.bbox && !data.truncated?.fields && v.some((p) => inside(p, data.bbox));
     });
   }
 
@@ -192,8 +191,9 @@ export function createWalk({ load, loadTasks = () => ({}), save, team }) {
     stop() { planId = null; links = new Map(); list = []; open = null; hold.clear(); },
     // the plan goes on under another id; its marks may be only here
     rename(id) { planId = id; keep(); },
-    // Another drawing of the same plan. A link that is new in it may stand on the map already: only those are looked
-    // up in the old snapshot, or it would return the mark of a fallen link
+    // Another drawing of the same plan. A link that is new in it may stand on the map
+    // already: only those are looked up in the old snapshot, or it would return the mark of
+    // a fallen link
     edit(shapes, route) {
       if (planId == null) return;
       const was = links;
@@ -277,9 +277,9 @@ export function createWalk({ load, loadTasks = () => ({}), save, team }) {
       }
       return { got, portals: portalsOf(news) };
     },
-    // → the links thrown since asked, not those that stood before the walk, each with the portals whose key
-    // it may have taken: [[link, [portal ids]]], both ends if it isn't known which
-    // way it was thrown
+    // → the links thrown since asked, not those that stood before the walk, each with the
+    // portals whose key it may have taken: [[link, [portal ids]]], both ends if it isn't
+    // known which way it was thrown
     spent() { const news = spent; spent = []; return news; },
     reset() { thrown = new Set(); tasks = new Map(); misses.clear(); flips.clear(); if (planId != null) keep(); list = []; open = null; },
 
@@ -333,8 +333,9 @@ export function createWalk({ load, loadTasks = () => ({}), save, team }) {
       else { thrown.delete(id); dropped.set(id, at); forget(id); }
       keep();
     },
-    // The records held against the steps just counted. stockAt: when the inventory at hand was
-    // begun to load, null: there is none, or links thrown since may have changed it. → whether they have changed, and the steps with them
+    // The records held against the steps just counted. stockAt: when the inventory at hand
+    // was begun to load, null: there is none, or links thrown since may have changed it. →
+    // whether they have changed, and the steps with them
     settle(now, { stockAt = null, at = 0 } = {}) {
       if (planId == null || !now?.faction) return false;
       const needed = new Set(now.steps.flatMap((s) => s.tasks.filter((t) => !t.mark).map((t) => t.key)));

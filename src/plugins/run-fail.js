@@ -20,6 +20,7 @@ const REASONS = { key: 'Нет ключа', cross: 'Мешает линк', wron
 const MOST = 3; // hurdles of one throw shown at once
 const btn = (act, text, more = '') => `<button type="button" class="ui-btn" data-act="${act}"${more}>${esc(text)}</button>`;
 const say = (text, cls = '') => `<p${cls ? ` class="${cls}"` : ''}>${esc(text)}</p>`;
+const beside = (text, button, cls = '') => `<div class="lr-beside">${say(text, cls)}${button}</div>`;
 // a way out: its name, cut if need be, and what it costs, never cut
 const way = (act, { text, price, no }, more = '') => (no ? say(no) :
   `<button type="button" class="ui-btn lr-way" data-act="${act}"${more} title="${esc(text)}"><span>${esc(text)}</span><small>${esc(price)}</small></button>`);
@@ -67,16 +68,17 @@ export function createFail({ edit, look, items, askItems, refresh, onChange }) {
   function crossHtml() {
     const { now, e } = ctx, by = badOf(now, e), hs = now.hurdles.filter((h) => h.over.includes(e.id)), shown = all ? hs : hs.slice(0, MOST);
     // under a field of the plan itself, or across a link of it: another order may help
-    if (!hs.length && by) return say(cap(badText(by)), 'pg-warn') + btn('round', 'Пересчитать остаток') + off() + out();
-    if (!hs.length) return say('На карте помехи не видно') + btn('refresh', 'Обновить') + off() + out();
-    return shown.map((h) => say(cap(h.mine ? `${h.field ? 'ваше' : 'ваш'} ${thingName(h)}` : thingName(h)), 'pg-warn') +
-      (h.mine && !h.field && h.said === undefined ? btn('wrong', 'Что делать') : now.faction ? razePick(now, [h]) : '')).join('') +
+    if (!hs.length && by) return beside(cap(badText(by)), btn('round', 'Пересчитать остаток'), 'pg-warn') + off() + out();
+    if (!hs.length) return beside('На карте помехи не видно', btn('refresh', 'Обновить')) + off() + out();
+    const what = (h) => cap(h.mine ? `${h.field ? 'ваше' : 'ваш'} ${thingName(h)}` : thingName(h));
+    return shown.map((h) => (h.mine && !h.field && h.said === undefined ? beside(what(h), btn('wrong', 'Что делать'), 'pg-warn')
+      : say(what(h), 'pg-warn') + (now.faction ? razePick(now, [h]) : ''))).join('') +
       (hs.length > shown.length ? btn('all', `Ещё ${hs.length - shown.length}`) : '') + off() + out();
   }
   function wrongHtml() {
     if (zone?.busy) return `<p role="status">Смотрю карту…</p>`;
     const { input, now } = ctx, hs = list(), h = stray();
-    const sorry = zone?.no ? say(zone.no, 'pg-warn') + btn('look', 'Повторить') : '';
+    const sorry = zone?.no ? beside(zone.no, btn('look', 'Повторить'), 'pg-warn') : '';
     const round = (h0) => {
       const got = once('round ' + h0?.id, () => goRound(input, now, zone.data, h0));
       return got.why ? say(ROUND_NO[got.why]) : way('around', { text: h0 ? 'Обойти его, пересчитать остаток' : 'Пересчитать остаток', price: changeText(got.fields) });
@@ -84,10 +86,10 @@ export function createFail({ edit, look, items, askItems, refresh, onChange }) {
     if (!h) return (sorry || say('Ваших линков поперёк плана не видно')) + (zone?.data ? round(null) : '');
     const [a, b] = h.ends, data = zone?.data ?? input.data, v = VIRUS[now.faction], have = items()?.get(v?.kind);
     const flips = h.ends.map((p) => ({ p, got: once(`flip ${h.id} ${p.key}`, () => flip(input, now, data, h, p)) }));
-    return `<div class="lr-stray"><p>${esc(`${cap(linkName(h.ends))}, ${pathText(distanceM([a.lat, a.lng], [b.lat, b.lng]))}. Пересекает ${linksText(h.over.length)} плана`)}</p>` +
-      (hs.length > 1 ? btn('next', 'Следующий') : '') + '</div>' + sorry + (zone?.data ? round(h) : '') +
+    return beside(`${cap(linkName(h.ends))}, ${pathText(distanceM([a.lat, a.lng], [b.lat, b.lng]))}. Пересекает ${linksText(h.over.length)} плана`, hs.length > 1 ? btn('next', 'Следующий') : '') + sorry + (zone?.data ? round(h) : '') +
       flips.map(({ p, got }) => way('flip', flipWords(got, p), ` data-p="${esc(p.key)}"`)).join('') +
       flips.filter(({ got }) => got.more).map(({ p, got }) => say(`С порталом ${quoted(p)} упадут и ваши линки не из плана: ${got.more}`)).join('') +
+      (zone?.data ? flips.filter(({ got }) => got.far).map(({ p }) => say(`Портал ${quoted(p)} вне области плана: какие ещё линки с ним упадут, не видно`)).join('') : '') +
       say(`После вируса портал чужой: снести и захватить заново. Нужен ${v?.name ?? 'вирус'}` + (have == null && !items() ? '' : `, в инвентаре ${have || 'нет'}`));
   }
 

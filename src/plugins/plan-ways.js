@@ -9,6 +9,7 @@ import { coordKey, linkKey, validPoint } from '../game/link-rules.js';
 import { keepOrder, priceOf, setRaze, skipLinks, turnLink } from './plan-edits.js';
 import { reach } from './link-plan.js';
 import { planSteps } from './plan-steps.js';
+import { inside } from './plan-sight.js';
 import { remainingRoute } from './route-rest.js';
 
 export const ROUND_MOST = 180; // links of a plan whose rest is counted anew
@@ -131,7 +132,8 @@ export function goRound(input, now, data, h = null) {
 }
 
 // A virus on portal p, an end of link h: {change, fields, fall: how many links of the plan
-// fall with it, more: and how many others of the player's side}
+// fall with it, more: and how many others of the player's side, as far as the data shows,
+// far: p lies outside it, so there may be more}
 export function flip(input, now, data, h, p) {
   const said = { ...input, ...setRaze(input, [h], p) };
   const got = result(input, now, keepOrder(said, planSteps(said).steps), clear(input, now, h));
@@ -139,5 +141,5 @@ export function flip(input, now, data, h, p) {
   const see = (a, b, faction) => { if (validPoint(a) && validPoint(b) && faction === now.faction && !known.has(linkKey(a, b)) && at(linkKey(a, b))) more.add(linkKey(a, b)); };
   for (const l of data.links) see(l.a, l.b, l.faction);
   for (const f of data.fields || []) if (f.v?.length === 3) f.v.forEach((v, i) => see(v, f.v[(i + 1) % 3], f.faction));
-  return { ...got, fall: [...now.standing].filter(at).length, more: more.size };
+  return { ...got, fall: [...now.standing].filter(at).length, more: more.size, far: !data.bbox || !inside(p, data.bbox) };
 }

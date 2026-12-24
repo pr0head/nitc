@@ -104,7 +104,8 @@ test('whose link it is: of the step\'s portal first, one spoken of already isn\'
   assert.equal(strays(now, now.steps[0]).length, 2);
   assert.deepEqual(strays(now, { portal: { key: key(U) } }).map((h) => h.id), [linkKey(U, V), linkKey(S, T)]);
   const h = now.hurdles.find((x) => x.id === linkKey(S, T)), way = flip(input, now, zone(input.data), h, h.ends.find((p) => p.key === key(S)));
-  assert.deepEqual([way.fall, way.more], [0, 1]);
+  assert.deepEqual([way.fall, way.more, way.far], [0, 1, false]);
+  assert.ok(flip(input, now, { ...zone(input.data), bbox: { w: 37.6, s: 55.7, e: 37.7, n: 55.8 } }, h, h.ends.find((p) => p.key === key(S))).far);
   const said = planSteps({ ...input, ...way.change });
   assert.deepEqual(strays(said, said.steps[0]).map((x) => x.id), [linkKey(U, V)]);
 });

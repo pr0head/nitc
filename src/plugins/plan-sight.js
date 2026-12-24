@@ -16,7 +16,7 @@ import { eachSide } from './plan-format.js';
 
 const LOADS = 8; // recent loads, looked through again when the plan gets new links
 const arcOf = (a, b) => greatArc(latLng(a), latLng(b));
-const inside = (p, b) => p.lat >= b.s && p.lat <= b.n && p.lng >= b.w && p.lng <= b.e;
+export const inside = (p, b) => p.lat >= b.s && p.lat <= b.n && p.lng >= b.w && p.lng <= b.e;
 // whether the load has all the links as long as {a, b}, and those with an end in it
 const hasLinksOf = ({ a, b }, data) => !!data.bbox && !data.truncated?.links && distanceM(latLng(a), latLng(b)) > (data.lod?.min_link_length_m || 0);
 export const showsLink = (e, data) => hasLinksOf(e, data) && [e.a, e.b].some((p) => inside(p, data.bbox));
