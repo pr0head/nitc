@@ -173,6 +173,18 @@ test('truncated detail loads two cells and plans once across their boundary', as
   assert.equal(x.calls.length, 3);
 });
 
+test('a failure is told from the limit, with the time to wait', async () => {
+  for (const [error, want] of [[{ status: 500 }, { status: 'failed', wait: 30_000, why: 'server' }], [{ code: 'network' }, { status: 'failed', wait: 10_000, why: 'network' }],
+    [{ status: 403, code: 'origin_denied' }, { status: 'failed' }], [{ status: 429 }, { status: 'rate', wait: 30_000 }]]) {
+    const x = fixture();
+    x.fetch(async () => { throw error; });
+    assert.deepEqual(await x.load(ring), want);
+    if (!want.wait) continue;
+    assert.deepEqual(await x.load(ring), want); // and nothing is asked meanwhile
+    assert.equal(x.calls.length, 1);
+  }
+});
+
 test('one full cell cannot make a partially failed area usable', async () => {
   const x = fixture();
   x.fetch(async (box) => box.w === bbox.w && box.e === bbox.e

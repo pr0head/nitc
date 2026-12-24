@@ -239,7 +239,7 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
     unseen: (p) => line(`Порталов без данных: ${p.portals.length}`, 'pg-warn') + row(btn('unseen', 'Показать')),
     loose: (p) => line(`Вершин без портала: ${p.portals.length}. Приблизьте карту к ним`, 'pg-warn'),
     stock: () => (it.keysState === 'loading' ? line('Инвентарь загружается…')
-      : line('Инвентарь не загружен: сколько ключей есть, неизвестно', 'pg-warn') + row(btn('keys', 'Повторить'))),
+      : line('Инвентарь не загружен: сколько ключей есть, неизвестно', 'pg-warn') + row(btn('keys', 'Повторить', it.status.wait ? ' disabled' : ''))),
   };
   function portalHtml({ portal: p, keys: k, out, range: r, alone }) {
     const said = k && (k.miss ? `<span class="pg-warn">не хватает ${keysText(k.miss)}</span>` : '<span class="pg-fine">ключей хватает</span>');

@@ -22,9 +22,11 @@ export function createBudget(now = () => Date.now()) {
 }
 export const budget = createBudget();
 
-// when the planning may ask: neither the server has told to wait nor is the minute spent
+// when the planning may ask: neither the server has told to wait or failed nor is the minute spent
 export const planPause = {
   note: (error) => preflightCooldown.note(error),
   remaining: (n = 1) => Math.max(preflightCooldown.remaining(), budget.wait(n)),
   canStart: (n = 1) => planPause.remaining(n) === 0,
+  // what for: 'limit', 'server' (an error of it) or 'network'; null: no pause
+  why: (n = 1) => (budget.wait(n) > preflightCooldown.remaining() ? 'limit' : preflightCooldown.why()),
 };

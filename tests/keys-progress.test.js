@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 import { preflightCooldown } from '../src/api/retry-after.js';
+import { api } from '../src/api/client.js';
 import { keys } from '../src/state/keys.js';
 import { budget } from '../src/api/budget.js';
 
@@ -58,6 +59,11 @@ test('cooldown delays a progress refresh; a partial load takes nothing back', as
   await until(() => calls.length === 2 && keys.state === 'partial');
   assert.equal(calls.length, 2);
   assert.equal(keys.stock(10 * 60_000).left('X'), 0); // of the last whole load, one less
+  await keys.reload();
+  assert.equal(calls.length, 2); // the server has failed: not at once
+  assert.equal(preflightCooldown.why(), 'server');
+  await api.get('/v1/x'); // it answers again, to anybody
+  assert.equal(preflightCooldown.why(), null);
   await keys.reload();
   assert.equal(left('X'), 3);
 });

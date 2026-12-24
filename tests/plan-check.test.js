@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { checkText, clearText, createPlanCheck } from '../src/plugins/plan-check.js';
+import { checkText, clearText, createPlanCheck, pauseText } from '../src/plugins/plan-check.js';
 
 const portal = (n) => ({ key: 'p' + n, lat: 0, lng: n });
 const load = (w, e, more) => ({ bbox: { s: -1, n: 1, w, e }, portals: [], links: [], fields: [], ...more });
@@ -16,7 +16,7 @@ function setup(over = {}) {
     keys: { reload: async () => { t.log.push('keys'); if (!t.keysFail) t.stockAt = t.now; }, stock: () => (t.stockAt > 0 ? { at: t.stockAt } : null), wait: () => t.keysWait },
     cards: async (ids, signal, again) => { t.log.push((again ? 'cards! ' : 'cards ') + ids); return t.cardsFail ? 0 : ids.length; },
     items: async () => { t.log.push('items'); if (t.itemsFail) throw new Error('down'); },
-    pause: { remaining: () => t.wait, canStart: () => !t.wait, note() {} },
+    pause: { remaining: () => t.wait, canStart: () => !t.wait, note() {}, why: () => (t.wait ? t.why ?? 'limit' : null) },
     agent: () => t.agent, who: async () => { t.log.push('me'); if (t.me) t.agent = t.me; else throw new Error('down'); }, shownAt: () => t.now - 4 * 60_000, onChange() {}, now: () => t.now,
   });
   t.go = async (o) => { const on = t.check.look(t.plan, o); for (let i = 0; i < 5; i++) await turn(); return on; };
@@ -54,7 +54,16 @@ test('each state and its words, with no problems found', async () => {
   assert.deepEqual(rate.log, ['zone']);
   const pages = setup({ keysFail: true, keysWait: 50_000 });
   await pages.go();
-  assert.equal(pages.status().state, 'rate');
+  assert.deepEqual([pages.status().state, pages.says()[0]], ['wait', 'Лимит запросов. Повторить можно через 50 с']);
+  // a failure is told as what it is, while it may not be asked again and after that
+  for (const [why, text] of [['server', 'Ошибка сервера'], ['network', 'Нет связи с сервером']]) {
+    const t = setup({ why, wait: 30_000, zone: () => ({ status: 'failed', wait: 30_000, why }) });
+    await t.go();
+    assert.deepEqual([t.says()[0], t.log], [`${text}. Повторить можно через 30 с`, ['zone']]);
+    t.wait = 0;
+    assert.equal(t.says()[0], `${text}. Показаны данные на 14:01`);
+    assert.equal(pauseText({ why, wait: 100_000 }), `${text}. Повторить можно через 2 мин`);
+  }
 });
 
 test('a part of the zone; what the map shows later completes it, a cut load does not', async () => {

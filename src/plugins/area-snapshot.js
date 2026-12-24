@@ -73,13 +73,19 @@ export function createAreaSnapshotLoader({ readViewport, fetchDetail, cooldown, 
   const peek = (ring) => bestSnapshot(ring, true);
   const latest = (ring, previous) => bestSnapshot(ring, false, previous && { data: previous, at: previous.observedAt });
 
+  // Пауза: по лимиту запросов или после сбоя (why: 'server' | 'network').
+  function paused() {
+    const wait = cooldown.remaining(), why = cooldown.why();
+    return !wait ? null : why === 'limit' ? { status: 'rate', wait } : { status: 'failed', wait, why };
+  }
+
   async function fetchArea(bbox, at, signal) {
     const tiles = [];
     let requests = 0;
     async function read(box, depth) {
       if (signal?.aborted) return 'cancelled';
-      const wait = cooldown.remaining();
-      if (wait > 0) return { status: 'rate', wait };
+      const pause = paused();
+      if (pause) return pause;
       if (requests >= MAX_DETAIL_REQUESTS || (depth && now() - at >= FRESH_MS)) return 'incomplete';
       requests++;
       const data = await fetchDetail(box, DETAIL_ZOOM, signal);
@@ -114,8 +120,8 @@ export function createAreaSnapshotLoader({ readViewport, fetchDetail, cooldown, 
       const current = peek(ring);
       if (current) return { status: 'ready', data: current };
     }
-    const wait = cooldown.remaining();
-    if (wait > 0) return { status: 'rate', wait };
+    const pause = paused();
+    if (pause) return pause;
     const bbox = boundsOf(ring);
     const at = now();
     try {
@@ -129,8 +135,7 @@ export function createAreaSnapshotLoader({ readViewport, fetchDetail, cooldown, 
     } catch (e) {
       if (signal?.aborted || e?.name === 'AbortError') return { status: 'cancelled' };
       cooldown.note(e);
-      if (cooldown.remaining() > 0) return { status: 'rate', wait: cooldown.remaining() };
-      return { status: 'failed' };
+      return paused() ?? { status: 'failed' };
     }
   }
 

@@ -42,7 +42,7 @@ import { planNumbers } from './draw-linkplan.js';
 import { cap, changeText, fieldsText, nameOf, pathText, quoted, taskText } from './plan-steps.js';
 import { plural } from './plan-format.js';
 import { VIRUS } from './plan-problems.js';
-import { checkText, STOCK_MS } from './plan-check.js';
+import { checkText, pauseText, STOCK_MS } from './plan-check.js';
 import { ROUND_MOST, goRound } from './plan-ways.js';
 import { createWalk, readTasks } from './link-walk.js';
 import { createEditor } from './plan-undo.js';
@@ -158,7 +158,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
     if (!shown || walk.planId !== id || mine.signal.aborted) return { no: '' };
     recount();
     if (got.status === 'ready') return { data: got.data };
-    if (got.status === 'rate') return { no: `Лимит запросов. Повторите через ${Math.ceil(got.wait / 1000)} с` };
+    if (got.wait) return { no: pauseText(got) };
     return { no: got.status === 'incomplete' ? ROUND_NO.incomplete : 'Не удалось обновить карту. Порядок не изменён' };
   }
   async function recalculate() {

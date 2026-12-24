@@ -6,6 +6,7 @@ import { areaCanRefine, areaCovered, clearAreaDraft, loadAreaDraft, normalizeAre
 import { areaScenario, validateAreaRing } from './area-planner.js';
 import { createAreaSnapshotLoader } from './area-snapshot.js';
 import { planPause } from '../api/budget.js';
+import { pauseText } from './plan-check.js';
 import { captureOrder } from './capture-order.js';
 import { shorterOrder } from './draw-linkorder.js';
 import { areaRestrictions } from './area-rules.js';
@@ -368,11 +369,11 @@ export function createAreaTool({ map, engine, dock, ov, markerPane, getColor, ap
   });
   const persistDraft = () => saveAreaDraft(contour(), { fromSavedPlan });
 
-  function snapshotError({ status, wait }) {
+  function snapshotError({ status, wait, why }) {
     if (status === 'incomplete') return 'Сервер не отдал полный снимок. Обведите меньший участок и пересчитайте.';
-    if (status === 'rate') return `Лимит запросов. Повтори через ${Math.ceil(wait / 1000)} с.`;
+    if (wait) return pauseText({ why, wait }) + '.';
     if (status === 'cancelled') return '';
-    return 'Не удалось получить свежий снимок карты. Повтори расчёт.';
+    return 'Не удалось получить свежий снимок карты. Повторите расчёт.';
   }
 
   async function calculate(nextMode, { refresh = false, network = true } = {}) {
