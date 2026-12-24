@@ -31,6 +31,14 @@ test('automatic snaps update pending historical vertices without adding an undo 
   assert.equal(history.available, false);
 });
 
+test('a snap reaches what an edit left and where it carried a portal', () => {
+  const history = createDrawHistory(key), at = p(1.001, 1);
+  history.push({ ...history.snapshot([], new Set(), 'edit'), after: [line(1), line(2)], moved: { from: p(3, 3), to: p(1, 1) } });
+  history.settle(key(p(1, 1)), at);
+  const entry = history.pop();
+  assert.deepEqual([entry.after[0].latLngs, entry.after[1], entry.moved], [[at, p(1, 2)], line(2), { from: p(3, 3), to: at }]);
+});
+
 test('snap propagation does not create duplicate vertices; switching can drop all history', () => {
   const history = createDrawHistory(key);
   const model = [line(1)];

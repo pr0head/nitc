@@ -40,9 +40,11 @@ export function cleanText(value, max, lines = false) {
   return s.slice(0, max).replace(/[\ud800-\udbff]$/, '').trimEnd();
 }
 
-export const cleanColor = (c) => (typeof c === 'string' && c.length <= 40 && COLOR.test(c) ? c : DEF_COLOR);
+const validColor = (c) => typeof c === 'string' && c.length <= 40 && COLOR.test(c);
+export const cleanColor = (c) => (validColor(c) ? c : DEF_COLOR);
 
-// a shape's nitc field, checked: → the field to keep, or undefined
+// a shape's nitc field, checked: → the field to keep, or undefined. Its lists go
+// by the sides: ink is the colour of a side that differs from the shape's own.
 export function cleanNitc(it) {
   const n = it.type === 'polygon' ? it.latLngs.length : it.latLngs.length - 1;
   const out = {};
@@ -54,6 +56,7 @@ export function cleanNitc(it) {
   take('step', (x) => Number.isInteger(x) && x > 0);
   take('seq', (x) => Number.isInteger(x) && x > 0);
   take('live', (x) => x === true);
+  take('ink', validColor);
   if (Array.isArray(it.nitc?.capture) && it.nitc.capture.length <= 3000) {
     const capture = it.nitc.capture.filter((p) => validPoint(p) && typeof p.id === 'string' && p.id && p.id.length <= 64 &&
       typeof p.name === 'string' && p.name.length <= 200).map(({ id, name, lat, lng }) => ({ id, name, lat, lng }));
@@ -83,7 +86,7 @@ export function cleanShape(it, color = DEF_COLOR) {
   const out = { type: it.type, color: cleanColor(it.color ?? color), latLngs: kept.map((i) => all[i]) };
   if (nitc && kept.length < all.length) {
     const sides = polygon ? kept : kept.slice(0, -1);
-    for (const k of ['dir', 'step', 'seq', 'live']) {
+    for (const k of ['dir', 'step', 'seq', 'live', 'ink']) {
       if (nitc[k]) nitc[k] = sides.map((i) => nitc[k][i]);
       if (nitc[k]?.every((x) => x == null)) delete nitc[k];
     }
@@ -117,7 +120,7 @@ const cleanType = (type) => (typeof type === 'string' && Object.hasOwn(TYPES, ty
 // ---- counting ----
 // each side of the shapes: fn(id, shape, i); a side of nested fields comes with
 // every shape that has it
-function eachSide(shapes, fn) {
+export function eachSide(shapes, fn) {
   for (const s of shapes) {
     const v = s.latLngs, n = v.length;
     const keys = v.map(coordKey);

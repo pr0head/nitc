@@ -71,6 +71,7 @@ import { createSnap, keyOf, LOOSE, planArcs } from './draw-snap.js';
 import { loadAreaDraft, normalizeArea } from './area-session.js';
 import { nestChains, createNestBox } from './draw-nest.js';
 import { createDrawHistory, isDrawUndoKey } from './draw-history.js';
+import { addShapes, restore } from './draw-links.js';
 
 // a vertex handle's grab area around its dot: a finger needs far more room
 // than a mouse
@@ -140,8 +141,12 @@ export function mountDrawTools(container, engine, menu) {
   const history = createDrawHistory(keyOf);
   let drag = null;
   const before = (message) => history.snapshot(model, loose, message);
-  const remember = (message) => history.push(before(message));
   const save = () => bus.emit('drawChanged', model);
+  // one edit of the drawing: the shapes it leaves, and the way back
+  function edit(message, next) {
+    history.push({ ...before(message), after: structuredClone(next) });
+    model = next; save(); redraw();
+  }
   // a plan switch (or its new version) replaces the model wholesale;
   // setTool(null) drops a half-drawn shape and redraws
   bus.on('drawLoad', (arr) => {
@@ -248,7 +253,7 @@ export function mountDrawTools(container, engine, menu) {
     const entry = history.pop();
     if (!entry) return;
     cancelDraw(); nestBox?.close(); lastPt = null;
-    model = entry.model;
+    model = restore(entry, model);
     loose.clear();
     for (const key of entry.loose) loose.add(key);
     save();
@@ -552,9 +557,7 @@ export function mountDrawTools(container, engine, menu) {
       if (!ok) { flash(`${line ? 'Линия не добавлена' : 'Треугольник не добавлен'}: план не создан`); return; }
       if (!plans.active()) plans.start({ shapes: model, quiet: true });
     }
-    remember(line ? 'Добавление линии отменено' : 'Добавление треугольника отменено');
-    model.push(shape);
-    save(); redraw();
+    edit(line ? 'Добавление линии отменено' : 'Добавление треугольника отменено', addShapes(model, [shape]));
   }
 
   // ---- render ----
@@ -584,9 +587,8 @@ export function mountDrawTools(container, engine, menu) {
       const del = (ev) => {
         if (active && tool === 'delete' && model[idx] === s) {
           L.DomEvent.stop(ev);
-          remember(s.type === 'polyline' ? 'Возвращена линия'
-            : s.latLngs.length === 3 ? 'Возвращён треугольник' : 'Возвращён многоугольник');
-          model.splice(idx, 1); save(); redraw();
+          edit(s.type === 'polyline' ? 'Возвращена линия'
+            : s.latLngs.length === 3 ? 'Возвращён треугольник' : 'Возвращён многоугольник', model.filter((x) => x !== s));
         }
       };
       el.on('click', del);
@@ -695,7 +697,7 @@ export function mountDrawTools(container, engine, menu) {
         if (r.free) { set(at); loose.add(keyOf(at)); flash(r.msg, false); }
         else set(r.p);
         if (moved.some(({ s, vi }, i) => s.latLngs[vi].lat !== positions[i].lat || s.latLngs[vi].lng !== positions[i].lng))
-          history.push(entry);
+          history.push({ ...entry, after: structuredClone(model) });
         save(); redraw(); // redraw even with nothing moved: the handle goes back to its vertex
       });
       h.addTo(editLayer);
@@ -728,10 +730,9 @@ export function mountDrawTools(container, engine, menu) {
     const latLngs = s.latLngs.map((v) => ({ lat: v.lat, lng: v.lng }));
     const np = r.p || map.containerPointToLatLng(toward);
     latLngs[vi] = { lat: np.lat, lng: np.lng };
-    remember('Клонирование отменено');
     if (r.free) { loose.add(keyOf(np)); flash(r.msg, false); }
-    model.push({ type: s.type, color: s.color || color, latLngs });
-    save(); redraw(); // clone stays on: the next nesting is one more tap
+    // clone stays on: the next nesting is one more tap
+    edit('Клонирование отменено', addShapes(model, [{ type: s.type, color: s.color || color, latLngs }]));
   }
 
   // ---- matryoshka ----
@@ -747,13 +748,10 @@ export function mountDrawTools(container, engine, menu) {
     onCancel: () => hint(),
     onApply(s, C, o) {
       if (!model.includes(s) || (!o.add.length && !o.drop)) return;
-      remember('Матрёшка отменена');
       const vi = s.latLngs.findIndex((v) => keyOf(v) === keyOf(C));
-      for (const p of o.add) {
-        model.push({ type: 'polygon', color: s.color || color, latLngs: s.latLngs.map((v, i) => (i === vi ? { lat: p.lat, lng: p.lng } : { lat: v.lat, lng: v.lng })) });
-      }
-      if (o.drop) model.splice(model.indexOf(s), 1);
-      save(); redraw();
+      const added = o.add.map((p) => ({ type: 'polygon', color: s.color || color,
+        latLngs: s.latLngs.map((v, i) => (i === vi ? { lat: p.lat, lng: p.lng } : { lat: v.lat, lng: v.lng })) }));
+      edit('Матрёшка отменена', addShapes(model, added, { drop: o.drop && s }));
       flash(`Добавлено полей: ${o.add.length}`, false);
     },
   });
@@ -780,8 +778,7 @@ export function mountDrawTools(container, engine, menu) {
     const msg = `Очистить рисунок? Из плана «${fullName(p)}» исчезнут все линки: ${planCounts(model).links}. ` +
       'Сам план, его параметры и заметка останутся.';
     if (!(await confirmBox(msg, 'Очистить')) || !active || plans.active()?.id !== p.id || !model.length) return;
-    remember('Рисунок восстановлен');
-    model = []; save(); redraw();
+    edit('Рисунок восстановлен', []);
   }
 
   if (prefs.draw) activate(); // it was on when the page was left

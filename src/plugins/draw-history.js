@@ -1,5 +1,7 @@
 // A bounded, in-memory history for one plan's drawing: its lines only, the name
-// and the note are not undone. Only user edits push a step.
+// and the note are not undone. Only user edits push a step. An entry holds the
+// shapes before the edit and, as `after`, right after it: what differs from
+// those by the time of the undo was changed elsewhere and stays (draw-links.js).
 export function createDrawHistory(keyOf, limit = 50) {
   const entries = [];
   return {
@@ -30,6 +32,14 @@ export function createDrawHistory(keyOf, limit = 50) {
           latLngs[i] = { lat: portal.lat, lng: portal.lng };
         }
         if (!pending) entry.loose.delete(key);
+      }
+      // what an edit left is compared with the drawing, which takes the snap too
+      for (const { after = [], moved } of entries) {
+        for (const { latLngs } of after) {
+          const i = latLngs.findIndex((point) => keyOf(point) === key);
+          if (i >= 0 && !latLngs.some((point) => keyOf(point) === snapped)) latLngs[i] = { lat: portal.lat, lng: portal.lng };
+        }
+        for (const end of ['from', 'to']) if (moved && keyOf(moved[end]) === key) moved[end] = { lat: portal.lat, lng: portal.lng };
       }
     },
   };
