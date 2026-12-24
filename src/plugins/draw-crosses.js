@@ -135,7 +135,9 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
     if (got.data) sight.take(got.data, true);
     return got;
   }
-  const run = createRun({ map, engine, ov, markerPane, dock, goTo, zone,
+  const AROUND = 0.002; // °, one point has no area to load
+  const around = (points) => snapshots.load(points.flatMap(({ lat, lng }) => [-AROUND, AROUND].map((d) => ({ lat: lat + d, lng: lng + d }))), { refresh: true });
+  const run = createRun({ map, engine, ov, markerPane, dock, goTo, zone, around,
     items: () => items(), askItems,
     onStep: () => look({ step: true }),
     onCheck: () => look({ hand: true }),

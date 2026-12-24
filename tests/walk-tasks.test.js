@@ -127,11 +127,12 @@ test('Д4 keys: how many are missing; a throw takes one, once; the inventory has
   g.press({ t: task(g, 'keys') }); g.turn();
   assert.deepEqual(need(), ['+1']);
   g.stock(); g.turn(); // no such key in it
-  assert.deepEqual(need(), ['1']);
+  const said = g.walk.refused('keys:' + key(hub));
+  assert.deepEqual([need(), said], [['1'], true]);
   g.go(g.steps().findIndex((s) => s.tasks.length));
   g.act(g.step(), task(g, 'keys')); g.press({ t: task(g, 'keys') }); g.stock(); g.turn();
   assert.deepEqual(need(), ['+1']);
-  assert.equal(g.walk.tasks.get('keys:' + key(hub)).state, 'map');
+  assert.deepEqual([g.walk.tasks.get('keys:' + key(hub)).state, g.walk.refused('keys:' + key(hub))], ['map', false]);
 });
 
 test('Д5 a mark by hand: pressed again it is off, seen on the map it stays', () => {

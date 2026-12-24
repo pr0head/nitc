@@ -63,9 +63,10 @@ export function resetDone() {
 const btn = (act, text, more = '') => `<button type="button" class="ui-btn" data-act="${act}"${more}>${esc(text)}</button>`;
 
 // goTo(place): the player is sent to another place; zone(points, {refresh, signal}): the
-// loader of the plan's area; items(), askItems(): the inventory by kinds; onStep(),
-// onCheck(): the player is at another step, asks for the check; recount(): the steps anew
-export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, items, askItems, onStep, onCheck, recount }) {
+// loader of the plan's area, around(points): of what lies around these; items(),
+// askItems(): the inventory by kinds; onStep(), onCheck(): the player is at another step,
+// asks for the check; recount(): the steps anew
+export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, around, items, askItems, onStep, onCheck, recount }) {
   const layer = L.layerGroup();
   const el = document.createElement('div'), head = document.createElement('div');
   el.className = 'lr-body'; head.className = 'lr-head';
@@ -173,9 +174,13 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, items
     else report = way ? ROUND_NO[way.why] : got.no;
     paint();
   }
+  // whether the load of the map on screen shows the step's links
+  const inView = (p) => map.getZoom() >= MAP.minPortalZoom && map.getBounds().contains([p.lat, p.lng]);
   function refresh() {
     reloading = true; paint();
     engine.load(); bus.emit('commPoll');
+    const st = steps()[idx];
+    if (st && !inView(st.portal)) around([st.portal, ...st.links.map((e) => e.to)]).then(() => { if (shown) recount(); });
     if (now?.throws.length) keys.ask();
     setTimeout(() => { if (reloading) { reloading = false; if (shown) paint(); } }, 15000); // no answer: let it be pressed again
   }
@@ -235,7 +240,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, items
   // a task, or throw e; the first one not done stands out
   function rowHtml(st, e, t = null) {
     const thrown = !!e && walk.thrown.has(e.id), mark = t ? t.mark : thrown ? walk.tasks.get(e.id)?.state ?? 'map' : null;
-    const { text, sub, bad } = t ? jobWords(t, now, VIRUS[now.faction]?.name) : throwWords(e, now, thrown, mark);
+    const { text, sub, bad } = t ? jobWords(t, now, VIRUS[now.faction]?.name, walk.refused(t.key)) : throwWords(e, now, thrown, mark);
     const cur = !mark && (st.tasks.find((x) => !x.mark) ?? st.links.find((x) => !walk.thrown.has(x.id))) === (t ?? e);
     return `<div class="lr-task"><button type="button" class="lr-do${cur ? ' cur' : ''}${mark ? (mark === 'map' ? ' ok' : ' hand') : ''}" data-act="press" ${t ? `data-t="${esc(t.key)}"` : `data-e="${esc(e.id)}"`} aria-pressed="${!!mark}">` +
       `<span class="lr-tick">${mark ? '✓' : ''}</span><span class="lr-what"><span>${esc(text)}</span>${sub ? `<small${bad ? ' class="bad"' : ''}>${esc(sub)}</small>` : ''}</span></button>` +

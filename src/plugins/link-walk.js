@@ -74,6 +74,7 @@ export function createWalk({ load, loadTasks = () => ({}), save, team }) {
   let tasks = new Map();        // the records
   const misses = new Map();     // throw marked by hand → {n, at}: the loads that should have shown it and didn't
   const flips = new Map();      // portal flipped by the player's word → the marks there were before
+  const refused = new Set();    // keys said to be taken that the inventory loaded after that hasn't
   let near = new Set(), judged = ''; // records whose hurdles the map still had at the last settling; the plan then
 
   const ours = (faction) => !team || (team() != null && faction === team());
@@ -176,7 +177,7 @@ export function createWalk({ load, loadTasks = () => ({}), save, team }) {
       thrown = new Set(load(id)); tasks = readTasks(loadTasks(id));
       seen = null; seenAt = 0; fallen = new Set(); list = []; open = null; hold.clear();
       since.clear(); dropped.clear(); told.clear(); lacked.clear();
-      misses.clear(); flips.clear(); near = new Set(); judged = '';
+      misses.clear(); flips.clear(); refused.clear(); near = new Set(); judged = '';
       for (const [key, r] of tasks) if (thrown.has(key)) since.set(key, r.at);
     },
     // another tab has marked something of this plan, or taken it back
@@ -281,7 +282,7 @@ export function createWalk({ load, loadTasks = () => ({}), save, team }) {
     // portals whose key it may have taken: [[link, [portal ids]]], both ends if it isn't
     // known which way it was thrown
     spent() { const news = spent; spent = []; return news; },
-    reset() { thrown = new Set(); tasks = new Map(); misses.clear(); flips.clear(); if (planId != null) keep(); list = []; open = null; },
+    reset() { thrown = new Set(); tasks = new Map(); misses.clear(); flips.clear(); refused.clear(); if (planId != null) keep(); list = []; open = null; },
 
     // ---- by the player's hand ----
     // Throw e, or task t of step s; now: planSteps(). The same press takes it back, unless
@@ -301,6 +302,7 @@ export function createWalk({ load, loadTasks = () => ({}), save, team }) {
         return { on: false, taken: id };
       }
       const p = t.key.slice(t.key.indexOf(':') + 1);
+      refused.delete(t.key);
       if (t.mark) {
         if (t.mark === 'map') return null;
         tasks.delete(t.key);
@@ -324,6 +326,8 @@ export function createWalk({ load, loadTasks = () => ({}), save, team }) {
       keep();
       return { on: true };
     },
+    // whether the inventory has taken back the player's word about these keys
+    refused: (key) => refused.has(key),
     // the throw to ask the player about, or null
     question() { return [...misses].find(([id, m]) => m.n > 1 && links.has(id) && thrown.has(id) && tasks.get(id)?.state === 'hand')?.[0] ?? null; },
     answer(id, yes, at) {
@@ -353,7 +357,11 @@ export function createWalk({ load, loadTasks = () => ({}), save, team }) {
         if (!key.includes(':')) continue;
         const hurdle = r.info.kind === 'raze' || r.info.kind === 'virus';
         if (hurdle && r.ends?.some(now.onMap)) near.add(key);
-        if (needed.has(key) || (r.info.kind === 'keys' && stockAt > r.at && now.lacks(portal(key)))) { tasks.delete(key); news = true; continue; }
+        const lacking = r.info.kind === 'keys' && stockAt > r.at && now.lacks(portal(key));
+        if (needed.has(key) || lacking) {
+          if (lacking && r.state === 'hand') refused.add(key);
+          tasks.delete(key); news = true; continue;
+        }
         if (r.state !== 'hand' || now.steps.some((s) => s.tasks.some((t) => t.key === key && t.needed))) continue;
         if (hurdle ? same && was.has(key) && !near.has(key) : met(key, r.info) && (r.info.kind !== 'keys' || stockAt > r.at)) { r.state = 'map'; news = true; }
       }
@@ -363,6 +371,7 @@ export function createWalk({ load, loadTasks = () => ({}), save, team }) {
         tasks.set(t.key, { at, state: 'map', spot: open.spot, ends: t.ends, step: open.step, info: t.info });
         news = true;
       }
+      if (stockAt != null) for (const key of [...refused]) if (!now.lacks(portal(key))) refused.delete(key);
       if (news) keep();
       return news;
     },

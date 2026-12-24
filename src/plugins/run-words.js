@@ -17,8 +17,9 @@ function fallText(ends) {
   return `${one ? 'Упадёт' : 'Упадут'} ${one ? thingName(ends[0]) : thingsText(ends)}` + (one && ends[0].field ? '' : `, освободится линков плана: ${freed}`);
 }
 
-// Task t of a step. → {text, sub}; virus: its name
-export function jobWords(t, now, virus = 'вирус') {
+// Task t of a step. → {text, sub, bad: sub tells of a trouble}; virus: its name; refused:
+// the player has marked these keys and the inventory hasn't them
+export function jobWords(t, now, virus = 'вирус', refused = false) {
   const text = {
     virus: `Перекрасить портал: ${virus}`,
     raze: 'Снести портал',
@@ -27,6 +28,7 @@ export function jobWords(t, now, virus = 'вирус') {
       : `Поставить ${FULL}` + (t.resos == null || t.mark ? '' : ` (сейчас ${t.resos})`),
   }[t.kind];
   if (t.mark) return { text, sub: t.mark === 'map' ? (t.kind === 'keys' ? 'есть в инвентаре' : 'видно на карте') : t.kind === 'keys' ? 'отмечено вами, ждём инвентарь' : 'отмечено вами, ждём карту' };
+  if (refused) return { text, sub: 'Отметка снята: в инвентаре ключей не хватает', bad: true };
   if (t.kind === 'keys') {
     const at = now.steps.filter((s) => s.todo.some((e) => t.ids.has(e.id))).map((s) => s.n);
     return { text, sub: at.length ? `${t.count === 1 ? 'Пригодится' : 'Пригодятся'} на ${at.length > 1 ? 'шагах' : 'шаге'} ${at.join(', ')}` : '' };
