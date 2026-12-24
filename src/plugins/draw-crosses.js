@@ -11,8 +11,8 @@
 //
 // A link falls with either of its portals: an enemy one is destroyed, one's
 // own is flipped by a virus (a flip drops the portal's links by itself). The
-// panel offers the fewest portals that take down every blocking link, and
-// among equally few the one needing fewer viruses; viruses are its price, set
+// panel offers the portals the steps of the plan take down (plan-steps.js), and
+// for one's own links the fewest; viruses are their price, set
 // against the inventory. While the sky is open the offered portals are ringed
 // on the map, brought into its free part when the player comes to it.
 //
@@ -56,6 +56,8 @@ import { createRun, doneLinks, emptyHtml, resetDone } from './draw-linkrun.js';
 import { plans } from './plans.js';
 import { areaButtons, loadAreaDraft, normalizeArea } from './area-session.js';
 import { createSight } from './plan-sight.js';
+import { openRoute } from './plan-route.js';
+import { coverOf, mapLinks, planSteps } from './plan-steps.js';
 
 const fmtLen = (m) => (m >= 1000 ? `${+(m / 1000).toFixed(1)} км` : `${m} м`);
 const xicon = (col) => `<svg width="14" height="14" viewBox="0 0 14 14"><path d="M3 3l8 8M11 3l-8 8" stroke="#fff" stroke-width="5" stroke-linecap="round"/><path d="M3 3l8 8M11 3l-8 8" stroke="${col}" stroke-width="2.5" stroke-linecap="round"/></svg>`;
@@ -76,31 +78,9 @@ const nLinks = (n) => plural(n, 'линк', 'линка', 'линков');
 const nPortals = (n) => plural(n, 'портал', 'портала', 'порталов');
 const fmtAge = (s) => (s < 90 ? `${s} с` : `${Math.round(s / 60)} мин`);
 
-const vkey = (v) => v.id ?? `${v.lat},${v.lng}`;
-
 // an edge by where its ends are, either way round: a plan edge snapped onto
 // portals and the link between them get the same one
 const spot = (a, b) => pairKey(coordKey(a), coordKey(b));
-
-// existing links of a load as arcs, deduplicated by their two portals
-const linksOf = new WeakMap();
-function mapLinks(data) {
-  let out = linksOf.get(data);
-  if (out) return out;
-  const seen = new Set();
-  out = [];
-  const add = (a, b, faction) => {
-    if (!a || !b || !Number.isFinite(a.lat) || !Number.isFinite(b.lat)) return;
-    const key = pairKey(vkey(a), vkey(b));
-    if (seen.has(key)) return;
-    seen.add(key);
-    out.push({ key, spot: spot(a, b), a, b, faction, arc: greatArc([a.lat, a.lng], [b.lat, b.lng]) });
-  };
-  for (const l of data.links) add(l.a, l.b, l.faction);
-  for (const f of data.fields) if (f.v.length === 3) { add(f.v[0], f.v[1], f.faction); add(f.v[1], f.v[2], f.faction); add(f.v[2], f.v[0], f.faction); }
-  linksOf.set(data, out);
-  return out;
-}
 
 // plan shapes → their edges as arcs (a shared side of nested fields once)
 function planArcs(model) {
@@ -122,57 +102,6 @@ function planArcs(model) {
   return out;
 }
 
-// ---- the fewest portals ------------------------------------------------------
-// links: [{u, v}] (portal keys); cost(u): 1 when u takes a virus. → [keys]
-// Every link needs one of its two portals, so the search branches on an
-// uncovered link's ends; a greedy answer bounds it from the start, and a
-// maximal matching of what is left (each matched link needs its own portal)
-// prunes. A search budget keeps a huge case to the best found so far.
-function greedyCover(links, cost) {
-  let rest = links;
-  const ids = [];
-  let c = 0;
-  while (rest.length) {
-    const deg = new Map();
-    for (const e of rest) { deg.set(e.u, (deg.get(e.u) || 0) + 1); deg.set(e.v, (deg.get(e.v) || 0) + 1); }
-    let w = null;
-    for (const [k, d] of deg) {
-      if (w == null || d > deg.get(w) || (d === deg.get(w) && cost(k) < cost(w))) w = k;
-    }
-    ids.push(w); c += cost(w);
-    rest = rest.filter((e) => e.u !== w && e.v !== w);
-  }
-  return { ids, n: ids.length, c };
-}
-function matching(links) {
-  const used = new Set();
-  let m = 0;
-  for (const e of links) if (!used.has(e.u) && !used.has(e.v)) { used.add(e.u); used.add(e.v); m++; }
-  return m;
-}
-function coverOf(links, cost) {
-  let best = greedyCover(links, cost);
-  let budget = 50000;
-  const set = [];
-  (function search(rest, c) {
-    if (!rest.length) {
-      if (set.length < best.n || (set.length === best.n && c < best.c)) best = { ids: set.slice(), n: set.length, c };
-      return;
-    }
-    if (--budget < 0) return;
-    const lb = set.length + matching(rest);
-    if (lb > best.n || (lb === best.n && c >= best.c)) return;
-    const { u, v } = rest[0];
-    const deg = (w) => rest.reduce((s, e) => s + (e.u === w || e.v === w), 0);
-    for (const w of deg(u) >= deg(v) ? [u, v] : [v, u]) {
-      set.push(w);
-      search(rest.filter((e) => e.u !== w && e.v !== w), c + cost(w));
-      set.pop();
-    }
-  })(links, 0);
-  return best.ids;
-}
-
 // ov: {pane, renderer}; dock (plan-dock.js) stands the panel; save() stores the
 // model (a link turned by hand); goTo(place): the player is sent to another place;
 // onArea(action): the area editor; onCounts({own, sky, why, empty}): after a recount
@@ -180,7 +109,7 @@ export function createCrossCheck({ map, engine, ov, markerPane, dock, save, goTo
   const layer = L.layerGroup(), dragged = L.layerGroup(); // dragged: crosses of the links being carried
   const rings = L.layerGroup();
   let on = false, model = [], empty = true;
-  let points = [], blocking = [], selfPts = [], why = [], offer = [];
+  let points = [], blocking = [], selfPts = [], why = [], offer = [], leftToOthers = 0;
 
   // the picked row: {portal: key} or {self: [lat,lng]}; kept across recounts
   // while it is still there
@@ -210,6 +139,14 @@ export function createCrossCheck({ map, engine, ov, markerPane, dock, save, goTo
   let selfKey = null, selfCache = [];
   let arcs = [], still = null; // the plan's edges; while a portal is dragged: {own, plan, links}, its edges and what they may cross
 
+  // the edges but the links left out; one that stands is never left out
+  function planned(edges, links) {
+    const { skip } = openRoute(plans.active()?.route);
+    if (!skip.size) return edges;
+    const up = new Set([...doneLinks(), ...links.filter((q) => q.faction === me.agent?.faction).map((q) => q.key)]);
+    return edges.filter((p) => !skip.has(p.spot) || up.has(p.spot));
+  }
+
   // updateRun: whether the linking takes it as its recount
   function compute(observed = engine.getData(), updateRun = true) {
     sight.watch(plans.active()?.id ?? null, model);
@@ -217,17 +154,17 @@ export function createCrossCheck({ map, engine, ov, markerPane, dock, save, goTo
     const data = sight.world();
     planData = data;
     layer.clearLayers(); dragged.clearLayers(); still = null;
-    const plan = arcs = planArcs(model);
-    const links = mapLinks(data);
+    const drawn = planArcs(model), links = mapLinks(data);
+    const plan = arcs = planned(drawn, links); // a link left out crosses nothing
 
     // links standing where plan edges are: the plan's own, checked below
-    const planned = new Set(plan.map((p) => p.spot));
+    const ours = new Set(plan.map((p) => p.spot));
     points = [];
     const hit = new Set();
     const crossed = new Set();
     for (const p of plan) {
       for (const q of links) {
-        if (planned.has(q.spot)) continue;
+        if (ours.has(q.key)) continue;
         const x = arcsCross(p.arc, q.arc);
         if (x) { points.push({ x, q, p }); hit.add(q); crossed.add(p.spot); }
       }
@@ -257,17 +194,17 @@ export function createCrossCheck({ map, engine, ov, markerPane, dock, save, goTo
     if (!b || model.some((s) => s.latLngs.some((v) => v.lat < b.s || v.lat > b.n || v.lng < b.w || v.lng > b.e))) {
       why.push('план выходит за границы загруженного снимка');
     }
-    const drawing = sight.planId + ' ' + key;
+    const drawing = sight.planId + ' ' + drawn.map((p) => p.spot).join(' ');
     if (!why.length) whole = drawing; else if (whole === drawing) why = [];
     empty = !plan.length;
 
-    offer = makeOffer(data);
     // the steps only where they show: the other places do not recount them on
     // every load. What is thrown sets their order, so the map is read for it first
     if (place === 'run' && updateRun) run.see(observed);
     const { walk } = run, walked = walk.on && walk.planId === plans.active()?.id;
     lp = (place === 'ground' || place === 'run') && !empty
       ? linkPlan(model, data, { thrown: walked ? walk.thrown : doneLinks(), hold: walked ? walk.hold : undefined, route: plans.active()?.route }) : null;
+    offer = makeOffer(data, place === 'sky' && blocking.length ? planSteps({ shapes: model, route: plans.active()?.route, thrown: doneLinks(), faction: me.agent?.faction ?? null, data }) : null);
     const blockedIds = planBlocked = new Set(lp?.links.filter((e) => crossed.has(spot(e.a, e.b))).map((e) => e.id));
     if (updateRun && place === 'run') run.update(lp, blockedIds, observed);
     if (pfocus && !lp?.portals.some((p) => p.key === pfocus)) pfocus = null;
@@ -283,8 +220,8 @@ export function createCrossCheck({ map, engine, ov, markerPane, dock, save, goTo
   function carry(key, to) {
     if (!on) return;
     if (!still) {
-      const own = new Set(arcs.filter((e) => [e.a, e.b].some((p) => coordKey(p) === key))), planned = new Set(arcs.map((e) => e.spot));
-      still = { own: [...own], plan: arcs.filter((e) => !own.has(e)), links: mapLinks(planData).filter((q) => !planned.has(q.spot)) };
+      const own = new Set(arcs.filter((e) => [e.a, e.b].some((p) => coordKey(p) === key))), ours = new Set(arcs.map((e) => e.spot));
+      still = { own: [...own], plan: arcs.filter((e) => !own.has(e)), links: mapLinks(planData).filter((q) => !ours.has(q.key)) };
       layer.clearLayers();
       marks(points.filter(({ p }) => !own.has(p)).map((h) => h.x), X_LINK);
       marks(selfCache.filter(({ i, k }) => !own.has(arcs[i]) && !own.has(arcs[k])).map((c) => c.x), X_SELF);
@@ -313,21 +250,26 @@ export function createCrossCheck({ map, engine, ov, markerPane, dock, save, goTo
     }
   }
 
-  // the fewest portals behind the blocking links, own ones (a virus) apart
-  function makeOffer(data) {
-    if (!blocking.length) return [];
-    const mine = me.agent?.faction;
-    const portals = new Map();
+  // The portals to take down for the blocking links: those the steps take down
+  // (plan-steps.js), and the fewest for what they don't: one's own links (a virus,
+  // its price is counted apart), all of them while the agent's faction isn't known.
+  function makeOffer(data, now) {
+    if (!now) return [];
+    const mine = me.agent?.faction, portals = new Map();
     for (const l of blocking) {
       for (const v of [l.a, l.b]) {
-        const k = vkey(v);
+        const k = coordKey(v);
         if (!portals.has(k)) portals.set(k, { key: k, id: v.id, lat: v.lat, lng: v.lng, faction: l.faction, links: 0 });
         portals.get(k).links++;
       }
     }
-    const own = (k) => (mine && portals.get(k).faction === mine ? 1 : 0);
-    const ids = coverOf(blocking.map((l) => ({ u: vkey(l.a), v: vkey(l.b) })), own);
-    return ids.map((k) => ({ ...portals.get(k), name: data.names.get(coordKey(portals.get(k))) || '', own: !!own(k) }))
+    const own = (k) => !!mine && portals.get(k).faction === mine;
+    const said = new Map(now.hurdles.map((h) => [h.id, h]));
+    const ids = new Set(blocking.map((l) => said.get(l.key)?.portal?.key).filter(Boolean));
+    const rest = blocking.map((l) => [l.key, [coordKey(l.a), coordKey(l.b)]]).filter(([id, ends]) => !said.get(id)?.others && !ends.some((k) => ids.has(k)));
+    for (const k of coverOf(rest.map(([, ends]) => ends), (k) => (own(k) ? 1 : 0))) ids.add(k);
+    leftToOthers = blocking.filter((l) => said.get(l.key)?.others && ![l.a, l.b].some((p) => ids.has(coordKey(p)))).length;
+    return [...ids].map((k) => ({ ...portals.get(k), name: data.names.get(k) || '', own: own(k) }))
       .sort((x, y) => y.links - x.links);
   }
 
@@ -382,7 +324,7 @@ export function createCrossCheck({ map, engine, ov, markerPane, dock, save, goTo
 
     // the focused portal's links first, under its ring and enlarged crosses
     if (fp) {
-      const mine = points.filter((h) => vkey(h.q.a) === fp || vkey(h.q.b) === fp);
+      const mine = points.filter((h) => coordKey(h.q.a) === fp || coordKey(h.q.b) === fp);
       for (const q of new Set(mine.map((h) => h.q))) {
         L.polyline(geodesicPath([[q.a.lat, q.a.lng], [q.b.lat, q.b.lng]]), {
           color: '#fff', weight: 3, opacity: 0.9, dashArray: '7,6', interactive: false, ...ov,
@@ -555,7 +497,7 @@ export function createCrossCheck({ map, engine, ov, markerPane, dock, save, goTo
       const kill = offer.filter((p) => !p.own), flip = offer.filter((p) => p.own);
       const todo = [kill.length && `снести ${nPortals(kill.length)}`, flip.length && `перекрасить ${nPortals(flip.length)}`].filter(Boolean).join(' и ');
       if (selfPts.length) parts.push('<div class="dx-h">Мешающие линки</div>');
-      parts.push(`<div class="dx-sum">План пересекают ${nLinks(n)} (${factionSplit()}). Чтобы их убрать, достаточно ${todo}.</div>`);
+      parts.push(`<div class="dx-sum">План пересекают ${nLinks(n)} (${factionSplit()}). ${todo ? `Чтобы их убрать, достаточно ${todo}.` : ''}${leftToOthers ? ` Снесут другие, как вы выбрали: ${nLinks(leftToOthers)}.` : ''}</div>`);
       if (kill.length) {
 
         // without the agent's faction own portals can't be told apart

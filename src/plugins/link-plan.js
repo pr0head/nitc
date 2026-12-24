@@ -109,10 +109,12 @@ const known = new Map();
 // model: the draw tools' shapes; data: the loaded map; faction: the agent's.
 // hold: link → the portal it is thrown from, directions the linking goes by already
 // (link-walk.js); route: the player's steps (plan-route.js), with the links left
-// out: those are listed apart and take no part but in telling the busier ends
+// out: those are listed apart and take no part but in telling the busier ends;
+// stands(id): the link is up already, nothing to leave out
 // → the plan's portals, directed links and fields; the order is draw-linkorder.js's
-export function planLinks(model, data, { faction = null, hold, route = null } = {}) {
-  const { roles, skip } = openRoute(route), placed = orderOf(model, route).links;
+export function planLinks(model, data, { faction = null, hold, route = null, stands = () => false } = {}) {
+  const { roles, skip: said } = openRoute(route), skip = new Set([...said].filter((id) => !stands(id)));
+  const placed = orderOf(model, route).links;
   for (const p of data.corners || []) if (Number.isFinite(p.lat) && !known.get(keyOf(p))?.name) known.set(keyOf(p), p);
   for (const p of data.portals) if (Number.isFinite(p.lat)) known.set(keyOf(p), p);
 
