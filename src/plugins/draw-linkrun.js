@@ -68,7 +68,8 @@ export function createRun({ map, engine, ov, dock, goTo, onFlip, onSnapshot, rec
   const layer = L.layerGroup();
   const el = document.createElement('div'), lead = document.createElement('div');
   el.className = 'lr-body'; lead.className = 'lr-head';
-  const walk = createWalk({ load: (id) => planMarks.get(id), save: (id, ids) => planMarks.save(id, ids) });
+  const walk = createWalk({ load: (id) => planMarks.get(id), save: (id, ids) => planMarks.save(id, ids),
+    team: () => me.agent?.faction ?? null });
   let shown = false, lp = null, idx = 0, blocked = new Set();
   let reloading = false, partialViewport = false, edited = false, entering = false;
   let remainder = null, version = 0, working = false, report = '';
@@ -402,10 +403,9 @@ export function createRun({ map, engine, ov, dock, goTo, onFlip, onSnapshot, rec
       layer.clearLayers(); map.removeLayer(layer);
     },
     // a recount (a map load, a mark, an edit): the map's news first, they set the
-    // order; then the plan anew, and the step the player was at.
-    // observed: the map load itself, where data is the area's own snapshot
-    see(data, observed) { see(data); if (observed !== data) see(observed); },
-    update(plan, blockedIds, data, observed = data) {
+    // order; then the plan anew, and the step the player was at
+    see,
+    update(plan, blockedIds, observed) {
       const was = steps()[idx]?.portal.key;
       partialViewport = isPartialArea(observed);
       if (walk.changed()) { clearRemainder(); edited = true; }

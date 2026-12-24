@@ -103,8 +103,8 @@ export function reach(p, len) {
   if (len <= rangeOf(p.level)) return true;
   return len > rangeOf(Math.min(8, p.level + 1)) ? false : 'maybe';
 }
-// portals seen in any load, by spot: a plan vertex off screen keeps its name
-// and level (the last ones seen)
+// portals seen in any load, by spot: a plan vertex keeps its name whatever the
+// map shows; whose it is and its level are what `data` says
 const known = new Map();
 // model: the draw tools' shapes; data: the loaded map; faction: the agent's.
 // hold: link → the portal it is thrown from, directions the linking goes by already
@@ -116,18 +116,18 @@ export function planLinks(model, data, { faction = null, hold, route = null } = 
   for (const p of data.corners || []) if (Number.isFinite(p.lat) && !known.get(keyOf(p))?.name) known.set(keyOf(p), p);
   for (const p of data.portals) if (Number.isFinite(p.lat)) known.set(keyOf(p), p);
 
-  const observed = new Set(data.portals.filter((p) => Number.isFinite(p.lat)).map(keyOf));
+  const observed = new Map([...(data.corners || []), ...data.portals].filter((p) => Number.isFinite(p.lat)).map((p) => [keyOf(p), p]));
   const portals = new Map();
   const portal = (v) => {
     const k = keyOf(v);
     if (!portals.has(k)) {
-      const p = known.get(k);
+      const p = known.get(k), now = observed.get(k);
       portals.set(k, {
-        key: k, lat: +v.lat, lng: +v.lng, id: p?.id, name: p?.name || '', faction: p?.faction,
+        key: k, lat: +v.lat, lng: +v.lng, id: p?.id, name: p?.name || '', faction: now?.faction,
 
         // a level counts once all 8 resonators stand: an incomplete portal can't link
-        level: p?.level && p.resoCount === 8 ? p.level : 0, onPortal: !!p, observed: observed.has(k),
-        resos: p?.resoCount ?? null, // null: a link end seen from afar, count unknown
+        level: now?.level && now.resoCount === 8 ? now.level : 0, onPortal: !!p, observed: now?.resoCount != null,
+        resos: now?.resoCount ?? null, // null: a link end seen from afar, count unknown
         deg: 0, inc: 0, out: 0, longest: 0,
       });
     }

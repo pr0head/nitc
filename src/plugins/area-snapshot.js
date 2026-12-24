@@ -136,18 +136,3 @@ export function createAreaSnapshotLoader({ readViewport, fetchDetail, cooldown, 
 
   return { peek, latest, load };
 }
-
-export function createRouteSnapshot() {
-  let activeId = null, complete = null;
-  return (id, area, data) => {
-    if (activeId !== id || !area) {
-      activeId = id;
-      complete = null;
-    }
-    if (area && isCompleteAreaSnapshot(area.ring, data) &&
-        (!complete || (data.observedAt ?? 0) >= (complete.observedAt ?? 0))) {
-      complete = data;
-    }
-    return complete ?? data;
-  };
-}

@@ -21,12 +21,12 @@
 // over the map with their crossings enlarged — what goes if it goes. A
 // self-crossing in focus gets a pulsing ring of its own.
 //
-// Passive crossing checks use only what the map has loaded
-// (portal names come only from the loaded portals): at a far zoom short links
-// are left out (lod.min_link_length_m), a dense area may be cut
-// (truncated.links), and a plan running off the screen is checked only where
-// it is on it. The sky then counts with a "?" and the panel says why — zoom in
-// on the area to check it in full.
+// Passive crossing checks use only what the map has loaded, kept from one load to
+// the next (plan-sight.js): at a far zoom short links are left out
+// (lod.min_link_length_m), a dense area may be cut (truncated.links), and a plan
+// running off the screen is seen only where it is on it. Until one load has shown
+// all of it, the sky counts with a "?" and the panel says why — zoom in on the
+// area to check it in full.
 //
 // Every loaded link counts, whatever the layer filters hide: a link blocks a
 // plan whoever's it is. Field edges are links too (the links array may not
@@ -55,7 +55,7 @@ import { flipLink } from './link-plan.js';
 import { createRun, doneLinks, emptyHtml, resetDone } from './draw-linkrun.js';
 import { plans } from './plans.js';
 import { areaButtons, loadAreaDraft, normalizeArea } from './area-session.js';
-import { createRouteSnapshot } from './area-snapshot.js';
+import { createSight } from './plan-sight.js';
 
 const fmtLen = (m) => (m >= 1000 ? `${+(m / 1000).toFixed(1)} км` : `${m} м`);
 const xicon = (col) => `<svg width="14" height="14" viewBox="0 0 14 14"><path d="M3 3l8 8M11 3l-8 8" stroke="#fff" stroke-width="5" stroke-linecap="round"/><path d="M3 3l8 8M11 3l-8 8" stroke="${col}" stroke-width="2.5" stroke-linecap="round"/></svg>`;
@@ -193,8 +193,8 @@ export function createCrossCheck({ map, engine, ov, markerPane, dock, save, goTo
   let pview = 'portals';
   let loadedAt = 0, reloading = false;
 
-  const routeSnapshot = createRouteSnapshot();
-  let planData = null, planBlocked = new Set();
+  const sight = createSight();
+  let planData = null, planBlocked = new Set(), whole = ''; // whole: the drawing one load has shown in full
   const run = createRun({ map, engine, ov, dock, goTo,
     onSnapshot: (data) => compute(data, false),
     onFlip: (e) => flip(e),
@@ -212,9 +212,9 @@ export function createCrossCheck({ map, engine, ov, markerPane, dock, save, goTo
 
   // updateRun: whether the linking takes it as its recount
   function compute(observed = engine.getData(), updateRun = true) {
-    // the same plan may come back with another area (an update from a chat)
-    const area = planArea();
-    const data = routeSnapshot(plans.active()?.id + JSON.stringify(area?.ring), area, observed);
+    sight.watch(plans.active()?.id ?? null, model);
+    sight.take(observed);
+    const data = sight.world();
     planData = data;
     layer.clearLayers(); dragged.clearLayers(); still = null;
     const plan = arcs = planArcs(model);
@@ -250,30 +250,32 @@ export function createCrossCheck({ map, engine, ov, markerPane, dock, save, goTo
     marks(selfPts, X_SELF);
 
     why = [];
-    const minLen = data.lod?.min_link_length_m || 0;
+    const minLen = observed.lod?.min_link_length_m || 0;
     if (minLen > 0) why.push(`линки короче ${fmtLen(minLen)} на этом масштабе не загружены`);
-    if (data.truncated?.links) why.push('сервер обрезал ответ: в области слишком много линков');
-    const b = data.bbox;
+    if (observed.truncated?.links) why.push('сервер обрезал ответ: в области слишком много линков');
+    const b = observed.bbox;
     if (!b || model.some((s) => s.latLngs.some((v) => v.lat < b.s || v.lat > b.n || v.lng < b.w || v.lng > b.e))) {
       why.push('план выходит за границы загруженного снимка');
     }
+    const drawing = sight.planId + ' ' + key;
+    if (!why.length) whole = drawing; else if (whole === drawing) why = [];
     empty = !plan.length;
 
     offer = makeOffer(data);
     // the steps only where they show: the other places do not recount them on
     // every load. What is thrown sets their order, so the map is read for it first
-    if (place === 'run' && updateRun) run.see(data, observed);
+    if (place === 'run' && updateRun) run.see(observed);
     const { walk } = run, walked = walk.on && walk.planId === plans.active()?.id;
     lp = (place === 'ground' || place === 'run') && !empty
       ? linkPlan(model, data, { thrown: walked ? walk.thrown : doneLinks(), hold: walked ? walk.hold : undefined, route: plans.active()?.route }) : null;
     const blockedIds = planBlocked = new Set(lp?.links.filter((e) => crossed.has(spot(e.a, e.b))).map((e) => e.id));
-    if (updateRun && place === 'run') run.update(lp, blockedIds, data, observed);
+    if (updateRun && place === 'run') run.update(lp, blockedIds, observed);
     if (pfocus && !lp?.portals.some((p) => p.key === pfocus)) pfocus = null;
     if (focus?.portal && !offer.some((o) => o.key === focus.portal)) focus = null;
     if (focus?.self && !selfPts.some((x) => x[0] === focus.self[0] && x[1] === focus.self[1])) focus = null;
     onCounts({ own: selfPts.length, sky: blocking.length, why, empty });
     if (panelOpen()) { paintRings(); paint(); }
-    return { plan: lp, blockedIds, data };
+    return { plan: lp, blockedIds, data: observed };
   }
 
   // A portal dragged: what the whole recount costs is left for its drop. Only the
@@ -325,8 +327,7 @@ export function createCrossCheck({ map, engine, ov, markerPane, dock, save, goTo
     }
     const own = (k) => (mine && portals.get(k).faction === mine ? 1 : 0);
     const ids = coverOf(blocking.map((l) => ({ u: vkey(l.a), v: vkey(l.b) })), own);
-    const names = new Map(data.portals.map((p) => [p.id, p.name]));
-    return ids.map((k) => ({ ...portals.get(k), name: names.get(portals.get(k).id) || '', own: !!own(k) }))
+    return ids.map((k) => ({ ...portals.get(k), name: data.names.get(coordKey(portals.get(k))) || '', own: !!own(k) }))
       .sort((x, y) => y.links - x.links);
   }
 
@@ -670,7 +671,9 @@ export function createCrossCheck({ map, engine, ov, markerPane, dock, save, goTo
     if (!on || raf) return;
     raf = requestAnimationFrame(() => { raf = 0; if (on) compute(); });
   }
-  bus.on('mapData', () => { loadedAt = Date.now(); reloading = false; if (on) compute(); });
+  // what is known of the map goes on with the plan hidden too
+  bus.on('mapData', (data) => { loadedAt = Date.now(); reloading = false; sight.take(data); if (on) compute(); });
+  bus.on('commEvents', (events) => { if (sight.hear(events) && on) update(model); });
 
   // the age line keeps up while the sky is open
   setInterval(() => { if (place === 'sky' && !reloading) paint(); }, 15000);
