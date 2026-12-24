@@ -1,13 +1,11 @@
-// A bounded, in-memory history for one drawing. Only user edits push a step.
+// A bounded, in-memory history for one plan's drawing: its lines only, the name
+// and the note are not undone. Only user edits push a step.
 export function createDrawHistory(keyOf, limit = 50) {
   const entries = [];
   return {
-    snapshot(model, plan, loose, message) {
-      // Geometry is copied separately; never keep a reference to the live plan.
-      const { shapes: _shapes, ...meta } = plan ?? {};
+    snapshot(model, loose, message) {
       const keys = new Set(model.flatMap((shape) => shape.latLngs.map(keyOf)));
-      return { model: structuredClone(model), plan: plan ? structuredClone(meta) : null,
-        loose: new Set([...loose].filter((key) => keys.has(key))), message };
+      return { model: structuredClone(model), loose: new Set([...loose].filter((key) => keys.has(key))), message };
     },
     push(entry) {
       entries.push(entry);

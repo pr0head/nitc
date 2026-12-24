@@ -1,0 +1,156 @@
+// Plans in localStorage:
+//   nitc.plan.<id>    one plan (fields: plugins/plan-format.js)
+//   nitc.plans.open   the id of the open plan
+//   nitc.plans.old    {at, seen: {<entry id>: [our id, stamp, our stamp]}}: what was
+//                     taken from the store of NITC 1.7.7 (plugins/plan-legacy.js)
+// and that store itself, 'nitc.plans', which is only read here but for keepOld()
+// and expire().
+//
+// A key per plan: an edit writes only its own plan, two tabs on different plans
+// don't meet, and one that does not fit leaves the others intact. Each plan's
+// text as last seen in the storage is remembered and compared before a write, so
+// another tab's edit is never written over unnoticed. What to do about it is
+// decided in plans.js.
+import { readOld, stampOf } from '../plugins/plan-legacy.js';
+import { TYPES, VERSION } from '../plugins/plan-format.js';
+
+export const PLAN = 'nitc.plan.';
+const OPEN = 'nitc.plans.open', SEEN = 'nitc.plans.old';
+export const OLD = 'nitc.plans';
+const KEEP_MS = 60 * 86400000; // how long the old store stays after the last change taken from it
+
+// localStorage, asked anew each time: where it is forbidden, only the call throws
+export const browserStorage = {
+  get length() { return localStorage.length; },
+  key: (i) => localStorage.key(i),
+  getItem: (k) => localStorage.getItem(k),
+  setItem: (k, v) => localStorage.setItem(k, v),
+  removeItem: (k) => localStorage.removeItem(k),
+};
+
+// A stored text → the plan, brought to the present format, or null: not a plan,
+// or one of a later version. Unknown fields stay.
+export function readStored(raw, id) {
+  let p = null;
+  try { p = JSON.parse(raw); } catch { /* broken */ }
+  if (!p || p.id !== id || !Number.isInteger(p.v) || p.v > VERSION || !Array.isArray(p.shapes)) return null;
+  return {
+    ...p, type: Object.hasOwn(TYPES, p.type) ? p.type : 'own', name: String(p.name ?? ''), auto: p.auto === true,
+    note: String(p.note ?? ''), view: p.view ?? null, area: p.area ?? null, past: Array.isArray(p.past) ? p.past : [],
+  };
+}
+
+export function createPlanStore({ storage = browserStorage } = {}) {
+  const plans = new Map(); // id → the plan as this tab has it
+  const texts = new Map(); // id → its text as last seen in the storage
+  const unsaved = new Set(); // ids whose last change did not fit
+
+  const read = (key) => { try { return storage.getItem(key); } catch { return null; } };
+  const write = (key, text) => { try { storage.setItem(key, text); return true; } catch { return false; } };
+  const drop = (key) => { try { storage.removeItem(key); return true; } catch { return false; } };
+  const forget = (id) => { plans.delete(id); texts.delete(id); unsaved.delete(id); };
+
+  function readSeen() {
+    try {
+      const o = JSON.parse(storage.getItem(SEEN));
+      if (o?.seen && typeof o.seen === 'object') return { at: o.at, seen: o.seen };
+    } catch { /* none, or broken: every entry is looked at again */ }
+    return { at: null, seen: {} };
+  }
+
+  const store = {
+    load() {
+      plans.clear(); texts.clear(); unsaved.clear();
+      let ids = [];
+      try {
+        for (let i = 0; i < storage.length; i++) { const k = storage.key(i); if (k?.startsWith(PLAN)) ids.push(k.slice(PLAN.length)); }
+      } catch { ids = []; }
+      ids.forEach(store.take);
+    },
+    all: () => [...plans.values()],
+    get: (id) => plans.get(id) ?? null,
+    // a plan this tab has, stored or not yet
+    hold(plan) { plans.set(plan.id, plan); },
+
+    // → 'ok'; 'fail': no room or no storage, the plan stays unsaved; 'changed' or
+    // 'gone': another tab has written or removed it since, nothing is done.
+    // quiet: a write that may be lost (the place on the map)
+    put(plan, { quiet = false } = {}) {
+      const { id } = plan, key = PLAN + id;
+      const failed = () => { if (!quiet) unsaved.add(id); return 'fail'; };
+      let now;
+      try { now = storage.getItem(key); } catch { plans.set(id, plan); return failed(); }
+      if (now !== (texts.get(id) ?? null)) return now === null ? 'gone' : 'changed';
+      plans.set(id, plan);
+      const text = JSON.stringify(plan);
+      if (text !== now && !write(key, text)) return failed();
+      texts.set(id, text); unsaved.delete(id);
+      return 'ok';
+    },
+    // the plan as the storage has it now and as it was when last seen here
+    versions(id) {
+      return { now: readStored(read(PLAN + id), id), seen: readStored(texts.get(id) ?? null, id) };
+    },
+    // is the storage's text other than the one last seen
+    heard: (id) => read(PLAN + id) !== (texts.get(id) ?? null),
+    // the storage's text counts as seen, this tab's plan stays
+    accept(id) { const now = read(PLAN + id); if (now === null) texts.delete(id); else texts.set(id, now); },
+    // the storage's plan in place of this tab's → the plan, or null: gone, or not for us
+    take(id) {
+      store.accept(id);
+      unsaved.delete(id);
+      const plan = readStored(texts.get(id) ?? null, id);
+      if (plan) plans.set(id, plan); else plans.delete(id);
+      return plan;
+    },
+    remove(id) {
+      // a text we can't read is a later version's plan
+      const now = read(PLAN + id);
+      if (now === null || readStored(now, id)) drop(PLAN + id);
+      forget(id);
+    },
+    forget,
+    get unsaved() { return [...unsaved]; },
+    openId(id) {
+      if (id === undefined) return read(OPEN);
+      if (id === read(OPEN)) return id;
+      if (id === null) drop(OPEN); else write(OPEN, id);
+      return id;
+    },
+
+    legacy: {
+      raw: () => read(OLD),
+      seen: () => readSeen().seen,
+      get started() { return read(SEEN) !== null; },
+      // plan-legacy.js's at(): the plan under an id, null (free) or false (not readable)
+      at(id) { const raw = read(PLAN + id); return raw === null ? null : readStored(raw, id) ?? false; },
+      // The plan and the note that its entry is taken, both or neither. Without
+      // an entry only the plan (a file). → did it fit
+      putPair(plan, oldId, entry, now = Date.now()) {
+        const key = plan && PLAN + plan.id, before = plan && read(key);
+        if (plan && !write(key, JSON.stringify(plan))) return false;
+        if (!entry) return true;
+        const { seen } = readSeen();
+        if (write(SEEN, JSON.stringify({ at: now, seen: { ...seen, [oldId]: entry } }))) return true;
+        if (plan) { if (before === null) drop(key); else write(key, before); }
+        return false;
+      },
+      // the old store with these entries only; none: the key goes
+      keepOld(records, active = null) {
+        return records.length ? write(OLD, JSON.stringify({ active, plans: records })) : drop(OLD);
+      },
+      // The old store goes by itself once nothing has been taken from it for 60
+      // days, and only when every plan in it is here
+      expire(now = Date.now()) {
+        const { at, seen } = readSeen();
+        if (!Number.isFinite(at) || now - at <= KEEP_MS || unsaved.size) return false;
+        const raw = read(OLD);
+        if (raw === null) return false;
+        const { records, broken } = readOld(raw);
+        if (broken || !records.every((r) => Object.hasOwn(seen, r.id) && seen[r.id][1] === stampOf(r))) return false;
+        return drop(OLD);
+      },
+    },
+  };
+  return store;
+}

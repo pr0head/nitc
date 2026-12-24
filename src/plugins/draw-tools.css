@@ -16,6 +16,8 @@
 .draw-btn:not(:disabled):hover { background: var(--hover); }
 .draw-btn:disabled { opacity: 0.45; cursor: default; }
 .draw-btn.on { border-color: var(--accent); color: var(--accent); }
+.draw-unsaved { position: relative; }
+.draw-unsaved::after { content: ''; position: absolute; top: 3px; right: 3px; width: 7px; height: 7px; border-radius: 50%; background: var(--danger); }
 /* export copied: a brief tick */
 
 .draw-swatch {
@@ -76,6 +78,7 @@
 }
 .draw-hint[hidden] { display: none; }
 .draw-hint b { color: var(--text); font-weight: 600; }
+.draw-said { color: var(--text); }
 .draw-hint.err { border-color: var(--danger); color: var(--text); }
 
 @media (pointer: coarse) {

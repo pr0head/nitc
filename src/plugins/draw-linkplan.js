@@ -28,7 +28,7 @@
 // have no level.
 import L from 'leaflet';
 import { GAME } from '../config.js';
-import { linkRangeM as rangeOf, pairKey, validPoint } from '../game/link-rules.js';
+import { linkRangeM as rangeOf, pairKey } from '../game/link-rules.js';
 import { distanceM, geodesicPath, midpoint } from '../map/geo.js';
 import { keyOf } from './draw-snap.js';
 import { rangeMods } from '../state/mods.js';
@@ -289,25 +289,6 @@ export function moveStep(r, i, d) {
   });
 }
 
-// an imported shape's nitc field, checked: → the field to keep, or undefined
-export function cleanNitc(it) {
-  const n = it.type === 'polygon' ? it.latLngs.length : it.latLngs.length - 1;
-  const out = {};
-  const take = (k, ok) => {
-    const a = it.nitc?.[k];
-    if (Array.isArray(a) && a.length === n && a.every((x) => x == null || ok(x)) && a.some((x) => x != null)) out[k] = a.map((x) => x ?? null);
-  };
-  take('dir', (x) => x === 0 || x === 1);
-  take('step', (x) => Number.isInteger(x) && x > 0);
-  take('seq', (x) => Number.isInteger(x) && x > 0);
-  take('live', (x) => x === true);
-  if (Array.isArray(it.nitc?.capture) && it.nitc.capture.length <= 3000) {
-    const capture = it.nitc.capture.filter((p) => validPoint(p) && typeof p.id === 'string' && p.id &&
-      typeof p.name === 'string').map(({ id, name, lat, lng }) => ({ id, name, lat, lng }));
-    if (capture.length) out.capture = capture;
-  }
-  return Object.keys(out).length ? out : undefined;
-}
 // ---- the panel tab ----
 // cross: what the crossings check found ({links, self, partial}) — the plan
 // can't be built as drawn while something crosses it; a tap goes to the sky tab

@@ -1,0 +1,221 @@
+// The plans on screen: the catalog, a new plan, the name and the note, sending,
+// and what is said when the browser has no room.
+// What a plan is and how it is kept: plans.js; a plan coming in: plan-receive.js.
+import './plans.css';
+import { bus } from '../state/bus.js';
+import { planMarks } from '../state/plan-marks.js';
+import { plans } from './plans.js';
+import { exportPlanBox } from './draw-share.js';
+import { receivePlan } from './plan-receive.js';
+import {
+  cleanText, dayText, fullName, linksText, NAME_MAX, NOTE_MAX, overLimit, planCounts, plural, timeText,
+  TYPES, writePlan,
+} from './plan-format.js';
+import { alertBox, choiceBox, createListModal, confirmBox } from '../ui/dialog.js';
+import { esc } from '../ui/esc.js';
+import { TRASH } from '../ui/icons.js';
+
+let modal = null;
+let drawColor; // the draw tools' colour, for a plan that comes without its own
+
+export function openPlans({ color } = {}) { drawColor = color; renderList(); modal.open(); }
+
+// the ways to make a plan, a card each
+const CARDS = [
+  { type: 'own', about: 'Рисуете линки сами', icon: '<path d="M4 32L16 8 30 24 42 6"/>', make: () => plans.start() },
+];
+export async function newPlan() {
+  const make = await choiceBox({
+    title: 'Новый план',
+    build(body, done) {
+      const cards = document.createElement('div');
+      cards.className = 'plan-types';
+      for (const c of CARDS) {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'plan-type';
+        b.innerHTML = '<svg viewBox="0 0 44 36" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">' +
+          `${c.icon}</svg><b>${TYPES[c.type]}</b><span>${c.about}</span>`;
+        b.addEventListener('click', () => done(c.make));
+        cards.append(b);
+      }
+      body.append(cards);
+      return cards.firstChild;
+    },
+  });
+  if (!make) return;
+  modal.close();
+  make();
+}
+
+export async function editText(id) {
+  const now = plans.get(id);
+  if (!now) return;
+  const p = { ...now }; // another tab may change it while the window stands
+  let name, note;
+  const field = (body, tag, label, value, max) => {
+    const row = document.createElement('label'), el = document.createElement(tag);
+    row.className = 'plan-field'; row.textContent = label;
+    el.className = 'dlg-field'; el.value = value; el.maxLength = max;
+    row.append(el); body.append(row);
+    shown.set(el, el.value);
+    return el;
+  };
+  // only what the player has changed
+  const shown = new Map();
+  const changed = (el, max, lines) => (el.value === shown.get(el) ? undefined : cleanText(el.value, max, lines));
+  const text = () => ({ name: changed(name, NAME_MAX), note: changed(note, NOTE_MAX, true) });
+  const got = await choiceBox({
+    title: 'Название и заметка',
+    build(body, done) {
+      name = field(body, 'input', 'Название', p.name, NAME_MAX);
+      name.placeholder = p.name; // cleared, it stays as it was
+      name.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); done(text()); } });
+      const type = document.createElement('p');
+      type.className = 'dlg-text dlg-muted'; type.textContent = `Тип «${TYPES[p.type]}» показывается перед названием и не меняется.`;
+      body.append(type);
+      note = field(body, 'textarea', 'Заметка для команды', p.note, NOTE_MAX);
+      note.rows = 4;
+      return name;
+    },
+    buttons: [{ label: 'Сохранить', value: text, primary: true }, { label: 'Отмена', value: null }],
+  });
+  if (got) plans.setText(id, got, p);
+}
+
+async function sendPlan(id) {
+  const big = plans.get(id);
+  const over = big && overLimit(big.shapes);
+  if (over) {
+    const [has, max] = over;
+    if (!await confirmBox(`В плане ${has}, а новая версия NITC принимает до ${max}. Получатель не сможет его добавить.`, 'Всё равно отправить')) return;
+  }
+  // what goes out is what is stored now, and it is noted as sent
+  plans.refresh(id);
+  const p = plans.get(id);
+  if (!p?.shapes.length) return;
+  const text = writePlan(p);
+  plans.markSent(id);
+  exportPlanBox(text, p.name);
+}
+
+// ---- no room in the browser ----
+// Said once: again only after everything has been kept in between
+let told = false, waitingTold = false;
+
+function saveFailed({ id }) {
+  if (told) return;
+  told = true;
+  if (plans.hasOld) makeRoom(plans.get(id)); else notSaved(id);
+}
+async function notSaved(id) {
+  const plan = plans.get(id);
+  const answer = await choiceBox({
+    title: 'Не сохранено',
+    text: 'В браузере нет места, или он не разрешает хранить данные. План останется на экране, пока открыта страница. ' +
+      'Сохраните его в файл или удалите ненужные планы и треки.',
+    buttons: [...(plan?.shapes.length ? [{ label: 'Сохранить в файл', value: 'file', primary: true }] : []), { label: 'Закрыть', value: null }],
+  });
+  if (answer) sendPlan(id);
+}
+
+// The old store may go only once the player has it as a file. unsaved: the plan
+// whose edit did not fit
+async function makeRoom(unsaved) {
+  const go = await choiceBox({
+    title: 'Мало места',
+    text: ['В браузере заканчивается место. Часть его занимает копия ваших планов из прежней версии NITC. ' +
+      'Сохраните её в файл, после этого место можно освободить.',
+    plans.waiting && `Не поместились планы: ${plans.waiting}.`,
+    unsaved && `Изменения в плане «${unsaved.name}» пока не сохранены.`].filter(Boolean).join('\n\n'),
+    buttons: [{ label: 'Сохранить старые планы в файл', value: true, primary: true }, { label: 'Позже', value: null }],
+  });
+  if (!go || !plans.hasOld) return;
+  if (!await exportPlanBox(plans.oldText(), 'Старые планы NITC', ['Старые планы скопированы в буфер', 'Скопируйте старые планы:'])) return;
+  if (!await confirmBox('Старые планы сохранены? Их копия в браузере будет удалена. Планы в каталоге останутся.', 'Освободить место')) return;
+  told = true; // what is still unsaved after it is told of below
+  const left = plans.freeOld();
+  if (left) await alertBox(`Места всё равно не хватает. Не поместились планы: ${left}. Они остались в браузере. Удалите ненужные планы или треки и попробуйте ещё раз.`);
+  const [still] = plans.unsaved;
+  if (still) notSaved(still.id); else told = planMarks.failed;
+}
+
+const onLeave = (e) => { e.preventDefault(); e.returnValue = ''; };
+function watchStorage() {
+  bus.on('planSaveFailed', saveFailed);
+  bus.on('plansChanged', () => {
+    const unsaved = plans.unsaved.length > 0;
+    if (!unsaved && !planMarks.failed) told = false;
+    // asked before leaving only while something would be lost
+    if (unsaved) addEventListener('beforeunload', onLeave); else removeEventListener('beforeunload', onLeave);
+  });
+  bus.on('toolActivated', (name) => {
+    if (name !== 'draw' || waitingTold || !plans.waiting) return;
+    waitingTold = true;
+    makeRoom();
+  });
+  addEventListener('storage', (e) => { if (e.storageArea === localStorage) plans.heard(e.key); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && (plans.unsaved.length || plans.waiting)) plans.retry(); });
+}
+
+// ---- the list ----
+function whenText(ts) {
+  const now = Date.now();
+  return dayText(ts, now) === dayText(now, now) ? `сегодня, ${timeText(ts)}` : dayText(ts, now);
+}
+function metaHtml(p, unsaved) {
+  const { links, fields } = planCounts(p.shapes);
+  return esc([p.shapes.length ? `${plural(fields, 'поле', 'поля', 'полей')}, ${linksText(links)}` : 'пусто', whenText(p.updated),
+    p.note && 'есть заметка'].filter(Boolean).join(', ')) + (unsaved ? ', <b class="plan-bad">не сохранён</b>' : '');
+}
+function renderList() {
+  const items = plans.list(), unsaved = plans.unsaved, open = plans.active()?.id;
+  room.hidden = !plans.waiting;
+  room.firstChild.textContent = `Не поместились планы из прежней версии: ${plans.waiting}`;
+  if (!items.length) {
+    modal.list.innerHTML = '<div class="lm-empty">Планов пока нет. Нажмите «Новый план» или «Импорт», чтобы добавить присланный.</div>';
+    return;
+  }
+  modal.list.innerHTML = items.map((p) => `<div class="lm-item${p.id === open ? ' on' : ''}" data-id="${esc(p.id)}">` +
+    `<button type="button" class="lm-row"><span class="plan-name">${TYPES[p.type]} · <b>${esc(p.name)}</b></span>` +
+    `<span class="lm-meta">${metaHtml(p, unsaved.includes(p))}</span></button>` +
+    `<button type="button" class="ui-btn plan-send"${p.shapes.length ? '' : ' disabled'}>Отправить</button>` +
+    `<button type="button" class="lm-del" aria-label="Удалить «${esc(fullName(p))}»" title="Удалить">${TRASH}</button></div>`).join('');
+}
+
+async function deletePlan(id) {
+  const p = plans.get(id);
+  if (!p) { renderList(); return; }
+  const { links } = planCounts(p.shapes);
+  const msg = [`Удалить план «${fullName(p)}»?`, links && `В нём ${linksText(links)}.`,
+    planMarks.count(id) && 'Вместе с ним пропадут отметки линковки.', 'Вернуть его будет нельзя.'].filter(Boolean).join(' ');
+  if (!await confirmBox(msg, 'Удалить')) return;
+  plans.remove(id);
+  planMarks.forget(id);
+}
+
+let room = null; // the line about old plans left without room
+
+export function mountPlans(engine) {
+  modal = createListModal('Планы', 'lm-plans');
+  room = document.createElement('div');
+  room.className = 'plan-room'; room.hidden = true;
+  room.innerHTML = '<span></span><button type="button" class="ui-btn">Освободить место</button>';
+  room.lastChild.addEventListener('click', () => makeRoom());
+  modal.list.before(room);
+  const foot = document.createElement('div');
+  foot.className = 'lm-foot';
+  foot.innerHTML = '<button type="button" class="ui-btn primary">Новый план</button><button type="button" class="ui-btn">Импорт</button>';
+  foot.firstChild.addEventListener('click', newPlan);
+  foot.lastChild.addEventListener('click', () => receivePlan(engine, { color: drawColor, shown: modal.close }));
+  modal.list.after(foot);
+  watchStorage();
+  plans.attach(engine.map);
+  bus.on('plansChanged', () => { if (modal.isOpen) renderList(); });
+  modal.list.addEventListener('click', (e) => {
+    const id = e.target.closest('.lm-item')?.dataset.id;
+    if (!id) return;
+    if (e.target.closest('.lm-del')) deletePlan(id);
+    else if (e.target.closest('.plan-send')) sendPlan(id);
+    else if (e.target.closest('.lm-row')) { modal.close(); plans.select(id); }
+  });
+}

@@ -18,8 +18,8 @@
 // is a warning) so it leaves a phone's map alone; a tap unfolds it. Folded
 // or not is remembered.
 //
-// Done links are kept per plan (localStorage 'nitc.lp.done': {planId: [link
-// ids]}), so a reload or a plan switch keeps the count.
+// Done links are kept per plan (state/plan-marks.js), so a reload or a plan
+// switch keeps the count.
 //
 // Warnings on the plate: a link on the map crossing a link of this step
 // (take it down first: the sky tab), and portals of this step held by the
@@ -28,6 +28,7 @@ import L from 'leaflet';
 import { bus } from '../state/bus.js';
 import { keys } from '../state/keys.js';
 import { me } from '../state/me.js';
+import { planMarks } from '../state/plan-marks.js';
 import { routeVisits, staleKeyTargets, visitText } from './route-visits.js';
 import { GAME, MAP } from '../config.js';
 import { remainingRoute } from './route-rest.js';
@@ -44,7 +45,6 @@ import { esc } from '../ui/esc.js';
 import { notReady, canTurn } from './draw-linkplan.js';
 import { hasCaptureTargets, linkBlockText } from './capture-preview.js';
 
-const KEY = 'nitc.lp.done';
 const RING = '#ff8c1a';
 const DONE = '#3fca4a';
 const WALK_M = 2000; // closer than this the route is on foot
@@ -55,16 +55,10 @@ const plural = (n, one, few, many) => {
 const fmtLen = (m) => (m >= 1000 ? (m / 1000).toFixed(m >= 100000 ? 0 : 1) + ' км' : Math.round(m) + ' м');
 const nameOf = (p) => p.name || `${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}`;
 
-function loadDone() {
-  try { return JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch { return {}; }
-}
-
 // the done links of the plan on screen (for the steps list), and their reset
-export const doneLinks = () => new Set(loadDone()[plans.active()?.id] || []);
+export const doneLinks = () => new Set(planMarks.get(plans.active()?.id));
 export function resetDone() {
-  const all = loadDone();
-  delete all[plans.active()?.id];
-  try { localStorage.setItem(KEY, JSON.stringify(all)); } catch {}
+  planMarks.forget(plans.active()?.id);
   bus.emit('linkRunReset');
 }
 export function createRun({ map, engine, ov, container, onOpenSky, onFlip, onSnapshot }) {
@@ -92,9 +86,7 @@ export function createRun({ map, engine, ov, container, onOpenSky, onFlip, onSna
   L.DomEvent.disableScrollPropagation(bar);
 
   function keep() {
-    const all = loadDone();
-    if (done.size) all[planId] = [...done]; else delete all[planId];
-    try { localStorage.setItem(KEY, JSON.stringify(all)); } catch {}
+    planMarks.save(planId, [...done]);
     bus.emit('linkRunProgress'); // the steps list ticks along
   }
   let progressFrom = 0, progressData = null;
@@ -105,8 +97,15 @@ export function createRun({ map, engine, ov, container, onOpenSky, onFlip, onSna
     planId = id;
     progressFrom = 0;
     progressData = null;
-    done = new Set(loadDone()[id] || []);
+    done = new Set(planMarks.get(id));
   }
+  // the plan walked goes on under a new id: so does the walk. Its marks may be
+  // only here, if another tab deleted the plan with them
+  bus.on('planForked', ({ from, to, moved }) => {
+    if (!on || !moved || planId !== from) return;
+    planId = to;
+    keep();
+  });
   const steps = () => remainder?.steps.length ? remainder.steps : lp?.order.steps || [];
   const stepDone = (st) => st.links.every((e) => done.has(e.id));
   const nextOpen = (from) => {
