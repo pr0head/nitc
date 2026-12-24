@@ -1,4 +1,11 @@
+// The colour of the drawing: a menu of six at the button, with the full window
+// («Другой цвет…»: palette, HEX, opacity) behind it. What is chosen goes to the new
+// shapes and to the picked links.
+import { backClosed, backOpen } from '../ui/back.js';
 import { createListModal } from '../ui/dialog.js';
+import { narrow } from '../ui/phone.js';
+
+const QUICK = [['#b563d6', 'Фиолетовый'], ['#ff6b6b', 'Красный'], ['#ffb86b', 'Оранжевый'], ['#ffe14a', 'Жёлтый'], ['#5fe3c4', 'Бирюзовый'], ['#ffffff', 'Белый']];
 
 function readHex(value) {
   const match = /^#?([0-9a-f]{6})([0-9a-f]{2})?$/i.exec(value.trim());
@@ -17,13 +24,13 @@ export function drawingInk(color) {
   return hex ? { color: hex.rgb, opacity: hex.alpha / 255 } : { color, opacity: 1 };
 }
 
-export function createDrawColor(button, onApply) {
-  const title = 'Цвет рисунка';
+export function createDrawColor({ button, container, onApply }) {
+  const title = 'Цвет';
   const modal = createListModal(title, 'draw-palette');
   const swatch = document.createElement('span');
   swatch.className = 'draw-swatch'; swatch.setAttribute('aria-hidden', 'true');
   button.title = title; button.setAttribute('aria-label', title);
-  button.setAttribute('aria-haspopup', 'dialog');
+  button.setAttribute('aria-haspopup', 'menu');
   button.append(swatch);
   modal.list.innerHTML = `
     <form class="draw-palette-form" novalidate>
@@ -89,13 +96,44 @@ export function createDrawColor(button, onApply) {
   new MutationObserver(() => { if (!modal.isOpen) button.focus({ preventScroll: true }); })
     .observe(modal.el, { attributes: true, attributeFilter: ['hidden'] });
 
+  // ---- the menu ----
+  let current = '';
+  const menu = document.createElement('div');
+  menu.className = 'draw-colors'; menu.hidden = true;
+  menu.setAttribute('role', 'menu'); menu.setAttribute('aria-label', title);
+  menu.innerHTML = QUICK.map(([c, name]) => `<button type="button" role="menuitemradio" data-color="${c}" title="${name}" aria-label="${name}" style="--paint:${c}"></button>`).join('') +
+    '<button type="button" class="ui-btn" role="menuitem">Другой цвет…</button>';
+  container.append(menu);
+  menu.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    close();
+    if (b.dataset.color) { onApply(b.dataset.color); return; }
+    sync(readHex(current));
+    modal.open();
+    palette.focus({ preventScroll: true });
+  });
+  document.addEventListener('click', (e) => { if (!menu.hidden && !menu.contains(e.target) && !button.contains(e.target)) close(); }, true);
+  addEventListener('resize', () => close());
+  function close() {
+    if (menu.hidden) return;
+    menu.hidden = true;
+    backClosed(close);
+  }
+  function open() {
+    for (const b of menu.querySelectorAll('[data-color]')) b.setAttribute('aria-checked', String(b.dataset.color === current));
+    menu.hidden = false;
+    // beside the tools, level with the button; an upright phone has it over the sheet
+    const tools = button.parentElement, at = container.getBoundingClientRect(), box = tools.getBoundingClientRect();
+    menu.style.left = narrow.matches ? '' : box.right - at.left + 8 + 'px';
+    menu.style.top = narrow.matches ? '' : Math.min(button.getBoundingClientRect().top - at.top, container.clientHeight - menu.offsetHeight - 8) + 'px';
+    backOpen(close);
+  }
+
   return {
-    setSwatch(value) { swatch.style.setProperty('--paint', value); },
-    open(value) {
-      sync(readHex(value));
-      modal.open();
-      palette.focus({ preventScroll: true });
-    },
-    get isOpen() { return modal.isOpen; },
+    set(value) { current = value; swatch.style.setProperty('--paint', value); },
+    open, close,
+    toggle() { if (menu.hidden) open(); else close(); },
+    get isOpen() { return !menu.hidden; },
   };
 }

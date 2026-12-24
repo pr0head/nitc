@@ -1,10 +1,8 @@
 /* The drawing: its tools, marks on the map and what the panels of the places
    have inside (plan-dock.css stands them). */
-.plan-tools { padding: 6px; }
-.draw-sec { display: flex; flex: 0 0 auto; flex-direction: column; gap: 4px; }
-.draw-sec + .draw-sec { margin-top: 14px; }
+.plan-tools { display: flex; flex-direction: column; gap: 4px; padding: 6px; }
 .draw-btn {
-  width: 34px; height: 34px; display: flex; align-items: center; justify-content: center;
+  flex: none; width: 34px; height: 34px; display: flex; align-items: center; justify-content: center;
   background: var(--panel); border: 1px solid var(--line); border-radius: 6px; color: var(--text); cursor: pointer;
 }
 .draw-btn:not(:disabled):hover { background: var(--hover); }
@@ -16,6 +14,21 @@
   background: repeating-conic-gradient(#576160 0 25%, #252e2d 0 50%) 0 0 / 10px 10px;
 }
 .draw-swatch::after { content: ''; position: absolute; inset: 0; background: var(--paint); }
+/* the menu of six colours */
+.draw-colors {
+  position: absolute; z-index: 1001; display: flex; align-items: center; gap: 6px; padding: 7px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 6px 26px #000a;
+}
+.draw-colors[hidden] { display: none; }
+.draw-colors [data-color] { flex: none; width: 30px; height: 30px; padding: 0; background: var(--paint); border: 1px solid var(--line); border-radius: 7px; cursor: pointer; }
+.draw-colors [aria-checked=true] { outline: 2px solid var(--text); outline-offset: 1px; }
+@media (pointer: coarse) { .draw-colors [data-color] { width: 36px; height: 36px; } }
+@media (max-width: 560px) {
+  .draw-colors { flex-wrap: wrap; left: 10px; right: 10px; bottom: calc(var(--dock-h, 0px) + 8px); }
+  .draw-colors [data-color] { flex: 1 0 36px; }
+  .draw-colors .ui-btn { flex: 1 0 100%; }
+  .app:has(.draw-colors:not([hidden])) .plan-strip { visibility: hidden; }
+}
 .draw-palette .lm-list { padding: 12px; }
 .draw-palette-form { display: grid; gap: 10px; }
 .draw-palette-values { display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: 10px; align-items: end; }
@@ -35,22 +48,13 @@
 .draw-alpha input { grid-column: 1 / -1; width: 100%; height: 36px; margin: 0; accent-color: var(--accent); cursor: pointer; }
 .draw-palette .lm-close { width: 36px; height: 36px; }
 
-/* the handle is a transparent grab area (its size set in draw-tools.js), the
+/* the handle is a transparent grab area (its size set in draw-select.js), the
    dot is drawn in its middle */
-.draw-handle { background: none; border: 0; cursor: move; -webkit-touch-callout: none; user-select: none; }
+.draw-handle { background: none; border: 0; cursor: grab; -webkit-touch-callout: none; user-select: none; }
 .draw-handle::after {
   content: ''; position: absolute; left: 50%; top: 50%; width: 12px; height: 12px; margin: -8px 0 0 -8px;
   background: #fff; border: 2px solid #ff2d2d; border-radius: 50%;
 }
-.draw-handle.draw-clone { cursor: copy; }
-/* edit: how many shapes stand on the portal, by its dot; grabbed all at once
-   (Ctrl/Cmd or a long press), the dot swells */
-.draw-handle.draw-group::after { transform: scale(1.4); background: #ff2d2d; }
-.draw-handle b {
-  position: absolute; left: 50%; top: 50%; margin: -19px 0 0 5px; pointer-events: none;
-  font: 700 10px var(--font); color: #fff; text-shadow: 0 0 2px #000, 0 0 2px #000, 0 0 2px #000;
-}
-.draw-handle.draw-clone::after { border-color: var(--accent); }
 .draw-vtx { background: #fff; border: 2px solid #000; border-radius: 50%; pointer-events: none; }
 /* a free vertex (zoomed out, away from any portal): a hollow ring until it
    takes a portal on zoom-in */
@@ -66,14 +70,12 @@
 
 /* a phone on its side: two buttons a row; an upright one: a row in the sheet */
 @media (max-height: 500px) and (min-width: 561px) {
-  .draw-sec { display: grid; grid-template-columns: repeat(2, auto); }
-  .draw-sec + .draw-sec { margin-top: 8px; border-top: 1px solid var(--line); padding-top: 8px; }
+  .plan-tools { display: grid; grid-template-columns: repeat(2, auto); }
   .draw-btn { width: 36px; height: 36px; }
 }
 @media (max-width: 560px) {
-  .plan-tools { display: flex; flex-wrap: wrap; gap: 6px; }
-  .draw-sec { flex-flow: wrap; gap: 6px; }
-  .draw-sec + .draw-sec { margin-top: 0; }
+  .plan-tools { flex-direction: row; justify-content: space-between; padding: 7px 10px 9px; }
+  .draw-btn { width: 42px; }
 }
 
 .draw-flash { animation: dx-pulse 0.8s ease-in-out infinite; }
