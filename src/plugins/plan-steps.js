@@ -172,10 +172,10 @@ export function planSteps(input) {
   for (const key of coverOf(free.map((h) => h.ends.map((p) => p.key)), cost)) razed.add(key);
   const goes = (key) => leaving.has(key) || razed.has(key) || virus.has(key);
   // how each hurdle is dealt with: others — somebody else does it; from — the portals
-  // of ours that end it, the player's pick first; none of both: it stays
+  // taken down or flipped that end it; none of both: it stays
   for (const h of hurdles) {
     h.others = !!faction && h.said === null;
-    h.from = !faction || h.others ? [] : h.mine && h.said ? [h.said] : h.ends.map((p) => p.key).filter((k) => (h.mine ? virus.has(k) : goes(k)));
+    h.from = !faction || h.others ? [] : h.ends.map((p) => p.key).filter((k) => (h.mine ? virus.has(k) : goes(k)));
   }
 
   // ---- the order of the throws, as if all that were done ----
@@ -235,19 +235,31 @@ export function planSteps(input) {
     const steps = base.map((s, i) => ({ ...s, i, todo: left[i], tasks: [] }));
     if (f < 0) return number(steps);
     const first = (of) => { let min = Infinity; for (const id of of) min = Math.min(min, pos.get(id) ?? Infinity); return min; };
-    const jobs = new Map([...needs].map(([key, n]) => [key, { portal: n.portal, tasks: n.tasks.map((t) => ({ ...t })), ids: new Set(n.ids), due: first(n.ids) }]));
-    // A hurdle that several of these portals end falls with the first of them. With the
-    // player's pick, unless another goes before the hurdle is in the way
-    for (const h of hurdles) {
-      if (!h.from.length) continue;
-      const due = (k) => jobs.get(k)?.due ?? Infinity;
-      const [soonest] = [...h.from].sort((x, y) => (due(x) === due(y) ? 0 : due(x) - due(y)));
-      const key = h.said && h.from.includes(h.said) && due(soonest) > first(h.over) ? h.said : soonest;
-      const job = jobs.get(key), task = job.tasks.find((t) => t.kind !== 'own') ?? job.tasks[0];
-      for (const id of h.over) job.ids.add(id);
-      (task.ends ??= []).push(h);
+    const jobs = new Map([...needs].map(([key, n]) => [key, { portal: n.portal, tasks: n.tasks.map((t) => ({ ...t })), needed: new Set(n.ids), due: first(n.ids) }]));
+    // A hurdle that several of these portals end falls with the first of them in the list.
+    // Where a portal will stand is known if it throws or the player has put it; of the others
+    // the one needed soonest goes first, or the player's pick if the hurdle is in the way before
+    const ownStep = (key, due) => steps.find((s) => s.todo.length && s.i <= due && s.portal.key === key);
+    const falls = hurdles.filter((h) => h.from.length), due = (key) => jobs.get(key).due, giver = new Map(); // hurdle → the key of its job
+    const stands = new Map([...jobs.keys()].map((key) => {
+      const k = spots.findIndex((s) => s.key === key);
+      return [key, k < 0 ? ownStep(key, due(key))?.i ?? Infinity : Math.min(spots[k].at, due(key)) - 1 + (k + 1) / (spots.length + 1)];
+    }));
+    const least = (keys, of) => keys.reduce((x, y) => (of(y) < of(x) ? y : x));
+    for (const h of falls) {
+      const set = least(h.from, (key) => stands.get(key)), soonest = least(h.from, due), over = first(h.over);
+      giver.set(h, stands.get(set) <= over ? set : h.said && due(soonest) > over ? h.said : soonest);
     }
-    for (const j of jobs.values()) j.due = first(j.ids);
+    const give = () => {
+      for (const j of jobs.values()) { j.ids = new Set(j.needed); for (const t of j.tasks) delete t.ends; }
+      for (const h of falls) {
+        const j = jobs.get(giver.get(h)), task = j.tasks.find((t) => t.kind === 'raze' || t.kind === 'virus') ?? j.tasks[0];
+        for (const id of h.over) j.ids.add(id);
+        (task.ends ??= []).push(h);
+      }
+      for (const j of jobs.values()) j.due = first(j.ids);
+    };
+    give();
     // keys: enough of them for the first throws, the rest is taken on the way
     if (faction) {
       const onto = new Map();
@@ -256,10 +268,10 @@ export function planSteps(input) {
         const portal = portals.get(key), have = portal.id != null ? stock(portal.id) : null;
         if (have == null || have >= of.length) continue; // enough, or not known
         const short = of.slice(have);
-        if (!jobs.has(key)) jobs.set(key, { portal, tasks: [], ids: new Set(), due: Infinity });
+        if (!jobs.has(key)) jobs.set(key, { portal, tasks: [], needed: new Set(), ids: new Set(), due: Infinity });
         const j = jobs.get(key);
         j.tasks.push({ kind: 'keys', count: of.length - have, ids: new Set(short) });
-        for (const id of short) j.ids.add(id);
+        for (const id of short) { j.needed.add(id); j.ids.add(id); }
         j.due = Math.min(j.due, pos.get(short[0]));
       }
     }
@@ -267,15 +279,15 @@ export function planSteps(input) {
     const seq = steps.slice(), stops = [];
     for (const job of jobs.values()) {
       if (!Number.isFinite(job.due)) continue;
-      const own = steps.find((s) => s.todo.length && s.i <= job.due && s.portal.key === job.portal.key);
-      if (own) { own.tasks.push(...job.tasks); own.ids = job.ids; continue; }
-      stops.push({ portal: job.portal, links: [], todo: [], tasks: job.tasks, ids: job.ids, due: job.due, stop: true, bad: null, lost: [], spot: spots.findIndex((s) => s.key === job.portal.key) });
+      const own = ownStep(job.portal.key, job.due);
+      if (own) { own.tasks = job.tasks; job.step = own; continue; }
+      stops.push(job.step = { portal: job.portal, links: [], todo: [], tasks: job.tasks, ids: job.ids, due: job.due, stop: true, bad: null, lost: [], spot: spots.findIndex((s) => s.key === job.portal.key) });
     }
     const before = (i) => seq.findIndex((s) => s === steps[i]);
     const listed = stops.filter((s) => s.spot >= 0).sort((x, y) => x.spot - y.spot);
     for (const s of listed) {
       const { at: want } = spots[s.spot];
-      s.late = want > s.due;
+      s.want = want;
       const next = Math.min(want, s.due);
       seq.splice(next < steps.length ? before(next) : seq.length, 0, s);
     }
@@ -295,6 +307,27 @@ export function planSteps(input) {
       }
       seq.splice(best, 0, s);
     }
+
+    // Now that all have their places each hurdle goes to the first. A stop with nothing left
+    // to take down is no more, nor one the portal's own step is early enough for without
+    // what others have taken; then the rest is looked at again
+    const idle = (t) => !t.ends && (t.kind === 'raze' || (t.kind === 'virus' && !t.fall));
+    for (let changed = true; changed;) {
+      const place = new Map(seq.map((s, i) => [s, i]));
+      for (const h of falls) giver.set(h, least(h.from.filter((key) => jobs.get(key).step), (key) => place.get(jobs.get(key).step)));
+      give();
+      changed = false;
+      for (const j of jobs.values()) {
+        if (!j.step?.stop) continue;
+        const own = j.tasks.every(idle) ? null : ownStep(j.portal.key, j.due);
+        if (own === undefined) continue;
+        seq.splice(seq.indexOf(j.step), 1);
+        if (own) own.tasks = j.tasks;
+        j.step = own;
+        changed = true;
+      }
+    }
+    for (const { step, ids, due: last } of jobs.values()) if (step) { step.ids = ids; if (step.stop) { step.due = last; step.late = step.want > last; } }
     return number(seq);
   }
   const number = (seq) => seq.map((s, i) => Object.assign(s, { n: i + 1, done: !s.todo.length && !s.tasks.length, dist: i ? far(seq[i - 1].portal, s.portal) : 0 }));
