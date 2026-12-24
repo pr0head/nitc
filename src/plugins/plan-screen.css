@@ -18,7 +18,7 @@
 .pb-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pb-text em, .pb-text i { font-style: normal; color: var(--muted); }
 .pb-text i { white-space: pre; }
-.pb-bare .pb-text em { display: none; } /* what is left is for the name */
+.pb-tight .pb-text em { display: none; } /* what is left is for the name */
 .pb-caret { flex: none; line-height: 0; color: var(--muted); }
 /* a dot while a plan is kept only in memory */
 .pb-unsaved .pb-caret { position: relative; }
