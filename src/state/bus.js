@@ -1,3 +1,4 @@
+// Attribution for original additions in NITC PR #33: see repository-root NOTICE.md (GPLv3 section 7(b)).
 // Tiny app-wide event bus: features talk through named events instead of
 // importing each other (map ↔ portal card ↔ favorites ↔ draw tools).
 //
@@ -21,6 +22,7 @@
 //   drawLoad    shapes              plans hands draw tools a model to show
 //   mapData     data                the map loaded a viewport (adapted)
 //   toolActivated name              a map tool took over map clicks
+//   drawToolChanged boolean         an actual draw/edit tool owns map interaction
 //   mapTap      {lat, lng, handled?}  a tap no portal took; a handler that
 //                                   answers it sets handled, later ones skip it
 //                                   (handlers run in the order they subscribed)

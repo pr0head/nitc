@@ -1,3 +1,4 @@
+// Attribution for original additions in NITC PR #33: see repository-root NOTICE.md (GPLv3 section 7(b)).
 // Portal card: click a portal → GET /portals/{id} → a card docked top-right:
 // a photo thumbnail beside the stats grid (a tap shows it full size), the 4
 // mod slots and the 8 resonators as a compass rose.
@@ -32,6 +33,8 @@ import { focusResolvedPortal, portalHash, hashWith, setHash } from './deep-link.
 import { coarsePointer } from './toolbar.js';
 import { esc } from './esc.js';
 import { photoRewardNotice } from './photo-reward.js';
+import { createReferencePhotos, referencePhotoKey } from './reference-photo.js';
+import { externalPortalModel } from './external-portal-card.js';
 import { STAR, CLOCK } from './icons.js';
 import { agentLink } from './agent-card.js';
 import { GROUP, KIND_LABEL, MU_SIGN, fmtTime } from './events.js';
@@ -100,6 +103,16 @@ function routeUrl(d) {
   const walk = me && L.latLng(me).distanceTo([d.lat, d.lng]) <= WALK_M;
   return `https://yandex.ru/maps/?rtext=~${d.lat.toFixed(6)},${d.lng.toFixed(6)}&rtt=${walk ? 'pd' : 'auto'}`;
 }
+function photoThumbnail(url, { title = 'Фото портала', alt = '' } = {}) {
+  return url ? `<button type="button" class="pd-thumb" title="${esc(title)}"><img src="${esc(url)}" alt="${esc(alt)}" loading="lazy" referrerpolicy="no-referrer"></button>` : '';
+}
+function coordinateRow(d, extra = '', copyTitle = 'Скопировать координаты') {
+  const lat = d.lat.toFixed(6), lng = d.lng.toFixed(6);
+  return `<div class="pd-coords">${lat}, ${lng}<button type="button" class="pd-copy" data-copy="${lat},${lng}" title="${esc(copyTitle)}">${COPY}</button>${extra}</div>`;
+}
+function routeLink(d, label = 'маршрут') {
+  return `<a class="pd-route" href="${esc(routeUrl(d))}" target="_blank" rel="noopener">${esc(label)}</a>`;
+}
 export function mountPortalCard(engine) {
   const map = engine.map;
 
@@ -162,6 +175,7 @@ export function mountPortalCard(engine) {
   // ---- favorites: the star (filled when starred) opens a picker — starred
   // or not, the groups (ticking one stars the portal), a new group ----
   let cur = null; // { id, name, lat, lng } of the open portal
+  let externalShown = null;
   function paintFav() {
     favBtn.hidden = histBtn.hidden = !cur;
     const on = !!(cur && favorites.has(cur.id));
@@ -215,13 +229,34 @@ export function mountPortalCard(engine) {
   const TIPPED = '.pd-rchip, .pd-slabel[data-tip], .pd-photo-reward[data-tip]';
   let tapped = null;
   bodyEl.addEventListener('click', (e) => {
+    if (externalShown) {
+      if (e.target.closest('.pd-thumb, .pd-external-photo-action')) {
+        const picture = externalPhotos.read(externalShown);
+        if (picture?.full) openPhoto(picture.full, externalShown.guid);
+        else loadExternalPhoto(externalShown, { retryError: true });
+        return;
+      }
+      if (!e.target.closest('.pd-copy, .pd-route')) return;
+    }
     const ag = e.target.closest('.ag-link');
     if (ag) {
       e.preventDefault(); hideTip(); tapped = null;
       bus.emit('openAgent', { id: ag.dataset.id, nick: ag.dataset.nick });
       return;
     }
-    if (e.target.closest('.pd-thumb') && shown?.photoUrl) { openPhoto(shown.photoUrl); return; }
+    const reference = e.target.closest('.pd-photo-reference');
+    if (reference) {
+      if (reference.getAttribute('aria-disabled') === 'true') return;
+      const picture = referencePhotos.read(shown);
+      if (picture?.full) openPhoto(picture.full);
+      else loadReferencePhoto();
+      return;
+    }
+    if (e.target.closest('.pd-thumb') && shown) {
+      const photo = shown.photoUrl || referencePhotos.read(shown)?.full;
+      if (photo) openPhoto(photo);
+      return;
+    }
     const hb = e.target.closest('.pd-hbtn');
     if (hb) { loadHist(hb.dataset.h === 'more'); return; }
     if (coarsePointer || e.target.closest('.pd-photo-reward')) {
@@ -245,7 +280,8 @@ export function mountPortalCard(engine) {
       return;
     }
     const r = e.target.closest('.pd-route');
-    if (r && shown && ll(shown)) { r.href = routeUrl(shown); return; } // the link opens as usual
+    const routeTarget = externalShown || shown;
+    if (r && routeTarget && ll(routeTarget)) { r.href = routeUrl(routeTarget); return; } // the link opens as usual
     const s = e.target.closest('.pd-share');
     if (s) {
       e.preventDefault();
@@ -524,6 +560,8 @@ export function mountPortalCard(engine) {
   bus.on('syncAddress', syncAddress);
 
   function close() {
+    referencePhotos.cancel(shown);
+    resetExternalPortal();
     backClosed(close);
     // only our own #p=: a link pasted into the tab closes the card on its way
     // in (a new history entry is a Back for the layers) and must stay
@@ -544,6 +582,10 @@ export function mountPortalCard(engine) {
   // p: { id, name?, lat, lng, faction?, level? }; `detail` — an already-fetched
   // adapted card (favorites has one in hand), which skips a duplicate request
   async function openPortal(p, detail) {
+    if (shown?.id !== p.id || (detail && referencePhotoKey(shown) !== referencePhotoKey(detail))) {
+      referencePhotos.cancel(shown);
+    }
+    resetExternalPortal();
     panel.hidden = false; tapped = null; hideTip();
     if (hist?.id !== p.id) { histCtrl?.abort(); hist = null; }
     leaveHist(); // a new card opens on the portal itself
@@ -580,21 +622,134 @@ export function mountPortalCard(engine) {
     openPortal(p);
   });
   bus.on('openPortal', ({ portal, detail }) => openPortal(portal, detail));
+  bus.on('openExternalPortal', openExternalPortal);
+  bus.on('closeExternalPortal', (guid) => {
+    if (externalShown && (!guid || externalShown.guid === guid.toLowerCase())) close();
+  });
   bus.on('closePortal', () => { if (!panel.hidden) close(); });
+
+  // A result updates only the current matching card. Reopening while the request
+  // is pending uses the same lookup instead of sending it to the provider again.
+  const referencePhotos = createReferencePhotos({ minIntervalMs: 750, maxPerMinute: 12 });
+  async function loadReferencePhoto() {
+    const key = referencePhotoKey(shown);
+    if (!key || panel.hidden || histMode || !cur || shown.id !== openId) return;
+    const pending = referencePhotos.request(shown);
+    render(shown, bodyEl.querySelector('.pd-photo-reference') === document.activeElement);
+    await pending;
+    if (!panel.hidden && !histMode && cur && shown.id === openId && referencePhotoKey(shown) === key) {
+      render(shown, bodyEl.querySelector('.pd-photo-reference') === document.activeElement);
+    }
+  }
+
+  // The same portal card shell has a distinct, read-only catalogue mode.
+  // Never attach external identifiers to Netgress requests, favorites or deep links.
+  const externalPhotos = createReferencePhotos({ minIntervalMs: 750, maxPerMinute: 12 });
+  let externalGeneration = 0;
+  function resetExternalPortal() {
+    if (!externalShown) return;
+    externalPhotos.cancel(externalShown);
+    if (photoOwner === externalShown.guid) closePhoto();
+    externalShown = null;
+    ++externalGeneration;
+    panel.classList.remove('pd--external');
+  }
+
+  function renderExternalPortal(portal) {
+    if (externalShown !== portal || panel.hidden) return;
+    const reference = externalPhotos.read(portal);
+    const statuses = {
+      idle: 'Старое фото для ориентира',
+      loading: 'Загрузка старого фото…',
+      found: 'Старое фото для ориентира',
+      missing: 'Фото не найдено',
+      error: 'Не удалось загрузить старое фото',
+      'preview-error': 'Миниатюра недоступна.',
+      limited: 'Слишком много запросов. Можно повторить через ' +
+        Math.max(1, Math.ceil(((reference?.retryAt || Date.now()) - Date.now()) / 1000)) + ' с.',
+    };
+    const status = statuses[reference?.status] || '';
+    const thumb = reference?.status === 'found' ? photoThumbnail(reference.preview, {
+      title: 'Открыть старое фото', alt: 'Старое фото для ориентира',
+    }) : '';
+    const action = reference?.status === 'preview-error' ? 'Открыть полное фото' :
+      ['idle', 'limited', 'error'].includes(reference?.status) ? 'Повторить запрос' : '';
+    const address = reference?.address
+      ? '<p class="pd-external-address">' + esc(reference.address) + '</p>' : '';
+    bodyEl.innerHTML = '<div class="pd-photo-update pd-external-badge"><strong>Нет в Netgress</strong>' +
+      '<span>Удаление не подтверждено</span></div>' +
+      '<div class="pd-top pd-external-top">' + thumb + '<div class="pd-external-info">' +
+      '<p class="pd-photo-status" role="status">' + esc(status) + '</p>' + address +
+      (action ? '<button type="button" class="ui-btn pd-external-photo-action">' + esc(action) + '</button>' : '') +
+      coordinateRow(portal, ' · ' + routeLink(portal, 'Маршрут'), 'Копировать координаты') + '</div></div>';
+    bodyEl.querySelector('.pd-thumb img')?.addEventListener('error', (event) => {
+      if (!event.target.isConnected || externalShown !== portal) return;
+      externalPhotos.failThumbnail(portal, reference.preview);
+      renderExternalPortal(portal);
+    });
+    if (narrow.matches && sheet === 'low') setSheet('low');
+  }
+
+  async function loadExternalPhoto(portal, { retryError = false } = {}) {
+    const generation = externalGeneration;
+    const pending = externalPhotos.request(portal, { retryError });
+    renderExternalPortal(portal);
+    await pending;
+    if (externalGeneration === generation && externalShown === portal && !panel.hidden) renderExternalPortal(portal);
+  }
+
+  function openExternalPortal(value) {
+    const portal = externalPortalModel(value);
+    if (!portal || tools.drawMode) return;
+    if (externalShown && referencePhotoKey(externalShown) === referencePhotoKey(portal)) {
+      loadExternalPhoto(externalShown); return;
+    }
+    referencePhotos.cancel(shown);
+    resetExternalPortal();
+    closePhoto();
+    inflight?.abort(); inflight = null;
+    ++reqId;
+    histCtrl?.abort(); hist = null; leaveHist();
+    const ownHash = openId && location.hash.includes(portalHash(openId).slice(1));
+    openId = null;
+    if (ownHash) syncAddress();
+    cur = shown = null;
+    setGroupsOpen(false); paintFav();
+    tapped = null; hideTip(); clearSel();
+    engine.setSelected(null);
+    externalShown = portal;
+    panel.classList.add('pd--external'); panel.hidden = false;
+    setTitle(null, portal.name, '');
+    backOpen(close);
+    renderExternalPortal(portal);
+    if (narrow.matches) setSheet('low');
+    loadExternalPhoto(portal);
+  }
 
   // ---- photo, full size: over everything; a tap anywhere, Esc or Back closes ----
   const lb = document.createElement('div');
   lb.className = 'pd-lb'; lb.hidden = true;
-  lb.innerHTML = '<img alt="" referrerpolicy="no-referrer"><button type="button" class="pd-lb-x" title="Закрыть">&times;</button>';
+  lb.innerHTML = '<img alt="" referrerpolicy="no-referrer"><p class="pd-lb-status" role="status" hidden>Не удалось загрузить фото</p><button type="button" class="pd-lb-x" title="Закрыть">&times;</button>';
   document.body.append(lb);
+  let photoOwner = null;
   const closePhoto = () => {
     if (lb.hidden) return;
+    photoOwner = null;
     lb.hidden = true; lb.querySelector('img').removeAttribute('src'); backClosed(closePhoto);
   };
-  function openPhoto(url) {
-    lb.querySelector('img').src = url;
+  function openPhoto(url, owner = null) {
+    photoOwner = owner;
+    const img = lb.querySelector('img');
+    img.hidden = false;
+    lb.querySelector('[role=status]').hidden = true;
+    img.src = url;
     lb.hidden = false; backOpen(closePhoto);
   }
+  lb.querySelector('img').addEventListener('error', (e) => {
+    if (lb.hidden) return;
+    e.target.hidden = true;
+    lb.querySelector('[role=status]').hidden = false;
+  });
   lb.addEventListener('click', closePhoto);
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePhoto(); });
 
@@ -694,7 +849,7 @@ export function mountPortalCard(engine) {
   let shown = null;
   bus.on('keysChanged', () => { if (shown && !panel.hidden && !histMode && shown.id === cur?.id) render(shown); });
 
-  function render(d) {
+  function render(d, focusReference = false) {
     shown = d;
     const col = fcol(d.faction);
     setTitle(levelOf(d), d.name, col);
@@ -715,7 +870,8 @@ export function mountPortalCard(engine) {
     const resos = d.resonators.filter(Boolean);
     const mods = d.mods.filter(Boolean);
     const dash = '<span class="pd-dash">—</span>';
-    const parts = [photoRewardNotice(d)];
+    const reference = referencePhotos.read(d);
+    const parts = [photoRewardNotice(d, reference)];
 
     // own keys to this portal: free ones can be spent on a link, the rest sit
     // in capsules (the breakdown in the tooltip). "—" only once the whole key
@@ -742,9 +898,8 @@ export function mountPortalCard(engine) {
       ['Хаки', `${G.hacks(d)} · ${G.cooldownS(d)}с`],
       ['Поля', String(g.fields)],
     ];
-    const thumb = d.photoUrl
-      ? `<button type="button" class="pd-thumb" title="Фото портала"><img src="${esc(d.photoUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer"></button>`
-      : '';
+    const photo = d.photoUrl || (reference?.status === 'found' ? reference.preview : '');
+    const thumb = photoThumbnail(photo);
     parts.push('<div class="pd-top">' + thumb + '<div class="pd-stats">' + rows.map(([k, v, tip]) =>
       `<div class="pd-st"${tip ? ` title="${esc(tip)}"` : ''}><span class="pd-sk">${k}</span><span class="pd-sv">${v}</span></div>`).join('') + '</div></div>');
 
@@ -787,22 +942,26 @@ export function mountPortalCard(engine) {
 
     // coords (+ copy) · share link · route · portal in Netgress
     if (ll(d)) {
-      const lat = d.lat.toFixed(6), lng = d.lng.toFixed(6);
       const share = `${location.origin}${location.pathname}${portalHash(d.id)}`;
-      parts.push(`<div class="pd-coords">${lat}, ${lng}` +
-        `<button type="button" class="pd-copy" data-copy="${lat},${lng}" title="Скопировать координаты">${COPY}</button>` +
+      parts.push(coordinateRow(d,
         ` · <a class="pd-share" href="${esc(share)}">ссылка</a>` +
-        ` · <a class="pd-route" href="${esc(routeUrl(d))}" target="_blank" rel="noopener">маршрут</a>` +
+        ' · ' + routeLink(d) +
         ` <a class="pd-netgress" href="https://netgress.ru/portal/${encodeURIComponent(d.id)}" target="_blank" rel="noopener"` +
         ` aria-label="Открыть портал в Netgress" title="Открыть портал в Netgress">` +
-        `<img src="${import.meta.env.BASE_URL}netgress.png" width="20" height="20" alt=""></a></div>`);
+        `<img src="${import.meta.env.BASE_URL}netgress.png" width="20" height="20" alt=""></a>`));
     }
 
     tapped = null; hideTip(); clearReso(); // the chips are rebuilt below
     bodyEl.innerHTML = histMode ? histView() : parts.join('');
-    bodyEl.querySelector('.pd-thumb img')?.addEventListener('error', (e) => e.target.parentElement.remove());
+    bodyEl.querySelector('.pd-thumb img')?.addEventListener('error', (e) => {
+      e.target.parentElement.remove();
+      if (reference?.status !== 'found' || !e.target.src) return;
+      referencePhotos.failThumbnail(d, reference.preview);
+      if (shown === d && !panel.hidden && !histMode && cur?.id === d.id) render(shown);
+    });
+    if (focusReference) bodyEl.querySelector('.pd-photo-reference')?.focus({ preventScroll: true });
     if (narrow.matches && sheet === 'low') setSheet('low'); // the figures are in: fit them
   }
 
-  return { openPortal, close };
+  return { openPortal, openExternalPortal, close };
 }

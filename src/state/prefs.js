@@ -1,3 +1,4 @@
+// Attribution for original additions in NITC PR #33: see repository-root NOTICE.md (GPLv3 section 7(b)).
 // Persisted UI preferences: base map, overlays and controls. localStorage only,
 // per-viewer convenience — safe to come back empty (private mode, cleared data).
 const KEY = 'nitc.prefs';
@@ -23,6 +24,8 @@ function defaults() {
     baseTheme: 'light',
     baseTune: {}, // {light?: {b,c,s}, dark?: {b,c,s}} — only what the player set
     filters: { minLevel: 0, maxLevel: 8, show },
+    externalPortals: false, // opt-in to external catalogue comparison
+    externalPhotosOnly: true, // documented photo metadata mode
     layerOpacity: { ...DEFAULT_LAYER_OPACITY },
     // Portal/field highlight overlay (IITC-style). Arc/text values are option
     // keys from map/highlight.js; unknown keys degrade to "no highlight".
@@ -44,6 +47,8 @@ function load() {
     if (BASE_THEMES.includes(s.baseTheme)) d.baseTheme = s.baseTheme;
     if (s.baseTune) d.baseTune = loadTune(s.baseTune);
     if (s.filters) d.filters = loadFilters(s.filters, d.filters);
+    if (typeof s.externalPortals === 'boolean') d.externalPortals = s.externalPortals;
+    if (typeof s.externalPhotosOnly === 'boolean') d.externalPhotosOnly = s.externalPhotosOnly;
     for (const row of Object.keys(d.layerOpacity)) {
       const v = s.layerOpacity?.[row];
       if (Number.isInteger(v) && v >= 0 && v <= 100) d.layerOpacity[row] = v;
@@ -98,6 +103,8 @@ export const prefs = {
   get baseTheme() { return state.baseTheme; },
   get baseTune() { return state.baseTune; },
   get filters() { return state.filters; },
+  get externalPortals() { return state.externalPortals; },
+  get externalPhotosOnly() { return state.externalPhotosOnly; },
   get layerOpacity() { return state.layerOpacity; },
   get highlight() { return state.highlight; },
   get view() { return state.view || null; }, // last {center:[lat,lng], zoom}

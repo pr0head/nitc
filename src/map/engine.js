@@ -1,3 +1,4 @@
+// Attribution for original additions in NITC PR #33: see repository-root NOTICE.md (GPLv3 section 7(b)).
 // Leaflet engine: base tiles, viewport→bbox map loading (debounced, abortable,
 // generation-guarded, ETag-cached via the client), and render. One load wins:
 // a newer request supersedes an older in-flight one.
@@ -106,16 +107,24 @@ export function createMap(el, { onStatus, onPortalClick, onUnauthorized } = {}) 
   // Canvas portals have no individual DOM element. Seasonal decoration asks
   // whether it should leave a prospective click to the normal map handler:
   // only a tap right on a marker, not the touch "nearest within NEAR_PX".
-  function portalAtPointer(event) {
-    if (prefs.layerOpacity.portals <= 0) return false;
+  function findPortalAtPointer(event) {
+    if (prefs.layerOpacity.portals <= 0) return null;
     const point = map.mouseEventToContainerPoint(event);
-    let found = false;
+    let found = null;
     groups.portals.eachLayer((marker) => {
-      if (found || !marker.options.interactive) return;
+      if (!marker.options.interactive) return;
       const radius = marker.getRadius() + (marker.options.weight || 0) / 2;
-      found = map.latLngToContainerPoint(marker.getLatLng()).distanceTo(point) <= radius;
+      // The canvas takes the last drawn hit when native dots overlap.
+      if (map.latLngToContainerPoint(marker.getLatLng()).distanceTo(point) <= radius) found = marker;
     });
     return found;
+  }
+  const portalAtPointer = (event) => !!findPortalAtPointer(event);
+  function clickPortalAtPointer(event) {
+    const marker = findPortalAtPointer(event);
+    if (!marker) return false;
+    marker.fire('click'); // same native handler as a canvas hit
+    return true;
   }
   let hit = null; // the tap a portal marker itself took
   groups.portals.on('click', (e) => { hit = e.originalEvent; });
@@ -207,7 +216,7 @@ export function createMap(el, { onStatus, onPortalClick, onUnauthorized } = {}) 
     const raw = await getMap(bbox, zoom, signal, detail ? { etag: false, probe: false } : undefined);
     signal?.throwIfAborted();
     if (detail && ![raw?.portals, raw?.links, raw?.fields].every(Array.isArray)) return null;
-    return { ...adaptMap(raw), bbox, observedAt };
+    return { ...adaptMap(raw), bbox, observedAt, hasPortalList: Array.isArray(raw?.portals) };
   }
 
   async function loadDetail(bbox, zoom, signal) {
@@ -219,12 +228,19 @@ export function createMap(el, { onStatus, onPortalClick, onUnauthorized } = {}) 
     }
   }
 
+  let viewportState = 'idle';
+  function setViewportState(state) {
+    viewportState = state;
+    bus.emit('mapViewportState', state);
+  }
+
   async function load() {
     clearTimeout(debounce);
     const my = ++gen;
     inflight?.abort();
     inflight = new AbortController();
     const zoom = map.getZoom();
+    setViewportState('loading');
     onStatus?.({ loading: true, zoom });
     try {
       const bbox = bboxOf();
@@ -232,6 +248,7 @@ export function createMap(el, { onStatus, onPortalClick, onUnauthorized } = {}) 
       if (my !== gen) return; // superseded
       lastData = data;
       paint();
+      setViewportState('ready');
       bus.emit('mapData', data); // the draw tools' crossings
       onStatus?.({
         loading: false,
@@ -244,6 +261,7 @@ export function createMap(el, { onStatus, onPortalClick, onUnauthorized } = {}) 
       return data;
     } catch (e) {
       if (e?.name === 'AbortError' || my !== gen) return;
+      setViewportState('error');
       preflightCooldown.note(e);
       if (e?.code === 'unauthorized') { onUnauthorized?.(); return; }
       onStatus?.({ loading: false, error: e?.code || 'request_failed', retryAfter: e?.retryAfter || 0, zoom });
@@ -382,7 +400,7 @@ export function createMap(el, { onStatus, onPortalClick, onUnauthorized } = {}) 
   function destroy() { clearInterval(timer); inflight?.abort(); map.remove(); }
 
   return {
-    map, portalAtPointer, baseMaps: BASE_MAPS, prefs, setBaseMap, setBaseTheme, setBaseTune, resetBaseTune, effectiveDark, baseTuneNow, forceDark,
-    setFilter, setLayerOpacity, setHighlight, setSelected, getData, getSnapshot, load, loadDetail, destroy,
+    map, portalAtPointer, clickPortalAtPointer, baseMaps: BASE_MAPS, prefs, setBaseMap, setBaseTheme, setBaseTune, resetBaseTune, effectiveDark, baseTuneNow, forceDark,
+    setFilter, setLayerOpacity, setHighlight, setSelected, getData, getSnapshot, getViewportState: () => viewportState, load, loadDetail, destroy,
   };
 }

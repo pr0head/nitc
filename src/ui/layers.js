@@ -1,3 +1,4 @@
+// Attribution for original additions in NITC PR #33: see repository-root NOTICE.md (GPLv3 section 7(b)).
 // The layers toolbar item, a two-column panel (stacked on narrow screens):
 //   left  — base map, its theme and tune + portal/field highlight
 //   right — portal levels, type × faction filters and layer opacity, applied
@@ -7,6 +8,7 @@ import { ARC_OPTS, TEXT_OPTS, LABEL_OPTS, TOP_COLOR, BOT_COLOR } from '../map/hi
 import { DEFAULT_LAYER_OPACITY, TUNE_RANGE } from '../state/prefs.js';
 import { bus } from '../state/bus.js';
 import { addToolbarButton } from './toolbar.js';
+import { mountExternalPortals } from './external-portals-layer.js';
 
 const LAYERS_ICON =
   '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>';
@@ -45,6 +47,7 @@ export function mountLayers(container, engine) {
   levelRange(col2);
   matrix(col2);
   opacityControls(col2);
+  sep(col2); mountExternalPortals(col2, engine);
 
   panel.append(col1, col2);
 
