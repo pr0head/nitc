@@ -27,10 +27,14 @@ test('a portal that cannot reach is thrown to, if the other end can', () => {
   assert.deepEqual(from(links), ['p0', 'hub', 'p2']);
 });
 
-test('over the limit links are turned, but not the pinned and not those the linking goes by', () => {
-  const held = star(10);
-  directLinks(held.links, held.portals, { ...rules, hold: new Map(held.links.map((e) => [e.id, 'hub'])) });
-  assert.equal(held.hub.out, 10);
+test('over the limit links are turned, those the linking goes by last, but not the pinned', () => {
+  const held = star(10), hold = new Map(held.links.map((e) => [e.id, 'hub']));
+  directLinks(held.links, held.portals, { ...rules, hold });
+  assert.equal(held.hub.out, 8);
+  // but the thrown are thrown
+  const thrown = star(10);
+  directLinks(thrown.links, thrown.portals, { ...rules, hold, stands: (id) => id !== 'p3' });
+  assert.deepEqual(from(thrown.links).map((k, i) => (k === 'hub' ? '' : i)).join(''), '3');
   const some = star(10);
   directLinks(some.links, some.portals, { ...rules, hold: new Map(some.links.slice(0, 8).map((e) => [e.id, 'hub'])) });
   assert.deepEqual(from(some.links).slice(8), ['p8', 'p9']);

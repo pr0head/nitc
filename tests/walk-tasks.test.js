@@ -10,12 +10,13 @@ import { createStorage } from './fixtures/storage.js';
 import { coordKey as key, linkKey } from '../src/game/link-rules.js';
 
 test('Д the linking played to the end, the tasks marked by hand or seen on the map, closed and opened on the way', () => {
-  let stops = 0, byHand = 0, reopened = 0, turned = 0;
+  let stops = 0, byHand = 0, reopened = 0;
   for (let seed = 1; seed <= 500; seed++) {
     const r = rng(seed), war = randomWar(r), g = gameOf(war), tell = `seed ${seed}: `;
     const hand = r.pick([0, 0.5, 1]);
     g.stock();
     g.turn(g.load());
+    if (g.now.total.bad.length) continue; // from under a field of ours that stands: not to be finished
     const done = () => g.steps().filter((s) => s.done).map((s) => (s.stop ? s.tasks[0].key : '') + s.links.map((e) => e.id).join());
     for (let k = 0; g.steps().some((s) => !s.done); k++) {
       assert.ok(k < 200, tell + 'goes on for ever');
@@ -37,7 +38,7 @@ test('Д the linking played to the end, the tasks marked by hand or seen on the 
       if (r.chance(0.3)) g.stock();
       g.turn(hand === 1 && r.chance(0.5) ? null : g.load());
       if (r.chance(0.2)) { g.reopen(); g.stock(); g.turn(g.load(), true); reopened++; }
-      if (ways() !== went) { turned++; continue; } // after a reload the app may choose other directions, and with them other steps
+      assert.equal(ways(), went, tell + 'a link has turned'); // nor after a reload
       const now = g.steps().find((x) => x.portal.key === at && (s.stop ? x.stop && x.tasks.some((t) => was.includes(t.key)) : x.links.some((e) => was.includes(e.id))));
       assert.ok(now?.done && now.n === n, tell + `step ${n} of ${at} is ${now ? now.n + (now.done ? '' : ', to do again') : 'gone'}`);
       assert.deepEqual(done().filter((x) => before.includes(x)), before, tell + 'what was done has moved');
@@ -47,7 +48,7 @@ test('Д the linking played to the end, the tasks marked by hand or seen on the 
     assert.equal([...g.walk.tasks.keys()].filter((id) => !id.includes(':')).length, 0, tell + 'throws not confirmed');
     assert.deepEqual(g.steps().filter((s) => !s.done), [], tell);
   }
-  assert.ok(stops > 700 && byHand > 700 && reopened > 300 && turned < reopened / 2, [stops, byHand, reopened, turned].join());
+  assert.ok(stops > 700 && byHand > 700 && reopened > 300, [stops, byHand, reopened].join());
 });
 
 // ---- one plan, case by case ----
@@ -245,23 +246,122 @@ test('Д11 an edit made at the linking keeps the directions it goes by', () => {
   const g = game(), n = g.walk.hold.size;
   assert.ok(n > 0);
   g.setRoute(changeRoute(null, (open, note) => { open.end = note(C); }));
-  assert.equal(g.walk.hold.size, 0);
   g.walk.accept();
   assert.deepEqual([g.walk.hold.size, g.walk.changed()], [n, false]);
+});
+
+const dirsOf = (g) => g.now.plan.links.map((e) => e.from.key).join(' ');
+test('the directions the linking goes by: after a reload and in another tab the same, whatever the map says since', () => {
+  const g = game({ links: [] }), was = dirsOf(g);
+  // B is the enemy's since: chosen now, its links would go from it
+  const turn = (x) => { Object.assign(x.land.get(key(B)), { faction: 'enl' }); x.turn(x.load()); return dirsOf(x); };
+  const free = game({ links: [] }); free.disk.set('hold', null); free.land.get(key(B)).faction = 'enl'; free.reopen(); free.turn(free.load());
+  assert.notEqual(dirsOf(free), was);
+  assert.equal(turn(g), was);
+  g.reopen(); g.turn(g.load());
+  assert.equal(dirsOf(g), was);
+  // another tab has its own walk on the same store
+  const other = game({ links: [] }); other.land.get(key(B)).faction = 'enl'; other.disk.set('hold', g.disk.get('hold')); other.walk.sync(++other.clock); other.turn(other.load());
+  assert.equal(dirsOf(other), was);
+  // the progress reset, here or in the other tab, frees them
+  g.walk.reset(); g.turn(g.load());
+  assert.equal(dirsOf(g), dirsOf(free));
+  const [e] = other.now.throws;
+  other.press({ e }); other.turn();
+  assert.equal(dirsOf(other), was);
+  for (const [k, v] of [['done', []], ['tasks', {}], ['hold', null]]) other.disk.set(k, v);
+  other.walk.sync(++other.clock); other.turn(other.load());
+  assert.equal(dirsOf(other), dirsOf(free));
+});
+
+test('kept directions: another drawing frees them while nothing is marked; corrections are stronger; one that can\'t be thrown is chosen anew', () => {
+  const own = (g) => { g.land.get(key(B)).faction = 'enl'; g.turn(g.load()); return g; }, end = (open, note) => { open.end = note(C); }, more = [tri(A, B, C), line(C, X)];
+  const g = game({ links: [] }), was = dirsOf(g), free = own(game({ links: [] })), n = () => JSON.parse(g.disk.get('hold'))?.[0];
+  assert.equal(dirsOf(free), was);
+  const first = n();
+  own(g); g.setRoute(changeRoute(null, end)); assert.equal(g.walk.changed(), true); g.turn();
+  assert.equal(dirsOf(g), was); // an edit of the steps: no other links
+  g.setRoute(null, more); assert.equal(g.walk.hold.size, 0); g.setRoute(null, [tri(A, B, C)]); assert.equal(g.walk.hold.size, 3); // undone
+  g.setRoute(null, more); assert.equal(g.walk.changed(), true); g.turn();
+  assert.notEqual(dirsOf(g).split(' ').slice(0, 3).join(' '), was);
+  assert.notEqual(n(), first);
+  // kept for another drawing, and nothing marked: not taken
+  const [hash, ends] = JSON.parse(g.disk.get('hold'));
+  g.disk.set('hold', JSON.stringify([hash + 'x', ends])); g.reopen();
+  assert.equal(g.walk.hold.size, 0);
+  g.disk.set('done', [linkKey(A, B)]); g.reopen();
+  assert.equal(g.walk.hold.size, 4);
+  // marked: any edit keeps them
+  const h = game({ links: [] }), by = dirsOf(h), [e] = h.now.throws;
+  h.throw(e); h.press({ e }); own(h);
+  h.setRoute(changeRoute(null, end), more); assert.equal(h.walk.changed(), true); h.turn();
+  assert.equal(dirsOf(h).split(' ').slice(0, 3).join(' '), by);
+  h.setRoute(null, [tri(A, B, C)]); h.walk.changed(); h.turn();
+  // a role and an arrow of the player's
+  h.setRoute(changeRoute(null, (open, note) => { open.roles.set(note(C), 'out'); })); h.walk.changed(); h.turn();
+  assert.ok(h.now.plan.links.filter((x) => x.id.includes(key(C))).every((x) => x.from.key === key(C)));
+  h.setRoute(null); h.walk.changed(); h.turn();
+  assert.equal(dirsOf(h), by); // the role taken back, as they were
+  // B–F of 100 km, and B is of level 3 since
+  const F = { ...C, id: 'F', lat: C.lat + 0.9 }, id = linkKey(B, F), x = game({ portals: [A, B, F, X, Y], links: [], shapes: [tri(A, B, F)] }), now = () => x.now.plan.links.find((q) => q.id === id).from.key;
+  assert.equal(now(), key(B));
+  x.land.get(key(B)).level = 3; x.turn(x.load());
+  assert.notEqual(now(), key(B));
+  x.land.get(key(B)).level = 8; x.turn(x.load());
+  assert.notEqual(now(), key(B)); // and goes by the new one then
+});
+
+test('two tabs that know different levels don\'t turn a link back and forth for ever', () => {
+  const F = { ...C, id: 'F', lat: C.lat + 0.9 }, disk = { hold: null, writes: 0 };
+  const tabs = [B, F].map((low) => {
+    const g = game({ portals: [A, B, F, X, Y].map((p) => (p === low ? { ...p, level: 3 } : p)), links: [], shapes: [tri(A, B, F)] });
+    g.saw = -1; g.disk.set = ((set) => (k, v) => { if (k === 'hold') { disk.hold = v; disk.writes++; g.saw = disk.writes; } return set.call(g.disk, k, v); })(g.disk.set);
+    return g;
+  });
+  Map.prototype.set.call(tabs[0].disk, 'hold', 'null'); tabs[0].reopen(); tabs[0].turn(tabs[0].load());
+  for (let k = 0; k < 20; k++) for (const g of tabs) if (g.saw !== disk.writes) { const n = disk.writes; Map.prototype.set.call(g.disk, 'hold', disk.hold); g.saw = n; g.walk.sync(++g.clock); g.turn(); }
+  assert.ok(disk.writes > 0 && disk.writes < 5, String(disk.writes));
+});
+
+test('kept directions: broken or missing they are none, the marks stay', () => {
+  const id = linkKey(A, B), good = game({ links: [] });
+  for (const bad of [null, 5, 'x', [], [1, {}], ['h', null], ['h', []], ['h', { [id]: 2, x: 0, [linkKey(X, Y)]: 1 }], ['h', { [id]: '1' }], {}]) {
+    const g = game({ links: [{ a: A, b: B, faction: 'res' }], marks: [id] });
+    g.disk.set('hold', JSON.stringify(bad)); g.reopen();
+    assert.deepEqual([g.walk.hold.size, [...g.walk.thrown]], [0, [id]], JSON.stringify(bad));
+    g.turn(g.load());
+    assert.equal(dirsOf(g), dirsOf(good));
+  }
+});
+
+test('kept directions beside a tab of an older version: neither harms the other', () => {
+  const tab = createStorage().openTab(), marks = createPlanMarks({ storage: tab.storage, bus: createBus() }), rec = ['h', { 'a|b': 1 }];
+  marks.saveHold('a', rec); marks.save('a', ['a|b'], {});
+  // as 1.7.7 and 1.8.0 write: the thrown links alone, all plans at once
+  const old = (fn) => { const all = JSON.parse(tab.storage.getItem('nitc.lp.done') || '{}'); fn(all); tab.storage.setItem('nitc.lp.done', JSON.stringify(all)); };
+  old((all) => { all.a = ['a|b', 'b|c']; all.z = ['x|y']; });
+  assert.deepEqual([marks.get('a'), marks.hold('a'), marks.get('z')], [['a|b', 'b|c'], rec, ['x|y']]);
+  assert.deepEqual(JSON.parse(tab.storage.getItem('nitc.lp.done')).a, ['a|b', 'b|c']); // lists as ever
+  tab.storage.setItem('nitc.lp.hold', '{broken');
+  assert.deepEqual([marks.hold('a'), marks.get('a')], [null, ['a|b', 'b|c']]);
+  assert.equal(marks.saveHold('a', rec), true);
+  assert.deepEqual(marks.hold('a'), rec);
 });
 
 test('Д12 both keys go with the plan: a plan in two, one deleted', () => {
   const tab = createStorage().openTab(), bus = createBus(), marks = createPlanMarks({ storage: tab.storage, bus });
   const rec = { 'raze:x': [5, 'hand', null, ['x|y'], null, { kind: 'raze' }] };
-  marks.save('a', ['a|b'], rec);
+  const dirs = ['h', { 'a|b': 0 }];
+  marks.save('a', ['a|b'], rec); marks.saveHold('a', dirs);
   bus.emit('planForked', { from: 'a', to: 'b' });
   assert.deepEqual([marks.get('b'), marks.tasks('b'), marks.count('b')], [['a|b'], rec, 2]);
   marks.save('b', ['a|b']); // the tasks not told of stay
   assert.deepEqual(marks.tasks('b'), rec);
   marks.forget('a');
+  assert.deepEqual([marks.hold('a'), marks.hold('b')], [null, dirs]);
   assert.deepEqual([marks.get('a'), marks.tasks('a'), marks.tasks('b')], [[], {}, rec]);
-  marks.save('b', [], {});
-  assert.deepEqual(['nitc.lp.done', 'nitc.lp.tasks'].map((k) => tab.storage.getItem(k)), ['{}', '{}']);
+  marks.save('b', [], {}); marks.saveHold('b', null);
+  assert.deepEqual(['nitc.lp.done', 'nitc.lp.tasks', 'nitc.lp.hold'].map((k) => tab.storage.getItem(k)), ['{}', '{}', '{}']);
 });
 
 test('two tabs: what one has marked the other takes over, and does not write away', () => {
@@ -307,12 +407,12 @@ test('put off, thrown back, left out at random in the middle of a linking: the t
         const e = r.pick(s.todo), name = r.pick(Object.keys(did));
         const got = { putOff: () => putOff(g.input, g.now, s, e), throwBack: () => throwBack(g.input, g.now, s, e), leaveOut: () => leaveOut(g.input, g.now, e) }[name]();
         if (got.change) {
-          const was = g.now.total.real, thrown = [...g.walk.thrown], other = s.todo.length > 1 || s.tasks.some((t) => !t.mark);
+          const was = g.now.total.fields, thrown = [...g.walk.thrown], other = s.todo.length > 1 || s.tasks.some((t) => !t.mark);
           g.setRoute(got.change.route, got.change.shapes); g.walk.accept();
           assert.equal(g.walk.changed(), false);
           g.turn(null, false, name === 'throwBack' ? null : e.id);
           assert.deepEqual([...g.walk.thrown], thrown, tell);
-          assert.equal(g.now.total.real - was, got.fields, tell + name);
+          assert.equal(g.now.total.fields - was, got.fields, tell + name);
           if (!other && name === 'putOff' && got.behind) assert.ok(!g.step().links.some((x) => x.id === e.id), tell + 'the same throw again: ' + e.from.name + '→' + e.to.name + ' behind ' + got.behind.n + ' open ' + g.i + ' ' + list(g).join('; '));
           did[name]++;
           continue;
@@ -343,6 +443,7 @@ test('one task after another, each seen at once: the step stays with its number 
   for (let seed = 1; seed <= 300; seed++) {
     const g = gameOf(randomWar(rng(seed)));
     g.stock(); g.turn(g.load());
+    if (g.now.total.bad.length) continue;
     for (let k = 0; k < 150 && g.steps().some((s) => !s.done); k++) {
       const s = g.step(), next = g.steps().slice(g.i + 1).find((x) => !x.done), work = [...s.tasks.filter((t) => !t.mark).map((t) => ({ t })), ...s.todo.map((e) => ({ e }))];
       work.forEach((what, i) => {

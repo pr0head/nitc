@@ -6,11 +6,12 @@ import { createSight } from '../../src/plugins/plan-sight.js';
 import { createWalk } from '../../src/plugins/link-walk.js';
 import { coordKey, fieldTest, linkKey } from '../../src/game/link-rules.js';
 import { arcsCross, greatArc } from '../../src/map/geo.js';
+import { closedBy } from './random-plans.js';
 
 const arc = (a, b) => greatArc([a.lat, a.lng], [b.lat, b.lng]);
 
 export function createGame({ portals, links = [], fields = [], keys = null, shapes, route = null, marks = [], tasks = {}, clock = 1_000_000 }) {
-  const land = new Map(portals.map((p) => [coordKey(p), { ...p }])), disk = new Map([['done', marks], ['tasks', tasks]]);
+  const land = new Map(portals.map((p) => [coordKey(p), { ...p }])), disk = new Map([['done', marks], ['tasks', tasks], ['hold', null]]);
   const g = { clock, land, links: links.map((l) => ({ ...l, id: linkKey(l.a, l.b) })), fields: [...fields], keys: keys && new Map(keys), shapes, route, disk, saves: 0 };
   let inventory = null, spent = [];
 
@@ -39,6 +40,7 @@ export function createGame({ portals, links = [], fields = [], keys = null, shap
     if (over) return what + 'crosses ' + over.id;
     if (g.fields.some((f) => fieldTest(f.v)(e.from))) return what + 'under a field';
     if (g.keys) { const n = g.keys.get(to.id) ?? 0; if (n < 1) return what + 'no key'; g.keys.set(to.id, n - 1); }
+    for (const v of closedBy(g.links.filter((l) => l.faction === 'res').map((l) => [l.a, l.b]), [from, to])) g.fields.push({ id: 'n' + g.clock + g.fields.length, faction: 'res', v });
     g.links.push({ a: from, b: to, id: e.id, faction: 'res' });
     return '';
   };
@@ -47,7 +49,8 @@ export function createGame({ portals, links = [], fields = [], keys = null, shap
   function open() {
     g.sight = createSight();
     g.walk = createWalk({ load: () => disk.get('done'), loadTasks: () => JSON.parse(JSON.stringify(disk.get('tasks'))), team: () => 'res',
-      save: (_, ids, records) => { g.saves++; disk.set('done', ids); disk.set('tasks', JSON.parse(JSON.stringify(records))); } });
+      save: (_, ids, records) => { g.saves++; disk.set('done', ids); disk.set('tasks', JSON.parse(JSON.stringify(records))); },
+      loadHold: () => JSON.parse(disk.get('hold')), saveHold: (_, record) => disk.set('hold', JSON.stringify(record)) });
     g.sight.watch('a', g.shapes);
     g.walk.start('a', g.shapes, ++g.clock, g.route);
   }
@@ -82,5 +85,5 @@ export function createGame({ portals, links = [], fields = [], keys = null, shap
 export const gameOf = (war) => createGame({
   portals: [...war.portals, ...war.camp],
   links: [...war.up.map(([a, b]) => ({ a, b, faction: 'res' })), ...war.enemy.map(([a, b]) => ({ a, b, faction: 'enl' }))],
-  fields: war.input.data.fields, keys: war.keys, shapes: war.input.shapes, marks: war.input.thrown,
+  fields: [...war.input.data.fields.filter((f) => f.faction !== 'res'), ...war.stood.map((v, i) => ({ id: 'o' + i, faction: 'res', v }))], keys: war.keys, shapes: war.input.shapes, marks: war.input.thrown,
 });

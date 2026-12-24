@@ -70,7 +70,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
   const layer = L.layerGroup();
   const el = document.createElement('div'), head = document.createElement('div');
   el.className = 'lr-body'; head.className = 'lr-head';
-  const walk = createWalk({ load: (id) => planMarks.get(id), loadTasks: (id) => planMarks.tasks(id), save: planMarks.save,
+  const walk = createWalk({ load: (id) => planMarks.get(id), loadTasks: (id) => planMarks.tasks(id), save: planMarks.save, loadHold: planMarks.hold, saveHold: planMarks.saveHold,
     team: () => me.agent?.faction ?? null });
   // now: the steps of the plan with their tasks (plan-steps.js), input: what they are
   // counted from, lp: its links

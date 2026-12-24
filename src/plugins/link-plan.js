@@ -174,7 +174,7 @@ export function planLinks(model, data, { faction = null, hold, route = null, sta
   }
   const links = [...edges.values()].filter((e) => !skip.has(e.id));
   const skipped = [...edges.values()].filter((e) => skip.has(e.id));
-  directLinks(links, [...portals.values()], { hold, roles, ours: (p) => holdOf(p, faction) === 'mine', reach, limit: GAME.outLinks });
+  directLinks(links, [...portals.values()], { hold, stands, roles, ours: (p) => holdOf(p, faction) === 'mine', reach, limit: GAME.outLinks });
   for (const e of links) e.from.longest = Math.max(e.from.longest, e.len);
 
   const list = [...portals.values()].sort((x, y) => y.inc - x.inc || y.out - x.out || y.longest - x.longest);

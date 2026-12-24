@@ -49,13 +49,32 @@ test('Ш2 without roles the directions are chosen as before', () => {
   for (let seed = 1; seed <= 1500; seed++) {
     const one = layout(rng(seed)), two = layout(rng(seed));
     directBefore(one.links, one.portals, one.rules);
+    one.rules.hold = two.rules.hold = new Map(); // those of the linking: below
     directLinks(two.links, two.portals, { ...two.rules, roles: seed % 2 ? new Map() : undefined });
     assert.deepEqual(directed(two), directed(one), 'seed ' + seed);
     assert.deepEqual(two.portals, one.portals);
   }
 });
 
-test('Ш2 an arrow is stronger than the linking, the linking than a role, a role than the app', () => {
+test('the directions the linking goes by stay while they can be thrown, else are chosen anew', () => {
+  let kept = 0, far = 0, over = 0;
+  for (let seed = 1; seed <= 1500; seed++) {
+    const { portals, links, rules } = layout(rng(seed)), r = rng(seed + 9999), up = new Set(links.filter(() => r.chance(0.2)).map((e) => e.id));
+    if (seed % 3 === 0) for (const e of links) rules.hold.set(e.id, links.every((x) => x.a === links[0].a) ? e.a.key : r.pick([e.a, e.b]).key);
+    directLinks(links, portals, { ...rules, stands: (id) => up.has(id) });
+    for (const e of links) {
+      const by = rules.hold.get(e.id), to = by === e.a.key ? e.b : e.a, from = by === e.a.key ? e.a : e.b;
+      if (!by || e.pin) continue;
+      if (up.has(e.id)) assert.equal(e.from, from, 'seed ' + seed); // thrown already
+      else if (!rules.reach(from, e.len) && rules.reach(to, e.len)) { far += e.from === to; assert.equal(e.held ?? false, false); }
+      else if (e.from === from) kept++;
+      else { over++; assert.ok(from.out >= 8 && rules.reach(to, e.len), 'seed ' + seed); }
+    }
+  }
+  assert.ok(kept > 500 && far > 50 && over > 20, [kept, far, over].join());
+});
+
+test('Ш2 an arrow is stronger than a role, a role than the linking, the linking than the app', () => {
   const p = (k, deg) => ({ key: k, deg, inc: 0, out: 0 });
   const rules = { ours: () => true, reach: () => true, limit: 8 };
   const go = ({ pin, hold, roles, reach }) => {
@@ -66,13 +85,15 @@ test('Ш2 an arrow is stronger than the linking, the linking than a role, a role
   assert.equal(go({}), 'a');
   for (const roles of [{ b: 'out' }, { a: 'in' }, { a: 'in', b: 'out' }]) {
     assert.equal(go({ roles }), 'b');
-    assert.equal(go({ roles, hold: 'a' }), 'a');
+    assert.equal(go({ roles, hold: 'a' }), 'b');
     assert.equal(go({ roles: { a: 'out' }, hold: 'a', pin: 'b' }), 'b');
     assert.equal(go({ roles, reach: (q) => q.key !== 'b' }), 'b'); // the player's word, even past the reach
   }
   assert.equal(go({ roles: { a: 'out', b: 'out' } }), 'a'); // they argue: the app decides
   assert.equal(go({ roles: { a: 'in', b: 'in' } }), 'a');
 });
+  assert.equal(go({ hold: 'b' }), 'b');
+  assert.equal(go({ hold: 'b', roles: { a: 'in', b: 'in' } }), 'b');
 
 test('Ш2 over the limit the links without a role are given away first', () => {
   const hub = { key: 'hub', deg: 0, inc: 0, out: 0 }, points = Array.from({ length: 11 }, (_, i) => ({ key: 'p' + i, deg: 20, inc: 0, out: 0 }));

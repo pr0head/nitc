@@ -1,17 +1,19 @@
-// The link run's marks: what of a plan is done. Two localStorage keys, each one for
+// The link run's marks: what of a plan is done. Three localStorage keys, each one for
 // all plans, read anew before each write; on this device only, never sent.
 //
 // 'nitc.lp.done': {<plan id>: [link ids]}, the thrown links in the order of their
-// marks. NITC 1.7.7 keeps them in the same key.
+// marks. Older versions, 1.7.7 and 1.8.0, keep them in the same key and know no other.
 // 'nitc.lp.tasks': {<plan id>: {<task>: [at, state, …]}}, what is known besides of
 // the tasks of the steps (link-walk.js has the record).
+// 'nitc.lp.hold': {<plan id>: [plan's hash, {<link id>: 0 or 1}]}, the directions the linking
+// goes by. Without them the app chooses anew, so a failure to keep them is not told of.
 //
 // A plan that splits in two takes its marks along ('planForked').
 import { bus as appBus } from './bus.js';
 import { browserStorage } from './plan-store.js';
 
-const KEY = 'nitc.lp.done', TASKS = 'nitc.lp.tasks';
-export const MARK_KEYS = [KEY, TASKS];
+const KEY = 'nitc.lp.done', TASKS = 'nitc.lp.tasks', HOLD = 'nitc.lp.hold';
+export const MARK_KEYS = [KEY, TASKS, HOLD];
 
 const isList = (x) => Array.isArray(x), isTasks = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
 
@@ -41,12 +43,15 @@ export function createPlanMarks({ storage = browserStorage, bus = appBus } = {})
       api.failed = !done || !rest;
       if (api.failed) bus.emit('planSaveFailed', { id });
     },
-    forget(id) { put(KEY, id, null); put(TASKS, id, null); },
+    hold: (id) => pick(all(HOLD), id, isList),
+    saveHold: (id, record) => put(HOLD, id, record),
+    forget(id) { for (const key of MARK_KEYS) put(key, id, null); },
   };
   bus.on('planForked', ({ from, to }) => {
-    const links = api.get(from), tasks = api.tasks(from);
+    const links = api.get(from), tasks = api.tasks(from), hold = api.hold(from);
     if (links.length) put(KEY, to, links);
     if (Object.keys(tasks).length) put(TASKS, to, tasks);
+    if (hold) put(HOLD, to, hold);
   });
   return api;
 }
