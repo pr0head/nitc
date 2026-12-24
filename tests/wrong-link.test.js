@@ -98,6 +98,14 @@ test('the rest counted anew without a wrong link: for a better plan only, by a w
   assert.deepEqual(goRound(big, planSteps(big), zone(big.data)), { why: 'long' });
 });
 
+test('a throw marked by hand and not on the map yet is in the way of the others all the same', () => {
+  const [A, B, S, T, C, D, U, V] = [at('A', 0, 0), at('B', 0, 10), at('S', -5, 4), at('T', 5, 4), at('C', 20, 0), at('D', 20, 10), at('U', 16, 5), at('V', 24, 5)];
+  const input = { shapes: [line(A, B), line(S, T), line(C, D)], faction: 'res', data: world([A, B, S, T, C, D, U, V], [[U, V]]), thrown: [linkKey(A, B)], tasks: new Map([[linkKey(A, B), { at: 1, state: 'hand' }]]) };
+  const now = planSteps(input), [h] = strays(now, now.steps[0]);
+  assert.equal(h.id, linkKey(U, V));
+  assert.deepEqual(goRound(input, now, zone(input.data), h).late.map((d) => d.e.id).sort(), [linkKey(C, D), linkKey(S, T)].sort());
+});
+
 test('whose link it is: of the step\'s portal first, one spoken of already isn\'t offered; others that fall with a virus are told', () => {
   const [A, B, S, T, U, V] = [at('A', 0, 0), at('B', 0, 10), at('S', -5, 4), at('T', 5, 4), at('U', -5, 6), at('V', 5, 6)], W = at('W', -9, 4);
   const input = { shapes: [line(A, B)], faction: 'res', data: world([A, B, S, T, U, V, W], [[S, T], [U, V], [S, W]]) }, now = planSteps(input);

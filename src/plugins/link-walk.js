@@ -363,7 +363,7 @@ export function createWalk({ load, loadTasks = () => ({}), save, team }) {
           tasks.delete(key); news = true; continue;
         }
         if (r.state !== 'hand' || now.steps.some((s) => s.tasks.some((t) => t.key === key && t.needed))) continue;
-        if (hurdle ? same && was.has(key) && !near.has(key) : met(key, r.info) && (r.info.kind !== 'keys' || stockAt > r.at)) { r.state = 'map'; news = true; }
+        if (hurdle ? same && was.has(key) && !near.has(key) : met(key, r.info)) { r.state = 'map'; news = true; }
       }
       // of the step on screen what was to do and isn't any more
       if (same && open) for (const t of open.tasks) {
