@@ -71,7 +71,7 @@
   .plan-dock { width: 330px; max-height: calc(100% - var(--plan-top) - 8px); }
   .plan-strip { top: auto; bottom: 10px; }
   .ps-text { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
-  .ps-say { flex: 1 1 200px; }
+  .ps-say { flex: 1 1 200px; max-width: max-content; } /* a short text takes no more than it needs, its buttons stay beside it */
   .ps-row { flex: none; max-width: 100%; margin: 0; }
   .ps-text:has(button:nth-child(3)) .ps-say span { display: none; } /* one line with its buttons */
   .plan-strip.tall:not(.tiny) { top: var(--plan-top); bottom: calc(8px + var(--kb-h, 0px)); width: 300px; max-height: none; }
