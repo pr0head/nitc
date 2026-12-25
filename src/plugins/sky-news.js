@@ -7,6 +7,7 @@
 // change of the plan or of the advice, the player's own doing. A place counts as looked at once a load of the watching's time has had all of
 // it (knew() of sky-watch.js): what is found there later is new.
 //
+// A throw COMM has told of may fall before the map is looked at there: COMM's word of the fall is enough then.
 // A link gone without a word of COMM may be the map's mistake: it is lost after another look (doubt()). No DOM here.
 import { distanceM } from '../map/geo.js';
 import { coordKey, latLng, linkKey, pointSetKey, validPoint } from '../game/link-rules.js';
@@ -39,6 +40,7 @@ export function createNews({ me, watch, ask, seenAt, covered = () => [], crossed
   let feed = [], times = new Map();                    // hurdle → {at, nick, born: when it was noticed, loud}
   let lost = new Map(), taken = new Map();             // link → {id, ends, at, nick, born, loud}; portal → {key, p, held, ids, …the same}
   let up = new Map(), hold = new Map();                // link of the plan that stands → when the map last showed it; portal → {side, at: when it was last seen so}
+  let thrown = new Map();                              // link COMM has told of since, the map hasn't shown it yet → when it was thrown
   let before = null;                                   // hashes of the links that stood when the plan was last watched, not looked at yet
   let doubts = new Set(), sure = new Map();            // links gone, to be looked at again; looked at: → when it was noticed
   let gone = new Map(), whys = new Map();              // hurdle off the map → {at, made}; why it was open again
@@ -78,7 +80,7 @@ export function createNews({ me, watch, ask, seenAt, covered = () => [], crossed
   // ---- a plan ----
   const steppedOf = (now) => new Map(now.steps.filter((s) => s.links.length).map((s) => [s.portal.key + ' ' + s.links.map((e) => e.id).sort().join(' '), s.done]));
   function open(id) {
-    planId = id; last = null; times = new Map(); lost = new Map(); taken = new Map(); up = new Map(); hold = new Map(); before = null; doubts = new Set(); sure = new Map(); gone = new Map(); whys = new Map(); unsure = new Map(); quiet = new Map(); away = null; feed = []; written = '';
+    planId = id; last = null; times = new Map(); lost = new Map(); taken = new Map(); up = new Map(); hold = new Map(); thrown = new Map(); before = null; doubts = new Set(); sure = new Map(); gone = new Map(); whys = new Map(); unsure = new Map(); quiet = new Map(); away = null; feed = []; written = '';
     const was = kept && cleanKept(kept.get());
     if (was?.id === id) { ({ feed } = was); times = new Map(was.times); lost = new Map(was.lost.map((x) => [x.id, x])); taken = new Map(was.taken.map((x) => [x.key, { ...x, ids: new Map(x.ids) }])); }
   }
@@ -132,6 +134,17 @@ export function createNews({ me, watch, ask, seenAt, covered = () => [], crossed
       sure.delete(id);
     }
     over(now, stands, links, left);
+  }
+  // thrown and fallen by COMM alone
+  function unseen(now, stands, heard) {
+    for (const [id, at] of [...thrown]) {
+      const e = now.plan.links.find((x) => x.id === id);
+      if (!e || made.get(id)?.faction !== now.faction || stands.has(id) || up.has(id)) { thrown.delete(id); continue; }
+      const cause = causeOf(id, [e.a, e.b], at, now.faction);
+      if (!cause) continue;
+      thrown.delete(id);
+      if (!isMine(cause) && !lost.has(id)) lose(e, { cause, at: cause.time, loud: cause.how === 'news' }, heard);
+    }
   }
   // the reason of a loss is gone: it stands again, it is left out, the portal is not the other faction's or of no use
   function over(now, stands, links, left) {
@@ -213,6 +226,7 @@ export function createNews({ me, watch, ask, seenAt, covered = () => [], crossed
         const it = { time: e.time, nick: e.nick, actorId: e.actorId, kind: e.kind, faction: e.faction, how, got: t };
         // told by the page and by the watching
         if (had?.time === e.time && had.kind === e.kind) { if (how && !had.how) Object.assign(had, { how, got: t }); } else put(into, id, it);
+        if (how && e.kind === 'link_create') thrown.set(id, e.time);
         if (how === 'news' || how === 'back') stirs = near(e) || stirs;
       }
       if (stirs) { if (how === 'news') watch.stir(); keep(); onChange(); }
@@ -237,7 +251,7 @@ export function createNews({ me, watch, ask, seenAt, covered = () => [], crossed
     begin(id, { on = false } = {}) {
       if (id !== planId) open(id);
       if (!on) { feed = []; times = new Map(); lost = new Map(); taken = new Map(); }
-      up = new Map(); hold = new Map(); doubts = new Set(); sure = new Map(); gone = new Map(); away = null; whys = new Map(); unsure = new Map(); quiet = new Map();
+      up = new Map(); hold = new Map(); thrown = new Map(); doubts = new Set(); sure = new Map(); gone = new Map(); away = null; whys = new Map(); unsure = new Map(); quiet = new Map();
       const was = store?.get(id);
       before = was?.up.length ? new Set(was.up) : null;
       if (was && !on && clock() - was.at > AWAY_MS) away = { ms: clock() - was.at, since: was.at, from: clock(), had: new Set(was.had), fell: 0, end: 0, key: `away ${was.at}` };
@@ -265,11 +279,12 @@ export function createNews({ me, watch, ask, seenAt, covered = () => [], crossed
         }
         if (heard.length) watch.stir();
       } else if (lost.size || taken.size) over(now, standing(now, data), new Map(now.plan.links.map((e) => [e.id, e])), leftOf(now)); // the questions go by the map all the same
-      last = { now, plan, t, hurdles: list, steps };
+      last = { now, plan, t, hurdles: list, steps, stands: standing(now, data) };
       keep();
       return heard;
     },
-    // A second has passed: a break is over when all of it is made up for, and COMM may have told who has thrown a link → as update()
+    // A second has passed: a break is over when all of it is made up for, and COMM may have told who has thrown a link, or
+    // of a throw that has fallen → as update()
     tick() {
       const t = clock(), heard = [];
       if (away && ((!watch.hurries && !doubts.size && !before?.size) || t - away.from > AWAY_MS)) { away.end ||= t + SETTLE_MS; if (t >= away.end) away = null; }
@@ -279,6 +294,7 @@ export function createNews({ me, watch, ask, seenAt, covered = () => [], crossed
         unsure.delete(id);
         if (watch.on && here?.open && !isMine(e)) { heard.push({ kind: 'hurdle', h }); const x = times.get(id); if (x) x.loud = true; }
       }
+      if (watch.on && thrown.size && last && !last.first) unseen(last.now, last.stands, heard);
       if (heard.length) { watch.stir(); keep(); }
       return heard;
     },

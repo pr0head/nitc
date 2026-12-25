@@ -164,6 +164,24 @@ test('Н7: a link missing from one answer is no loss, from two it is; one only m
   m.thrown.add(linkKey(A, B)); m.count(); await run(m, 5 * MIN); m.thrown.delete(linkKey(A, B)); m.count(); await run(m, 5 * MIN);
   assert.equal(m.news.count, 0);
 });
+test('a throw COMM has told of falls before the map has shown it: a loss all the same; by the player\'s own hand, or thrown by the other faction: none', async () => {
+  for (const [faction, actorId, n] of [['enl', 'foe', 1], ['res', 'me', 0]]) for (const gap of [0, 40 * SEC]) {
+    const r = await started(small({ links: [own(B, C)] })), t = r.clock.t;
+    r.event('link_create', [A, B], { faction: 'res', actorId: 'friend', time: t }); if (gap) await run(r, gap);
+    r.event('link_destroy', [A, B], { faction, actorId, time: t + gap + SEC }); await run(r, 65 * SEC);
+    assert.deepEqual([r.news.lost.map((x) => x.id), r.rings], [n ? [linkKey(A, B)] : [], n], `${faction}, ${gap}`);
+    r.news.accept([linkKey(A, B)]); await run(r, 5 * MIN);
+    assert.deepEqual([r.news.count, r.rings], [0, n], 'once');
+  }
+  // the map lags: nothing has fallen
+  const r = await started(small({ links: [own(B, C)] }));
+  r.event('link_create', [B, D], { faction: 'res', actorId: 'friend' }); await run(r, 5 * MIN);
+  assert.deepEqual([r.news.lost, r.rings], [[], 0]);
+  // the other faction has both ends: its link along the line of ours falls, that is no loss
+  for (const p of [A, C]) take(r, p, 'enl'); await run(r, 2 * MIN); r.news.accept(r.news.lost.map((x) => x.key ?? x.id));
+  r.event('link_create', [A, C], { faction: 'enl' }); r.event('link_destroy', [A, C], { faction: 'res' }); await run(r, 65 * SEC);
+  assert.deepEqual(r.news.lost, []);
+});
 test('О6: a loss answered, the link thrown again and fallen again: a question again', async () => {
   const r = await started(small({ links: [own(A, B)] }));
   const fall = async () => { r.drop(linkKey(A, B)); await run(r, 65 * SEC); };
@@ -272,20 +290,20 @@ test('Л4: an invented hour of throws and falls, COMM up to a minute late, the m
     const g = rng(seed), size = 0.8 + g.next() * 2.2, n = 3, ours = Array.from({ length: n * n }, (_, i) => at((i % n + g.next() * 0.3) * size / 2, (Math.floor(i / n) + g.next() * 0.3) * size / 2, `o${i}`));
     const foes = Array.from({ length: 14 }, (_, i) => ({ ...at(g.next() * size, g.next() * size, `f${i}`), faction: 'enl' })), lines = [];
     for (let i = 0; i < n * n; i++) { if (i % n < n - 1) lines.push([ours[i], ours[i + 1]]); if (i + n < n * n) lines.push([ours[i], ours[i + n]]); }
-    const plan = lines.map(([a, b]) => own(a, b)), r = createNewsRig({ portals: ours, lines, near: ours.slice(0, 1), world: { portals: [...ours, ...foes], links: [], fields: [] }, commLate: g.int(61) * SEC, mapLate: g.int(41) * SEC, most: g.next() < 0.4 ? { links: 6, portals: 12 } : undefined });
+    const plan = lines.map(([a, b]) => own(a, b)), told = new Set(), fallen = new Set(), r = createNewsRig({ portals: ours, lines, near: ours.slice(0, 1), world: { portals: [...ours, ...foes], links: [], fields: [] }, commLate: g.int(61) * SEC, mapLate: g.int(41) * SEC, most: g.next() < 0.4 ? { links: 6, portals: 12 } : undefined });
     r.start(); await flush(); await run(r, 4 * MIN);
     const free = (l) => !r.world.links.some((m) => m.id === l.id || cross(l, m)), quietly = () => g.next() < 0.2;
     await run(r, 25 * MIN, () => {
       if (g.next() > 0.03) return;
       const kind = g.next(), pick = (list) => list[g.int(list.length)];
       if (kind < 0.4) { const l = foe(pick(foes), pick(foes)); if (l.a !== l.b && free(l)) r.throw(l.a, l.b, { silent: quietly() }); }
-      else if (kind < 0.7) { const l = pick(plan); if (free(l)) r.throw(l.a, l.b, { faction: 'res', silent: quietly() }); }
-      else if (r.world.links.length) r.drop(pick(r.world.links).id, { silent: quietly() });
+      else if (kind < 0.7) { const l = pick(plan); if (free(l)) { const silent = quietly(); r.throw(l.a, l.b, { faction: 'res', silent }); told[silent ? 'delete' : 'add'](l.id); } }
+      else if (r.world.links.length) { const { id } = pick(r.world.links), silent = quietly(); r.drop(id, { silent }); if (told.has(id) && !silent) fallen.add(id); }
     });
     await run(r, 40 * MIN);
     const stands = new Set(r.world.links.map((l) => l.id)), truth = r.world.links.filter((l) => l.faction === 'enl' && plan.some((p) => cross(l, p))).map((l) => l.id).sort();
     assert.deepEqual(r.questions().map((h) => h.id).sort(), truth, `${seed}: in the way`);
-    const lost = r.news.lost.map((x) => x.id).sort(), gone = plan.filter((p) => r.seenLinks.has(p.id) && !stands.has(p.id)).map((p) => p.id).sort();
+    const lost = r.news.lost.map((x) => x.id).sort(), gone = plan.filter((p) => (r.seenLinks.has(p.id) || fallen.has(p.id)) && !stands.has(p.id)).map((p) => p.id).sort();
     assert.deepEqual(lost, gone, `${seed}: fallen`);
     asked += truth.length; fell += gone.length;
   }
