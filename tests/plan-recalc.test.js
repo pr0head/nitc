@@ -272,7 +272,7 @@ test('what can\'t be worked out, and why; the plan is not touched', () => {
   assert.deepEqual(code('nest', {}, big), { code: 'pick', n: 320, max: 150 });
   assert.equal(code('nest', { base: [middle(big)] }, big).code, undefined);
   const theirs = { ...D, portals: D.portals.map((p, i) => (i < 38 ? { ...p, faction: 'enl' } : p)) };
-  assert.deepEqual(code('fan', { base: [D.portals[39]] }, theirs), { code: 'taken', n: 40, theirs: 38 });
+  assert.deepEqual(code('fan', { base: [D.portals[39]] }, theirs), { code: 'taken', n: 40, theirs: 38, helps: true });
   assert.equal(code('fan', { base: [D.portals[39]], capture: true }, theirs).code, undefined);
   assert.equal(code('fan', { base: [theirs.portals[0]] }, theirs).code, 'enemy');
   const low = { ...D, portals: D.portals.map((p) => ({ ...p, level: 1 })) }; // 2560 m: all of them reach
@@ -297,7 +297,8 @@ test('М6: «Пересчитать» of «Максимум полей»: a part
     for (const share of [0, 0.1, 0.3, 0.6].filter((_, i) => !i || (i + seed) % 2)) {
       const thrown = order(p).slice(0, Math.round(order(p).length * share)), was = steps(p, thrown, d).total.fields, got = again(p, {}, { thrown, data: d, anew: true });
       assert.ok(got.stats.fields >= was, `${seed} ${share}: ${was} → ${got.stats.fields}`);
-      if (!share) { assert.equal(got.same, true, `${seed}: nothing better`); assert.deepEqual(got.next.shapes, p.shapes); }
+      if (!share) assert.ok(got.same || got.stats.fields > was || got.stats.path < got.was.path, `${seed}: nothing better`);
+      if (got.same) assert.deepEqual(got.next.shapes, p.shapes);
       if (!got.same) assert.equal(got.lost.marks, 0);
       const now = steps(got.next, thrown, d);
       assert.deepEqual([now.total.bad.length, now.standing.size, got.ask], [0, thrown.length, false]);
@@ -342,18 +343,18 @@ test('«Максимум полей» by the keys in hand: no more throws to a p
   assert.equal(less.same, false);
   assert.ok(!over(less.next, fewer));
   assert.deepEqual(again(all, { owned: true }, { data: d }).error, { code: 'stock' });
-  assert.deepEqual(again(all, { owned: true }, { data: d, keys: new Map() }).error, { code: 'keys' });
+  assert.deepEqual(again(all, { owned: true }, { data: d, keys: new Map() }).error, { code: 'keys', helps: false });
 });
 
 test('«Максимум полей»: the map has changed: the drawing gives way when it can\'t be thrown any more; what is refused, with the number', () => {
   const d = small(5), p = plan('max', {}, d), walls = [300, 600, 900, 1200].map((y) => [portalAt('w' + y, 5, y, { faction: 'enl' }), portalAt('v' + y, 1595, y + 40, { faction: 'enl' })]);
   const data = { ...d, portals: [...d.portals, ...walls.flat()], links: walls.map(([a, b], i) => ({ id: 'w' + i, a, b, faction: 'enl' })) };
   assert.ok(steps(p, [], data).hurdles.length > 0);
-  assert.equal(again(p, {}, { data: d, anew: true }).stats.blocked, false);
+  assert.equal(again(p, {}, { data: d, anew: true }).stats.empty, false);
   const got = again(p, {}, { data, anew: true });
   assert.equal(got.same, false);
   assert.deepEqual([steps(got.next, [], data).total.bad.length, steps(got.next, [], data).hurdles], [0, []]);
-  assert.equal(got.stats.blocked, true, 'and it is known that taking them down would close the holes');
+  assert.equal(got.stats.empty, true, 'and it is known that taking them down would close the holes');
   const refused = (d, said) => recalc({ recipe: emptyRecipe('max', { ring: d.ring, ...said }), plan: { shapes: [], route: null, area: null }, data: d, faction: 'res' }).error;
   const big = district({ n: 301, side: 3000, seed: 1 });
   assert.deepEqual(refused(big), { code: 'many', n: 301, max: 300 });

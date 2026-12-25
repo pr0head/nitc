@@ -52,7 +52,9 @@ import { brokenHtml, emptyHtml } from './run-html.js';
 import { plans } from './plans.js';
 import { recipeReader, zonePoints, zonesOf } from './plan-recipe.js';
 import { createAreaSnapshotLoader } from './area-snapshot.js';
-import { FRESH_MS } from './plan-calc.js';
+import { calcWorker, FRESH_MS } from './plan-calc.js';
+import { createPlanCounter, packed } from './plan-count.js';
+import { numbersOf } from './plan-figures.js';
 import { createSight } from './plan-sight.js';
 import { createGround } from './plan-ground.js';
 import { createPlanCheck, STOCK_MS } from './plan-check.js';
@@ -106,8 +108,8 @@ const ITEMS_MS = 60_000; // the items count that long
 
 // names: portal-names.js; ov: {pane, renderer}; dock (plan-dock.js) stands the panel; goTo(place): the player
 // is sent to another place;
-// onParams(): the steps or the marks are others now, while «Параметры» are open; onCounts({own, sky, why, empty}): after a recount
-export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goTo, onParams, onCounts }) {
+// recipe(): the parameters of the plan; onParams(): the numbers or the marks are others now, while «Параметры» are open; onCounts({own, sky, why, empty}): after a recount
+export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goTo, recipe, onParams, onCounts }) {
   const layer = L.layerGroup(), dragged = L.layerGroup(); // dragged: crosses of the links being carried
   const rings = L.layerGroup();
   let on = false, model = [], empty = true;
@@ -176,7 +178,7 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
   }
   function trouble(error) {
     console.error(error);
-    broken = true; now = null; asked = null; offer = []; focus = null;
+    broken = true; now = null; asked = null; tell(null); offer = []; focus = null;
     if (place === 'run') run.broken();
     else if (place === 'params') onParams();
     else if (place) { paintRings(); paint(); }
@@ -235,7 +237,8 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
     empty = !plan.length;
 
     // the steps only where they show
-    now = place && !empty ? count(data) : null;
+    const away = place === 'params' && !empty && !tasksMarked();
+    now = place && !empty && !away ? count(data) : null;
     // what is done by them may be news for the marks, and the steps go by the marks
     if (walked()) for (let k = 0; k < 5 && now && run.settle(now); k++) now = count(data);
     offer = makeOffer(data, place === 'sky' ? now : null);
@@ -245,7 +248,7 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
     onCounts({ own: selfPts.length, sky: blocking.length, why, empty });
     if (place === 'ground') { showGround(); paintRings(); }
     if (place === 'sky') { paintRings(); paint(); }
-    if (place === 'params') onParams();
+    if (place === 'params') { if (away) countAside(data); else tell(now); onParams(); }
     if (due && now && engine.getSnapshot()) { due = false; look(); } // the map answers: so will the check
     askNames();
   }
@@ -253,20 +256,45 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
   // The steps of the plan, the same for every place: counted again only when the plan,
   // the marks, what is known of the map or of the keys has changed
   let input = null, asked = null;
+  // portal → how many of its keys are in hand, null: not known
+  function inHand() { const stock = keys.stock(STOCK_MS); return stock && new Map(keys.list().map((k) => [k.id, stock.left(k.id)])); }
   // what is done of the plan, for its steps and for a new calculation of it
   function facts() {
     const { walk } = run, on = walked();
-    return { thrown: [...thrown()], hold: on ? walk.hold : undefined, tasks: on ? walk.tasks : doneTasks() };
+    return { thrown: [...thrown()], hold: on ? walk.hold : undefined, tasks: on ? walk.tasks : doneTasks(), keys: inHand() };
+  }
+  // → {ask: all that but the map, as text; of: for planSteps()}
+  function known() {
+    const plan = plans.active(), { thrown: done, hold, tasks, keys: hand } = facts();
+    const faction = me.agent?.faction ?? null, route = plan?.route ?? null;
+    return { ask: JSON.stringify([plan?.id, model, route, done, [...tasks], hold && [...hold], faction, hand && [...hand]]),
+      of: { shapes: model, route, thrown: done, tasks, hold, faction }, hand };
   }
   function count(data) {
-    const plan = plans.active(), { thrown: done, hold, tasks } = facts();
-    const faction = me.agent?.faction ?? null, stock = keys.stock(STOCK_MS), route = plan?.route ?? null;
-    const ask = JSON.stringify([plan?.id, model, route, done, [...tasks], hold && [...hold], faction, stock && keys.list().map((k) => stock.left(k.id))]);
+    const { ask, of, hand } = known();
     if (now && ask === asked && input.data === data) return now;
     asked = ask;
-    input = { shapes: model, route, thrown: done, tasks, hold, faction, data, naming: ends.of, stock: stock ? stock.left : undefined };
+    input = { ...of, data, naming: ends.of, stock: hand ? (id) => hand.get(id) ?? 0 : undefined };
     return planSteps(input);
   }
+
+  // «Параметры» show the numbers alone, and those are counted in the worker; till they come the ones of
+  // before stay, with fresh: false. With tasks marked the steps are needed here: what the map shows of them goes to the marks
+  let numbers = null, aside = null; // numbers: {id: of the plan, ask, data, fresh, now: numbersOf()}
+  const tasksMarked = () => walked() && ([...run.walk.tasks.keys()].some((key) => key.includes(':')) || !!run.walk.place.open?.tasks.length);
+  const counter = createPlanCounter({ worker: calcWorker,
+    onDone(got) { if (aside && place === 'params') { numbers = { ...aside, fresh: true, now: got }; onParams(); } },
+    // no worker, or an error in it: here then
+    onFail() { if (place !== 'params' || !planData) return; try { tell(count(planData)); onParams(); } catch (error) { trouble(error); } },
+  });
+  function countAside(data) {
+    const { ask, of, hand } = known(), by = recipe(), id = plans.active()?.id, full = ask + JSON.stringify(by);
+    if (aside && aside.ask === full && aside.data === data) return;
+    if (numbers) numbers = numbers.id === id ? { ...numbers, fresh: false } : null;
+    aside = { id, ask: full, data };
+    counter.ask({ ...of, keys: hand, recipe: by, data: packed(data) });
+  }
+  function tell(steps) { counter.stop(); aside = null; numbers = steps && { id: plans.active()?.id, fresh: true, now: numbersOf(steps, recipe()) }; }
 
   // ---- the check ----
   // where the plan stands: its portals and those to take before
@@ -596,7 +624,7 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
   // the age line keeps up while the sky is open
   setInterval(() => { if (place === 'sky' && !reloading) paint(); }, 15000);
   bus.on('modsLearned', () => { asked = null; if (on) compute(); });
-  bus.on('keysChanged', () => { if (needsCheck()) compute(); });
+  bus.on('keysChanged', () => { if (needsCheck() || place === 'params') compute(); });
   bus.on('agentLoaded', () => { if (on) { due ||= needsCheck(); compute(); } });
   // links got their marks, or lost them: the order of the steps goes by it
   bus.on('linkRunProgress', () => { if (place && place !== 'sky') compute(); });
@@ -609,7 +637,7 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
   function leave() {
     if (place === 'run') run.park();
     if (place === 'ground') ground.leave();
-    place = null; focus = null;
+    place = null; focus = null; tell(null);
     ends.want([]);
     rings.clearLayers(); ringsDrawn = null;
   }
@@ -642,8 +670,12 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
     get own() { return selfCache; },
     // the steps of the open place, null: none, or not to be worked out
     get now() { return now; },
+    // the numbers of «Параметры», {fresh, now: numbersOf()}, null: none yet
+    get numbers() { return numbers?.id === plans.active()?.id ? numbers : null; },
     facts, zone, links: snapshots.links,
     update, carry,
+    // where the linking of the plan is, and back there
+    walk: { place: () => (walked() ? { id: run.walk.planId, at: run.walk.place } : null), back: ({ id, at }) => { if (walked() && run.walk.planId === id) run.walk.reopen(at); } },
     fail: run.fail,
   };
 }

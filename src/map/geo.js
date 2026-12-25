@@ -83,8 +83,12 @@ export function greatArc(a, b) {
 const inside = (p, P) => dot(cross(p.A, P), p.N) > EPS_END && dot(cross(P, p.B), p.N) > EPS_END;
 const same = (U, V) => Math.abs(U[0] - V[0]) < 1e-9 && Math.abs(U[1] - V[1]) < 1e-9 && Math.abs(U[2] - V[2]) < 1e-9;
 
+const apart = (N, A, B) => { const a = dot(N, A), b = dot(N, B); return (a > 1e-14 && b > 1e-14) || (a < -1e-14 && b < -1e-14); };
+
 // → the crossing [lat,lng] (longitude kept next to p's start), or null
 export function arcsCross(p, q) {
+  // most pairs: both ends of the one lie on one side of the other's plane
+  if (apart(p.N, q.A, q.B) || apart(q.N, p.A, p.B)) return null;
   if (same(p.A, q.A) || same(p.A, q.B) || same(p.B, q.A) || same(p.B, q.B)) return null;
   const L = cross(p.N, q.N);
   const len = Math.hypot(L[0], L[1], L[2]);

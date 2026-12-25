@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createDrawBook } from '../src/plugins/draw-book.js';
 import { createParamWork } from '../src/plugins/param-work.js';
-import { compareText, doneText, errorText, moreText, staleText, sumText } from '../src/plugins/param-words.js';
+import { compareText, doneText, errorText, lostText, moreText, notesText, sameText, staleText, sumText } from '../src/plugins/param-words.js';
 import { removeLinks } from '../src/plugins/draw-links.js';
 import { figures } from '../src/plugins/plan-figures.js';
 import { recalc } from '../src/plugins/plan-recalc.js';
@@ -175,17 +175,50 @@ test('the words: numbers, the comparison, every refusal has a text of its own', 
   const u = await open(), now = planSteps({ shapes: u.plan.shapes, route: null, thrown: [], faction: 'res', data: D }), s = figures(now, u.recipe());
   assert.match(sumText(s), /^Полей: \d+ · линков: \d+ · путь \d+,\d км$/);
   assert.match(moreText(s, { portals: 60, used: 59 }), /^Порталов в зоне: 60, в плане: 59, ключей опоры: \d+$/);
-  const lost = { edits: 'old', marks: 0, order: { kept: false, fields: 6, bad: 0 }, late: 2, arrows: 1, edges: ['start'], gone: 1, added: 2 };
-  const { title, lines } = compareText({ was: { fields: 122, links: 160, path: 21000 }, stats: { fields: 128, links: 163, path: 17900 }, lost });
+  const lost = { edits: 'old', marks: 0, order: { fields: 6, bad: 0 }, late: 2, arrows: 1, edges: ['start'], away: [], roles: 0, skips: 0, gone: 1, added: 2 };
+  const { title, lines } = compareText({ better: true, was: { fields: 122, links: 160, path: 21000 }, stats: { fields: 128, links: 163, path: 17900 }, lost });
   assert.equal(title, 'Пересчитать план?');
   assert.deepEqual(lines.slice(0, 3), ['Полей: 122 → 128. Линков: 160 → 163. Путь: 21,0 → 17,9 км', 'План из прежней версии. Если вы правили его руками, правки пропадут', 'Порядок шагов будет новым: с вашим план потерял бы 6 полей']);
   assert.match(lines[3], /Отложенных бросков вернулось.*: 2\. Стрелок снято: 1\. «Начать с» сброшено/);
-  assert.equal(compareText({ was: { fields: 5, links: 1, path: 9 }, stats: { fields: 5, links: 1, path: 8 }, lost: { ...lost, order: null } }).title, 'Пересчитать план?', 'a shorter way is better too');
-  assert.equal(compareText({ was: { fields: 5, links: 1, path: 0 }, stats: { fields: 5, links: 1, path: 0 }, lost: { ...lost, order: null } }).title, 'Расчёт не лучше вашего плана');
+  assert.equal(compareText({ better: true, was: { fields: 5, links: 1, path: 9 }, stats: { fields: 5, links: 1, path: 8 }, lost: { ...lost, order: null } }).title, 'Пересчитать план?', 'a shorter way is better too');
+  assert.equal(compareText({ better: false, was: { fields: 5, links: 1, path: 0 }, stats: { fields: 5, links: 1, path: 0 }, lost: { ...lost, order: null } }).title, 'Расчёт не лучше вашего плана');
   assert.equal(doneText('Зона изменена', { was: { fields: 382 }, stats: { fields: 382, bad: 0 }, lost: null }), 'Зона изменена. Полей по-прежнему 382');
   const codes = ['zone', 'size', 'many', 'pick', 'few', 'taken', 'covered', 'enemy', 'under', 'base', 'layers', 'rays', 'faction', 'cut', 'load', 'changed', 'worker'];
   const texts = codes.map((code) => errorText({ code, n: 301, max: 300, km: 6.2, theirs: 4, under: 3, name: 'Кафе', wait: 0 }, 'star').text);
   assert.equal(new Set(texts).size, codes.length);
   for (const text of texts) assert.doesNotMatch(text, /undefined|NaN|null/);
   assert.deepEqual(errorText({ code: 'load', why: 'limit', wait: 9000 }, 'nest').pause, { why: 'limit', wait: 9000 });
+});
+
+test('what is gone with a portal, what stood in the way, and when nothing better is found: each said in words', async () => {
+  const none = { late: 0, arrows: 0, edges: [], away: [], roles: 0, skips: 0 };
+  assert.equal(lostText(none), '');
+  assert.equal(lostText({ ...none, away: ['start', 'end'], roles: 2, skips: 1 }), '«Начать с» сброшено: этого портала в плане нет. «Закончить на» сброшено: этого портала в плане нет. Ролей снято: 2. Пропусков снято: 1');
+  const result = { was: { fields: 40, barred: 3 }, stats: { fields: 38, bad: 0 }, lost: none };
+  assert.equal(doneText('План пересчитан', result, { asked: true }), 'План пересчитан. Раньше без сноса было не кинуть линков: 3. Полей: 40 → 38');
+  assert.equal(doneText('План пересчитан', result, { asked: true, raze: true }), 'План пересчитан. Раньше было не кинуть линков: 3. Полей: 40 → 38');
+  assert.equal(doneText('Зона изменена', result), 'Зона изменена. Полей: 40 → 38');
+  assert.equal(doneText('План пересчитан', { ...result, was: { fields: 40, barred: 3, bad: 3 } }, { asked: true }), 'План пересчитан. Раньше было не кинуть линков: 3. Полей: 40 → 38', 'the order alone was in the way');
+  assert.equal(sameText({ stats: { barred: 0 } }), 'План не изменился: по свежей карте лучше не выходит');
+  assert.match(sameText({ stats: { barred: 2 } }), /Не кинуть линков: 2, посмотрите «Землю»$/);
+  const { title, lines, gone, added } = compareText({ better: true, was: { fields: 40, links: 50, path: 9000, barred: 3, can: 30 }, stats: { fields: 38, links: 45, path: 8000 }, lost: { ...none, edits: 'order', order: null, marks: 0, gone: 7, added: 2 } });
+  assert.deepEqual([title, lines[1], gone, added], ['Пересчитать план?', 'Сейчас без сноса не кинуть линков: 3, полей выйдет 30', 7, 2]);
+  assert.deepEqual(notesText({ stats: { more: true } }), ['С «Планировать снос» полей выйдет больше']);
+  assert.deepEqual(notesText({ stats: { more: false } }), []);
+  // taking down is offered only where it helps
+  for (const code of ['taken', 'covered', 'enemy', 'under', 'base', 'layers', 'rays']) {
+    const of = (helps) => errorText({ code, n: 9, theirs: 4, under: 3, name: 'Кафе', helps }, 'star');
+    assert.equal(of(true).raze, true);
+    assert.match(of(true).text, /Планировать снос/);
+    assert.ok(!of(false).raze);
+    assert.doesNotMatch(of(false).text, /снос/, code);
+  }
+});
+
+test('«Пересчитать» that finds nothing better says so, by a parameter the parameter is named', async () => {
+  const u = await open();
+  u.work.run(); await u.land();
+  assert.equal(u.said.at(-1)[0], 'План не изменился: по свежей карте лучше не выходит');
+  u.work.change('Мешающие линки: как было', { ...u.recipe(), capture: true }, 'Мешающие линки снесём'); await u.land();
+  assert.match(u.said.at(-1)[0], /^Мешающие линки снесём\. Полей по-прежнему \d+$/);
 });

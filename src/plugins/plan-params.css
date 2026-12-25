@@ -4,6 +4,8 @@
 .pp-foot { display: flex; flex: none; gap: 7px; padding: 7px 11px; border-top: 1px solid var(--line); }
 .pp-foot .ui-btn { flex: 1; }
 .pp-box h4 { margin: 12px 0 4px; font-size: 12px; font-weight: 400; color: var(--muted); }
+/* counted anew for longer than a moment */
+.pp-old { opacity: 0.45; transition: opacity 0s 0.3s; }
 .pp-sum[hidden] + .pp-body > h4:first-child { margin-top: 0; }
 .pp-box p { margin: 3px 0; overflow-wrap: anywhere; }
 .pp-more { font-size: 11px; color: var(--muted); }
@@ -15,6 +17,10 @@
 .pp-line .ui-btn { flex: none; }
 .pp-bad { color: var(--danger); }
 .pp-ask { padding: 6px 9px 9px; background: var(--input); border: 1px solid var(--accent-dim); border-radius: 8px; }
+.pp-key { display: flex; flex-wrap: wrap; gap: 3px 12px; font-size: 12px; color: var(--muted); }
+.pp-key span { white-space: nowrap; }
+.pp-key i { display: inline-block; width: 20px; margin-right: 5px; vertical-align: middle; border-top: 2px dashed var(--danger); }
+.pp-key .pp-new { border-top: 3px solid var(--own); }
 /* a portal or a zone with its button */
 .pp-row + .pp-row { margin-top: 6px; }
 .pp-row { display: flex; align-items: center; gap: 8px; min-height: 36px; }

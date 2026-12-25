@@ -4,9 +4,12 @@
 // The order is found from its end: the throw that costs the fewest fields is taken off, the
 // last of the plan first, its portal by then under no field. So a plan can be built as far as it
 // goes; a link that nobody could throw is dropped, and the mesh filled again without it.
+import { coordKey } from '../game/link-rules.js';
 import { side } from './calc-base.js';
 import { purseOf, thin } from './calc-keys.js';
 import { dice, meshOf, pairsOf } from './calc-mesh.js';
+import { zonesOf } from './plan-recipe.js';
+import { linkInRing } from './ring.js';
 
 // from nothing and from the present drawing: how many moves and how bold they are
 const FRESH = { moves: 400000, heat: 1.2 }, PRESENT = { moves: 20000, heat: 0.01 };
@@ -145,15 +148,18 @@ export function emptyShare(g, fields) {
   return hull.length < 3 ? 0 : Math.max(0, 1 - outer.reduce((s, v) => s + area(v), 0) / area(hull));
 }
 
-// Is a drawing one the zone allows as it is now: no link of it out of the zone, over what stands or
-// thrown by nobody, and a key in hand for each. throws: [[from, to]]
-export function fits(g, throws, stock = null) {
-  const left = new Map();
-  return throws.every(([i, j]) => {
-    if (g.up(i, j)) return true;
-    if (!(i >= 0 && j >= 0 && g.use(i) && g.use(j) && (g.can(i, j) || g.can(j, i)))) return false;
-    if (stock) left.set(j, (left.get(j) ?? keyed(g, stock, j)) - 1);
-    return !stock || left.get(j) >= 0;
+// The throws of a drawing the parameters allow, whatever the map has in their way: within a zone, none
+// of a portal left out, a key in hand for each (hand(portal's key): how many, null: it doesn't matter). throws: [{from, to}] in
+// their order, portals
+export function allowed(recipe, throws, hand = null) {
+  const zones = zonesOf(recipe).map(linkInRing), out = new Set(recipe.out.map(coordKey)), left = new Map();
+  return throws.filter(({ from, to }) => {
+    const key = coordKey(to);
+    if (out.has(coordKey(from)) || out.has(key) || !zones.some((has) => has(from, to))) return false;
+    if (!hand) return true;
+    const n = left.get(key) ?? hand(key);
+    left.set(key, n - 1);
+    return n > 0;
   });
 }
 const keyed = (g, stock, i) => (g.list[i].id == null ? 0 : stock(g.list[i].id) ?? 0);

@@ -7,9 +7,13 @@
 // roles, links left out, what to take down, where to begin and to finish, colours; the links
 // put off are put off anew; the player's own order if it costs no field (keepOwn). The fields
 // are always counted by planSteps(), as «Земля» does.
+//
+// Of a drawing made by these very parameters the best goes on (plan-worth.js): the new one, the one there
+// is, or what can still be built of that one. One of as many fields as possible is good for any parameters that
+// allow it, and what they allow of it is a drawing too.
 import { coordKey, linkKey } from '../game/link-rules.js';
 import { calcGround } from './calc-base.js';
-import { emptyShare, fits, maximum } from './calc-max.js';
+import { allowed, emptyShare, maximum } from './calc-max.js';
 import { nest, pickAnchors } from './calc-nest.js';
 import { calcShapes } from './calc-shapes.js';
 import { fan, raysOf, wheel } from './calc-star.js';
@@ -20,10 +24,11 @@ import { cleanRecipe, LIMITS, linksHash, PICK_BOTH, rebased, recipeHash, recipeH
 import { calcOf, changeRoute, copyOrder, openRoute, routeOf } from './plan-route.js';
 import { planSteps } from './plan-steps.js';
 import { putOff } from './plan-ways.js';
+import { compareWorth, worthOf } from './plan-worth.js';
 
 // The player's own order and a new calculation: it stays if with it no field is lost and
-// every throw can be made
-const keepOwn = (own, calc) => own.fields >= calc.fields && own.bad.length <= calc.bad.length;
+// no more throws can't be made; the way is the player's
+const keepOwn = (own, calc) => own.fields >= calc.fields && own.bars.size <= calc.bars.size;
 
 class Refusal extends Error { constructor(code, more) { super(code); this.told = { code, ...more }; } }
 const refuse = (code, more = {}) => { throw new Refusal(code, more); };
@@ -57,12 +62,48 @@ function roundOf(shapes, hub) {
   return null;
 }
 
+// The drawing the parameters give, on the map of the ground. → {g, made: run() of calc-base.js, recipe:
+// with the anchors picked}. For as many fields as possible: search — as maximum() has it, links: of the drawing there is
+function draw({ recipe, ground, start, was, round, links, search, rebased: moved, progress }) {
+  const { type } = recipe;
+  let g = ground(recipe), made;
+  check(type, recipe, g);
+  if (type === 'nest' && recipe.base.length < 2) {
+    const got = pickAnchors(g, progress);
+    if (!got) refuse('layers');
+    recipe = { ...recipe, base: got.map((i, k) => recipe.base[k] ?? { ...spotOf(g.list[i]), auto: true }) };
+    g = ground(recipe);
+  }
+  const at = (key) => g.index.get(key) ?? -1, from = start ? at(start) : -1;
+  if (type === 'nest') {
+    // the vertices of before for as many fields, not for fewer
+    const [kept, any] = [new Set(was.map(at)), undefined].map((old) => { const it = nest(g, { tie: recipe.tie, start: from, was: old }); return it && full(g, it); });
+    made = any?.fields.length > kept?.fields.length ? any : kept;
+    if (!made) refuse(g.base.length === 2 && !g.up(...g.base) && !g.can(...g.base, false) && !g.can(...[...g.base].reverse(), false) ? 'base' : 'layers');
+  } else if (type === 'max') {
+    const from = links.map((e) => [at(e.a.key), at(e.b.key)]).filter((t) => t.every((i) => i >= 0));
+    made = maximum(g, { ...search, from: from.length ? from : null, fresh: search.fresh || !from.length, progress });
+    if (!made) refuse(search.stock ? 'keys' : 'fields');
+  } else {
+    const rays = raysOf(g).length;
+    if (rays < 2) refuse('rays', { n: rays });
+    const now = recipe.way === 'fan' && round(g.list[g.base[0]].key)?.map(at);
+    made = recipe.way === 'fan' ? fan(g, { start: from, now: now && now.every((i) => i >= 0) ? [now[0], turnOf(g, ...now)] : null }) : wheel(g);
+    if (!made?.fields.length) refuse('rays', { n: rays });
+    made = full(g, made);
+  }
+  if (g.thrown.length && moved(recipe)) made = fitting(g, made);
+  if (!made.throws.length) refuse(type === 'nest' ? 'layers' : 'rays', { n: raysOf(g).length });
+  return { g, made, recipe };
+}
+
 // input: {recipe: the parameters now (plan-recipe.js), all said; plan: {shapes, route, area};
-// data; faction; thrown, hold, tasks: as planSteps() takes them; color: for a plan without
-// shapes; keys: portal's id → how many are in hand, in capsules too, for «Только с имеющимися ключами»;
-// anew: it is «Пересчитать», so as many fields as possible are looked for from nothing too}. progress(0…1).
-// → {error: {code, …}} or {same: nothing better was found, the plan is as it was; next: {shapes, route,
-// area}; stats, was: of the plan now and before, null: it was empty; lost: what of the player's goes; ask}
+// data; faction; thrown, hold, tasks: as planSteps() takes them; keys: portal's id → how many in hand,
+// null: not known; color: for a plan without shapes; anew: it is «Пересчитать», so as many fields as possible are
+// looked for from nothing, too}. progress(0…1).
+// → {error: {code, …, helps: taking down would}} or {same: nothing better was found, the plan is as it was;
+// next: {shapes, route, area}; stats, was: of the plan now and before, null: it was empty; better: the new one
+// is; lost: what of the player's goes; ask}
 export function recalc(input, progress) {
   try { return work(input, progress); } catch (error) {
     if (error instanceof Refusal) return { error: error.told };
@@ -70,18 +111,13 @@ export function recalc(input, progress) {
   }
 }
 
-function work({ recipe, plan, data, faction, thrown = [], hold, tasks = new Map(), color = DEF_COLOR, keys = null, anew = false }, progress) {
-  const { type } = recipe, { shapes, route = null } = plan;
-  if (recipe.owned && !keys) refuse('stock');
-  const stock = recipe.owned ? (id) => keys.get(id) ?? 0 : null;
-  const counted = []; // the same plan is asked about more than once, and a large one takes a tenth of a second
-  const count = ({ shapes, route }, all = false) => {
-    const of = all ? noSkips(route) : route, had = counted.find((c) => c.shapes === shapes && c.of === of);
-    if (had) return had.now;
-    const now = planSteps({ shapes, route: of, thrown, hold, tasks, faction, data });
-    counted.push({ shapes, of, now });
-    return now;
-  };
+function work({ recipe, plan, data, faction, thrown = [], hold, tasks = new Map(), keys = null, color = DEF_COLOR, anew = false }, progress) {
+  const { type } = recipe, max = type === 'max', { shapes, route = null } = plan;
+  const stock = keys ? (id) => keys.get(id) ?? 0 : undefined, owned = max && recipe.owned;
+  if (owned && !keys) refuse('stock');
+  const count = (it) => planSteps({ shapes: it.shapes, route: it.route, thrown, hold, tasks, faction, data, stock });
+  // the links left out counted too: the worth of a drawing is without them
+  const whole = (it) => ({ shapes: it.shapes, route: noSkips(it.route) });
   const present = shapes.length ? count(plan) : null, open = openRoute(route);
   // what stands of the plan, in the order it was thrown, the way the map has it
   const map = new Map(data.links.filter((l) => l.faction === faction).map((l) => [linkKey(l.a, l.b), l])), links = new Map([...(present?.plan.links ?? []), ...(present?.plan.skipped ?? [])].map((e) => [e.id, e]));
@@ -89,99 +125,128 @@ function work({ recipe, plan, data, faction, thrown = [], hold, tasks = new Map(
   // In a plan of before every side has an arrow: the app's, there is no telling which are the player's
   const arrows = new Map(workedOut(plan.area) ? [...links.values()].filter((e) => e.pin).map((e) => [e.id, e.pin.key]) : []);
   const ground = (r) => calcGround({ type, recipe: r, data, faction, roles: open.roles, arrows, thrown: up });
+  const mine = [...new Set([...links.values()].flatMap((e) => [e.a.key, e.b.key]))];
+  const unchanged = plan.area?.made?.[1] === recipeHash(recipe); // the drawing was made by these parameters
+  const drawn = (r, tell, more) => draw({ recipe: r, ground, links: [...links.values()], search: { stock: owned ? stock : null, fresh: anew || unchanged, ...more }, start: up.length ? null : open.start, was: mine, round: (hub) => roundOf(shapes, hub), rebased: (x) => rebased(plan.area, x), progress: tell });
+  // what comes of the same parameters with the links in the way taken down, or null; as many fields as possible
+  // take long to be found, so there it is only whether there are any
+  const razed = (r) => { try { return drawn({ ...r, capture: true }, undefined, { fresh: true, effort: 0.01 }); } catch (error) { if (error instanceof Refusal) return null; throw error; } };
 
-  let g = ground(recipe);
-  check(type, recipe, g);
-  if (type === 'nest' && recipe.base.length < 2) {
-    const got = pickAnchors(g, (x) => progress?.(x * 0.6));
-    if (!got) refuse('layers');
-    recipe = { ...recipe, base: got.map((i, k) => recipe.base[k] ?? { ...spotOf(g.list[i]), auto: true }) };
-    g = ground(recipe);
+  let fresh;
+  try { fresh = drawn(recipe, (x) => progress?.(x * (max ? 0.8 : 0.6))); } catch (error) {
+    if (error instanceof Refusal && !recipe.capture && ['taken', 'covered', 'enemy', 'under', 'base', 'layers', 'rays', 'fields', 'keys'].includes(error.told.code)) error.told.helps = !!razed(recipe);
+    throw error;
   }
-  if (type !== 'max') progress?.(0.6);
-  const start = !up.length && open.start ? g.index.get(open.start) ?? -1 : -1;
-  let made;
-  if (type === 'nest') {
-    made = nest(g, { tie: recipe.tie, start, was: new Set([...links.values()].flatMap((e) => [e.a.key, e.b.key]).map((k) => g.index.get(k))) });
-    if (!made) refuse(g.base.length === 2 && !g.up(...g.base) && !g.can(...g.base, false) && !g.can(...[...g.base].reverse(), false) ? 'base' : 'layers');
-  } else if (type === 'max') {
-    const pairs = [...links.values()].map((e) => [e.a.key, e.b.key].map((k) => g.index.get(k) ?? -1)).filter((t) => t.every((i) => i >= 0));
-    made = maximum(g, { from: pairs.length ? pairs : null, fresh: anew || !pairs.length || plan.area?.made?.[1] === recipeHash(recipe), stock, progress: (x) => progress?.(x * 0.8) });
-    if (!made) refuse(stock ? 'keys' : 'fields');
-  } else {
-    const rays = raysOf(g).length;
-    if (rays < 2) refuse('rays', { n: rays });
-    const now = recipe.way === 'fan' && roundOf(shapes, g.list[g.base[0]].key)?.map((k) => g.index.get(k));
-    made = recipe.way === 'fan' ? fan(g, { start, now: now && now.every((i) => i >= 0) ? [now[0], turnOf(g, ...now)] : null }) : wheel(g);
-    if (!made?.fields.length) refuse('rays', { n: rays });
-  }
-  if (up.length && rebased(plan.area, recipe)) made = fitting(g, made);
-  if (!made.throws.length) refuse(type === 'nest' ? 'layers' : 'rays', { n: raysOf(g).length });
-  progress?.(0.8);
+  const { g } = fresh, raze = g.raze;
+  recipe = fresh.recipe;
+  progress?.(max ? 0.85 : 0.7);
 
-  // ---- the plan of it ----
+  // ---- the plan of a drawing ----
   const ink = new Map();
   eachSide(shapes, (id, s, i) => { if (s.nitc?.ink?.[i]) ink.set(id, s.nitc.ink[i]); });
-  let drawing = calcShapes(g, made, { color: mostOf(shapes) ?? color, ink });
-  const calc = calcOf(drawing), ids = new Set(calc.keys()), portals = new Set([...ids].flatMap((id) => id.split('|'))), upIds = new Set(up.map(([a, b]) => linkKey(a, b)).filter((id) => ids.has(id)));
-  // an arrow stays with its link unless the order has no room for it; one against a link thrown is turned
-  const pins = new Map([...arrows].filter(([id, from]) => ids.has(id) && !upIds.has(id) && (made.arrows !== false || calc.get(id).from === from) && calc.get(id).from === from));
-  const throwsOut = (p) => open.roles.get(p) === 'out', takesIn = (p) => open.roles.get(p) === 'in';
-  for (const id of upIds) {
-    const { from } = calc.get(id), to = id.split('|').find((k) => k !== from), against = (throwsOut(to) || takesIn(from)) && !(throwsOut(from) || takesIn(to));
-    if (arrows.has(id) || against) pins.set(id, from);
-  }
-  drawing = pinArrows(drawing, pins);
-  const kept = changeRoute(routeOf(route, ids), (o) => {
-    for (const p of [...o.roles.keys()]) if (!portals.has(p)) o.roles.delete(p);
-    for (const k of ['start', 'end']) if (o[k] && !portals.has(o[k])) o[k] = null;
-  });
-  const free = changeRoute(kept, (o) => { o.steps = null; o.auto = false; o.late.clear(); });
-  let next = { shapes: drawing, route: free }, now = count(next, true), order = null, late = 0;
-  // where to begin and to finish is the player's word too, but not where it leaves throws that can't be made
-  let edges = [];
-  for (const out of now.total.bad.length ? [['end'], ['start'], ['start', 'end']] : []) {
-    if (!now.total.bad.length || !out.every((k) => openRoute(free)[k])) continue;
-    const it = { ...next, route: changeRoute(free, (o) => { for (const k of out) o[k] = null; }) }, got = count(it, true);
-    if (got.total.bad.length < now.total.bad.length) { next = it; now = got; edges = out; }
-  }
-  if (open.steps && !open.auto) {
-    const own = count({ shapes: drawing, route: kept }, true);
-    if (openRoute(kept).steps && keepOwn(own.total, now.total)) { next = { ...next, route: kept }; now = own; order = { kept: true }; } else order = { kept: false, fields: Math.max(0, now.total.fields - own.total.fields), bad: own.total.bad.length };
-  } else for (const id of openRoute(kept).late) {
-    const it = { shapes: next.shapes, route: next.route, thrown, hold, tasks, faction, data }, at = planSteps(it), s = at.steps.find((x) => x.todo.some((e) => e.id === id));
-    if (!s) continue;
-    const got = putOff(it, at, s, s.todo.find((e) => e.id === id));
-    if (got.why) late++; else { next = got.change; now = null; }
-    progress?.(0.9);
-  }
-  next.shapes = cleanShapes(copyOrder(next.shapes, next.route)); // as the storage will have it
-  now ??= count(next, true);
-
-  // ---- against the one there is ----
-  const edits = handEdits(plan), old = present && count(plan, true);
-  const area = (list) => cleanRecipe({ ...recipe, ...(type === 'star' && { anchor: recipe.base[0].id ?? '' }), made: [linksHash(list), ...recipeHashes(recipe)] });
-  // less: the fields the links left out cost
-  const told = (it, all) => { const got = figures(count(it), recipe); return { ...got, less: got.skipped ? all.total.fields - got.fields : 0 }; };
-  const zone = { portals: g.zoned.all, theirs: g.zoned.theirs, links: g.zoned.links, under: g.zoned.under };
-  // of as many fields as possible the present drawing is one as long as the parameters and the map allow it
-  const still = () => (type === 'max' ? old.total.bad.length <= now.total.bad.length && fits(g, old.plan.links.map((e) => [e.from, e.to].map((p) => g.index.get(p.key) ?? -1)), stock) : plan.area.made[1] === recipeHash(recipe));
-  const same = !!present && !edits && still() &&
-    (old.total.fields > now.total.fields || (old.total.fields === now.total.fields && old.total.bad.length <= now.total.bad.length));
-  const mine = [...(present?.plan.portals ?? [])].map((p) => p.key), used = same ? new Set(mine) : portals;
-  const inPlan = g.list.filter((p) => p.zone && used.has(p.key)).length;
-  const stats = { ...(same ? told(plan, old) : told(next, now)), zone: { ...zone, used: inPlan }, stopped: !!made.stopped,
-    // most of what is left out is so for their links and portals
-    blocked: !g.raze && zone.theirs + zone.links > 0 && (type === 'max' ? emptyShare(g, made.fields) > 0.1 : type === 'star' && zone.portals - inPlan > zone.portals * 0.1) };
-  const was = present && told(plan, old);
-  if (same) return { same, next: { shapes, route, area: area(shapes) }, stats, was, lost: null, ask: false };
-  const had = new Set(links.keys()), marks = up.filter(([a, b]) => !ids.has(linkKey(a, b))).length;
-  const lost = {
-    edits, marks, order: order?.kept === false ? order : null, late, edges,
-    arrows: [...arrows.keys()].filter((id) => !pins.has(id)).length,
-    gone: [...had].filter((id) => !ids.has(id)).length, added: [...ids].filter((id) => !had.has(id)).length,
+  const worth = (it, now) => worthOf(count, whole(it), raze, now, openRoute(it.route).skip);
+  // how much of what the player asked for the steps have; what is thrown has begun without it
+  const heed = (now) => {
+    const list = now.steps.filter((s) => s.todo.length);
+    return (!up.length && !!open.start && list[0]?.portal.key === open.start) + (!!open.end && list.at(-1)?.portal.key === open.end);
   };
-  return { same, next: { ...next, area: area(next.shapes) }, stats, was, lost, ask: !!present && (!!edits || marks > 0) };
+  // stays: it is of the drawing there is, and so is the order
+  function dress(made, stays = false) {
+    let drawing = calcShapes(g, made, { color: mostOf(shapes) ?? color, ink });
+    const calc = calcOf(drawing), ids = new Set(calc.keys()), portals = new Set([...ids].flatMap((id) => id.split('|'))), upIds = new Set(up.map(([a, b]) => linkKey(a, b)).filter((id) => ids.has(id)));
+    // an arrow stays with its link unless the order has no room for it; one against a link thrown is turned
+    const pins = new Map([...arrows].filter(([id, from]) => ids.has(id) && !upIds.has(id) && calc.get(id).from === from));
+    const throwsOut = (p) => open.roles.get(p) === 'out', takesIn = (p) => open.roles.get(p) === 'in';
+    for (const id of upIds) {
+      const { from } = calc.get(id), to = id.split('|').find((k) => k !== from), against = (throwsOut(to) || takesIn(from)) && !(throwsOut(from) || takesIn(to));
+      if (arrows.has(id) || against) pins.set(id, from);
+    }
+    drawing = pinArrows(drawing, pins);
+    // what is said of a portal or a link goes with it
+    const lost = { roles: 0, away: [], skips: [...open.skip].filter((id) => !ids.has(id)).length, late: 0, edges: [], order: null };
+    const kept = changeRoute(routeOf(route, ids), (o) => {
+      for (const p of [...o.roles.keys()]) if (!portals.has(p)) { o.roles.delete(p); lost.roles++; }
+      for (const k of ['start', 'end']) if (o[k] && !portals.has(o[k])) { o[k] = null; lost.away.push(k); }
+    });
+    const free = changeRoute(kept, (o) => { o.steps = null; o.auto = false; o.late.clear(); });
+    const first = stays ? kept : free;
+    let next = { shapes: drawing, route: first }, value = worth(next);
+    // where to begin and to finish is the player's word too, but not where it leaves throws that can't be made
+    for (const out of value.bars.size ? [['end'], ['start'], ['start', 'end']] : []) {
+      if (!value.bars.size || !out.every((k) => openRoute(first)[k])) continue;
+      const it = { ...next, route: changeRoute(first, (o) => { for (const k of out) o[k] = null; }) }, got = worth(it);
+      if (got.bars.size < value.bars.size) { next = it; value = got; lost.edges = out; }
+    }
+    if (stays) { /* the links put off are where they were */ } else if (open.steps && !open.auto) {
+      const own = openRoute(kept).steps && worth({ shapes: drawing, route: kept });
+      if (own && keepOwn(own, value)) { next = { ...next, route: kept }; value = own; }
+      else lost.order = own ? { fields: Math.max(0, value.fields - own.fields), bad: own.bars.size } : { fields: 0, bad: 0 };
+    } else for (const id of openRoute(kept).late) {
+      const it = { shapes: next.shapes, route: next.route, thrown, hold, tasks, faction, data, stock }, at = planSteps(it), s = at.steps.find((x) => x.todo.some((e) => e.id === id));
+      if (!s) continue;
+      const got = putOff(it, at, s, s.todo.find((e) => e.id === id));
+      if (got.why) lost.late++; else { next = got.change; value = null; }
+      progress?.(0.9);
+    }
+    next.shapes = cleanShapes(copyOrder(next.shapes, next.route)); // as the storage will have it
+    value ??= worth(next);
+    return { next, value: { ...value, heed: heed(value.now) }, lost, ids, pins, portals };
+  }
+  // What can still be built of the drawing there is, by its throws in their order, and is still of its type
+  // (typed). Where a throw left out makes another one impossible, that one goes too, and so on. stays: the
+  // order is as it is said. → dress(), or null: no field is left
+  function rest(throws, stays) {
+    const at = (p) => g.index.get(p.key) ?? -1;
+    for (;;) {
+      const made = typed(g, throws.map((e) => [at(e.from), at(e.to)]).filter(([i, j]) => i >= 0 && j >= 0), { sure: true, bare: true });
+      if (!made.fields.length) return null;
+      const got = dress(made, stays), next = todoOf(got.value.now);
+      if (!got.value.bars.size || next.length >= throws.length) return got;
+      throws = next;
+    }
+  }
+  const todoOf = (now) => now.steps.flatMap((s) => s.todo);
+  const idOf = new Map(data.portals.map((p) => [coordKey(p), p.id])), fine = (list) => allowed(recipe, list, owned ? (key) => (idOf.has(key) ? stock(idOf.get(key)) : 0) : null);
+
+  let best = dress(fresh.made);
+  progress?.(max ? 0.92 : 0.85);
+  // ---- against the one there is ----
+  const edits = handEdits(plan), old = present && worth(plan, open.skip.size ? undefined : present), had = old && { ...old, heed: heed(old.now) };
+  const better = !had || compareWorth(best.value, had) < 0;
+  // what the parameters allow of it, and whether that is all
+  const left = max && present && !edits ? fine(todoOf(had.now)) : null, plain = !!present && !edits && (max ? fine(todoOf(present)).length === todoOf(present).length : unchanged);
+  let same = plain && !better;
+  if (plain ? had.bars.size : left?.length) {
+    const tries = [rest(left ?? todoOf(had.now), true)];
+    // a throw the order alone is in the way of may be made from the other end or in another order
+    const every = open.skip.size ? count(whole(plan)) : present, late = new Set(every.total.bad.filter(({ by }) => by.cover).map(({ e }) => e.id));
+    if (late.size) tries.push(rest((max ? fine : (list) => list)(todoOf(every).filter((e) => late.has(e.id) || !had.bars.has(e.id))), false));
+    for (const less of tries) if (less && compareWorth(less.value, best.value) < 0 && (!plain || compareWorth(less.value, had) < 0)) { best = less; same = false; }
+  }
+  const { next, ids, pins, portals, lost: gone } = best;
+  const area = (list) => cleanRecipe({ ...recipe, ...(type === 'star' && { anchor: recipe.base[0].id ?? '' }), made: [linksHash(list), ...recipeHashes(recipe)] });
+  // the numbers of «Земля»; less: the fields the links left out cost
+  const told = (it, now, all) => { const got = figures(now, recipe); return { ...got, less: got.skipped ? all().total.fields - got.fields : 0 }; };
+  // the steps with the links left out: often there already
+  const counted = (it, value) => (openRoute(it.route).skip.size || value.bars.size ? count(it) : value.now);
+  const zone = { portals: g.zoned.all, theirs: g.zoned.theirs, links: g.zoned.links, under: g.zoned.under };
+  const used = same ? new Set(mine) : portals, inPlan = g.list.filter((p) => p.zone && used.has(p.key)).length;
+  const was = present && { ...told(plan, present, () => count(whole(plan))), barred: had.bars.size, can: had.fields };
+  const now = same ? was : told(next, counted(next, best.value), () => count(whole(next)));
+  // would there be more with the links in the way taken down
+  const more = !max && !raze && zone.theirs + zone.links > 0 && inPlan < zone.portals ? razed(recipe) : null;
+  // most of what is left empty of a zone of as many fields as possible is so for them
+  const empty = max && !raze && zone.theirs + zone.links > 0 && emptyShare(g, fresh.made.fields) > 0.1;
+  const stats = { ...now, zone: { ...zone, used: inPlan }, stopped: !!fresh.made.stopped, empty, barred: same ? had.bars.size : best.value.bars.size,
+    more: !!more && more.made.fields.length > now.fields };
+  if (same) return { same, better, next: { shapes, route, area: area(shapes) }, stats, was, lost: null, ask: false };
+  const marks = up.filter(([a, b]) => !ids.has(linkKey(a, b))).length;
+  const lost = {
+    edits, marks, ...gone,
+    arrows: [...arrows.keys()].filter((id) => !pins.has(id)).length,
+    gone: [...links.keys()].filter((id) => !ids.has(id)).length, added: [...ids].filter((id) => !links.has(id)).length,
+  };
+  return { same, better, next: { ...next, area: area(next.shapes) }, stats, was, lost, ask: !!present && (!!edits || marks > 0) };
 }
 
 const noSkips = (route) => (openRoute(route).skip.size ? changeRoute(route, (o) => { o.skip.clear(); }) : route);
@@ -196,12 +261,35 @@ function mostOf(shapes) {
   for (const { color } of shapes) if (color) n.set(color, (n.get(color) ?? 0) + 1);
   return [...n].reduce((a, b) => (b[1] > (a?.[1] ?? 0) ? b : a), null)?.[0];
 }
+const sideOf = (i, j) => (i < j ? i + '|' + j : j + '|' + i), sidesOf = ([a, b, c]) => [sideOf(a, b), sideOf(b, c), sideOf(c, a)];
+// The throws as a figure of their type: in a star every portal has its link to the anchor, in a nest to
+// both; one without it is out with all of its links but the thrown. bare: without the links that close
+// nothing, too. → run() of calc-base.js
+function typed(g, throws, { bare = false, ...how }) {
+  const own = (p) => g.base.includes(p);
+  for (;;) {
+    const made = g.run(throws, how), there = new Set(made.throws.map((t) => sideOf(...t))), was = throws.length;
+    const held = (p) => own(p) || g.base.every((q) => there.has(sideOf(p, q)) || g.up(p, q));
+    throws = made.throws.slice(g.thrown.length).filter((t) => t.every(held));
+    if (bare) {
+      const sides = new Set(made.fields.flatMap(sidesOf)), closes = (t) => sides.has(sideOf(...t)), used = new Set(throws.filter(closes).flat());
+      // a link to the anchor stays for the others of its portal
+      throws = throws.filter((t) => closes(t) || t.every(own) || (t.some(own) && t.some((p) => !own(p) && used.has(p))));
+    }
+    if (throws.length === was) return made;
+  }
+}
+// A throw of a new drawing that has come to nothing may leave its portal without the anchor
+function full(g, made) {
+  const kept = typed(g, made.throws.slice(g.thrown.length), { arrows: made.arrows !== false });
+  return kept.throws.length < made.throws.length ? { ...made, ...kept } : made;
+}
 // The anchor or the base is another one now: of the thrown links those stay that join portals of the
 // new drawing or are a side of its fields, the rest are the map's
 function fitting(g, made) {
-  const own = new Set(g.base), key = (i, j) => (i < j ? i + '|' + j : j + '|' + i), old = new Set(g.thrown.map((t) => key(...t)));
+  const own = new Set(g.base), key = sideOf, old = new Set(g.thrown.map((t) => key(...t)));
   for (const [i, j] of made.throws) if (!old.has(key(i, j))) { own.add(i); own.add(j); }
-  const sides = ([a, b, c]) => [key(a, b), key(b, c), key(c, a)], needed = new Set(made.fields.slice(made.early).flatMap(sides));
+  const sides = sidesOf, needed = new Set(made.fields.slice(made.early).flatMap(sides));
   const out = new Set(g.thrown.filter(([i, j]) => !(own.has(i) && own.has(j)) && !needed.has(key(i, j))).map((t) => key(...t)));
   // a field that closed before with one of those isn't the plan's
   return { ...made, throws: made.throws.filter((t) => !out.has(key(...t))), fields: made.fields.filter((v, k) => k >= made.early || !sides(v).some((id) => out.has(id))) };

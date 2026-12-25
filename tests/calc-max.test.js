@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { calcShapes } from '../src/plugins/calc-shapes.js';
 import { purseOf } from '../src/plugins/calc-keys.js';
-import { emptyShare, fits, maximum } from '../src/plugins/calc-max.js';
+import { allowed, emptyShare, maximum } from '../src/plugins/calc-max.js';
 import { meshOf, pairsOf } from '../src/plugins/calc-mesh.js';
 import { calcOf } from '../src/plugins/plan-route.js';
 import { linkInRing } from '../src/plugins/ring.js';
@@ -94,11 +94,13 @@ test('М5: «Только с имеющимися ключами»: to no portal
     for (const [id, n] of to) assert.ok(n <= (keys.get(id) ?? 0), `seed ${seed}: ${n} throws to ${id}, ${keys.get(id) ?? 0} keys`);
     const all = max(d).made, some = [...keys.values()].reduce((s, n) => s + n, 0);
     assert.ok(b.made.fields.length >= Math.min(all.fields.length, some) * 0.5, `seed ${seed}: ${b.made.fields.length} of ${all.fields.length}, ${some} keys`);
-    assert.ok(fits(b.g, b.made.throws, (id) => keys.get(id) ?? 0));
+    const throws = points(b).map(([from, to]) => ({ from, to })), hand = new Map(d.portals.map((p) => [coordKey(p), keys.get(p.id) ?? 0]));
+    assert.equal(allowed(b.recipe, throws, (key) => hand.get(key)).length, throws.length);
     const sides = new Set(b.made.fields.flatMap(([i, j, k]) => [[i, j], [j, k], [k, i]].map((t) => t.sort().join())));
     assert.ok(b.made.throws.every((t) => sides.has([...t].sort().join())), `seed ${seed}: a key spent for nothing`);
-    const [i, j] = b.made.throws[0], left = to.get(b.g.list[j].id) - 1;
-    assert.ok(!fits(b.g, b.made.throws, (id) => (id === b.g.list[j].id ? left : 99)), `one key fewer, ${i} → ${j}`);
+    const one = coordKey(throws[0].to);
+    assert.equal(allowed(b.recipe, throws, (key) => hand.get(key) - (key === one && hand.get(key) - to.get(throws[0].to.id) + 1)).length, throws.length - 1, 'one key fewer');
+    assert.equal(allowed({ ...b.recipe, out: [throws[0].to] }, throws).length, throws.filter((t) => ![t.from, t.to].some((p) => coordKey(p) === one)).length, 'its portal left out');
   }
   assert.equal(max(district({ n: 20 }), { owned: true }, { stock: () => 0 }).made, null, 'no key at all');
 });

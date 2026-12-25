@@ -9,6 +9,7 @@
 //
 // What happened to the plan is said here too, where the player looks: under the
 // head of the dock, atop the strip, or at the top of the map when neither shows.
+import L from 'leaflet';
 import './plan-dock.css';
 import { bus } from '../state/bus.js';
 import { narrow } from '../ui/phone.js';
@@ -188,14 +189,25 @@ export function createPlanDock({ container, map }) {
     if (!narrow.matches) f.l = Math.max(f.l, ...[d, t, tall() && s].filter(Boolean).map((r) => r.right - m.left + 16));
     return f;
   }
-  // points into the free part, or into all of the map when next to nothing is free
-  function fit(points, { maxZoom = 17, pad = 0, ...options } = {}) {
+  // a point into the middle of the free part, whichever way the map is turned
+  function center({ lat, lng }, zoom = map.getZoom()) {
+    const f = free(), size = map.getSize(), mid = size.divideBy(2);
+    // the same step on screen is the same in projected pixels at any zoom
+    const now = map.getZoom(), at = (p) => map.project(map.containerPointToLatLng(p), now);
+    const shift = f.r - f.l < 80 || f.b - f.t < 80 ? null : at([(f.l + f.r) / 2, (f.t + f.b) / 2]).subtract(at(mid));
+    map.setView(shift ? map.unproject(map.project([lat, lng], zoom).subtract(shift), zoom) : [lat, lng], zoom);
+  }
+  // points into the free part, or into all of the map when next to nothing is free. minZoom: no farther out than
+  // that, then the point `middle` is in the middle of it and the rest where it comes
+  function fit(points, { maxZoom = 17, pad = 0, minZoom = 0, middle = points[0], ...options } = {}) {
     if (!points.length) return;
     // a zoom under way would end where it was going, whatever is asked meanwhile
-    if (map._animatingZoom) { map.once('moveend', () => fit(points, { maxZoom, pad, ...options })); return; }
+    if (map._animatingZoom) { map.once('moveend', () => fit(points, { maxZoom, pad, minZoom, middle, ...options })); return; }
     const size = map.getSize(), now = free();
     const f = now.r - now.l < 40 || now.b - now.t < 40 ? { l: 16, t: 70, r: size.x - 16, b: size.y - 16 } : now;
-    map.fitBounds(points.map((p) => (Array.isArray(p) ? p : [p.lat, p.lng])), {
+    const all = points.map((p) => (Array.isArray(p) ? p : [p.lat, p.lng]));
+    if (minZoom && map.getBoundsZoom(L.latLngBounds(all), false, L.point(size.x - f.r + f.l + 2 * pad, size.y - f.b + f.t + 2 * pad)) < minZoom) { center(middle, minZoom); return; }
+    map.fitBounds(all, {
       paddingTopLeft: [f.l + pad, f.t + pad], paddingBottomRight: [size.x - f.r + pad, size.y - f.b + pad], maxZoom, ...options,
     });
   }
@@ -225,14 +237,7 @@ export function createPlanDock({ container, map }) {
     say, retract, place, free, fit, setFold,
     get cardFits() { return fitsCard(); },
     get folded() { return folded.has(key); },
-    // a point into the middle of the free part, whichever way the map is turned
-    center({ lat, lng }, zoom = map.getZoom()) {
-      const f = free(), size = map.getSize(), mid = size.divideBy(2);
-      // the same step on screen is the same in projected pixels at any zoom
-      const now = map.getZoom(), at = (p) => map.project(map.containerPointToLatLng(p), now);
-      const shift = f.r - f.l < 80 || f.b - f.t < 80 ? null : at([(f.l + f.r) / 2, (f.t + f.b) / 2]).subtract(at(mid));
-      map.setView(shift ? map.unproject(map.project([lat, lng], zoom).subtract(shift), zoom) : [lat, lng], zoom);
-    },
+    center,
     // whether the point is in the free part, or no more than `over` pixels out of it
     sees({ lat, lng }, over = 16) {
       const p = map.latLngToContainerPoint([lat, lng]), f = free();

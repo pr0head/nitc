@@ -87,7 +87,7 @@ export function createPlanCalc({ load, links, agent, who = async () => {}, pause
     }).finally(() => { my.worker?.terminate(); my.worker = null; });
   }
 
-  // recipe, plan, thrown, hold, tasks, color: as recalc() has them; refresh: the map anew.
+  // recipe, plan, thrown, hold, tasks, keys, color: as recalc() has them; refresh: the map anew, «Пересчитать».
   // → its result, or null: it was stopped or another one has begun
   async function start({ refresh = false, ...input }) {
     stop();

@@ -83,8 +83,13 @@ test('Н5: under a field that stays: neither its portals nor an anchor there', (
     assert.equal(b.now.hurdles.length, 0);
     assert.ok(points(b).flat().every((p) => !b.g.under(b.g.index.get(p.key))));
     const under = d.portals.find((p) => b.g.under(b.g.index.get(coordKey(p)))), none = build(data, 'nest', { base: [under, middle(d, 0.8, 0.8)], capture });
-    assert.equal(none.made, null);
-    assert.ok(none.g.base.some(none.g.under));
+    if (capture) { // the base crosses a side of that field: planned to be taken down, and the field with it
+      fine(none, data, `${seed}`);
+      assert.ok(none.now.hurdles.length > 0 && !none.g.base.some(none.g.under));
+    } else {
+      assert.equal(none.made, null);
+      assert.ok(none.g.base.some(none.g.under));
+    }
   }
 });
 

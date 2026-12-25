@@ -2,7 +2,8 @@
 // whether it was made by other parameters, and its numbers, read off the steps «Земля» has
 // (plan-steps.js). No DOM and no map here.
 import { coordKey } from '../game/link-rules.js';
-import { linksHash, recipeHash, workedOut } from './plan-recipe.js';
+import { linksHash, recipeHash, workedOut, zonesOf } from './plan-recipe.js';
+import { inRing } from './ring.js';
 import { openRoute } from './plan-route.js';
 
 // What of the plan is the player's own work, for it not to be worked out anew unasked: 'old':
@@ -27,4 +28,9 @@ export function figures(now, recipe) {
     ...(recipe.type === 'star' && base.length === 1 && { keys: plan.links.filter((e) => e.to.key === base[0]).length }),
     ...(recipe.type === 'nest' && base.length === 2 && { layers: [...to(base[0])].filter((k) => k !== base[1] && to(base[1]).has(k)).length }),
   };
+}
+// what the panel shows of the plan as it is: the figures, and used: how many of its portals are in the zones
+export function numbersOf(now, recipe) {
+  const has = zonesOf(recipe).map(inRing);
+  return { ...figures(now, recipe), used: now.plan.portals.filter((p) => has.some((fn) => fn(p))).length };
 }
