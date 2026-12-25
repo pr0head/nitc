@@ -72,9 +72,9 @@ export function resetDone() {
 // goTo(place): the player is sent to another place; zone(points, {refresh, signal}): the
 // loader of the plan's area, around(points): of what lies around these; items(),
 // askItems(): the inventory by kinds; onStep(), onCheck(): the player is at another step,
-// asks for the check; recount(): the steps anew, now; news(): the same, but the player doesn't wait for it; trouble(error): something couldn't be worked
+// asks for the check; recount(): the steps anew, now; news(): the same, but the player doesn't wait for it; keep(hurdles, alone): «Оставить» in «Не получается», see plan-raze.js; trouble(error): something couldn't be worked
 // out, broken() of what is returned comes of it
-export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, around, items, askItems, onStep, onCheck, recount, news, trouble }) {
+export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, around, items, askItems, onStep, onCheck, recount, news, keep, trouble }) {
   const layer = L.layerGroup(), numbers = mapPins({ pane: markerPane });
   const el = document.createElement('div'), head = document.createElement('div');
   el.className = 'lr-body'; head.className = 'lr-head';
@@ -221,7 +221,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
     if (reloading) failed(planPause.canStart() ? 'Карта не обновилась. Попробуйте ещё раз' : pauseUntil({ why: planPause.why(), wait: planPause.remaining() }));
   });
   setInterval(() => { if (shown && !document.hidden) tickPauses(el); }, 1000);
-  const fail = createFail({ edit, look, items, askItems, refresh, onChange: () => { if (shown && lp) paint(); } });
+  const fail = createFail({ edit, look, items, askItems, refresh, keep, onChange: () => { if (shown && lp) paint(); } });
 
   // ---- the panel ----
   const planRecipe = recipeReader(plans.active);

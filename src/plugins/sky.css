@@ -16,10 +16,20 @@
 @media (pointer: coarse) { .sky-title { min-height: 36px; } }
 .sky-title:hover, .sky-q.on .sky-title, .sky-self .pg-thing.on { color: var(--accent); }
 .sky-ask > .pg-row:last-child, .sky-self .pg-row { margin-bottom: 6px; }
-/* a phone on its side: four buttons in one row, and no scrolling to those of the first question. The portal advised is
-   one of the two in the title over it */
+/* a phone on its side: four buttons in one row, and no scrolling to those of the first question, asked again and with names of
+   sixty letters. The portal advised is one of the two in the title over it, so its name is cut, not the step after it */
 @media (max-height: 500px) and (min-width: 561px) {
   .sky-q .pg-row { gap: 5px; }
   .sky-q .pg-row > .ui-btn { padding-left: 7px; padding-right: 7px; }
-  .sky-advice { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sky-body { padding-top: 5px; line-height: 1.35; }
+  .sky-ask > h4 { margin-bottom: 0; }
+  .sky-ask p { margin: 1px 0; }
+  .sky-title { line-height: 1.3; }
+  .sky-ask .sky-q { padding-top: 3px; }
+  .sky-ask .sky-q > .pg-row { margin-top: 4px; }
+  .sky-advice, .sky-advice > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sky-advice:has(> span) { display: flex; }
+  .sky-advice > span { flex: 0 1 auto; min-width: 0; }
+  .sky-toll { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  .sky-ask:has(.sky-toll) > h4:first-child { display: none; } /* how many wait is at the place's button */
 }

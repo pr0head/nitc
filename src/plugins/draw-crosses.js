@@ -101,7 +101,7 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
     items: () => items(), askItems,
     onStep: () => look({ step: true }),
     onCheck: () => look({ hand: true }),
-    recount: () => compute({ here: true }), news: () => compute(), trouble,
+    recount: () => compute({ here: true }), news: () => compute(), keep, trouble,
   });
 
   // the plan's own crossings depend on its edges alone, not on the map: kept
@@ -191,16 +191,34 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
 
   // ---- what waits for the player ----
   let counted = { id: null, links: 0, fields: 0, open: null, lost: null, near: null }; // of the last steps; near: the links of the nearest ones
-  // the questions by the steps on screen
-  function weigh() {
-    const { now, input } = steps, id = plans.active()?.id ?? null;
+  // The questions by these steps → whether what the player keeps is other than the steps were counted with
+  function weighs(now, input) {
+    const id = plans.active()?.id ?? null;
     ask.update({ id, now, plan: planText(id, input.shapes, input.route), data: input.data, at: takenAt, whole: parts.links() });
-    answer(id, now);
+    return ask.kept(id).join() !== input.kept.join();
+  }
+  // by the steps on screen
+  function weigh() {
+    weighs(steps.now, steps.input);
+    answer(plans.active()?.id ?? null, steps.now);
+  }
+  // An answer is kept on the device: the steps on screen stay and know it at once, the advice goes by it, and comes with new ones
+  function answered() {
+    if (!steps.now) return;
+    const id = plans.active()?.id ?? null;
+    for (const h of steps.now.hurdles) if (ask.isKept(h)) h.kept = true; else delete h.kept;
+    answer(id, steps.now);
+    if (ask.kept(id).join() !== steps.input.kept.join()) compute();
   }
   function answer(id, now) {
     const fields = now.hurdles.filter((h) => h.field).length;
     counted = { id, links: now.hurdles.length - fields, fields, open: ask.count(now), lost: lostOf(now, ask.isKept), near: new Set(now.steps.filter((s) => !s.done).slice(0, NEAR).flatMap((s) => s.links.map((e) => e.id))) };
     count(true);
+  }
+  // «Оставить» at «Земля» and in the linking. alone: no edit of the plan comes after it
+  function keep(hurdles, alone) {
+    ask.accept(hurdles, Date.now(), { leave: true });
+    if (alone) answered();
   }
   // as of when all the links along these lines (null: all) are known, if that is too long ago or a request for the map has failed since;
   // 0: it isn't, or they are not all known
@@ -240,7 +258,7 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
   const WARM_MS = 300; // the drawing is left alone for so long: its steps are counted for the place that may open next
   let warming = null;
   const aside = createAside({ worker: calcWorker });
-  const steps = createNow({ ask: known, aside, settle: (next) => !!place && walked() && run.settle(next), shown: () => { if (on) show(true); }, trouble });
+  const steps = createNow({ ask: known, aside, settle: (next, input) => !!place && ((walked() && run.settle(next)) || weighs(next, input)), shown: () => { if (on) show(true); }, trouble });
   // portal → how many of its keys are in hand, null: not known
   function inHand(maxAge = STOCK_MS) { const stock = keys.stock(maxAge); return stock && new Map(keys.list().map((k) => [k.id, stock.left(k.id)])); }
   // the same, loaded now if they are not of the last two minutes, for a plan to be made of them alone → {keys} or {why, wait}
@@ -256,7 +274,7 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
   }
   function known() {
     const { id = null, route = null } = plans.active() ?? {};
-    return questionOf({ ...facts(), id, model, route, faction: me.agent?.faction ?? null, data: planData, nameOf: ends.of, links: arcs.length });
+    return questionOf({ ...facts(), id, model, route, faction: me.agent?.faction ?? null, data: planData, nameOf: ends.of, kept: ask.kept(id), links: arcs.length });
   }
 
   // «Параметры» show the numbers alone; till the new ones come those of before stay, with fresh: false
@@ -358,7 +376,7 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
   const ground = createGround({ map, dock, plans, ov, pane: markerPane, goTo, card, cardBeside,
     onCheck: () => look({ hand: true }),
     onKeys: () => { keys.reload(); showGround(); },
-    onReset: resetDone, price: steps.price, foresee: steps.foresee, trouble,
+    onReset: resetDone, price: steps.price, foresee: steps.foresee, keep, trouble,
   });
   function showGround() {
     if (place !== 'ground') return;
@@ -380,7 +398,7 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
     },
     onCheck: () => look({ hand: true }),
     onWho: check.who,
-    onAnswer: () => { if (steps.now) answer(plans.active()?.id ?? null, steps.now); },
+    onAnswer: answered,
     price: steps.price, foresee: steps.foresee, trouble,
   });
   const skyState = (status) => ({ status, load: { busy: reloading, refused }, items: inv, itemsState: invState, seen: parts.links(), some: parts.some(), asOf: asOf() });
@@ -483,7 +501,7 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
   bus.on('mapData', (data) => { loadedAt = Date.now(); reloading = false; refused = null; take(data); check.seen(data); if (on) compute(); });
   bus.on('commEvents', (events) => { const news = ask.hear(events); if ((sight.hear(events) || news) && on) soon(); });
   // answered in another tab
-  addEventListener('storage', (e) => { if ((e.key == null || e.key === SKY_KEY) && ask.sync() && on) asked(); });
+  addEventListener('storage', (e) => { if ((e.key == null || e.key === SKY_KEY) && ask.sync() && on) { asked(); answered(); } });
   bus.on('modsLearned', () => { if (on) compute(); });
   bus.on('keysChanged', () => { if (needsCheck() || place === 'params') compute(); });
   bus.on('agentLoaded', () => { if (on) { due ||= needsCheck(); compute(); } });

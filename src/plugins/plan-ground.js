@@ -23,7 +23,7 @@ import { VIRUS, virusText } from './plan-problems.js';
 import { actsHtml, btn, createEdits, createPrices, hurdlesOf, hurdleText, line, partsHtml, row, showBtn } from './plan-hurdles.js';
 import { mapPins } from './map-pins.js';
 import { createRows } from './rows.js';
-import { option, razePick } from './plan-raze.js';
+import { isAsked, option, razePick } from './plan-raze.js';
 import { traceLine } from './plan-trace.js';
 import { linksText, plural } from './plan-format.js';
 import { endPlace } from './plan-prices.js';
@@ -53,8 +53,8 @@ export function worthAnew(plan, key, after, diff) {
 
 // plans; dock; goTo(place); card(portal), cardBeside(portal): its card; onKeys(): the inventory asked
 // again; price(what, done(price, ms)): counted aside, see plan-prices.js; foresee(change, now): the steps with a change that is about to be made; onCheck(): the check asked for; onReset(): the marks taken off;
-// trouble(error): something couldn't be worked out; ov, pane: where it draws
-export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBeside, onKeys, onCheck, onReset, price, foresee, trouble }) {
+// keep(hurdles, alone): «Оставить», see leftAlone() of plan-raze.js; trouble(error): something couldn't be worked out; ov, pane: where it draws
+export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBeside, onKeys, onCheck, onReset, price, foresee, keep, trouble }) {
   const el = document.createElement('div');
   el.className = 'pg-body';
   const block = (cls, into = el) => { const b = document.createElement('div'); b.className = cls; into.append(b); return { el: b, html: null }; };
@@ -75,7 +75,7 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
     ?? it?.now.hurdles.flatMap((h) => h.ends).find((p) => p.key === key);
 
   // ---- edits ----
-  const { edit, diff, besides, costs, raze, skip } = createEdits({ plans, dock, at: () => it, foresee(...what) { foresee(...what); moving = null; } });
+  const { edit, diff, besides, costs, raze, skip } = createEdits({ plans, dock, keep, at: () => it, foresee(...what) { foresee(...what); moving = null; } });
   // Its button shows what is pressed at once; the count of the steps, that holds the page of a large plan,
   // begins when that has been seen, and before anything else is pressed
   let pending = null;
@@ -229,10 +229,10 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
       const { hurdles } = p, head = line(esc(title(p)), 'pg-warn');
       const acts = (h) => actsHtml(it.now, h, prices);
       // a virus the app advises, whether there is one
-      const virus = p.code === 'stays' && hurdles[0].advice ? line(esc(virusText(it.now.faction, 1, it.items && (it.items.get(VIRUS[it.now.faction]?.kind) || 0)))) : '';
+      const virus = p.code === 'stays' && !hurdles[0].kept && hurdles[0].advice ? line(esc(virusText(it.now.faction, 1, it.items && (it.items.get(VIRUS[it.now.faction]?.kind) || 0)))) : '';
       if (hurdles.length === 1) return head + line(esc(cap(hurdleText(hurdles[0], p.portal)))) + acts(hurdles[0]) + virus;
       const shown = more.has(p.key) ? hurdles : hurdles.slice(0, ROWS);
-      return head + (p.code === 'blocked' ? '' : razePick(it.now, hurdles)) + row(showBtn(hurdles)) + virus + partsHtml(shown, { by: p.portal, folds, acts }) + (hurdles.length > shown.length ? btn('more', `Ещё ${hurdles.length - shown.length}`, ` data-kind="${esc(p.key)}"`) : '');
+      return head + (p.code === 'blocked' ? '' : razePick(it.now, hurdles, isAsked(hurdles))) + row(showBtn(hurdles)) + virus + partsHtml(shown, { by: p.portal, folds, acts }) + (hurdles.length > shown.length ? btn('more', `Ещё ${hurdles.length - shown.length}`, ` data-kind="${esc(p.key)}"`) : '');
     };
   }
   // «линк», «2 линка и поле» with the verb and whose they are

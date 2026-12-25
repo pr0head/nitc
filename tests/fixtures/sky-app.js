@@ -78,7 +78,7 @@ const settle = async () => { for (let i = 0; i < 12; i++) { await new Promise((o
 export async function wait(ms) { await settle(); for (let left = ms; left > 0; left -= 1000) { mock.timers.tick(Math.min(1000, left)); await settle(); } }
 
 const spot = { lat: 55.75, lng: 37.6 };
-const map = { getZoom: () => 15, setView() {}, getCenter: () => spot, on() {}, once() {}, addLayer() { return map; }, removeLayer() { return map; }, hasLayer: () => false, getContainer: el, getBounds: () => ({ contains: () => true }), latLngToContainerPoint: (x) => ({ x, distanceTo: () => 99 }) };
+const map = { getZoom: () => 15, setView() {}, getCenter: () => spot, on() {}, once() {}, addLayer() { return map; }, removeLayer() { return map; }, hasLayer: () => false, getContainer: el, getBounds: () => ({ contains: () => true }), latLngToContainerPoint: (x) => Object.assign(L.point(0, 0), { x, distanceTo: () => 99, subtract: () => L.point(0, 0) }) };
 let data = null;
 async function read(bbox, zoom, signal) { const observedAt = Date.now(); return { ...adaptMap(await getMap(bbox, zoom, signal, { etag: false, probe: false })), bbox, observedAt }; }
 const engine = { getData: () => data, getSnapshot: () => data && { data, at: data.observedAt }, loadDetail: read, load() {} };
@@ -115,6 +115,7 @@ export const forgetMe = () => { me.agent = null; };
 const all = (it) => [it.innerHTML, ...it.kids.map(all)].join('\n');
 const sky = () => panels.sky.kids[0];
 export const html = () => all(sky());
+export const groundText = () => all(panels.sky.kids[1]).replace(/<option[^>]*selected>/g, '✓').replace(/<[^>]*>/g, '|').replace(/[|\s]*\|[|\s]*/g, ' | ');
 export const text = () => html().replace(/<[^>]*>/g, '|').replace(/[|\s]*\|[|\s]*/g, ' | ');
 export const state = () => /role="status"[^>]*>([^<]*)</.exec(html())?.[1];
 export async function press(act, n = 0) {
@@ -123,5 +124,10 @@ export async function press(act, n = 0) {
   sky().tell('click', { target: { closest: () => ({ dataset: Object.fromEntries([...tag.matchAll(/data-([a-z]+)="([^"]*)"/g)].map(([, k, v]) => [k, v.replaceAll('&quot;', '"')])) }) } });
   await settle();
 }
+// an event of the page itself
+export async function tell(type, e) { page.tell(type, e); await settle(); }
+// a choice in a list: ids of the hurdles, what is picked
+// at «Земля» with ground
+export async function pick(ids, value, ground = false) { panels.sky.kids[+ground].tell('change', { target: { dataset: { raze: ids }, value, blur() {} } }); await settle(); }
 export const maps = (from = 0) => server.log.slice(from).filter((x) => x.path.startsWith('map')).length;
 cross.show();
