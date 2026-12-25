@@ -45,18 +45,21 @@ import { cachedPortal, getInventory, getPortal } from '../api/intel.js';
 import { coordKey, pairKey } from '../game/link-rules.js';
 import { createCards, PORTAL_MAX_AGE } from './preflight-check.js';
 import { keys } from '../state/keys.js';
-import { greatArc, arcsCross, geodesicPath } from '../map/geo.js';
+import { greatArc, arcsCross } from '../map/geo.js';
 import { esc } from '../ui/esc.js';
-import { createRun, doneLinks, doneTasks, emptyHtml, resetDone } from './draw-linkrun.js';
+import { createRun, doneLinks, doneTasks, resetDone } from './draw-linkrun.js';
+import { brokenHtml, emptyHtml } from './run-html.js';
 import { plans } from './plans.js';
 import { areaButtons, loadAreaDraft, normalizeArea } from './area-session.js';
 import { createAreaSnapshotLoader } from './area-snapshot.js';
 import { createSight } from './plan-sight.js';
 import { createGround } from './plan-ground.js';
 import { createPlanCheck, STOCK_MS } from './plan-check.js';
-import { VIRUS, cardsWanted, planProblems, wantsItems } from './plan-problems.js';
+import { VIRUS, cardsWanted, virusName, planProblems, wantsItems } from './plan-problems.js';
 import { openRoute } from './plan-route.js';
 import { createEndNames } from './end-names.js';
+import { traceLine } from './plan-trace.js';
+import { pauseHtml, pauseUntil, tickPauses } from './pause-line.js';
 import { coverOf, mapLinks, nameOf, pathText, planSteps } from './plan-steps.js';
 
 const xicon = (col) => `<svg width="14" height="14" viewBox="0 0 14 14"><path d="M3 3l8 8M11 3l-8 8" stroke="#fff" stroke-width="5" stroke-linecap="round"/><path d="M3 3l8 8M11 3l-8 8" stroke="${col}" stroke-width="2.5" stroke-linecap="round"/></svg>`;
@@ -116,7 +119,8 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
 
   // the open place: 'sky', 'ground' or 'run', null at any other
   let place = null, now = null; // now: the steps, planSteps()
-  let loadedAt = 0, reloading = false;
+  let broken = false;           // the steps could not be worked out
+  let loadedAt = 0, reloading = false, refused = null; // refused: why the load asked for has failed, {why, until} or true
 
   const sight = createSight();
   let planData = null, whole = ''; // whole: the drawing one load has shown in full
@@ -141,7 +145,7 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
     items: () => items(), askItems,
     onStep: () => look({ step: true }),
     onCheck: () => look({ hand: true }),
-    recount: () => compute(),
+    recount: () => compute(), trouble,
   });
 
   // the plan's own crossings depend on its edges alone, not on the map: kept
@@ -161,7 +165,19 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
     return edges.filter((p) => !skip.has(p.spot) || up.has(p.spot));
   }
 
-  function compute(observed = engine.getData()) {
+  // An error in it is never silent: the open place says so and offers a way on, the plan and
+  // the marks are as they were, the next recount tries again
+  function compute(observed) {
+    broken = false;
+    try { recount(observed); } catch (error) { trouble(error); }
+  }
+  function trouble(error) {
+    console.error(error);
+    broken = true; now = null; asked = null; offer = []; focus = null;
+    if (place === 'run') run.broken();
+    else if (place) { paintRings(); paint(); }
+  }
+  function recount(observed = engine.getData()) {
     const id = plans.active()?.id ?? null;
     if (id !== sight.planId && needsCheck()) due = true;
     sight.watch(id, model);
@@ -367,7 +383,7 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
   const ground = createGround({ map, dock, plans, ov, pane: markerPane, goTo, card, cardBeside,
     onCheck: () => look({ hand: true }),
     onKeys: () => { keys.reload(); showGround(); },
-    onReset: resetDone,
+    onReset: resetDone, trouble,
   });
   function showGround() {
     if (place !== 'ground') return;
@@ -400,9 +416,7 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
     if (fp) {
       const mine = points.filter((h) => coordKey(h.q.a) === fp || coordKey(h.q.b) === fp);
       for (const q of new Set(mine.map((h) => h.q))) {
-        L.polyline(geodesicPath([[q.a.lat, q.a.lng], [q.b.lat, q.b.lng]]), {
-          color: '#fff', weight: 3, opacity: 0.9, dashArray: '7,6', interactive: false, ...ov,
-        }).addTo(rings);
+        traceLine([q.a, q.b], rings, { ov });
       }
       marks(mine.map((h) => h.x), X_LINK, 'draw-x draw-x--focus', rings);
     }
@@ -451,13 +465,14 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
 
   function paint() {
     areaDock.hidden = place !== 'ground' || !now;
-    ground.el.hidden = place !== 'ground' || empty;
+    ground.el.hidden = place !== 'ground' || empty || broken;
     body.hidden = !ground.el.hidden;
     if (!areaDock.hidden) {
       const area = planArea();
       const html = areaButtons(area, !area && loadAreaDraft());
       if (areaDock.innerHTML !== html) areaDock.innerHTML = html;
     }
+    if (broken) { fill(brokenHtml()); return; }
     if (empty) { fill(emptyHtml()); return; }
     if (place === 'ground') return;
     const n = blocking.length;
@@ -467,7 +482,7 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
     // not at its next periodic refresh
     const age = loadedAt ? Math.round((Date.now() - loadedAt) / 1000) : null;
     parts.push(`<div class="dx-refresh"><button type="button" class="ui-btn dx-reload"${reloading ? ' disabled' : ''}>${reloading ? 'Обновляется…' : '↻ Обновить карту'}</button>` +
-      `<span class="dx-age">${age == null ? '' : age < 5 ? 'данные свежие' : `данные ${fmtAge(age)} назад`}</span></div>`);
+      `<span class="dx-age${refused ? ' bad' : ''}"${refused ? ' role="status"' : ''}>${refused ? (refused === true ? 'Карта не обновилась' : pauseHtml(refused)) : age == null ? '' : age < 5 ? 'данные свежие' : `данные ${fmtAge(age)} назад`}</span></div>`);
     if (!n && !selfPts.length) {
       parts.push('<div class="dx-sum dx-sum-ok">План не пересекает ни загруженные линки, ни сам себя.</div>');
     }
@@ -520,7 +535,7 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
     const have = invState === 'ready' ? (inv?.get(v.kind) || 0) : null;
     const tail = invState === 'ready' ? `в инвентаре ${have}${have < need ? ' — не хватает' : ''}`
       : invState === 'loading' ? 'инвентарь загружается…' : 'инвентарь не загрузился';
-    return `Нужно ${v.name} ×${need}, ${tail}`;
+    return `Нужно ${virusName(me.agent.faction)} ×${need}, ${tail}`;
   }
   // the items by kind: for the prices in viruses, the mods the ground speaks of
   async function loadItems(signal) {
@@ -540,11 +555,12 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
   // a row: its spot into the free part of the map; a portal's card opens too
   // where it stands beside the panel. The row in focus, pressed again, lets go of it.
   body.addEventListener('click', (e) => {
+    if (e.target.closest('[data-broken="again"]')) { compute(); return; }
     if (e.target.closest('.plan-empty button')) { goTo('draw'); return; }
     if (e.target.closest('.dx-reload')) {
-      reloading = true; paint();
+      reloading = true; refused = null; paint();
       engine.load();
-      setTimeout(() => { if (reloading) { reloading = false; if (place === 'sky') paint(); } }, 15000);
+      setTimeout(() => { if (reloading) { reloading = false; refused = true; if (place === 'sky') paint(); } }, 15000);
       return;
     }
     const r = e.target.closest('.lm-row');
@@ -572,7 +588,13 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
     raf = requestAnimationFrame(() => { raf = 0; if (on) compute(); });
   }
   // what is known of the map goes on with the plan hidden too
-  bus.on('mapData', (data) => { loadedAt = Date.now(); reloading = false; sight.take(data); check.seen(data); if (on) compute(); });
+  bus.on('mapFailed', () => {
+    if (!reloading) return;
+    reloading = false; refused = planPause.canStart() ? true : pauseUntil({ why: planPause.why(), wait: planPause.remaining() });
+    if (place === 'sky') paint();
+  });
+  setInterval(() => { if (place === 'sky' && refused) tickPauses(body); }, 1000);
+  bus.on('mapData', (data) => { loadedAt = Date.now(); reloading = false; refused = null; sight.take(data); check.seen(data); if (on) compute(); });
   bus.on('commEvents', (events) => { if (sight.hear(events) && on) update(model); });
 
   // the age line keeps up while the sky is open

@@ -9,6 +9,8 @@ import { lostIn } from './plan-steps.js';
 
 const KEYS_FROM = 3; // fewer keys to a portal are left to the steps
 export const VIRUS = { enl: { kind: 'ada', name: 'ADA Refactor' }, res: { kind: 'jarvis', name: 'JARVIS Virus' } }; // the one that flips a portal of the agent's own faction
+// the item by its name in the game, and what it is
+export const virusName = (faction) => (VIRUS[faction] ? `${VIRUS[faction].name} (вирус)` : 'вирус');
 
 const byPortal = (links, end) => {
   const out = new Map();

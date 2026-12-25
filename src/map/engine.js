@@ -245,6 +245,7 @@ export function createMap(el, { onStatus, onPortalClick, onUnauthorized } = {}) 
     } catch (e) {
       if (e?.name === 'AbortError' || my !== gen) return;
       preflightCooldown.note(e);
+      bus.emit('mapFailed', e); // whoever waits for this load
       if (e?.code === 'unauthorized') { onUnauthorized?.(); return; }
       onStatus?.({ loading: false, error: e?.code || 'request_failed', retryAfter: e?.retryAfter || 0, zoom });
     }

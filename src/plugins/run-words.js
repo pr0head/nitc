@@ -44,12 +44,16 @@ export function badText(by) {
   if (by.others) return `ждём, пока другие снимут ${thingName(by)}`;
   return `мешает ${by.mine ? (by.field ? 'ваше ' : 'ваш ') : ''}${thingName(by)}`;
 }
+// how many of these steps can't be thrown as things stand on the map
+export const heldUp = (now, steps) => steps.filter((s) => s.todo.some((e) => now.barred.has(e.id) || now.waits.has(e.id))).length;
+export const lostText = (n) => `${cap(fieldsText(n))} на этом шаге не ${n > 1 ? 'образуются' : 'образуется'}: из полей по одну сторону линка получится только самое большое`;
 export const badOf = (now, e) => now.total.bad.find((b) => b.e.id === e.id)?.by ?? null;
 // Throw e; thrown: is it made; state: of its record, if the player has marked it
 export function throwWords(e, now, thrown, state) {
   const text = `Кинуть на ${onto(e.to)}`, len = pathText(e.len);
   if (thrown) return { text, sub: state === 'hand' ? 'отмечено вами, ждём карту' : state === 'sure' ? 'отмечено вами, на карте не виден' : `${len}, линк стоит` };
-  const bad = badText(badOf(now, e)), n = now.gain(e.id);
+  // what others are to take away is no trouble of the plan, and yet the throw waits for it
+  const bad = badText(badOf(now, e) ?? now.waits.get(e.id)), n = now.gain(e.id);
   return bad ? { text, sub: cap(bad), bad: true } : { text, sub: len + (n ? `, +${fieldsText(n)}` : '') };
 }
 

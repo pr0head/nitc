@@ -10,7 +10,9 @@ import { backClosed, backOpen } from '../ui/back.js';
 import { distanceM } from '../map/geo.js';
 import { flip, goRound, leaveOut, putOff, strays, throwBack } from './plan-ways.js';
 import { setRaze } from './plan-edits.js';
-import { VIRUS } from './plan-problems.js';
+import { VIRUS, virusName } from './plan-problems.js';
+import { pauseHtml, waitAttr } from './pause-line.js';
+import { btn } from './run-html.js';
 import { razePick, razeText, razeValue } from './plan-raze.js';
 import { planSteps, cap, changeText, linkName, pathText, quoted } from './plan-steps.js';
 import { linksText } from './plan-format.js';
@@ -18,15 +20,14 @@ import { ROUND_NO, backWords, badOf, badText, flipWords, lateText, offWords, thi
 
 const REASONS = { key: 'Нет ключа', cross: 'Мешает линк', wrong: 'Кинули не туда' };
 const MOST = 3; // hurdles of one throw shown at once
-const btn = (act, text, more = '') => `<button type="button" class="ui-btn" data-act="${act}"${more}>${esc(text)}</button>`;
 const say = (text, cls = '') => `<p${cls ? ` class="${cls}"` : ''}>${esc(text)}</p>`;
 const beside = (text, button, cls = '') => `<div class="lr-beside">${say(text, cls)}${button}</div>`;
-// a way out: its name, cut if need be, and what it costs, never cut
+// a way out: its name and what it costs
 const way = (act, { text, price, no }, more = '') => (no ? say(no) :
   `<button type="button" class="ui-btn lr-way" data-act="${act}"${more} title="${esc(text)}"><span>${esc(text)}</span><small>${esc(price)}</small></button>`);
 
 // edit(change, text, {keep, left}): the edit of the plan, see draw-linkrun.js; look() →
-// Promise of {data} with the whole area, or {no: why not}, the steps counted anew by then; items():
+// Promise of {data} with the whole area, or {no: why not, a text or the pause {why, until}}, the steps counted anew by then; items():
 // how many of each kind the player has, null: not known; askItems(): asked for;
 // refresh(): the map loaded anew; onChange(): the box is to be drawn again
 export function createFail({ edit, look, items, askItems, refresh, onChange }) {
@@ -78,10 +79,11 @@ export function createFail({ edit, look, items, askItems, refresh, onChange }) {
   function wrongHtml() {
     if (zone?.busy) return `<p role="status">Смотрю карту…</p>`;
     const { input, now } = ctx, hs = list(), h = stray();
-    const sorry = zone?.no ? beside(zone.no, btn('look', 'Повторить'), 'pg-warn') : '';
+    const sorry = !zone?.no ? '' : zone.no.until ? `<div class="lr-beside"><p class="pg-warn">${pauseHtml(zone.no)}</p>${btn('look', 'Повторить', waitAttr(zone.no))}</div>`
+      : beside(zone.no, btn('look', 'Повторить'), 'pg-warn');
     const round = (h0) => {
       const got = once('round ' + h0?.id, () => goRound(input, now, zone.data, h0));
-      return got.why ? say(ROUND_NO[got.why]) : way('around', { text: h0 ? 'Обойти его, пересчитать остаток' : 'Пересчитать остаток', price: changeText(got.fields) });
+      return got.why ? say(ROUND_NO[got.why]) : way('around', { text: h0 ? 'Обойти этот линк: поменять порядок бросков' : 'Пересчитать остаток', price: changeText(got.fields) });
     };
     if (!h) return (sorry || say('Ваших линков поперёк плана не видно')) + (zone?.data ? round(null) : '');
     const [a, b] = h.ends, data = zone?.data ?? input.data, v = VIRUS[now.faction], have = items()?.get(v?.kind);
@@ -90,7 +92,7 @@ export function createFail({ edit, look, items, askItems, refresh, onChange }) {
       flips.map(({ p, got }) => way('flip', flipWords(got, p), ` data-p="${esc(p.key)}"`)).join('') +
       flips.filter(({ got }) => got.more).map(({ p, got }) => say(`С порталом ${quoted(p)} упадут и ваши линки не из плана: ${got.more}${got.moreFields ? `, полей: ${got.moreFields}` : ''}`)).join('') +
       (zone?.data ? flips.filter(({ got }) => got.far).map(({ p }) => say(`Портал ${quoted(p)} вне области плана: какие ещё линки с ним упадут, не видно`)).join('') : '') +
-      say(`После вируса портал чужой: снести и захватить заново. Нужен ${v?.name ?? 'вирус'}` + (have == null && !items() ? '' : `, в инвентаре ${have || 'нет'}`));
+      say(`После вируса портал чужой: снести и захватить заново. Нужен ${virusName(now.faction)}` + (have == null && !items() ? '' : `, в инвентаре ${have || 'нет'}`));
   }
 
   // ---- what is pressed ----
@@ -109,7 +111,7 @@ export function createFail({ edit, look, items, askItems, refresh, onChange }) {
     back() { const got = seen.get('back'); take(got, `Линк кинете с ${quoted(ctx.e.to, true)}${besides(got.fields)}`); },
     around() {
       const h = stray(), got = seen.get('round ' + h?.id);
-      take(got, `${h ? 'Линк обойдём, остаток' : 'Остаток'} пересчитан${besides(got.fields)}${lateText(got.late)}`, { keep: true });
+      take(got, `${h ? 'Линк обойдём: порядок бросков изменён' : 'Остаток пересчитан'}${besides(got.fields)}${lateText(got.late)}`, { keep: true });
     },
     flip({ p }) {
       const h = stray(), got = seen.get(`flip ${h.id} ${p}`), step = got.after.steps.find((s) => s.portal.key === p && s.tasks.some((t) => t.kind === 'virus'));
@@ -125,6 +127,10 @@ export function createFail({ edit, look, items, askItems, refresh, onChange }) {
   return {
     get id() { return id; },
     get isOpen() { return id != null; },
+    // «Кинули не туда» tells of its own look at the map
+    get looks() { return id != null && reason === 'wrong'; },
+    // the link thrown to the wrong portal that is being asked about, or null
+    get stray() { return id != null && ctx && reason === 'wrong' ? stray() : null; },
     // the link in question, for the map
     get trace() { return id == null || !ctx ? [] : reason === 'wrong' ? [stray()].filter(Boolean) : reason === 'cross' ? ctx.now.hurdles.filter((h) => h.over.includes(id)) : []; },
     open(now, e) {

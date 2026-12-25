@@ -28,6 +28,6 @@ export function razeText(after, hurdles, p) {
   const fell = p ? after.hurdles.filter((h) => ids.has(h.id) && h.portal) : [], step = fell.find((h) => h.portal.key === p.key)?.step;
   if (!step && fell[0]) return cap(soonerText(fell[0]));
   if (p) return `${own ? 'Вирус на' : 'Снести'} ${quoted(p)}` + (step ? `: шаг ${step.n}` : '');
-  if (p === null) return own ? 'Снимут другие: своей остановки не будет' : 'Снесут другие: своей остановки не будет';
+  if (p === null) return own ? 'Снимут другие: вам туда идти не нужно' : 'Снесут другие: вам туда идти не нужно';
   return own ? 'Помеха останется' : 'Что снести, выбирает приложение';
 }

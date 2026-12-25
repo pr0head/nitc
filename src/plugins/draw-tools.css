@@ -125,6 +125,7 @@
 .dx-refresh { display: flex; align-items: center; gap: 10px; margin: 0 0 4px; }
 .dx-refresh .dx-reload { margin: 4px 0 4px 6px; color: var(--accent); }
 .dx-age { color: var(--dim); font-size: 11px; }
+.dx-age.bad { color: var(--warn); }
 /* the ground (plan-ground.js) */
 .pg-body { min-height: 0; padding: 9px 11px 11px; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent; line-height: 1.45; }
 .pg-body h4 { margin: 14px 0 4px; font-size: 13px; font-weight: 600; color: var(--muted); }
@@ -248,7 +249,6 @@ button.pg-far:hover { color: var(--accent); text-decoration: underline; }
 .lr-do:is(.ok, .hand) .lr-what > span { color: var(--muted); }
 .lr-what { min-width: 0; }
 .lr-what > * { display: block; overflow-wrap: anywhere; }
-.lr-what > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .lr-what > small { color: var(--muted); font-size: 11px; }
 .lr-what > .bad { color: var(--danger); }
 .lr-nav { flex: none; display: flex; gap: 6px; padding: 6px; border-top: 1px solid var(--line); }
@@ -263,7 +263,7 @@ button.pg-far:hover { color: var(--accent); text-decoration: underline; }
 .lr-fail .pg-pick { margin: 0; }
 .lr-fail .ui-btn, .lr-fail .ui-select { background: var(--panel); }
 .lr-way { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; }
-.lr-way > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lr-way > span { flex: 1; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .lr-way > small { flex: none; color: var(--muted); font-size: 11px; font-weight: 400; }
 .lr-beside { display: flex; align-items: center; gap: 8px; }
 .lr-beside p { flex: 1; min-width: 0; }

@@ -164,14 +164,15 @@ function whenText(ts) {
   const now = Date.now();
   return dayText(ts, now) === dayText(now, now) ? `сегодня, ${timeText(ts)}` : dayText(ts, now);
 }
-// fields: null while they aren't counted
+// fields: null while they aren't counted, NaN: they can't be
 function metaHtml(p, unsaved, fields) {
-  return esc([p.shapes.length ? (fields == null ? '' : fieldsText(fields) + ', ') + linksText(linkCount(p.shapes)) : 'пусто', whenText(p.updated),
+  return esc([p.shapes.length ? (fields == null ? '' : (Number.isNaN(fields) ? 'поля не посчитались' : fieldsText(fields)) + ', ') + linksText(linkCount(p.shapes)) : 'пусто', whenText(p.updated),
     p.note && 'есть заметка'].filter(Boolean).join(', ')) + (unsaved ? ', <b class="plan-bad">не сохранён</b>' : '');
 }
 // The fields of a plan come of the whole order of its throws, a part of a second for a big
 // one on a phone: the list opens at once, and what isn't counted yet comes row by row
 const COUNT_MS = 40;
+function countFields(p) { try { return fieldsOf(p.shapes, p.route); } catch (error) { console.error(error); return NaN; } }
 let counting = null;
 function countRest(rows) {
   clearTimeout(counting);
@@ -179,7 +180,7 @@ function countRest(rows) {
     const from = performance.now();
     while (rows.length && modal.isOpen && performance.now() - from < COUNT_MS) {
       const p = rows.shift(), el = [...modal.list.children].find((x) => x.dataset.id === p.id)?.querySelector('.lm-meta');
-      if (el) el.innerHTML = metaHtml(p, plans.unsaved.includes(p), fieldsOf(p.shapes, p.route));
+      if (el) el.innerHTML = metaHtml(p, plans.unsaved.includes(p), countFields(p));
     }
     if (modal.isOpen) countRest(rows);
   }, 30);

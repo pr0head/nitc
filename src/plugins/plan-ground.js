@@ -12,19 +12,20 @@
 // waits with what it has to show.
 import L from 'leaflet';
 import { GAME, MAP } from '../config.js';
-import { distanceM, geodesicPath } from '../map/geo.js';
+import { distanceM } from '../map/geo.js';
 import { linkRangeM } from '../game/link-rules.js';
 import { esc } from '../ui/esc.js';
 import { ampsText, planArrows, planNumbers, troubled, wayText } from './draw-linkplan.js';
 import { edgesOf, dropArrows, dropOrder, keepOrder, priceOf, returnLinks, rolesOf, setEdge, setRaze, setRole, skipLinks, turnLink } from './plan-edits.js';
 import { checkText, clearText } from './plan-check.js';
 import { cap, changeText, fieldsText, keysText, linkBlockText, linkName, nameOf, pathText, planSteps, quoted, shortText, taskText, thingsText } from './plan-steps.js';
-import { VIRUS } from './plan-problems.js';
+import { virusName } from './plan-problems.js';
 import { option, razePick, razeText, razeValue, soonerText } from './plan-raze.js';
 import { createEditor } from './plan-undo.js';
+import { traceLine } from './plan-trace.js';
 import { linksText, plural } from './plan-format.js';
 
-const RING = '#ff8c1a', TRACE = '#fff';
+const RING = '#ff8c1a';
 const ROWS = 5; // of one kind shown at once
 const ENDS_MS = 1500; // so much for the prices of the ends
 const ROLE = { in: 'Принимает', out: 'Кидает', auto: 'Авто' };
@@ -38,8 +39,9 @@ const stepId = (s) => (s.stop ? 'stop ' : '') + s.portal.key + ' ' + (s.links[0]
 const sideText = { mine: 'наш', neu: 'серый', enemy: 'под противником' };
 
 // plans; dock; goTo(place); card(portal), cardBeside(portal): its card; onKeys(): the inventory asked
-// again; onCheck(): the check asked for; onReset(): the marks taken off; ov, pane: where it draws
-export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBeside, onKeys, onCheck, onReset }) {
+// again; onCheck(): the check asked for; onReset(): the marks taken off;
+// trouble(error): something couldn't be worked out; ov, pane: where it draws
+export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBeside, onKeys, onCheck, onReset, trouble }) {
   const el = document.createElement('div');
   el.className = 'pg-body';
   const block = (cls) => { const b = document.createElement('div'); b.className = cls; el.append(b); return { el: b, html: null }; };
@@ -127,13 +129,12 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
     pick(s ? stepId(s) : key, p);
   }
   function draw(layer) {
-    planArrows(it.now.plan, map, layer, pane, (e) => { const l = it.now.plan.links.find((x) => x.id === e.id); if (l) turn(l); });
+    planArrows(it.now.plan, map, layer, pane, guard((e) => { const l = it.now.plan.links.find((x) => x.id === e.id); if (l) turn(l); }));
     planNumbers(it.now, layer, pane);
     const s = stepOf(open), p = s?.portal ?? portalOf(open);
     if (p) L.circleMarker([p.lat, p.lng], { radius: 16, color: RING, weight: 4, fill: false, interactive: false, className: 'dx-pulse', ...ov }).addTo(layer);
     for (const h of trace ? it.now.hurdles.filter((x) => trace.has(x.id)) : []) {
-      const pts = h.ends.map((q) => [q.lat, q.lng]);
-      L.polyline(geodesicPath(h.field ? [...pts, pts[0]] : pts), { color: TRACE, weight: 3, opacity: 0.9, dashArray: '7,6', interactive: false, className: 'dx-pulse', ...ov }).addTo(layer);
+      traceLine(h.field ? [...h.ends, h.ends[0]] : h.ends, layer, { ov, pulse: true });
     }
   }
   // what the drawing depends on
@@ -232,7 +233,7 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
     raze: hurdlesHtml((p) => `Снести ${quoted(p.portal)}: ${falls(p)}`),
     flip: hurdlesHtml((p) => `Вирус на ${quoted(p.portal)}: ${falls(p, true)}`),
     others: hurdlesHtml((p) => `Ждём, пока другие снимут ${things(p, p.hurdles[0].mine)}`),
-    virus: (p) => line(`Нужно ${VIRUS[it.now.faction].name}: ${p.need}, в инвентаре ${p.have}`, 'pg-warn'),
+    virus: (p) => line(`Нужно ${virusName(it.now.faction)}: ${p.need}, в инвентаре ${p.have}`, 'pg-warn'),
     step: (p) => line(esc(`Шаг ${p.step.n}, ${quoted(p.step.portal)}: ${p.by ? `портал накроет поле шага ${p.by.n}` : p.step.bad?.marks ? linkBlockText(p.step.bad) : 'портал уже под полем'}`), 'pg-warn') + row(btn('step', 'Показать', ` data-s="${esc(stepId(p.step))}"`)),
     lost: (p) => line(esc(`Шаг ${p.step.n}: линк замыкает ${fieldsText(p.n)} с одной стороны, образуется одно, самое большое`), 'pg-warn') + row(btn('step', 'Показать', ` data-s="${esc(stepId(p.step))}"`)),
     portal: portalHtml,
@@ -355,7 +356,7 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
       .map((h) => h.over).find((ids) => !prices.has(ids.join(' ')));
     if (left) {
       pricing = setTimeout(() => {
-        prices.set(left.join(' '), priceOf(input(), it.now, skipLinks(input(), it.now, left)));
+        prices.set(left.join(' '), priced(() => priceOf(input(), it.now, skipLinks(input(), it.now, left))));
         paint();
       }, 30);
       return;
@@ -364,9 +365,11 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
       .filter((x) => !prices.has(x.join(' ')));
     if (ends.length && spent <= ENDS_MS) pricing = setTimeout(() => countEnds(ends), 30);
   }
+  // a price that can't be worked out is not shown; the press itself tells of the error
+  function priced(count) { try { return count(); } catch (error) { console.error(error); return null; } }
   function countEnds([[which, key], ...rest]) {
     const t = performance.now();
-    prices.set(which + ' ' + key, endPrice(which, key));
+    prices.set(which + ' ' + key, priced(() => endPrice(which, key)));
     spent += performance.now() - t;
     if (spent > ENDS_MS) return;
     if (rest.length) pricing = setTimeout(() => countEnds(rest)); else paint();
@@ -402,18 +405,19 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
     // one after another, near enough for the map to show them
     unseen: () => { const { portals } = it.problems.find((p) => p.code === 'unseen'); show(portals[unseenAt++ % portals.length]); },
   };
-  el.addEventListener('click', (e) => {
+  const guard = (fn) => (e) => { try { fn(e); } catch (error) { trouble(error); } };
+  el.addEventListener('click', guard((e) => {
     const b = e.target.closest('[data-act]');
     if (b && it) ACTS[b.dataset.act](b.dataset);
-  });
-  el.addEventListener('change', (e) => {
+  }));
+  el.addEventListener('change', guard((e) => {
     const s = e.target, d = s.dataset, { value } = s;
     s.blur();
     if (d.raze != null) raze(hurdlesOf(d.raze), value);
     else if (d.edge) edge(d.edge, value || null);
     else if (d.move) { const step = stepOf(d.move); if (step && value !== '') move(step, +value); }
     paint();
-  });
+  }));
   // what has waited for the list to close
   el.addEventListener('focusout', () => setTimeout(() => { if (late) paint(); }));
 
