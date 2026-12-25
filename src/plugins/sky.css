@@ -45,6 +45,9 @@
   .sky-advice, .sky-advice > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sky-advice:has(> span) { display: flex; }
   .sky-advice > span { flex: 0 1 auto; min-width: 0; }
+}
+/* on any phone the warning gives way to the buttons */
+@media (max-width: 560px), (max-height: 500px) {
   .sky-toll { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
   .sky-ask:has(.sky-toll) > h4:first-child { display: none; } /* how many wait is at the place's button */
 }
