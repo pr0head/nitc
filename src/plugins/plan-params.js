@@ -39,7 +39,7 @@ const RAZE = [['', 'Обходить'], ['1', 'Планировать снос']
 
 // recipe(): the parameters of the open plan; work: param-work.js; numbers(): {now, fresh} of the plan (plan-figures.js) or null;
 // known(recipe): the portals in the zones by the map loaded, or null; portalAt(latlng): the one pressed, or null;
-// nameAt(portal): by the map; pick(what, k): the steps; undo(): of the drawing; goTo(place); flash(text); tooBig(ring); pale(on): the drawing of before;
+// nameAt(portal): by the map; pick(what, k): the steps; undo(): of the drawing; goTo(place); flash(text); tooBig(ring, was); pale(on): the drawing of before;
 // ov, pane: where it draws
 export function createParams({ map, dock, ov, pane, nameAt, plan, recipe, work, numbers, known, portalAt, pick, undo, goTo, flash, tooBig, pale }) {
   // a plan of old knows its portals by their places alone
@@ -155,7 +155,7 @@ export function createParams({ map, dock, ov, pane, nameAt, plan, recipe, work, 
     if (r.capture) out.push('<p class="pp-hint">Что и когда снести, показывает <button type="button" class="pp-to" data-act="ground">«Земля»</button></p>');
     else if (round) out.push(`<p class="pp-hint">${round}</p>`);
     out.push(`<h4>Исключённые порталы${r.out.length > 1 ? `: ${r.out.length}` : ''}</h4>`);
-    if (!r.out.length) out.push('<p class="pp-hint">Нет. Нажмите портал на карте, чтобы исключить его</p>');
+    if (!r.out.length) out.push(`<p class="pp-hint">Нет. ${map.getZoom() >= MAP.minPortalZoom ? 'Нажмите портал на карте, чтобы исключить его' : 'Чтобы исключить портал, приблизьте карту и нажмите его'}</p>`);
     else r.out.forEach((p, k) => out.push(row(p, '', `<button type="button" class="ui-icon" data-act="back" data-v="${k}" title="Вернуть в план" aria-label="Вернуть в план ${esc(nameOf(p))}">×</button>`)));
     return out.join('');
   }
@@ -234,12 +234,13 @@ export function createParams({ map, dock, ov, pane, nameAt, plan, recipe, work, 
     if (!r.out.some((p) => coordKey(p) === key) && !zonesOf(r).some((z) => inRing(z)(got.p))) { flash('Этот портал не в зоне плана'); return; }
     toggle(got.p);
   }
-  // close: on a phone not so far out that the map shows no portals, one of the plan is in the middle then
+  // close: on a phone not so far out that the map shows no portals, if most of the plan is in sight then
   function fit({ close = false } = {}) {
-    const r = recipe(), ends = plan().shapes.flatMap((s) => s.latLngs), points = [...zonePoints(r), ...ends];
-    if (points.length) dock.fit(points, { pad: 24, ...(close && phone.matches && ends.length && { minZoom: MAP.minPortalZoom, middle: middleOf(ends) }) });
+    const r = recipe(), spots = [...new Map(plan().shapes.flatMap((s) => s.latLngs).map((p) => [coordKey(p), p])).values()], points = [...zonePoints(r), ...spots];
+    if (points.length) dock.fit(points, { pad: 24, ...(close && phone.matches && spots.length && { minZoom: MAP.minPortalZoom, spots, middle: middleOf(spots) }) });
   }
 
+  map.on('zoomend', paint); // whether there are portals to press
   setInterval(() => { if (on && pause) tickPauses(blocks.state.el); }, 1000);
   dock.add('params', { el, title: 'Параметры' });
   return {
