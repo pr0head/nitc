@@ -48,7 +48,7 @@ function check(type, recipe, g) {
   const inside = g.base.filter((i) => g.list[i].zone).length, need = type === 'star' ? 2 : 3 - g.base.length, free = n - inside;
   if (free < need) refuse('few', { n: all });
   if (!g.raze && free - theirs < need) refuse('taken', { n: all, theirs });
-  if (under && free - theirs * !g.raze - under < need) refuse('covered', { n: all, under });
+  if (under && free - theirs * !g.raze - under < need) refuse('covered', { n: all, under, ...(theirs && !g.raze && { theirs }) });
 }
 
 // the way round the present fan goes: [its first portal, 1 or -1], by the keys

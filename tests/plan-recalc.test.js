@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { figures, handEdits, outdated } from '../src/plugins/plan-figures.js';
+import { errorText } from '../src/plugins/param-words.js';
 import { recalc } from '../src/plugins/plan-recalc.js';
 import { cleanRecipe, emptyRecipe, recipeOf } from '../src/plugins/plan-recipe.js';
 import { calcOf, changeRoute, copyOrder, openRoute, pinOrder } from '../src/plugins/plan-route.js';
@@ -424,6 +425,15 @@ test('a link of the plan stands on the map the other way round: its outgoing one
     }
   }
   assert.ok(seen > 3, `${seen}`);
+});
+
+test('a part of the zone is under a field and the other faction holds another: both are named', () => {
+  const ps = [[100, 100], [300, 100], [200, 300], [900, 900]].map(([x, y], i) => portalAt('z' + i, x, y, { faction: i ? 'res' : 'enl' })), v = [portalAt('l1', 700, 700), portalAt('l2', 1200, 750), portalAt('l3', 900, 1300)];
+  const data = { ...D, portals: [...ps, ...v], links: [], fields: [{ id: 'l', v, faction: 'enl' }] }, go = (capture) => recalc({ recipe: emptyRecipe('max', { ring: square(0, 0, 1000, 1000), out: [v[0]], capture }), plan: { shapes: [], route: null, area: null }, data, faction: 'res' });
+  const { error } = go(false);
+  assert.deepEqual([error.code, error.under, error.theirs, error.n], ['covered', 1, 1, 5]);
+  assert.match(errorText(error, 'max').text, /^В зоне 5 порталов: у противника 1, под полями 1\. /);
+  assert.match(errorText({ code: 'covered', n: 4, under: 3 }, 'max').text, /^В зоне 4 портала, и 3 из них под полями\. /);
 });
 
 test('a link that stood before the plan has fallen and is left out, then stands again: it is still left out', () => {
