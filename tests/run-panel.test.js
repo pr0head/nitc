@@ -9,6 +9,7 @@ import { createActs } from '../src/plugins/run-acts.js';
 import { virusName } from '../src/plugins/plan-problems.js';
 import { leaveOut } from '../src/plugins/plan-ways.js';
 import { setRaze } from '../src/plugins/plan-edits.js';
+import { openRoute } from '../src/plugins/plan-route.js';
 import { linkKey } from '../src/game/link-rules.js';
 
 globalThis.addEventListener ??= () => {};
@@ -47,6 +48,37 @@ test('thrown to the wrong portal: the link on the map, the virus by its name, th
   assert.match(html, /Нужен JARVIS Virus \(вирус\), в инвентаре нет/);
   assert.match(html, new RegExp(`data-until="${pause.until}"[^>]*>Лимит запросов\\. Повторить можно через (30|29) с<.*data-act="look" data-wait="${pause.until}" disabled>Повторить<`));
   assert.equal(virusName(null), 'вирус');
+});
+
+test('«Мешает линк»: «Оставить» in place of a virus or of «Снимут другие» is told of before the edit; of a field nothing is picked about it is all', () => {
+  const S = at('S', 4, -4), T = at('T', 4, 14), wide = [at('W1', -9, -9), at('W2', -9, 30), at('W3', 40, 5)], id = linkKey(S, T), log = [];
+  const run = (g) => { const s = g.steps().find((x) => x.todo.length), e = s.todo.find((x) => g.now.hurdles.some((h) => h.over.includes(x.id))), fail = createFail({ edit: (change) => log.push(change), keep: (hs, alone) => log.push([hs.map((h) => h.id), alone]), look: async () => ({}), items: () => null, askItems: async () => {}, refresh() {}, onChange: () => log.push('drawn') }); fail.open(g.now, e); const html = fail.html({ input: g.input, now: g.now, s, e }); log.length = 0; return { fail, html }; };
+  const over = { portals: [A, B, C, S, T], links: [{ a: S, b: T, faction: 'res' }] }, g0 = game(over), said = setRaze(g0.input, g0.now.hurdles, null);
+  let { fail, html } = run(game({ ...over, route: said.route }));
+  assert.match(html, /<option value="others" selected>/);
+  fail.raze(id, '');
+  assert.deepEqual(log[0], [[id], false]); assert.equal(openRoute(log.at(-1).route).raze.size, 0);
+  const g = game({ portals: [A, B, C, ...wide], fields: [{ id: 'f', faction: 'res', v: wide }] }), [h] = g.now.hurdles;
+  assert.ok(h.field && h.mine);
+  ({ fail, html } = run(g));
+  assert.match(html, /<option value="ask" selected>Не выбрано</);
+  fail.raze(h.id, 'ask'); assert.deepEqual(log, ['drawn']);
+  fail.raze(h.id, ''); assert.deepEqual(log, ['drawn', [[h.id], true], 'drawn']); assert.ok(fail.isOpen);
+});
+
+test('thrown to the wrong portal: a virus that takes down a link the player keeps says so by its button', async () => {
+  const S = at('S', 4, -4), T = at('T', 4, 14), K = at('K', 8, -4, 'res', BAD), g = game({ portals: [A, B, C, S, T, K], links: [{ a: S, b: T, faction: 'res' }, { a: T, b: K, faction: 'res' }] });
+  const s = g.steps().find((x) => x.todo.length), e = s.todo.find((x) => g.now.hurdles.some((h) => h.over.includes(x.id))) ?? s.todo[0], fail = createFail({ edit() {}, look: async () => ({}), items: () => new Map(), askItems: async () => {}, refresh() {}, onChange() {} });
+  const kept = g.now.hurdles.find((h) => h.id === linkKey(T, K));
+  assert.ok(kept);
+  const show = (now) => fail.html({ input: g.input, now, s, e }), turn = (on) => ({ ...g.now, hurdles: g.now.hurdles.map((h) => (on && h.id === kept.id ? { ...h, kept: true } : h)).sort((h) => (h.id === kept.id ? 1 : -1)) });
+  fail.open(g.now, e); show(turn(false)); fail.press('wrong', {}); await null; await null;
+  assert.ok(!/который вы оставили/.test(show(turn(false))));
+  const html = show(turn(true));
+  assert.equal(fail.stray.id, linkKey(S, T));
+  assert.match(html, /<p class="pg-warn">Вирус на «T»\. С ним уйдёт линк, который вы оставили: [^<]*&lt;img[^<]*<\/p>/);
+  assert.equal(html.match(/который вы оставили/g).length, 1);
+  assert.ok(!html.includes('<img'));
 });
 
 test('the pause is counted down where it stands, then the button works again', () => {

@@ -147,6 +147,7 @@ export const forgetMe = () => { me.agent = null; };
 const all = (it) => [it.innerHTML, ...it.kids.map(all)].join('\n');
 const sky = () => panels.sky.kids[0];
 export const html = () => all(sky());
+export const groundText = () => all(panels.sky.kids[1]).replace(/<option[^>]*selected>/g, '✓').replace(/<[^>]*>/g, '|').replace(/[|\s]*\|[|\s]*/g, ' | ');
 export const text = () => html().replace(/<[^>]*>/g, '|').replace(/[|\s]*\|[|\s]*/g, ' | ');
 export const state = () => /role="status"[^>]*>([^<]*)</.exec(html())?.[1];
 export async function press(act, n = 0) {
@@ -158,5 +159,10 @@ export async function press(act, n = 0) {
 // the window of the hour: its text, null while it is hidden; and its buttons
 export const hour = () => { if (app.hour.hidden) return null; const [title, text, row] = app.hour.kids; return [title.textContent, text.textContent, ...row.kids.filter((b) => !b.hidden).map((b) => b.textContent)]; };
 export async function answerHour(label) { app.hour.kids[2].kids.find((b) => b.textContent === label).tell('click'); await settle(); }
+// an event of the page itself
+export async function tell(type, e) { page.tell(type, e); await settle(); }
+// a choice in a list: ids of the hurdles, what is picked
+// at «Земля» with ground
+export async function pick(ids, value, ground = false) { panels.sky.kids[+ground].tell('change', { target: { dataset: { raze: ids }, value, blur() {} } }); await settle(); }
 export const maps = (from = 0) => server.log.slice(from).filter((x) => x.path.startsWith('map')).length;
 cross.show();

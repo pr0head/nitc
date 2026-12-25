@@ -2,7 +2,7 @@
 // by the steps now, and chosen for nobody
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mapLinks, planSteps } from '../src/plugins/plan-steps.js';
+import { isKept, mapLinks, planSteps } from '../src/plugins/plan-steps.js';
 import { planProblems } from '../src/plugins/plan-problems.js';
 import { razePick } from '../src/plugins/plan-raze.js';
 import { setRaze } from '../src/plugins/plan-edits.js';
@@ -10,6 +10,7 @@ import { stepsText } from './fixtures/same-steps.js';
 import { flipWords } from '../src/plugins/run-words.js';
 import { randomWar, rng, withStray } from './fixtures/random-plans.js';
 import { offerBefore } from './fixtures/offer-before.js';
+import { portalAt } from './fixtures/districts.js';
 
 // wars with some links of the player's own thrown across the plan
 function* wars(n) {
@@ -54,6 +55,43 @@ test('answered it is advised no more; those of others and the rest keep theirs',
     assert.equal(same.advice, undefined);
     assert.ok(then.hurdles.every((x) => !x.advice || (x.mine && x.said === undefined)));
   }
+});
+
+// ---- what the player keeps ----
+test('nothing kept: the steps are those without it, on random plans; something kept: only the advice for the rest is other', () => {
+  let moved = 0, idle = 0;
+  for (const { seed, war, r } of wars(150)) {
+    const now = advised(war.input), text = (x) => { for (const h of x.hurdles) { delete h.advice; delete h.kept; } return stepsText(x); }, advice = (x) => x.hurdles.map((h) => [h.id, h.advice?.key, 'kept' in h]);
+    for (const kept of [[], ['no such']]) { const same = advised({ ...war.input, kept }); assert.deepEqual(advice(same), advice(now), `seed ${seed}`); assert.equal(stepsText(same), stepsText(now)); }
+    const mine = now.hurdles.filter((h) => h.mine), kept = mine.filter(() => r.chance(0.4)).map((h) => h.id), then = advised({ ...war.input, kept: [...kept, ...now.hurdles.filter((h) => !h.mine).map((h) => h.id)] });
+    assert.deepEqual(then.hurdles.filter((h) => h.kept).map((h) => h.id), kept, `seed ${seed}: one's own alone`);
+    const stay = then.hurdles.filter(isKept), lost = new Set(stay.flatMap((h) => h.over)), fells = (p) => stay.some((h) => h.ends.some((q) => q.key === p.key));
+    for (const h of then.hurdles.filter((x) => x.mine)) {
+      if (h.kept || h.over.every((id) => lost.has(id))) { assert.equal(h.advice, undefined, `seed ${seed}`); idle += !h.kept; continue; }
+      assert.ok(h.advice && (!fells(h.advice) || h.ends.every(fells)), `seed ${seed}: spared, if another end does`);
+      moved += h.advice.key !== now.hurdles.find((x) => x.id === h.id).advice.key;
+    }
+    assert.equal(text(then), text(now), `seed ${seed}`);
+  }
+  assert.ok(moved > 5 && idle > 20, [moved, idle].join());
+});
+
+test('a portal what is kept falls with: advised if every end is such; with the virus picked it is kept no more', () => {
+  const at = (id, x, y) => portalAt(id, x, y), [A, B, C, T, P, S] = [at('A', 0, 0), at('B', 1000, 0), at('C', 500, 900), at('T', 320, 200), at('P', 200, -500), at('S', 300, 1000)];
+  const link = (a, b) => ({ id: a.id + b.id, a, b, faction: 'res' }), id = (a, b) => planSteps({ ...base, data: { ...base.data, links: [link(a, b)] } }).hurdles[0].id;
+  const base = { shapes: [{ type: 'polygon', color: '#a24ac3', latLngs: [A, B, C] }], route: null, thrown: [], faction: 'res', data: { portals: [A, B, C, T, P, S], corners: [], links: [], fields: [], names: new Map(), wholes: new Map(), sinces: new Map() } };
+  const input = { ...base, data: { ...base.data, links: [link(T, S), link(T, P)] } }, ts = id(T, S), tp = id(T, P), of = (now, x) => now.hurdles.find((h) => h.id === x);
+  assert.deepEqual(advised(input).hurdles.map((h) => h.advice.id), ['T', 'T']);
+  assert.equal(of(advised({ ...input, kept: [ts] }), tp).advice.id, 'P');
+  // a link at the other end too, in the way of another throw: there is no way round
+  const [D, E, F] = [at('D', 100, -900), at('E', 700, -700), at('F', 400, -1200)], two = { ...input, shapes: [...input.shapes, { type: 'polyline', color: '#a24ac3', latLngs: [D, E] }], data: { ...input.data, portals: [...input.data.portals, D, E, F], links: [link(T, P), link(T, S), link(P, F)] } };
+  const kept = advised(two).hurdles.map((h) => h.id).filter((x) => x !== tp), now = advised({ ...two, kept });
+  assert.equal(kept.length, 2);
+  assert.ok(['T', 'P'].includes(of(now, tp).advice.id));
+  const h = of(advised(input), tp), change = setRaze(input, [h], h.ends.find((p) => p.id === 'T')), then = advised({ ...input, ...change, kept: [ts] });
+  assert.deepEqual([of(then, ts).kept, isKept(of(then, ts)), of(then, ts).portal.id], [true, false, 'T']);
+  const left = of(advised({ ...input, ...setRaze(input, [of(advised(input), ts)], null), kept: [ts] }), ts);
+  assert.equal('kept' in left, false, 'left to others: that is another answer');
 });
 
 test('«Оставить» stays the first, the advised portal is told of; links that fall with one are one block', () => {
