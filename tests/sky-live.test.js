@@ -2,7 +2,7 @@
 // See fixtures/sky-app.js
 import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { answerHour, app, close, draw, go, happens, hide, hour, html, leave, maps, openPlan, press, reload, reopen, screen, server, sound, state, stopWatching, text, wait, whoami } from './fixtures/sky-app.js';
+import { answerHour, app, close, draw, go, happens, hide, hour, html, leave, maps, openPlan, pick, press, reload, reopen, screen, server, sound, state, stopWatching, tell, text, wait, whoami } from './fixtures/sky-app.js';
 import { linkKey } from '../src/game/link-rules.js';
 import { planMarks } from '../src/state/plan-marks.js';
 
@@ -344,4 +344,26 @@ test('a link of the plan gone with no word of COMM is lost after the second look
   await start({ links: [link(A, B, 'res')] });
   drops(A, B, 'res', { silent: true }); await until(() => app.told.length, 300);
   assert.deepEqual(app.told, ['Упал линк плана A – B']);
+});
+
+test('a link of the player\'s own that is kept: news of it, of the virus for another and of the plan answered elsewhere are silent and open nothing; thrown anew it is a question', async () => {
+  const S = portal('S', 450, -250, 'res'), T = portal('T', 520, 350, 'res'), K = portal('K', 640, -260, 'res'), ts = linkKey(T, S), tk = linkKey(T, K), t = ts.split('|').find((k) => tk.includes(k));
+  await start({ portals: [S, T, K], links: [link(T, S, 'res'), link(T, K, 'res')], place: 'sky' });
+  assert.equal(app.counts.open, 2);
+  await press('fold'); await pick(ts, ''); await go(null); app.told = []; sound.rung = 0;
+  const quiet = async (open, what) => { await wait(3 * MIN); assert.deepEqual([app.told, sound.rung, app.counts.open], [[], 0, open], what); };
+  await quiet(1, 'kept');
+  happens('link_create', 'res', [T, S], { who: 'friend' }); await quiet(1, 'when it was thrown');
+  await screen(null); await quiet(1, 'the map again');
+  // in another tab: a virus for the other link; the kept one goes with it. Then it is taken back
+  const { route } = app.plans.active(), h = { id: tk, ends: [T, K] };
+  const answer = async (to) => { app.plans.setRoute(to, { shapes: app.plans.active().shapes }); await draw(app.plans.active().shapes); };
+  await go('ground'); await pick(tk, t, true); await draw(app.plans.active().shapes); await go(null); app.told = []; await quiet(0, 'the virus is picked');
+  await reload(); await quiet(0, 'loaded anew');
+  await answer(route); await quiet(1, `taken back ${h.id}`);
+  // it falls: a line, no question; and is thrown again by somebody
+  drops(T, S, 'res'); await quiet(1, 'fallen');
+  await tell('click', {}); // touched, the page may sound again
+  throws(T, S, 'res', 'friend'); await until(() => app.told.length, 100); await wait(2000);
+  assert.deepEqual([app.told.length, app.counts.open, sound.rung], [1, 2, 1]);
 });
