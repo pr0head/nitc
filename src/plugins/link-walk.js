@@ -90,12 +90,13 @@ export function createWalk({ load, loadTasks = () => ({}), save, loadHold = () =
   const dropped = new Map();    // link → when its mark was taken away: what is older doesn't return it
   let tasks = new Map();        // the records
   const misses = new Map();     // throw marked by hand → {n, at}: the loads that should have shown it and didn't
+  const fell = new Map();       // link → how many times it has fallen in this session: thrown again, it takes another key
   const flips = new Map();      // portal flipped by the player's word → the marks there were before
   const refused = new Set();    // keys said to be taken that the inventory loaded after that hasn't
   let near = new Set(), judged = ''; // records whose hurdles the map still had at the last settling; the plan then
   // The plans walked before in this session: when each mark was seen or heard of, and the
   // rest a load is held against. Come back to, a plan has the load from before on screen
-  const BOOKS = { since, told, dropped, misses, flips }, SETS = { lacked, refused }, past = new Map();
+  const BOOKS = { since, told, dropped, misses, fell, flips }, SETS = { lacked, refused }, past = new Map();
   const shelve = () => { if (planId != null) past.set(planId, { books: Object.entries(BOOKS).map(([k, m]) => [k, [...m]]), sets: Object.entries(SETS).map(([k, s]) => [k, [...s]]) }); };
   function unshelve(id) {
     for (const x of [...Object.values(BOOKS), ...Object.values(SETS)]) x.clear();
@@ -140,13 +141,18 @@ export function createWalk({ load, loadTasks = () => ({}), save, loadHold = () =
     if (fresh.length) keep();
     return fresh.map((id) => [id, found.get(id)]);
   }
-  const spend = (news) => { for (const [id, { ends, to }] of news) spent.push([id, to != null ? [to] : ends]); };
-  // the marks for which gone(id) is true, made before `at`, are taken away
-  function drop(gone, at) {
+  // a throw by its name: of one link the second is another than the first
+  const throwOf = (id) => (fell.get(id) ? `${id} ${fell.get(id)}` : id);
+  const falls = (id, n = 1) => fell.set(id, (fell.get(id) ?? 0) + n);
+  const spend = (news) => { for (const [id, { ends, to }] of news) spent.push([throwOf(id), to != null ? [to] : ends]); };
+  // The marks for which gone(id) is true, made before `at`, are taken away. One COMM has told of
+  // and no load has shown may stand all the same, unless COMM (sure) says it fell
+  function drop(gone, at, sure = false) {
     let n = 0;
     for (const id of thrown) {
       if ((since.get(id) ?? 0) >= at || !gone(id)) continue;
-      thrown.delete(id); dropped.set(id, at); forget(id); n++;
+      if (sure || !told.has(id)) falls(id);
+      thrown.delete(id); dropped.set(id, at); told.delete(id); forget(id); n++;
     }
     if (n) keep();
     return n > 0;
@@ -303,7 +309,8 @@ export function createWalk({ load, loadTasks = () => ({}), save, loadHold = () =
     know(world, heardAt) {
       if (planId == null || !team?.()) return false;
       const own = current(world), wrong = against(world, standing(world));
-      let less = confirm(own);
+      // what this tab has seen before the player's word, given in another, doesn't bear it out
+      let less = confirm(new Map([...own].filter(([id]) => !(world.seenAt?.(id) <= tasks.get(id)?.at))));
       if (less) keep();
       for (const id of [...thrown]) {
         const by = byHand(id) ? null : wrong(id);
@@ -322,7 +329,7 @@ export function createWalk({ load, loadTasks = () => ({}), save, loadHold = () =
         if (ev.time < startedAt) continue;
         if (team && ((ev.kind === 'neutralize') || (ev.kind === 'capture' && theirs(ev.faction))) && validPoint(ev.portals[0])) {
           const lost = new Set([coordKey(ev.portals[0])]);
-          if (drop((id) => touches(id, lost), ev.time)) got = true;
+          if (drop((id) => touches(id, lost), ev.time, true)) got = true;
           for (const id of links.keys()) if (touches(id, lost)) fallen.add(id);
         }
         if (ev.portals.length < 2) continue;
@@ -335,7 +342,7 @@ export function createWalk({ load, loadTasks = () => ({}), save, loadHold = () =
         }
         if (ev.kind === 'link_destroy') {
           fallen.add(id);
-          if (drop((x) => x === id, ev.time)) got = true;
+          if (drop((x) => x === id, ev.time, true)) got = true;
         }
       }
       return { got, portals: portalsOf(news) };
@@ -355,13 +362,13 @@ export function createWalk({ load, loadTasks = () => ({}), save, loadHold = () =
         if (!thrown.has(id)) {
           thrown.add(id); since.set(id, at); misses.delete(id);
           tasks.set(id, { at, state: 'hand' });
-          spent.push([id, [e.to.id]]); keep();
+          spent.push([throwOf(id), [e.to.id]]); keep();
           return { on: true };
         }
         if (!byHand(id) && !lacked.has(id)) return null;
         thrown.delete(id); dropped.set(id, at); forget(id); keep();
-        spent = spent.filter(([x]) => x !== id);
-        return { on: false, taken: id };
+        spent = spent.filter(([x]) => x !== throwOf(id));
+        return { on: false, taken: throwOf(id) };
       }
       const p = t.key.slice(t.key.indexOf(':') + 1);
       refused.delete(t.key);
@@ -372,8 +379,9 @@ export function createWalk({ load, loadTasks = () => ({}), save, loadHold = () =
         if (was) {
           // the marks of its links as they were, in their order
           const back = was.filter((id) => thrown.has(id) || (touches(id, new Set([p])) && links.has(id)));
+          const now0 = thrown;
           thrown = new Set([...back, ...thrown]);
-          for (const id of back) { dropped.delete(id); if (!since.has(id)) since.set(id, 0); }
+          for (const id of back) { dropped.delete(id); if (!since.has(id)) since.set(id, 0); if (!now0.has(id)) falls(id, -1); }
           flips.delete(t.key);
         }
         keep();
@@ -383,7 +391,7 @@ export function createWalk({ load, loadTasks = () => ({}), save, loadHold = () =
       tasks.set(t.key, { at, state: 'hand', spot: spotOf(now.steps, s), ends: kind === 'keys' || (kind === 'own' && !t.capture) ? null : now.thingsOf(p), step: placeOf(s), info });
       if (kind === 'virus') {
         flips.set(t.key, [...thrown]);
-        for (const id of [...thrown]) if (touches(id, new Set([p]))) { thrown.delete(id); dropped.set(id, at); forget(id); }
+        for (const id of [...thrown]) if (touches(id, new Set([p]))) { thrown.delete(id); dropped.set(id, at); forget(id); falls(id); }
       }
       keep();
       return { on: true };
@@ -392,12 +400,14 @@ export function createWalk({ load, loadTasks = () => ({}), save, loadHold = () =
     refused: (key) => refused.has(key),
     // the throw to ask the player about, or null
     question() { return [...misses].find(([id, m]) => m.n > 1 && links.has(id) && thrown.has(id) && tasks.get(id)?.state === 'hand')?.[0] ?? null; },
+    // → the throw noticed no more, see press(); null: it stays
     answer(id, yes, at) {
-      if (!tasks.has(id)) return;
+      if (!tasks.has(id)) return null;
       misses.delete(id);
       if (yes) tasks.get(id).state = 'sure';
       else { thrown.delete(id); dropped.set(id, at); forget(id); }
       keep();
+      return yes ? null : throwOf(id);
     },
     // The records held against the steps just counted. stockAt: when the inventory at hand
     // was begun to load, null: there is none, or links thrown since may have changed it. →
@@ -419,6 +429,8 @@ export function createWalk({ load, loadTasks = () => ({}), save, loadHold = () =
         if (!key.includes(':')) continue;
         const hurdle = r.info.kind === 'raze' || r.info.kind === 'virus';
         if (hurdle && r.ends?.some(now.onMap)) near.add(key);
+        // more keys are asked for since a link has turned: those taken are taken all the same
+        if (r.info.kind === 'keys' && needed.has(key)) continue;
         const lacking = r.info.kind === 'keys' && stockAt > r.at && now.lacks(portal(key));
         if (needed.has(key) || lacking) {
           if (lacking && r.state === 'hand') refused.add(key);
