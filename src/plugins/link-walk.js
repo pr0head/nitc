@@ -98,6 +98,7 @@ export function createWalk({ load, loadTasks = () => ({}), save, loadHold = () =
   const fell = new Map();       // link → how many times it has fallen in this session: thrown again, it takes another key
   const flips = new Map();      // portal flipped by the player's word → the marks there were before
   const refused = new Set();    // keys said to be taken that the inventory loaded after that hasn't
+  const outgrown = new Map();   // keys taken, by the inventory, and too few since: {task → its record}
   let near = new Set(), judged = ''; // records whose hurdles the map still had at the last settling; the plan then
   // The plans walked before in this session: when each mark was seen or heard of, and the
   // rest a load is held against. Come back to, a plan has the load from before on screen
@@ -249,7 +250,7 @@ export function createWalk({ load, loadTasks = () => ({}), save, loadHold = () =
       shelve();
       planId = id; startedAt = at; unshelve(id);
       links = linksOf(shapes); print = shown = printOf(links, route); drawn = heldFor = drawingOf(links);
-      owed = false; merge();
+      owed = false; merge(); outgrown.clear();
       seen = null; seenAt = 0; fallen = new Set(); list = []; open = null;
       hold = takeHold() ?? new Map(); heard = new Map();
       near = new Set(); judged = '';
@@ -261,6 +262,7 @@ export function createWalk({ load, loadTasks = () => ({}), save, loadHold = () =
       if (planId == null) return;
       const was = thrown, marked = begun();
       merge();
+      if (!begun()) outgrown.clear();
       for (const id of was) if (!thrown.has(id)) dropped.set(id, at);
       for (const id of thrown) if (!was.has(id)) since.set(id, at);
       for (const id of [...misses.keys()]) if (tasks.get(id)?.state !== 'hand') misses.delete(id);
@@ -360,6 +362,10 @@ export function createWalk({ load, loadTasks = () => ({}), save, loadHold = () =
           const by = mark(new Map([[id, { ends: [a.id, b.id], to: b.id }]]), ev.time);
           if (by.length) { got = true; news.push(...by); told.set(id, ev.time); spend(by); }
         }
+        // of what a portal was said to be taken down with, thrown again since: it is in the way again
+        if (ev.kind === 'link_create' && theirs(ev.faction)) {
+          for (const [key, r] of [...tasks]) if (key.includes(':') && r.state === 'hand' && r.at < ev.time && r.ends?.includes(id)) { tasks.delete(key); keep(); got = true; }
+        }
         if (ev.kind === 'link_destroy') {
           fallen.add(id);
           if (drop((x) => x === id, ev.time, true)) got = true;
@@ -371,7 +377,7 @@ export function createWalk({ load, loadTasks = () => ({}), save, loadHold = () =
     // portals whose key it may have taken: [[link, [portal ids]]], both ends if it isn't
     // known which way it was thrown
     spent() { const news = spent; spent = []; return news; },
-    reset() { thrown = new Set(); tasks = new Map(); misses.clear(); flips.clear(); refused.clear(); hold = new Map(); if (planId != null) { write(); keepHold(); } list = []; open = null; },
+    reset() { thrown = new Set(); tasks = new Map(); misses.clear(); flips.clear(); refused.clear(); outgrown.clear(); hold = new Map(); if (planId != null) { write(); keepHold(); } list = []; open = null; },
 
     // ---- by the player's hand ----
     // Throw e, or task t of step s; now: planSteps(). The same press takes it back, unless
@@ -454,6 +460,7 @@ export function createWalk({ load, loadTasks = () => ({}), save, loadHold = () =
         const lacking = r.info.kind === 'keys' && stockAt > r.at && now.lacks(portal(key));
         if (needed.has(key) || lacking) {
           if (lacking && r.state === 'hand') refused.add(key);
+          if (lacking && r.state === 'map') outgrown.set(key, r);
           tasks.delete(key); news = true; continue;
         }
         if (r.state !== 'hand' || now.steps.some((s) => s.tasks.some((t) => t.key === key && t.needed))) continue;
@@ -480,9 +487,15 @@ export function createWalk({ load, loadTasks = () => ({}), save, loadHold = () =
       if (news && planId != null) keepHold();
     },
 
-    // where the player is, to come back to when an edit is taken back
-    get place() { return { open, list }; },
-    reopen(was) { if (was.open) ({ open, list } = was); },
+    // Where the player is, to come back to when an edit is taken back. The keys that were too few
+    // for the plan as edited are enough again; the next settling looks at them anyhow
+    get place() { return { open, list, taken: [...tasks.keys()].filter((key) => key.startsWith('keys:')) }; },
+    reopen(was) {
+      if (was.open) ({ open, list } = was);
+      const back = was.taken.filter((key) => outgrown.has(key) && !tasks.has(key));
+      for (const key of back) tasks.set(key, outgrown.get(key));
+      if (back.length) keep();
+    },
 
     // step i is on screen; opened: the player came to it now
     show(steps, i, opened = false) {
