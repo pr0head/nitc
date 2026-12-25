@@ -125,7 +125,7 @@ export function planSteps(input) {
   const byHand = (key) => ['hand', 'sure'].includes(tasks.get(key)?.state);
   const down = new Map(), turned = new Set(); // portal → what fell with it
   for (const [key, { state, ends, info }] of tasks) {
-    if (state !== 'hand' || !ends?.length) continue;
+    if (state !== 'hand' || !ends?.length || !key.includes(':')) continue; // of a throw: link-walk.js
     const p = key.slice(key.indexOf(':') + 1);
     down.set(p, new Set([...(down.get(p) ?? []), ...ends]));
     if (info?.kind === 'virus') turned.add(p);
