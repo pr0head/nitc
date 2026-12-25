@@ -363,6 +363,12 @@ test('the count at the place and the strip of «Рисунок»', () => {
   assert.deepEqual([title(), title({ open: 0, unchecked: false }), title({ open: null }), title({ links: 0, fields: 1, open: 1 }), title({ links: 0, open: 0 })],
     ['Мешают линки: 7, ждут решения: 2', 'Мешают линки: 7, всё решено', 'Мешают линки: 7', 'Мешают поля: 1, ждут решения: 1', undefined]);
 });
+test('a large plan, its nearest steps are seen: no «?», but nothing is said of all of it, at the place and on the strip', () => {
+  const n = { empty: false, own: 0, open: 0, links: 1, fields: 0, unchecked: false, partly: true, asOf: 0 }, title = (more) => restText({ ...n, ...more }, {})?.title;
+  assert.deepEqual([n, { ...n, links: 0 }, { ...n, open: 1 }, { ...n, unchecked: true, asOf: THEN }, { ...n, lost: { throws: 3, links: 1, fields: 0 } }].map(placeNote),
+    ['Из найденного всё решено. Проверено не всё', 'Среди проверенного помех нет', 'Ждут решения: 1. Проверено не всё', 'Из найденного всё решено. Проверено не всё', 'По найденному вопросов нет. Проверено не всё. Из-за ваших линков не кинуть линков плана: 3']);
+  assert.deepEqual([title(), title({ unchecked: true, asOf: THEN }), title({ links: 0 })], ['Мешают линки: 1, всё решено, проверено не всё', 'Мешают линки: 1, всё решено, проверено не всё', undefined]);
+});
 test('no question is open, but links of one\'s own stay: said on top, at the place and on the strip', () => {
   const lost = { throws: 3, links: 2, fields: 0 }, n = { open: 0, links: 7, fields: 0, lost }, all = 'Из-за ваших линков не кинуть линков плана: 3';
   assert.deepEqual([calmText(n, { seen: true, some: true }), calmText(n, { some: true }), calmText(n, { seen: true, asOf: THEN })],

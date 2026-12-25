@@ -48,6 +48,16 @@ test('the pieces cover the arcs of the lines, not the straight ways between thei
   assert.ok(bent > 5);
 });
 
+test('a plan on both sides of the 180th meridian has no box of its own; beside it, it has', () => {
+  const zone = createSkyZone(), [a, b, c] = [{ lat: 55, lng: 179.9 }, { lat: 55.1, lng: -179.9 }, { lat: 55.2, lng: 179.7 }];
+  zone.plan('a', [line(a, b)], [a, b]);
+  assert.equal(zone.area(), null);
+  zone.plan('a', [line(a, c)], [a, c]);
+  const box = zone.area();
+  assert.ok(box.w > 179.6 && box.e < 180 && box.w < box.e);
+  for (const p of onArc(a, c)) assert.ok(boxHas(box, p));
+});
+
 test('the first request is of all the arcs of the plan: seen whole by one answer, it has nothing left', async () => {
   // a level northern side of nine kilometres: its arc goes to the north of both its ends
   const flat = [[at(0, 5000), at(9000, 5000)], [at(9000, 5000), at(4500, 0)], [at(4500, 0), at(0, 5000)]], t = place({ plan: flat });

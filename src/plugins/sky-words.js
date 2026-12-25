@@ -84,9 +84,14 @@ export function calmText({ links, fields, lost }, { seen, some, asOf }) {
   if (asOf) return n ? `На ${clock(asOf)} всё решено. ${n}.` : `На ${clock(asOf)} помех не было.`;
   return n ? `Всё решено. ${n}.` : 'Плану ничего не мешает.';
 }
+// What the places' buttons and the strip may say by onCounts() of draw-crosses.js: less: not all is known as of now; asOf: when it was,
+// if ever. «?» of a large plan goes by its nearest steps, the words by all of its links (partly)
+export const knownOf = ({ unchecked, partly, asOf }) => ({ less: !!(unchecked || partly), asOf: unchecked && !partly && asOf || 0 });
 // at the places' buttons. open: null, not counted yet
-export function placeNote({ open, links, fields, lost, unchecked, asOf }) {
-  if (lost && open === 0) return keptText(lost, { partly: unchecked, asOf: unchecked && asOf });
+export function placeNote(counts) {
+  const { open, links, fields, lost } = counts, { less: unchecked, asOf } = knownOf(counts);
+  if (lost && open === 0) return keptText(lost, { partly: unchecked, asOf });
+  if (!open && !(links + fields) && unchecked && !counts.unchecked) return 'Среди проверенного помех нет';
   const solved = links + fields > 0 && open != null, was = unchecked && asOf, now = !unchecked || was;
   const what = open ? `Ждут решения: ${open}` : links + fields && !solved ? `План пересекают линки на карте: ${links}` : solved ? (now ? 'Всё решено' : 'Из найденного всё решено') : now ? 'Плану ничего не мешает' : '';
   if (was) return open || !what ? [what, `Проверено в ${clock(asOf)}`].filter(Boolean).join('. ') : solved ? `На ${clock(asOf)} всё решено` : `На ${clock(asOf)} помех не было`;

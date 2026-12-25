@@ -78,7 +78,7 @@ const settle = async () => { for (let i = 0; i < 12; i++) { await new Promise((o
 export async function wait(ms) { await settle(); for (let left = ms; left > 0; left -= 1000) { mock.timers.tick(Math.min(1000, left)); await settle(); } }
 
 const spot = { lat: 55.75, lng: 37.6 };
-const map = { getZoom: () => 15, getCenter: () => spot, on() {}, once() {}, addLayer() { return map; }, removeLayer() { return map; }, hasLayer: () => false, getContainer: el, getBounds: () => ({ contains: () => true }), latLngToContainerPoint: (x) => ({ x, distanceTo: () => 99 }) };
+const map = { getZoom: () => 15, setView() {}, getCenter: () => spot, on() {}, once() {}, addLayer() { return map; }, removeLayer() { return map; }, hasLayer: () => false, getContainer: el, getBounds: () => ({ contains: () => true }), latLngToContainerPoint: (x) => ({ x, distanceTo: () => 99 }) };
 let data = null;
 async function read(bbox, zoom, signal) { const observedAt = Date.now(); return { ...adaptMap(await getMap(bbox, zoom, signal, { etag: false, probe: false })), bbox, observedAt }; }
 const engine = { getData: () => data, getSnapshot: () => data && { data, at: data.observedAt }, loadDetail: read, load() {} };
@@ -98,9 +98,16 @@ export async function openPlan(shapes) {
   cross.update(plans.active().shapes);
   await settle();
 }
+// another plan of those there are
+export async function pickPlan(id) { plans.select(id); cross.update(plans.active().shapes); await settle(); }
+// the page asleep for so long: no timer goes
+export const sleep = (ms) => mock.timers.setTime(Date.now() + ms);
 export async function draw(shapes) { bus.emit('drawChanged', shapes); cross.update(shapes); await settle(); }
 export async function go(place) { app.place = place; cross.open(place, { tap: true }); await settle(); }
 export const leave = () => go(null);
+// × and the plan open again
+export async function close() { cross.hide(); await settle(); }
+export async function reopen() { cross.show(); await settle(); }
 export async function hide(on) { doc.hidden = on; doc.tell('visibilitychange'); await settle(); }
 export async function comm(...events) { bus.emit('commEvents', events); await settle(); }
 export async function whoami() { await me.load().catch(() => {}); await settle(); }

@@ -2,7 +2,7 @@
 // passes, the page is hidden or the plan changes. See fixtures/sky-app.js
 import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { app, comm, draw, event, forgetMe, go, hide, html, leave, maps, openPlan, press, screen, server, state, text, wait, whoami } from './fixtures/sky-app.js';
+import { app, close, comm, draw, event, forgetMe, go, hide, html, leave, maps, openPlan, pickPlan, press, reopen, screen, server, sleep, state, tab, text, wait, whoami } from './fixtures/sky-app.js';
 
 const MIN = 60_000, at = (x, y) => ({ lat: +(55.75 + y / 111_320).toFixed(6), lng: +(37.6 + x / 62_660).toFixed(6) });
 const portal = (id, x, y, faction = 'res') => ({ id, name: id, ...at(x, y), faction, level: 8, resoCount: 8 });
@@ -192,6 +192,47 @@ test('«?» stays till all is checked, however the pieces divide', async () => {
     if (+seen < +of) assert.equal(app.counts.unchecked, true, `${seen} of ${of}`);
   }
   assert.ok(least <= 40 && most > 40, `${least} – ${most}`);
+});
+
+test('a plan of more than forty pieces: «?» is of the nearest steps, the words are of all the links', async () => {
+  const far = (i) => [90_000 * (i % 2) + 3000 * i, 20_000 * i], ends = Array.from({ length: 13 }, (_, i) => portal('e' + i, ...far(i))), P = portal('P', 1000, -900, 'enl'), Q = portal('Q', 1000, 2500, 'enl');
+  const cut = Array.from({ length: 900 }, (_, i) => { const p = at(100 * i, -300_000), k = Math.floor(i / 75), u = (i % 75 + 0.5) / 75, [a, b] = [far(k), far(k + 1)], q = at(a[0] + (b[0] - a[0]) * u + 400, a[1] + (b[1] - a[1]) * u + 1500); return { id: 's' + i, a: { id: 'p' + i, ...q }, b: { id: 'q' + i, lat: q.lat + 0.0001, lng: q.lng + 0.0004 }, faction: 'enl', p }; });
+  await start({ shapes: [{ type: 'polyline', color: '#a24ac3', latLngs: ends.map(({ lat, lng }) => ({ lat, lng })) }], portals: [...ends, P, Q], links: [link(P, Q), ...cut], most: { links: 60 } });
+  await go('sky');
+  let near = 0;
+  for (let i = 0; i < 80 && /^Проверяю|^Пауза/.test(state()); i++) {
+    await wait(10_000);
+    if (app.counts.open) await press('ok');
+    assert.equal(app.counts.partly, !/Линки: проверены все/.test(text()), text());
+    if (app.counts.partly && !app.counts.unchecked && app.counts.links) { near++; assert.match(text(), /Из найденного всё решено\. Проверено не всё\./); }
+  }
+  assert.ok(near, `the nearest steps were seen before the rest: ${text()}`);
+});
+
+test('a week and more later the map is away yet: the answers hold till the place has been seen', async () => {
+  await start({ links: [link(X, Y)] });
+  await go('sky'); await wait(1000); await press('ok');
+  const { id } = app.plans.active(), kept = () => Object.keys(JSON.parse(tab.storage.getItem('nitc.sky'))[id]?.marks ?? {}).length;
+  await leave(); await openPlan([tri(A, B, Z)]);
+  sleep(9 * 24 * 60 * MIN); await screen(null);
+  await pickPlan(id); // what was known of its place is forgotten
+  server.fail = (path) => (path === 'map' ? 500 : 0);
+  await go('sky'); await wait(5000); await screen(null); await wait(1000);
+  assert.deepEqual([app.counts.links, kept()], [0, 1]);
+  server.fail = null; await wait(MIN);
+  assert.deepEqual([app.counts.open, app.counts.links], [0, 1]);
+});
+
+test('the plan is hidden with ×: the check stops', async () => {
+  const far = [tri(portal('a', 0, 0), portal('b', 30_000, 0), portal('c', 15_000, 25_000))], links = Array.from({ length: 60 }, (_, i) => { const p = at(500 * i, 40); return { id: 's' + i, a: { id: 'p' + i, ...p }, b: { id: 'q' + i, lat: p.lat - 0.0001, lng: p.lng + 0.001 }, faction: 'enl' }; });
+  await start({ shapes: far, links, most: { links: 8 } });
+  await go('sky'); await wait(2000);
+  assert.match(state(), /^Проверяю/);
+  await close(); const asked = maps();
+  await wait(3 * MIN);
+  assert.equal(maps(), asked);
+  await reopen(); await go(null); await go('sky'); await wait(MIN);
+  assert.ok(maps() > asked, 'open again it goes on');
 });
 
 test('a half of the plan has been on screen: that much is checked, though no piece of it is whole', async () => {

@@ -56,9 +56,9 @@ const KNOWN_MS = 600_000; // so long what is known of the map is told of as of n
 // names: portal-names.js; ov: {pane, renderer}; dock (plan-dock.js) stands the panel; goTo(place): the player
 // is sent to another place;
 // recipe(): the parameters of the plan; onParams(): the numbers or the marks are others now, while «Параметры» are open;
-// onCounts({own, links, fields, open, lost, unchecked, asOf, empty}): after a recount, own: crossings of the plan with itself; links and fields in
+// onCounts({own, links, fields, open, lost, unchecked, partly, asOf, empty}): after a recount, own: crossings of the plan with itself; links and fields in
 // the way; open: how many wait for an answer, null: not counted yet; lost: see lostOf() of sky-words.js; unchecked: not all of the plan's place has been seen, or, with asOf,
-// only then
+// only then; of a large plan that of the nearest steps will do, partly: some of its links haven't been, even so
 export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goTo, recipe, onParams, onCounts }) {
   const crosses = createCrosses({ map, pane: markerPane });
   const rings = L.layerGroup(), signs = L.layerGroup(); // signs: the arrows and the numbers at the ground
@@ -210,21 +210,21 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
   }
   // of a plan too large to be looked at in one go only the nearest steps have to be
   const wanted = () => (parts.first > MOST ? counted.near : null);
-  let told = null; // what was said of it last: {fresh, unchecked, asOf}
+  let told = null; // what was said of it last: {fresh, unchecked, partly, asOf}
   function seenNow() {
     const ids = wanted(), old = empty ? 0 : asOf(ids);
-    return { unchecked: !empty && (!!old || !parts.links(1, ids)), asOf: old };
+    return { unchecked: !empty && (!!old || !parts.links(1, ids)), partly: !empty && !parts.links(), asOf: old };
   }
   // fresh: by the steps of now, else the links in the way are those the crosses are of
   function count(fresh = false) {
     told = { fresh, ...seenNow() };
-    onCounts({ own: selfCache.length, links: fresh ? counted.links : blocking, fields: empty ? 0 : counted.fields, open: empty ? 0 : counted.open, lost: empty ? null : counted.lost, unchecked: told.unchecked, asOf: told.asOf, empty });
+    onCounts({ own: selfCache.length, links: fresh ? counted.links : blocking, fields: empty ? 0 : counted.fields, open: empty ? 0 : counted.open, lost: empty ? null : counted.lost, unchecked: told.unchecked, partly: told.partly, asOf: told.asOf, empty });
   }
   // the map has shown more, a request has failed, or what is known has got old → whether there is anything new to say
   function retell() {
     if (!on || !told) return false;
     const next = seenNow();
-    if (next.unchecked === told.unchecked && next.asOf === told.asOf) return false;
+    if (next.unchecked === told.unchecked && next.partly === told.partly && next.asOf === told.asOf) return false;
     count(told.fresh);
     return true;
   }
