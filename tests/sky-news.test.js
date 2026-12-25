@@ -4,6 +4,8 @@ import { at, coordKey, flush, linkKey, MIN, run, SEC, T0 } from './fixtures/watc
 import { createNewsRig } from './fixtures/news-rig.js';
 import { cleanKept } from '../src/plugins/sky-news.js';
 import { feedText } from '../src/plugins/sky-words.js';
+import { arcsCross, greatArc } from '../src/map/geo.js';
+import { rng } from './fixtures/random-plans.js';
 
 const A = at(0, 0, 'a'), B = at(1, 0, 'b'), C = at(0.5, 0.9, 'c'), D = at(1.4, 0.9, 'd');
 const X = { ...at(0.5, -0.3, 'x'), faction: 'enl' }, Y = { ...at(0.52, 0.3, 'y'), faction: 'enl' }, Z = { ...at(0.3, -0.3, 'z'), faction: 'enl' }, W = { ...at(0.32, 0.25, 'w'), faction: 'enl' };
@@ -262,4 +264,30 @@ test('the feed: what COMM has named and the map doesn\'t show; no question and n
   assert.deepEqual(r.feed().map(feedText), ['COMM сообщает: линк П x – П y пересёк план. На карте он не появился']);
   assert.deepEqual([r.open(), r.rings], [0, 0]);
   assert.ok(coordKey(X));
+});
+test('Л4: an invented hour of throws and falls, COMM up to a minute late, the map late and cut, some of it untold: after a round of quiet the questions are what the world is', async () => {
+  const dbl = (l) => greatArc([l.a.lat, l.a.lng], [l.b.lat, l.b.lng]), cross = (l, m) => !!arcsCross(dbl(l), dbl(m));
+  let asked = 0, fell = 0;
+  for (let seed = 1; seed <= 24; seed++) {
+    const g = rng(seed), size = 0.8 + g.next() * 2.2, n = 3, ours = Array.from({ length: n * n }, (_, i) => at((i % n + g.next() * 0.3) * size / 2, (Math.floor(i / n) + g.next() * 0.3) * size / 2, `o${i}`));
+    const foes = Array.from({ length: 14 }, (_, i) => ({ ...at(g.next() * size, g.next() * size, `f${i}`), faction: 'enl' })), lines = [];
+    for (let i = 0; i < n * n; i++) { if (i % n < n - 1) lines.push([ours[i], ours[i + 1]]); if (i + n < n * n) lines.push([ours[i], ours[i + n]]); }
+    const plan = lines.map(([a, b]) => own(a, b)), r = createNewsRig({ portals: ours, lines, near: ours.slice(0, 1), world: { portals: [...ours, ...foes], links: [], fields: [] }, commLate: g.int(61) * SEC, mapLate: g.int(41) * SEC, most: g.next() < 0.4 ? { links: 6, portals: 12 } : undefined });
+    r.start(); await flush(); await run(r, 4 * MIN);
+    const free = (l) => !r.world.links.some((m) => m.id === l.id || cross(l, m)), quietly = () => g.next() < 0.2;
+    await run(r, 25 * MIN, () => {
+      if (g.next() > 0.03) return;
+      const kind = g.next(), pick = (list) => list[g.int(list.length)];
+      if (kind < 0.4) { const l = foe(pick(foes), pick(foes)); if (l.a !== l.b && free(l)) r.throw(l.a, l.b, { silent: quietly() }); }
+      else if (kind < 0.7) { const l = pick(plan); if (free(l)) r.throw(l.a, l.b, { faction: 'res', silent: quietly() }); }
+      else if (r.world.links.length) r.drop(pick(r.world.links).id, { silent: quietly() });
+    });
+    await run(r, 40 * MIN);
+    const stands = new Set(r.world.links.map((l) => l.id)), truth = r.world.links.filter((l) => l.faction === 'enl' && plan.some((p) => cross(l, p))).map((l) => l.id).sort();
+    assert.deepEqual(r.questions().map((h) => h.id).sort(), truth, `${seed}: in the way`);
+    const lost = r.news.lost.map((x) => x.id).sort(), gone = plan.filter((p) => r.seenLinks.has(p.id) && !stands.has(p.id)).map((p) => p.id).sort();
+    assert.deepEqual(lost, gone, `${seed}: fallen`);
+    asked += truth.length; fell += gone.length;
+  }
+  assert.ok(asked > 20 && fell > 20, `${asked} ${fell}`);
 });

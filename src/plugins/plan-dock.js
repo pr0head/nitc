@@ -78,7 +78,8 @@ export function createPlanDock({ container, map }) {
   }
 
   // ---- what is said ----
-  const said = { notice: null, flash: null }, timers = {};
+  // sky: what the watching has noticed, under the two others: it takes no undo away
+  const said = { notice: null, flash: null, sky: null }, timers = {};
   // {text, err, button: {label, onClick}} for ms; null takes it back
   function say(slot, what, ms = 0) {
     clearTimeout(timers[slot]);
@@ -90,7 +91,7 @@ export function createPlanDock({ container, map }) {
   function retract() { if (said.flash?.button) say('flash', null); }
   let shownIn = null, shownWhat = '';
   function speak(where) {
-    const now = [said.notice, said.flash].filter(Boolean), print = JSON.stringify(now);
+    const now = Object.values(said).filter(Boolean), print = JSON.stringify(now);
     if (where === shownIn && print === shownWhat) return;
     if (shownIn && shownIn !== where) shownIn.querySelector('.plan-said').hidden = true;
     shownIn = where; shownWhat = print;
@@ -143,7 +144,7 @@ export function createPlanDock({ container, map }) {
     const room = roomBy({ narrow: upright, card, width: container.clientWidth, dock: left + dockWidth(), strip: past, most: low.matches && !tall() ? Infinity : undefined });
     dock.hidden = key == null || key === 'make' || (key === 'draw' && !upright) || !room.dock || (typing && upright);
     dock.style.left = upright ? '' : left + 'px';
-    const talk = !!(said.notice || said.flash);
+    const talk = Object.values(said).some(Boolean);
     strip.hidden = (key !== 'draw' && key !== 'make') || !room.strip || !(filled || talk);
     strip.style.left = upright ? '' : past + 'px';
     strip.style.maxWidth = upright ? '' : room.strip + 'px';

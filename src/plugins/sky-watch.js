@@ -91,7 +91,7 @@ export function createSkyWatch({ parts, plan, activity, load, pause, limited = (
   let lines = new Map(), wides = []; // a line of the plan → when all of it had been seen since on.from; the loads of its whole place, {at, min}
 
   const slow = () => (now() < slowTill ? 2 : 1);
-  const newComm = () => ({ box: null, margin: 0, after: '', begun: false, newest: 0, readAt: 0, at: -Infinity, busy: false, back: false, short: 0, least: 0, moved: false, ids: new Set() });
+  const newComm = () => ({ box: null, margin: 0, after: '', begun: false, newest: 0, readAt: 0, at: -Infinity, busy: false, back: false, short: 0, least: 0, moved: false, wholeAt: 0, ids: new Set() });
   const every = (t) => (t - stirredAt < CALM_MS ? BUSY_MS : COMM_MS) * slow();
 
   // ---- whether to ask ----
@@ -154,7 +154,7 @@ export function createSkyWatch({ parts, plan, activity, load, pause, limited = (
         if (ctrl.signal.aborted) return;
       }
       c.back = false;
-      if (!first) finished(c, !more);
+      if (first) c.wholeAt = c.readAt; else finished(c, !more);
     } catch (error) {
       if (ctrl.signal.aborted) return;
       if (error?.code === 'invalid_cursor') { c.after = ''; c.at = -Infinity; } else failed(error);
@@ -163,7 +163,7 @@ export function createSkyWatch({ parts, plan, activity, load, pause, limited = (
   }
   // too much to read: twice in a row, and less is asked for
   function finished(c, all) {
-    if (all) { c.short = c.least = 0; flood = false; return; }
+    if (all) { c.short = c.least = 0; flood = false; c.wholeAt = c.readAt; return; }
     c.short++;
     if (c.margin < MARGINS.length - 1) { if (c.short >= 2) { c.margin++; c.short = 0; c.box = null; c.after = ''; } return; }
     c.least ||= now();
@@ -399,6 +399,8 @@ export function createSkyWatch({ parts, plan, activity, load, pause, limited = (
       return h.over.some((id) => lines.get(id) < since) || (!h.field && wides.some((w) => w.at < since && distanceM(latLng(h.ends[0]), latLng(h.ends[1])) > w.min));
     },
     looked: (id) => lines.has(id),
+    // A place the map showed at that time, the watching going on since: COMM tells of all that has come there, up to its last word → the time of that
+    knownAt(at) { return on && at >= on.from && comm && !comm.back ? Math.max(at, comm.wholeAt) : at; },
     rename(from, to) { if (on?.id === from) on.id = to; if (stopped?.id === from) stopped.id = to; },
     forgetStop() { stopped = null; },
     // what is needed to go on after the page is loaded anew

@@ -92,6 +92,20 @@ export async function exportPlanBox(txt, name, titles = ['План скопир�
   });
 }
 
+// A short text to the clipboard; where the page may not, a box with it to copy by hand → whether it is copied
+export async function copyText(txt) {
+  try { await navigator.clipboard.writeText(txt); return true; } catch { /* the box shows the text */ }
+  await openModal((box, done) => {
+    const msg = document.createElement('div'), field = document.createElement('textarea'), btns = document.createElement('div');
+    msg.className = 'dlg-msg'; msg.textContent = 'Скопируйте текст:';
+    field.className = 'dlg-field'; field.readOnly = true; field.rows = 5; field.value = txt;
+    btns.className = 'dlg-btns dlg-fill'; btns.append(button('dlg-ok', 'Закрыть', () => done(true)));
+    box.append(msg, field, btns);
+    return field;
+  });
+  return false;
+}
+
 // Any other file (a GPX track) straight to where it goes: the app's share sheet,
 // a phone browser's share sheet, else a download. → false in an old app, which
 // can do neither.

@@ -53,9 +53,11 @@ const presses = (box) => ({
   },
   pick: (ids, value) => box.on.change({ target: { dataset: { raze: ids }, value, blur() {} } }),
 });
+// nothing is watched
+const OFF = { on: false, flood: false, text: () => null, news: { lost: [], feed: [], count: 0, timeOf: () => null, accept() {} } };
 function sky(input, more = {}) {
   const h = host(input), now = planSteps({ ...input, advise: true }), ask = more.ask ?? createAsk({ store: createSkyMarks({ storage: createStorage().openTab().storage, bus: createBus() }) }), cards = [], drawn = [];
-  const it = createSky({ ...h, ov: {}, marks: (pts) => drawn.push(pts), ask, goTo() {}, bringIn: (p) => h.moves.push(p), cardBeside: (p) => cards.push(p), onRefresh() {}, onCheck() {}, onAnswer() {}, foresee() {} });
+  const it = createSky({ ...h, ov: {}, marks: (pts) => drawn.push(pts), ask, goTo() {}, bringIn: (p) => h.moves.push(p), cardBeside: (p) => cards.push(p), onRefresh() {}, onCheck() {}, onAnswer() {}, onWatch() {}, live: more.live ?? OFF, foresee() {} });
   ask.update({ id: 'p', now, plan: 'x', data: input.data, at: 1e12 });
   it.update({ input: { ...input, advise: true }, now, status: FULL, load: {}, items: null, itemsState: 'idle', points: [], self: [], seen: true, some: true, draw() {}, ...more.show });
   const p = { ...h, ...presses(it.el), it, now, ask, cards, drawn,

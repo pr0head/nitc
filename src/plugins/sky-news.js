@@ -103,9 +103,7 @@ export function createNews({ me, watch, ask, seenAt, covered = () => [], crossed
     return all.sort((a, b) => b.time - a.time)[0] ?? null;
   }
   function losses(now, data, at, heard) {
-    const links = new Map(now.plan.links.map((e) => [e.id, e])), stands = new Set(mapLinks(data).filter((q) => q.faction === now.faction).map((q) => q.key));
-    const since = watch.from, left = new Map();
-    for (const e of now.throws) for (const p of [e.from, e.to]) left.set(p.key, p);
+    const links = new Map(now.plan.links.map((e) => [e.id, e])), stands = standing(now, data), since = watch.from, left = leftOf(now);
     // the portals first: the links fall with them
     for (const p of now.plan.portals) {
       const side = holdOf(p, now.faction), was = hold.get(p.key), seen = seenAt.portal(p.key);
@@ -133,13 +131,19 @@ export function createNews({ me, watch, ask, seenAt, covered = () => [], crossed
       lose(e, { cause, at: sure.get(id) ?? at, loud: cause ? cause.how === 'news' : seen >= since }, heard);
       sure.delete(id);
     }
-    // the reason is gone: it stands again, it is left out, the portal is not the other faction's or of no use
+    over(now, stands, links, left);
+  }
+  // the reason of a loss is gone: it stands again, it is left out, the portal is not the other faction's or of no use
+  function over(now, stands, links, left) {
     for (const id of [...lost.keys()]) if (stands.has(id) || !links.has(id)) lost.delete(id);
     for (const [key, x] of [...taken]) {
       for (const id of [...x.ids.keys()]) if (stands.has(id) || !links.has(id)) x.ids.delete(id);
-      if (x.held ? hold.get(key)?.side !== 'enemy' || !left.has(key) : !x.ids.size) taken.delete(key);
+      const p = now.plan.portals.find((q) => q.key === key), side = p && (holdOf(p, now.faction) ?? 'enemy'); // not known: as it was
+      if (x.held ? side !== 'enemy' || !left.has(key) : !x.ids.size) taken.delete(key);
     }
   }
+  const standing = (now, data) => new Set(mapLinks(data).filter((q) => q.faction === now.faction).map((q) => q.key));
+  const leftOf = (now) => new Map(now.throws.flatMap((e) => [e.from, e.to]).map((p) => [p.key, p]));
   const timed = ({ cause, at, loud }) => ({ at: cause?.time ?? at, nick: cause?.nick ?? '', born: clock(), loud: !!loud });
   function lose(e, what, heard) {
     const { cause } = what, ends = [e.a, e.b], id = e.id;
@@ -260,7 +264,7 @@ export function createNews({ me, watch, ask, seenAt, covered = () => [], crossed
           if (fresh || away.fell) say({ key: away.key, type: 'away', ms: away.ms, hurdles: fresh, fell: away.fell, at: feed.find((x) => x.key === away.key)?.at ?? t });
         }
         if (heard.length) watch.stir();
-      }
+      } else if (lost.size || taken.size) over(now, standing(now, data), new Map(now.plan.links.map((e) => [e.id, e])), leftOf(now)); // the questions go by the map all the same
       last = { now, plan, t, hurdles: list, steps };
       keep();
       return heard;

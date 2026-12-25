@@ -29,7 +29,7 @@ const page = listeners(), doc = { ...listeners(), documentElement: el(), body: e
 export const disk = createStorage(), tab = disk.openTab();
 Object.assign(globalThis, {
   window: globalThis, devicePixelRatio: 1, addEventListener: page.addEventListener, removeEventListener: page.removeEventListener, matchMedia: () => ({ matches: false, addEventListener() {} }),
-  requestAnimationFrame: (fn) => setTimeout(fn, 0), cancelAnimationFrame: (id) => clearTimeout(id), localStorage: tab.storage, document: doc,
+  requestAnimationFrame: (fn) => setTimeout(fn, 0), cancelAnimationFrame: (id) => clearTimeout(id), localStorage: tab.storage, sessionStorage: createStorage().openTab().storage, location: new URL('https://x.test/nitc/'), document: doc,
 });
 const L = (await import('leaflet')).default;
 L.LayerGroup.include({ addTo() { return this; }, addLayer(l) { this._layers[L.stamp(l)] = l; return this; }, clearLayers() { this._layers = {}; return this; }, remove() { return this; } });
@@ -37,7 +37,7 @@ for (const k of ['Marker', 'Path']) L[k].include({ addTo(g) { g.addLayer?.(this)
 
 // ---- the server ----
 const FACTION = { res: 'blue', enl: 'green', neu: 'neutral' }, pos = (p) => ({ latitude: p.lat, longitude: p.lng });
-export const server = { world: { portals: [], links: [], fields: [] }, most: {}, me: true, fail: null, hold: null, log: [], events: 0 }; // fail(path): a status, or 'network'; hold: a promise the answers wait for
+export const server = { world: { portals: [], links: [], fields: [] }, most: {}, me: true, fail: null, hold: null, log: [], events: 0, feed: [], commLate: 0 }; // fail(path): a status, or 'network'; hold: a promise the answers wait for
 const fake = () => createFakeMap(server.world, { most: server.most });
 const vertex = (p) => ({ id: p.id, position: pos(p) });
 const raw = {
@@ -57,12 +57,21 @@ globalThis.fetch = async (url, { signal } = {}) => {
   if (path === 'map') { const [w, s, e, n] = u.searchParams.get('bbox').split(',').map(Number); return say(raw.map(fake().answer({ w, s, e, n }, +u.searchParams.get('zoom')))); }
   if (path === 'me') return server.me ? say({ agent: { id: 'me', nickname: 'Игрок', faction: 'blue', effective_level: 8 } }) : say({ error: { code: 'server_error' } }, 500);
   if (path === 'me/keys') return say({ items: server.world.portals.map((p) => ({ portal_id: p.id, name: p.name, position: pos(p), quantity: 9, available_quantity: 9, contained_quantity: 0 })), next_cursor: '' });
+  if (path === 'activity') {
+    const [w, s, e, n] = u.searchParams.get('bbox').split(',').map(Number), after = u.searchParams.get('after');
+    const there = server.feed.filter((x) => Date.parse(x.time) + server.commLate <= Date.now() && ((p) => p.latitude >= s && p.latitude <= n && p.longitude >= w && p.longitude <= e)(x.portals[0]));
+    if (after) { const page = there.filter((x) => x.id > +after); return say({ items: page.slice(0, 50), next: '', after: String(page.slice(0, 50).at(-1)?.id ?? after), more: page.length > 50 }); }
+    return say({ items: there.slice(-50).reverse(), next: '', after: there.length ? String(there.at(-1).id) : '', more: false });
+  }
   if (path === 'me/inventory') return say({ items: [] });
   const p = server.world.portals.find((x) => path === 'portals/' + x.id);
   return p ? say({ ...raw.portal(p), planning: { max_link_range_m: 1e6, incoming_links: 0, outgoing_links: 0, outgoing_limit: 8 } }) : say({ error: { code: 'not_found' } }, 404);
 };
 // an item of COMM as the documentation has it, through the adapter
-export const event = (kind, faction, time, ...portals) => adaptEvent({ id: ++server.events, kind, time: new Date(time).toISOString(), actor_id: 'x', nickname: 'Кто-то', faction: FACTION[faction], portals: portals.map((p) => ({ id: p.id, name: p.name, ...pos(p) })), mu: null, distance_m: 0 });
+const item = (kind, faction, time, portals, who = 'x') => ({ id: ++server.events, kind, time: new Date(time).toISOString(), actor_id: who, nickname: 'Кто-то', faction: FACTION[faction], portals: portals.map((p) => ({ id: p.id, name: p.name, ...pos(p) })), mu: null, distance_m: 0 });
+export const event = (kind, faction, time, ...portals) => adaptEvent(item(kind, faction, time, portals));
+// it happens, and COMM is going to tell of it
+export const happens = (kind, faction, portals, { who } = {}) => { server.feed.push(item(kind, faction, Date.now() + 500, portals, who)); };
 
 const { adaptEvent, adaptMap } = await import('../../src/adapter/model.js');
 const { getMap } = await import('../../src/api/intel.js');
@@ -70,6 +79,7 @@ const { bus } = await import('../../src/state/bus.js');
 const { me } = await import('../../src/state/me.js');
 const { session } = await import('../../src/state/session.js');
 const { plans } = await import('../../src/plugins/plans.js');
+const { emptyRecipe } = await import('../../src/plugins/plan-recipe.js');
 const { createCrossCheck } = await import('../../src/plugins/draw-crosses.js');
 session.set('test');
 
@@ -78,13 +88,14 @@ const settle = async () => { for (let i = 0; i < 12; i++) { await new Promise((o
 export async function wait(ms) { await settle(); for (let left = ms; left > 0; left -= 1000) { mock.timers.tick(Math.min(1000, left)); await settle(); } }
 
 const spot = { lat: 55.75, lng: 37.6 };
-const map = { getZoom: () => 15, setView() {}, getCenter: () => spot, on() {}, once() {}, addLayer() { return map; }, removeLayer() { return map; }, hasLayer: () => false, getContainer: el, getBounds: () => ({ contains: () => true }), latLngToContainerPoint: (x) => ({ x, distanceTo: () => 99 }) };
+const flat = (x) => Object.assign(L.CRS.EPSG3857.latLngToPoint(L.latLng(x), 15), { distanceTo: () => 99 });
+const map = { containerPointToLatLng: (p) => L.CRS.EPSG3857.pointToLatLng(L.point(p), 15), getZoom: () => 15, setView() {}, getCenter: () => spot, on() {}, once() {}, addLayer() { return map; }, removeLayer() { return map; }, hasLayer: () => false, getContainer: el, getBounds: () => ({ contains: () => true }), latLngToContainerPoint: flat, latLngToLayerPoint: flat };
 let data = null;
 async function read(bbox, zoom, signal) { const observedAt = Date.now(); return { ...adaptMap(await getMap(bbox, zoom, signal, { etag: false, probe: false })), bbox, observedAt }; }
 const engine = { getData: () => data, getSnapshot: () => data && { data, at: data.observedAt }, loadDetail: read, load() {} };
-const panels = {}, dock = { add: (key, what) => { panels[key] = what.el; }, say() {}, fit() {}, center() {}, setFold() {}, sees: () => true, free: () => ({}), folded: false, cardFits: false };
-export const app = { counts: null, place: null, bus, plans, me, map, dock };
-const cross = createCrossCheck({ map, engine, names: { at: (p) => server.world.portals.find((x) => x.lat === p.lat && x.lng === p.lng) }, ov: {}, markerPane: 'p', dock, goTo() {}, recipe: () => null, onParams() {}, onCounts: (n) => { app.counts = n; } });
+const panels = {}, dock = { add: (key, what) => { panels[key] = what.el; }, say(slot, what) { app.said[slot] = what; if (what) app.told.push(what.text); }, fit: (p) => app.moves.push(p), center() {}, setFold() {}, sees: () => true, free: () => ({}), folded: false, cardFits: false };
+export const app = { said: {}, told: [], moves: [], busy: false, counts: null, place: null, bus, plans, me, map, dock };
+const cross = createCrossCheck({ map, engine, names: { at: (p) => server.world.portals.find((x) => x.lat === p.lat && x.lng === p.lng) }, ov: {}, markerPane: 'p', dock, goTo() {}, recipe: () => emptyRecipe('max'), onParams() {}, onCounts: (n) => { app.counts = n; }, gesture: () => app.busy, goSky() { app.place = 'sky'; cross.open('sky', { tap: false }); } });
 plans.attach(map);
 
 // The map on screen loads what is in the box, null: it is away from the plan and shows nothing
