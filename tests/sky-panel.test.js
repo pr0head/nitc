@@ -140,7 +140,7 @@ test('«Понятно» answers its own question or the whole block, the plan i
 test('«Отметить все понятными» is of those that were there, not of the ones open again; these stand first', () => {
   const it = input([[X, Y], [S, T, 'res'], [Z, C]]), store = createSkyMarks({ storage: createStorage().openTab().storage, bus: createBus() }), ask = createAsk({ store });
   const now = planSteps(it), xy = now.hurdles.find((h) => h.id === linkKey(X, Y));
-  ask.hear([{ kind: 'capture', time: 5, portals: [] }]);
+  ask.hear([{ kind: 'link_create', time: 5, portals: [X, Y] }]);
   ask.update({ id: 'p', now, plan: 'x', data: it.data, at: 1e12 }); ask.accept([xy], 1e12);
   ask.hear([{ kind: 'link_create', time: 9, portals: [X, Y] }]);
   const p = sky(it, { ask });

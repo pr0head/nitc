@@ -23,7 +23,7 @@ const link = (a, b, faction = 'enl') => ({ id: a.id + b.id, a, b, faction });
 function app({ links = [link(E, F)], tab = createStorage().openTab(), skew = 0, bus = createBus(), id = 'p', portals = [] } = {}) {
   const it = { time: T0, links, thrown: [], route: null, faction: 'res', since: new Map(), shapes: [{ type: 'polygon', color: '#a24ac3', latLngs: [A, B, C].map(({ lat, lng }) => ({ lat, lng })) }], land: new Map([A, B, C, E, F, G, H, K, ...portals].map((p) => [coordKey(p), { ...p }])), whole: true, id };
   it.store = createSkyMarks({ storage: tab.storage, bus, now: () => it.time });
-  it.ask = createAsk({ store: it.store });
+  it.ask = createAsk({ store: it.store, clock: () => it.time });
   const real = () => it.time + skew; // as the server has it
   it.count = () => {
     for (const l of it.links) if (!it.since.has(linkKey(l.a, l.b))) it.since.set(linkKey(l.a, l.b), it.time);
@@ -39,7 +39,8 @@ function app({ links = [link(E, F)], tab = createStorage().openTab(), skew = 0, 
   it.of = (a, b) => it.now.hurdles.find((h) => h.id === linkKey(a, b));
   it.open = () => it.now.hurdles.filter(it.ask.isOpen).map((h) => h.ends.map((p) => p.id).join('')).sort();
   it.raze = (h, p) => { it.route = setRaze(it.input, [h], p).route; };
-  it.reload = () => { it.ask = createAsk({ store: it.store }); it.since = new Map(); };
+  it.reload = () => { it.ask = createAsk({ store: it.store, clock: () => it.time }); it.since = new Map(); };
+  it.told = (kind, ago, ...portals) => it.ask.hear([{ kind, time: real() - ago, portals, faction: 'enl' }]);
   it.event('capture', C); // there is always something in COMM
   it.load();
   return it;
@@ -94,6 +95,10 @@ for (const skew of [0, 3 * MIN, -3 * MIN]) {
 
   test(`COMM tells the link was made anew, and the map has it: open; an old event, or none of the link itself: not (${say})`, () => {
     const it = understood(), [l] = it.links;
+    // when it was thrown, the first word of it, is no news
+    it.event('link_create', E, F);
+    assert.equal(it.load(), false);
+    assert.deepEqual(it.open(), []);
     it.event('link_create', E, F);
     assert.equal(it.load(), true);
     assert.deepEqual([it.open(), it.ask.why(it.of(E, F))], [['EF'], 'made']);
@@ -107,6 +112,71 @@ for (const skew of [0, 3 * MIN, -3 * MIN]) {
     assert.deepEqual(it.open(), []);
     it.links = [l]; it.load();
     assert.deepEqual(it.open(), ['EF']);
+  });
+  test(`the first word COMM has of a link: news only if it was gone since the answer (${say})`, () => {
+    // the throw that was answered about, told of late: the map has moved there, or COMM is behind the map
+    for (const ago of [20 * MIN, 0]) {
+      const it = understood();
+      it.told('link_create', ago, E, F); it.load();
+      assert.deepEqual(it.open(), []);
+      // whatever else is heard, and a page read once more
+      it.told('link_create', 0, G, H); it.told('link_create', ago + 30_000, E, F); it.load();
+      assert.deepEqual(it.open(), []);
+      // the next one is
+      it.time += MIN; it.event('link_create', E, F); it.load();
+      assert.deepEqual([it.open(), it.ask.why(it.of(E, F))], [['EF'], 'made']);
+    }
+    // thrown twice before the answer: the first page has the fall between them too
+    const twice = understood();
+    twice.ask.hear([{ kind: 'link_destroy', time: twice.time + skew - 40 * MIN, portals: [E, F] }, { kind: 'link_create', time: twice.time + skew - 20 * MIN, portals: [E, F] }]); twice.load();
+    assert.deepEqual(twice.open(), []);
+    const lately = understood();
+    lately.ask.hear([{ kind: 'link_destroy', time: lately.time + skew - 2 * MIN, portals: [E, F] }, { kind: 'link_create', time: lately.time + skew - MIN, portals: [E, F] }]); lately.load();
+    assert.deepEqual(lately.open(), [], 'both just before the answer');
+    // COMM has seen it fall since: by itself, or with a portal
+    for (const fall of [['link_destroy', E, F], ['neutralize', E], ['capture', F]]) {
+      const it = understood();
+      it.time += 10 * MIN; it.event(...fall); it.time += MIN; it.event('link_create', E, F); it.load();
+      assert.deepEqual([it.open(), it.ask.why(it.of(E, F))], [['EF'], 'made'], fall[0]);
+    }
+    // the map has: it was away for a minute, and COMM comes after it is back, or before
+    for (const late of [true, false]) {
+      const it = understood(), [l] = it.links;
+      gone(it, l); it.load();
+      if (!late) it.event('link_create', E, F);
+      it.links = [l]; it.load();
+      if (late) { assert.deepEqual(it.open(), []); it.reload(); it.load(); it.event('link_create', E, F); it.load(); }
+      assert.deepEqual(it.open(), ['EF']);
+    }
+  });
+  test(`the throw COMM knew of has ended and the map has a new one before COMM: answered at once, its time is no news (${say})`, () => {
+    const it = app({ skew }), [l] = it.links;
+    it.event('link_create', E, F); it.load();
+    gone(it, l); it.load(); it.links = [l]; it.load();
+    it.ask.accept(it.now.hurdles, it.time);
+    it.told('link_create', 20_000, E, F); it.load();
+    assert.deepEqual(it.open(), []);
+    it.event('link_create', E, F); it.load();
+    assert.deepEqual(it.open(), ['EF']);
+  });
+  test(`COMM tells of the fall and of the new throw before the map: the time known is that of the new one (${say})`, () => {
+    const it = app({ skew }), [l] = it.links;
+    it.event('link_create', E, F); it.load();
+    it.event('link_destroy', E, F); it.time += 1000; it.event('link_create', E, F);
+    gone(it, l); it.load(); it.links = [l]; it.load();
+    it.ask.accept(it.now.hurdles, it.time); it.load();
+    assert.deepEqual(it.open(), []);
+    it.event('link_create', E, F); it.load();
+    assert.deepEqual(it.open(), ['EF']);
+  });
+  test(`COMM comes before the first count, or after a reload (${say})`, () => {
+    const it = understood();
+    it.reload(); it.told('link_create', 20 * MIN, E, F); it.event('capture', C); it.load();
+    assert.deepEqual(it.open(), [], 'not told of before');
+    it.reload(); it.told('link_create', 20 * MIN + 30_000, E, F); it.load();
+    assert.deepEqual(it.open(), [], 'the same');
+    it.reload(); it.event('link_create', E, F); it.load();
+    assert.deepEqual(it.open(), ['EF'], 'thrown anew while the page was closed');
   });
   test(`away from the map for less than ten minutes: not; for longer: open (${say})`, () => {
     const it = understood(), [l] = it.links;
@@ -229,6 +299,8 @@ test('an answer kept in the plan closes the question; only the thing itself open
   it.links = [l];
   it.load();
   it.event('link_create', E, F); it.load();
+  assert.deepEqual(it.open(), [], 'when it was thrown');
+  it.event('link_create', E, F); it.load();
   assert.deepEqual([it.open(), it.ask.why(it.of(E, F))], [['EF'], 'made']);
   // «Понятно», or another answer
   it.ask.accept([it.of(E, F)], it.time); it.load();
@@ -280,8 +352,8 @@ test('two tabs answer different questions: both are kept; an answer lives throug
 });
 
 test('what can\'t be read is thrown away, the rest is used', () => {
-  const good = [T0, 0, 1, null, [], 0], id = linkKey(E, F);
-  for (const text of ['{', 'null', '[]', '7', JSON.stringify({ p: 1 }), JSON.stringify({ p: { marks: [good] } }), JSON.stringify({ p: { marks: { [id]: 'x' } } }), ...[[], [1], [-1, 0, 1, null, [], 0], ['1', 0, 1, null, [], 0], [1, 0, 1, 5, [], 0], [1, 0, 1, null, 'x', 0], [1, 0, 1, null, [1], 0], [1, 0, 1, null, [], 3]].map((m) => JSON.stringify({ p: { marks: { [id]: m } } }))]) {
+  const good = [T0, 0, 1, null, [], 0, T0], id = linkKey(E, F);
+  for (const text of ['{', 'null', '[]', '7', JSON.stringify({ p: 1 }), JSON.stringify({ p: { marks: [good] } }), JSON.stringify({ p: { marks: { [id]: 'x' } } }), ...[[], [1], good.slice(0, 6), [-1, 0, 1, null, [], 0, 1], ['1', 0, 1, null, [], 0, 1], [1, 0, 1, 5, [], 0, 1], [1, 0, 1, null, 'x', 0, 1], [1, 0, 1, null, [1], 0, 1], [1, 0, 1, null, [], 3, 1], [1, 0, 1, null, [], 0, 'x']].map((m) => JSON.stringify({ p: { marks: { [id]: m } } }))]) {
     const disk = createStorage(), tab = disk.openTab();
     tab.storage.setItem(SKY_KEY, text);
     const it = app({ tab });
@@ -290,7 +362,7 @@ test('what can\'t be read is thrown away, the rest is used', () => {
     assert.deepEqual(it.open(), [], text);
   }
   const tab = createStorage().openTab();
-  tab.storage.setItem(SKY_KEY, JSON.stringify({ p: { marks: { [id]: [T0 * 2, 0, Math.floor(T0 / DAY), null, [], 0], bad: 5 } } }));
+  tab.storage.setItem(SKY_KEY, JSON.stringify({ p: { marks: { [id]: [T0 * 2, 0, Math.floor(T0 / DAY), null, [], 0, T0], bad: 5 } } }));
   assert.equal(createSkyMarks({ storage: tab.storage, bus: createBus() }).get('p').size, 1);
 });
 
@@ -302,6 +374,12 @@ test('no room, or no storage at all: the answers hold while the page is open, no
   disk.setLimit(Infinity);
   it.load(2 * DAY);
   assert.equal(Object.keys(disk.json(SKY_KEY).p.marks).length, 1);
+  // and those of the plan that was open before
+  const full = createStorage({ limit: 10 }), two = app({ tab: full.openTab() });
+  two.ask.accept(two.now.hurdles, two.time); two.id = 'q'; two.load(); two.ask.accept(two.now.hurdles, two.time); two.id = 'p'; two.load();
+  assert.deepEqual(two.open(), []);
+  two.id = 'r'; full.setLimit(Infinity); two.load();
+  assert.deepEqual(Object.keys(full.json(SKY_KEY)).sort(), ['p', 'q']);
   const shut = createStorage().openTab();
   shut.blocked = true;
   const none = app({ tab: shut });
@@ -312,7 +390,7 @@ test('no room, or no storage at all: the answers hold while the page is open, no
 test('twenty plans and three hundred marks of each are kept, the old ones go; a mark of what is not on the map for a week goes too', () => {
   const disk = createStorage(), bus = createBus();
   let time = T0;
-  const store = createSkyMarks({ storage: disk.openTab().storage, bus, now: () => time++ }), mark = [1, 0, 1, null, [], 0];
+  const store = createSkyMarks({ storage: disk.openTab().storage, bus, now: () => time++ }), mark = [1, 0, 1, null, [], 0, 1];
   for (let i = 0; i < 21; i++) store.save('plan' + i, new Map([['x', mark]]));
   assert.deepEqual([Object.keys(disk.json(SKY_KEY)).length, store.get('plan0').size, store.get('plan1').size], [20, 0, 1]);
   store.save('plan5', new Map(Array.from({ length: 310 }, (_, i) => ['m' + i, mark])));
@@ -326,6 +404,12 @@ test('twenty plans and three hundred marks of each are kept, the old ones go; a 
   assert.equal(it.store.get('p').size, 0);
   it.links = [l]; it.load();
   assert.deepEqual(it.open(), ['EF']);
+
+  // opened a week later: till its place has been seen nobody knows that it isn't there
+  const late = app(), [had] = late.links;
+  late.ask.accept(late.now.hurdles, late.time);
+  late.reload(); late.whole = false; late.links = []; late.load(8 * DAY); late.links = [had]; late.whole = true; late.load();
+  assert.deepEqual(late.open(), []);
 });
 
 test('a plan deleted takes its answers with it, one that goes on under another id or is copied has them too', () => {
