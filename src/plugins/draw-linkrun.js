@@ -46,6 +46,7 @@ import { virusName } from './plan-problems.js';
 import { checkText, STOCK_MS } from './plan-check.js';
 import { ROUND_MOST, goRound } from './plan-ways.js';
 import { createWalk, readTasks, thrownOf } from './link-walk.js';
+import { createKeeper } from './walk-keeper.js';
 import { createActs } from './run-acts.js';
 import { askHtml, brokenHtml, btn, emptyHtml } from './run-html.js';
 import { createFail } from './run-fail.js';
@@ -56,7 +57,6 @@ import { ROUND_NO, badOf, heldUp, jobWords, lateText, lostText, throwWords } fro
 const RING = '#ff8c1a', DONE = '#3fca4a';
 const WALK_M = 2000; // closer than this the route is on foot
 const SEEN_MS = 500; // a step is seen done that long
-const TOLD_MS = 50; // what another tab writes at once is here by then
 
 // the done links of the plan on screen (for the steps list), and their reset
 export const doneTasks = () => readTasks(planMarks.tasks(plans.active()?.id));
@@ -76,7 +76,8 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
   const el = document.createElement('div'), head = document.createElement('div');
   el.className = 'lr-body'; head.className = 'lr-head';
   const walk = createWalk({ load: (id) => planMarks.get(id), loadTasks: (id) => planMarks.tasks(id), save: planMarks.save, loadHold: planMarks.hold, saveHold: planMarks.saveHold,
-    team: () => me.agent?.faction ?? null });
+    team: () => me.agent?.faction ?? null, owing: () => keeper.owing() });
+  const keeper = createKeeper({ walk, onNews: () => { if (shown && lp) paint(); bus.emit('linkRunProgress'); } });
   // now: the steps of the plan with their tasks (plan-steps.js), input: what they are
   // counted from, lp: its links
   let shown = false, now = null, input = null, lp = null, idx = 0, checked = null;
@@ -108,11 +109,13 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
   bus.on('mapData', (data) => { reloading = false; if (mapless) { mapless = false; report = ''; } if (!shown && see(data)) bus.emit('linkRunProgress'); });
   bus.on('commEvents', (events) => { if (walk.on && took(walk.seeComm(events))) bus.emit('linkRunProgress'); });
   // another tab writes several keys, each with an event of its own: they are read together
-  let told = null;
-  addEventListener('storage', (e) => {
-    if (!walk.on || (e.key != null && !MARK_KEYS.includes(e.key))) return;
-    told ??= setTimeout(() => { told = null; if (!walk.on) return; walk.sync(Date.now()); bus.emit('linkRunProgress'); }, TOLD_MS);
-  });
+  addEventListener('storage', (e) => { if (e.key == null || MARK_KEYS.includes(e.key)) keeper.soon(true); });
+  // away, the page may have missed them
+  addEventListener('pageshow', () => keeper.soon());
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) keeper.soon(); });
+  addEventListener('pagehide', () => keeper.flush());
+  // there may be room now
+  for (const freed of ['plansChanged', 'gpsTracksChanged']) bus.on(freed, () => { if (walk.full) keeper.soon(); });
   const redrawn = (shapes) => walk.edit(shapes, plans.active()?.route);
   bus.on('drawChanged', redrawn);
   bus.on('drawSettled', redrawn);
@@ -217,16 +220,16 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
     const stuck = st.todo.find((e) => e.id === fail.id), asked = walk.question(), warn = finished ? [] : warnings(st);
 
     head.innerHTML = `<b class="pg-n lr-n${st.done ? ' ok' : ''}">${finished ? '✓' : `${st.n}/${s.length}`}</b><b class="ui-title">${finished ? 'План построен' : esc(nameOf(p))}</b>` +
-      (warn.length || asked ? '<b class="lr-dot" title="Есть предупреждения"></b>' : '') + `<span class="lr-count" title="Брошено линков">${count}</span>`;
+      (warn.length || asked || walk.full ? '<b class="lr-dot" title="Есть предупреждения"></b>' : '') + `<span class="lr-count" title="Брошено линков">${count}</span>`;
     const title = head.querySelector('.ui-title');
     if (!finished) title.title = nameOf(p);
     const cut = finished || title.scrollWidth > title.clientWidth;
 
     const sight = dock.sees(p), here = `${acts.edits} ${p.key} ${st.links[0]?.id ?? ''}`;
-    if (stuck) write(`<div class="lr-scroll">${rowHtml(st, stuck)}${fail.html({ input, now, s: st, e: stuck })}${fail.looks ? '' : reportHtml()}</div>`, here, stuck.id);
+    if (stuck) write(`<div class="lr-scroll">${unkeptHtml()}${rowHtml(st, stuck)}${fail.html({ input, now, s: st, e: stuck })}${fail.looks ? '' : reportHtml()}</div>`, here, stuck.id);
     else {
       const next = s[nextOpen(idx + 1)];
-      write('<div class="lr-scroll">' +
+      write('<div class="lr-scroll">' + unkeptHtml() +
         (asked ? askHtml(lp.links.find((e) => e.id === asked)) : '') +
         (edited ? '<p class="lr-note" role="status">План изменён, остаток пересчитан</p>' : '') +
         (finished ? `<div class="lr-fin"><span>Все линки кинуты: ${lp.links.length}, полей:&nbsp;${now.total.fields}</span>${btn('reset', 'Сбросить прогресс')}</div>` : '<div class="lr-check pg-check"></div>') +
@@ -290,6 +293,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
     return (helps || working ? `<div class="pg-row lr-rest"><button type="button" class="ui-btn" data-act="round"${working ? ' disabled' : ''}>${working ? 'Обновляю карту…' : 'Пересчитать остаток'}</button></div>` : '') +
       reportHtml();
   }
+  const unkeptHtml = () => (walk.full ? '<p class="pg-warn" role="alert">Отметки не сохранены: в браузере нет места. Не закрывайте страницу</p>' : '');
   const reportHtml = () => (report ? `<p class="${mapless ? 'pg-warn' : 'lr-note'}" role="status">${report.until ? pauseHtml(report) : esc(report)}</p>` : '');
 
   // the check of the plan: nothing to say while a whole one is fresh

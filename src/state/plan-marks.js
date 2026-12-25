@@ -45,8 +45,9 @@ export function createPlanMarks({ storage = browserStorage, bus = appBus } = {})
     save(id, links, tasks = null) {
       const rest = tasks == null || put(TASKS, id, Object.keys(tasks).length ? tasks : null);
       const done = put(KEY, id, links.length ? links : null);
+      const was = api.failed;
       api.failed = !done || !rest;
-      if (api.failed) bus.emit('planSaveFailed', { id });
+      if (api.failed) bus.emit('planSaveFailed', { id }); else if (was) bus.emit('planMarksKept');
       return !api.failed;
     },
     hold: (id) => pick(all(HOLD), id, isList),
