@@ -1,0 +1,127 @@
+// A star: fields around one anchor. Two ways to build it, both on the ground of calc-base.js,
+// both → {throws, fields, …} as its run() gives them, or null: fewer than two portals reach
+// the anchor, or none can throw. No DOM and no map here.
+import { AREA_DEADLINE, starFields } from './area-fields.js';
+import { better } from './calc-base.js';
+import { GAME } from '../config.js';
+
+// Looks through the choices of the wheel: a number, not seconds, for the plan not to depend on how fast the phone is
+export const WHEEL_CHECKS = 20000;
+
+// The portals that may have a link to the anchor: ones that throw it, or that it throws to
+export function raysOf(g) {
+  const [hub] = g.base, out = [];
+  for (let i = 0; i < g.n; i++) {
+    if (i === hub || !g.use(i)) continue;
+    if (g.up(i, hub) || g.can(i, hub) || g.can(hub, i)) out.push(i);
+  }
+  return out;
+}
+
+// The fan. The portals around the anchor in turn: each throws to the anchor, then to all of
+// the former ones it sees, the farthest first: that link closes the largest field, and the
+// next ones two each. The turn from a former portal to this one has to be less than half a
+// circle, or the link passes on the other side of the anchor and covers those still to throw;
+// only the last one closes the ring with the first. start: the portal to begin at, by the
+// player; now: [portal, 1 or -1], where the plan begins and which way it goes: another way
+// round is taken only for more fields
+export function fan(g, { start = -1, now = null } = {}) {
+  const [hub] = g.base, o = g.xy[hub], rays = raysOf(g);
+  if (rays.length < 2) return null;
+  const angle = new Map(rays.map((i) => [i, Math.atan2(g.xy[i][1] - o[1], g.xy[i][0] - o[0])]));
+  const round = rays.sort((a, b) => angle.get(a) - angle.get(b) || a - b), m = round.length;
+  // the turn from a to b, going round this way
+  const turn = (a, b, way) => { const d = way * (angle.get(b) - angle.get(a)) % (2 * Math.PI); return d < 0 ? d + 2 * Math.PI : d; };
+  // it begins after the widest gap: so the circle needn't close over itself
+  const gap = round.map((p, k) => { const q = round[(k + 1) % m]; return m === 1 ? 0 : turn(p, q, 1) || (k === m - 1 ? 2 * Math.PI : 0); }), widest = gap.indexOf(Math.max(...gap));
+  const tries = angle.has(start) ? [[start, 1], [start, -1]] : [[round[(widest + 1) % m], 1], [round[widest], -1]];
+  const kept = now && tries.length && angle.has(now[0]) && (!angle.has(start) || start === now[0]) ? now : null;
+  if (kept) tries.unshift(kept);
+  let best = null;
+  const seen = new Set();
+  for (const [p, way] of tries) {
+    const id = p * 2 + (way > 0);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const at = round.indexOf(p), order = Array.from({ length: m }, (_, k) => round[(at + way * k + m * m) % m]);
+    const made = g.run(sweep(g, hub, order, (a, b) => turn(a, b, way)));
+    if (best && best.kept ? made.fields.length > best.fields.length : better(made, best)) best = { ...made, kept: tries[0] === kept && seen.size === 1 };
+  }
+  return best.throws.length ? { ...best, rays: m } : null;
+}
+
+function sweep(g, hub, order, turn) {
+  const { xy, list } = g, o = xy[hub], throws = [], chords = [], left = [...g.room];
+  const area = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  const put = (i, j) => { throws.push([i, j]); left[i]--; };
+  const rayed = new Set();
+  const apart = (p, q) => chords.every(([a, b]) => a === p || b === p || a === q || b === q || !cut(xy[p], xy[q], xy[a], xy[b]));
+  for (let k = 0; k < order.length; k++) {
+    const p = order[k];
+    if (!g.up(p, hub)) { if (g.can(p, hub)) put(p, hub); else if (left[hub] > 0) put(hub, p); else continue; }
+    rayed.add(p);
+    const to = [], from = []; // former ones this portal throws to; those that have to throw to it
+    let edge = null; // the farthest out of those between, as seen from p: what is behind it isn't seen
+    for (let m = k - 1; m >= 0; m--) {
+      const q = order[m];
+      const wide = turn(q, p) >= Math.PI - 1e-9;
+      if (!rayed.has(q)) continue;
+      if (wide && !(m === 0 && k === order.length - 1)) continue;
+      if (!wide) {
+        const s = area(o, xy[p], xy[q]) > 0 ? 1 : -1, hidden = edge !== null && s * area(xy[p], xy[edge], xy[q]) > 0;
+        if (hidden) continue;
+        edge = q;
+      }
+      if (!g.joins(p, q) || !apart(p, q)) continue;
+      if (g.can(p, q)) to.push(q); else if (g.can(q, p) && left[q] > 0) from.push(q);
+    }
+    from.sort((a, b) => g.len(p, a) - g.len(p, b));
+    for (const q of from) { put(q, p); chords.push([p, q]); }
+    to.sort((a, b) => g.len(p, b) - g.len(p, a));
+    for (const q of to.slice(0, Math.max(0, left[p]))) { put(p, q); chords.push([p, q]); }
+  }
+  return throws;
+}
+const cut = (a, b, c, d) => {
+  const t = (p, q, s) => (q[0] - p[0]) * (s[1] - p[1]) - (q[1] - p[1]) * (s[0] - p[0]);
+  return t(a, b, c) * t(a, b, d) < 0 && t(c, d, a) * t(c, d, b) < 0;
+};
+
+// The wheel: every portal to the anchor and to the next one, the order found by starFields().
+// → with stopped: true if it has had to stop looking; null, too, if no field comes of it
+export function wheel(g, { checks = WHEEL_CHECKS } = {}) {
+  const [hub] = g.base, { list } = g;
+  if (raysOf(g).length < 2) return null;
+  const spots = new Map(list.map((p, i) => [p, i])), i = (p) => spots.get(p);
+  const others = list.filter((p, k) => k !== hub && g.use(k));
+  const data = {
+    links: [...g.standing, ...g.thrown].map(([a, b]) => ({ a: list[a], b: list[b], faction: g.faction })),
+    fields: [...g.data.fields, ...g.run([]).fields.map((v) => ({ v: v.map((k) => list[k]), faction: g.faction }))],
+  };
+  let left = checks, stopped = false, fields = [];
+  const checkpoint = () => { if (left-- <= 0) throw AREA_DEADLINE; };
+  const either = (a, b) => g.joins(i(a), i(b)) && (g.wanted(i(a), i(b), false) || g.wanted(i(b), i(a), false));
+  try {
+    fields = starFields(list[hub], others.sort((a, b) => g.len(hub, i(a)) - g.len(hub, i(b)) || i(a) - i(b)), data, either, () => Infinity,
+      { ...GAME, faction: g.faction }, (a, b) => g.up(i(a), i(b)), checkpoint, (found) => { fields = found; });
+  } catch (error) {
+    if (error !== AREA_DEADLINE) throw error;
+    stopped = true;
+  }
+  const steps = new Map();
+  for (const { points, sides } of fields) sides.forEach(({ dir, step }, k) => {
+    if (step != null) steps.set(step, dir === 1 ? [i(points[k]), i(points[(k + 1) % 3])] : [i(points[(k + 1) % 3]), i(points[k])]);
+  });
+  const throws = [...steps].sort((a, b) => a[0] - b[0]).map(([, t]) => t);
+  if (!throws.length && !g.thrown.length) return null;
+  return { ...asTurned(g, throws), rays: new Set(throws.flat()).size - 1, stopped };
+}
+
+// An order that leaves no choice, with the player's arrows if they cost nothing, else without
+// them: → run(), with arrows: false then
+export function asTurned(g, throws) {
+  const free = g.run(throws, { arrows: false });
+  if (!throws.some(([i, j]) => g.arrow(i, j) === j)) return free;
+  const said = g.run(throws);
+  return said.fields.length >= free.fields.length && said.gone.length <= free.gone.length ? said : { ...free, arrows: false };
+}
