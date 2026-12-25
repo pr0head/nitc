@@ -111,6 +111,8 @@
 .plan-places b { color: var(--danger); font: 700 11px var(--font); }
 .plan-places b.own { color: var(--own); }
 .plan-places b:empty { display: none; }
+/* the plan is watched */
+.plan-places button.live::after { content: ''; position: absolute; top: 3px; left: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 .plan-places.icons button { width: 38px; padding: 0; }
 .plan-places.icons svg { display: block; }
 .plan-places.icons span { display: none; }

@@ -56,11 +56,11 @@ const KNOWN_MS = 600_000; // so long what is known of the map is told of as of n
 
 // names: portal-names.js; ov: {pane, renderer}; dock (plan-dock.js) stands the panel; goTo(place): the player
 // is sent to another place;
-// gesture(): something is dragged or half drawn; goSky(): «Небо» opens and the map stays; recipe(): the parameters of the plan; onParams(): the numbers or the marks are others now, while «Параметры» are open;
+// onLive(state): the watching is 'on', 'held' in a pause or off, null; gesture(): something is dragged or half drawn; goSky(): «Небо» opens and the map stays; recipe(): the parameters of the plan; onParams(): the numbers or the marks are others now, while «Параметры» are open;
 // onCounts({own, links, fields, open, lost, unchecked, partly, asOf, empty}): after a recount, own: crossings of the plan with itself; links and fields in
 // the way; open: how many wait for an answer, null: not counted yet; lost: see lostOf() of sky-words.js; unchecked: not all of the plan's place has been seen, or, with asOf,
 // only then; of a large plan that of the nearest steps will do, partly: some of its links haven't been, even so
-export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goTo, recipe, onParams, onCounts, gesture = () => false, goSky = () => goTo('sky') }) {
+export function createCrossCheck({ container, map, engine, names, ov, markerPane, dock, goTo, recipe, onParams, onCounts, onLive, gesture = () => false, goSky = () => goTo('sky') }) {
   const crosses = createCrosses({ map, pane: markerPane });
   const rings = L.layerGroup(), signs = L.layerGroup(); // signs: the arrows and the numbers at the ground
   let on = false, model = [], empty = true;
@@ -106,10 +106,10 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
   });
 
   // The watching: it works at every place, so with it on the marks and the questions are kept up at every one
-  const live = createLive({ parts, sight, ask, dock, goSky, gesture, place: () => place, shown: () => on, empty: () => empty,
+  const live = createLive({ parts, sight, ask, dock, container, onLive, goSky, gesture, place: () => place, shown: () => on, empty: () => empty,
     load: async (...what) => { const data = await fetchDetail(...what); soon(); return data; }, checking: () => check.busy,
     steps: () => steps.now, open: () => (walked() ? run.walk.place?.open?.key : null), hands: () => (walked() ? run.walk.tasks : new Map()), lines: () => crossed?.drawn ?? [],
-    point: (what) => sky.point(what), compute: () => soon(), repaint: (line) => { if (place === 'sky') if (line) sky.line(); else { showCheck(); sky.paint(); } },
+    point: (what) => sky.point(what), compute: () => soon(), resumed() { due = true; soon(); }, repaint: (line) => { if (place === 'sky') if (line) sky.line(); else { showCheck(); sky.paint(); } },
   });
 
   // the plan's own crossings depend on its edges alone, not on the map: kept
@@ -563,6 +563,6 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
     update, carry,
     // where the linking of the plan is, and back there
     walk: { place: () => (walked() ? { id: run.walk.planId, at: run.walk.place } : null), back: ({ id, at }) => { if (walked() && run.walk.planId === id) run.walk.reopen(at); } },
-    fail: run.fail,
+    fail: run.fail, hour: live.hour,
   };
 }

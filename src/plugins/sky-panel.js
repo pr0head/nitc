@@ -27,7 +27,7 @@ import { checkText, clock } from './plan-check.js';
 import { chatFeed, chatLoss, chatLosses, chatQuestion, feedEmpty, feedText, FLOOD, lossAdvice, lossesTitle, lossTitle } from './sky-words.js';
 import { copyText } from './draw-share.js';
 import { portalHash } from '../ui/deep-link.js';
-import { COPY } from '../ui/icons.js';
+import { COPY, SOUND } from '../ui/icons.js';
 
 const BLOCKS = 5, SELF_ROWS = 30, FEED_ROWS = 10;
 const FALLS = 5;         // more links of the plan gone at once are one question
@@ -134,6 +134,7 @@ export function createSky({ dock, plans, ov, marks, ask, goTo, bringIn, cardBesi
     // the time since the last answer isn't read out every few seconds
     setBlock('say', `<span role="status"${said && live.on ? ' aria-live="off"' : ''} title="${esc(all)}"${text === all ? '' : ` aria-label="${esc(`${text}. ${all}`)}"`}>${esc(text)}</span>`);
     setBlock('acts', `<button type="button" class="ui-icon" data-act="refresh" title="Обновить карту и проверить план" aria-label="Обновить карту и проверить план"${load.busy || (s.wait && s.state !== 'busy') ? ' disabled' : ''}>↻</button>` +
+      (live.on && live.sound != null ? `<button type="button" class="ui-icon" data-act="sound" title="${live.sound ? 'Выключить звук' : 'Включить звук'}" aria-label="${live.sound ? 'Выключить звук' : 'Включить звук'}">${SOUND(live.sound)}</button>` : '') +
       `<button type="button" class="ui-btn" data-act="watch" title="${live.on ? 'Остановить слежение' : 'Следить за планом'}">${live.on ? 'Остановить' : 'Следить'}</button>`);
   }
   function paintRest() {
@@ -248,7 +249,7 @@ export function createSky({ dock, plans, ov, marks, ask, goTo, bringIn, cardBesi
     return group && chatQuestion({ now, group, plan, at: timeOf(group.hurdles)?.at ?? 0, link });
   }
   const ACTS = {
-    refresh: onRefresh, check: onCheck, who: onWho, watch: () => onWatch(),
+    refresh: onRefresh, check: onCheck, who: onWho, watch: () => onWatch(), sound: () => live.mute(),
     feed() { allFeed = true; paint(); },
     copy({ kind, k }) { const text = chatOf(kind, k); if (text) copyText(text).then((done) => { if (done) dock.say('flash', { text: 'Скопировано' }, 3500); }); },
     // «Понятно» about a loss

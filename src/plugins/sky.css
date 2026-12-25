@@ -21,6 +21,15 @@
 .sky-event > .ui-icon { flex: none; }
 .sky-title:hover, .sky-q.on .sky-title, .sky-self .pg-thing.on { color: var(--accent); }
 .sky-ask > .pg-row:last-child, .sky-self .pg-row { margin-bottom: 6px; }
+/* the question of the hour: over an expanded COMM, under the dialogs */
+.sky-hour {
+  position: absolute; top: var(--plan-top); right: 60px; z-index: 1100; box-sizing: border-box; width: 300px; padding: 10px 12px 12px;
+  background: var(--panel-bg); border: 1px solid var(--warn); border-radius: 10px; box-shadow: 0 6px 26px #000a; font-size: 13px; line-height: 1.4; color: var(--text);
+}
+.sky-hour[hidden], .sky-hour [hidden] { display: none; }
+.sky-hour p { margin: 2px 0 0; color: var(--muted); }
+.sky-hour .pg-row > .ui-btn { flex: 1; }
+@media (max-width: 560px) { .sky-hour { left: 10px; right: 10px; width: auto; } }
 /* a phone on its side: four buttons in one row, and no scrolling to those of the first question. The portal advised is
    one of the two in the title over it */
 @media (max-height: 500px) and (min-width: 561px) {

@@ -26,10 +26,13 @@ const el = () => {
   return it;
 };
 const page = listeners(), doc = { ...listeners(), documentElement: el(), body: el(), head: el(), activeElement: null, hidden: false, createElement: el, createElementNS: el, createTextNode: el, querySelector: () => null, getElementById: () => null };
-export const disk = createStorage(), tab = disk.openTab();
+export const disk = createStorage(), tab = disk.openTab(), kept = createStorage(), memory = kept.openTab().storage; // memory: what the tab alone remembers
+// how many times it has sounded; a page not touched yet has it asleep
+export const sound = { rung: 0 };
+class AudioContext { state = 'running'; currentTime = 0; destination = {}; createGain() { return { gain: { setValueAtTime() {}, linearRampToValueAtTime() {} }, connect() {} }; } createOscillator() { sound.rung += 0.5; return { frequency: {}, connect() {}, start() {}, stop() {} }; } }
 Object.assign(globalThis, {
-  window: globalThis, devicePixelRatio: 1, addEventListener: page.addEventListener, removeEventListener: page.removeEventListener, matchMedia: () => ({ matches: false, addEventListener() {} }),
-  requestAnimationFrame: (fn) => setTimeout(fn, 0), cancelAnimationFrame: (id) => clearTimeout(id), localStorage: tab.storage, sessionStorage: createStorage().openTab().storage, location: new URL('https://x.test/nitc/'), document: doc,
+  window: globalThis, AudioContext, devicePixelRatio: 1, addEventListener: page.addEventListener, removeEventListener: page.removeEventListener, matchMedia: () => ({ matches: false, addEventListener() {} }),
+  requestAnimationFrame: (fn) => setTimeout(fn, 0), cancelAnimationFrame: (id) => clearTimeout(id), localStorage: tab.storage, sessionStorage: memory, location: new URL('https://x.test/nitc/'), document: doc,
 });
 const L = (await import('leaflet')).default;
 L.LayerGroup.include({ addTo() { return this; }, addLayer(l) { this._layers[L.stamp(l)] = l; return this; }, clearLayers() { this._layers = {}; return this; }, remove() { return this; } });
@@ -79,6 +82,22 @@ const { bus } = await import('../../src/state/bus.js');
 const { me } = await import('../../src/state/me.js');
 const { session } = await import('../../src/state/session.js');
 const { plans } = await import('../../src/plugins/plans.js');
+export async function stopWatching() { if (!plans.active()) return; await go('sky'); if (/title="Остановить/.test(html())) await press('watch'); }
+// The page is loaded anew: what its tab and the device keep is all that is left. how(): what happens to the page on its way; ms: so long there is none
+export async function reload(how = () => page.tell('pagehide'), ms = 1000) {
+  how();
+  const was = [...kept.data], place = app.place;
+  await stopWatching();
+  await go(null); cross.hide(); await settle();
+  // the page before lets go of the plan's marks
+  const { id } = plans.active(); plans.start({ name: 'x', shapes: [] }); plans.select(id);
+  for (const k of [...kept.data.keys()]) memory.removeItem(k);
+  for (const [k, v] of was) memory.setItem(k, v);
+  mock.timers.setTime(Date.now() + ms);
+  app.told = [];
+  cross = build(); cross.update(plans.active().shapes); cross.show(); await settle();
+  if (place) await go(place);
+}
 const { emptyRecipe } = await import('../../src/plugins/plan-recipe.js');
 const { createCrossCheck } = await import('../../src/plugins/draw-crosses.js');
 session.set('test');
@@ -95,7 +114,8 @@ async function read(bbox, zoom, signal) { const observedAt = Date.now(); return 
 const engine = { getData: () => data, getSnapshot: () => data && { data, at: data.observedAt }, loadDetail: read, load() {} };
 const panels = {}, dock = { add: (key, what) => { panels[key] = what.el; }, say(slot, what) { app.said[slot] = what; if (what) app.told.push(what.text); }, fit: (p) => app.moves.push(p), center() {}, setFold() {}, sees: () => true, free: () => ({}), folded: false, cardFits: false };
 export const app = { said: {}, told: [], moves: [], busy: false, counts: null, place: null, bus, plans, me, map, dock };
-const cross = createCrossCheck({ map, engine, names: { at: (p) => server.world.portals.find((x) => x.lat === p.lat && x.lng === p.lng) }, ov: {}, markerPane: 'p', dock, goTo() {}, recipe: () => emptyRecipe('max'), onParams() {}, onCounts: (n) => { app.counts = n; }, gesture: () => app.busy, goSky() { app.place = 'sky'; cross.open('sky', { tap: false }); } });
+const build = () => createCrossCheck({ container: { append(it) { app.hour = it; } }, map, engine, names: { at: (p) => server.world.portals.find((x) => x.lat === p.lat && x.lng === p.lng) }, ov: {}, markerPane: 'p', dock, goTo() {}, recipe: () => emptyRecipe('max'), onParams() {}, onCounts: (n) => { app.counts = n; }, gesture: () => app.busy, goSky() { app.place = 'sky'; cross.open('sky', { tap: false }); } });
+let cross = build();
 plans.attach(map);
 
 // The map on screen loads what is in the box, null: it is away from the plan and shows nothing
@@ -134,5 +154,8 @@ export async function press(act, n = 0) {
   sky().tell('click', { target: { closest: () => ({ dataset: Object.fromEntries([...tag.matchAll(/data-([a-z]+)="([^"]*)"/g)].map(([, k, v]) => [k, v.replaceAll('&quot;', '"')])) }) } });
   await settle();
 }
+// the window of the hour: its text, null while it is hidden; and its buttons
+export const hour = () => { if (app.hour.hidden) return null; const [title, text, row] = app.hour.kids; return [title.textContent, text.textContent, ...row.kids.filter((b) => !b.hidden).map((b) => b.textContent)]; };
+export async function answerHour(label) { app.hour.kids[2].kids.find((b) => b.textContent === label).tell('click'); await settle(); }
 export const maps = (from = 0) => server.log.slice(from).filter((x) => x.path.startsWith('map')).length;
 cross.show();

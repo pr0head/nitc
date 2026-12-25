@@ -1,6 +1,9 @@
 // The watching of «Небо» (sky-watch.js) at work: its requests, what it has noticed (sky-news.js), and how the player is told
 // at whichever place of the plan is open. A trouble is one message, on the place that is open, unless that is «Небо», where it
-// stands among the questions. A message waits for the end of a drag or of a line half drawn.
+// stands among the questions. A message waits for the end of a drag or of a line half drawn. The first of what came sounds (state/chime.js).
+//
+// An hour of it ends with a question (sky-hour.js). A page loaded anew goes on with it: the tab's own storage keeps the feed and how much of
+// the hour is left. A copy of the tab has that storage too, so what goes on is only what has been written while the page was leaving.
 import { getActivity } from '../api/intel.js';
 import { planPause } from '../api/budget.js';
 import { preflightCooldown } from '../api/retry-after.js';
@@ -12,21 +15,27 @@ import { mapLinks } from './plan-steps.js';
 import { plans } from './plans.js';
 import { skyMarks } from './sky-ask.js';
 import { createNews } from './sky-news.js';
-import { createSkyWatch, tabLock } from './sky-watch.js';
+import { cleanRecord, createSkyWatch, HOUR_MS, tabLock } from './sky-watch.js';
+import { createHour } from './sky-hour.js';
+import { createChime } from '../state/chime.js';
+import { clock } from './plan-check.js';
 import { newsTitle, OTHER_TAB, watchText } from './sky-words.js';
 import { narrow } from '../ui/phone.js';
 
 const TOLD_MS = 8000, FIRST_MS = 10_000;
+const WATCH = 'nitc.sky.watch', NEWS = 'nitc.sky.news', ALIVE_MS = 30_000; // of the tab; how often it writes that it is there
 const HELD_MS = 60_000; // a pause of the watching so long is told of at the other places
 
 // parts, sight, ask: of draw-crosses.js; load(box, zoom, signal) → the map there, told to all; checking(): the check goes on;
 // steps(): those of now or null; open(): the portal of the step open in the linking, its key; hands(): what the player has marked: throw → its record;
 // lines(): the links of the plan as drawn; shown(): the plan is on screen; empty(): it has no links; place(): the one open; gesture(): a finger draws or drags;
-// goSky(): «Небо» opens, the map stays; point(what): to that question; compute(): what is known has changed; repaint(line): only what is said, line: of the state alone; dock: plan-dock.js
-export function createLive({ parts, sight, ask, load, checking, steps, open, hands, lines, shown, empty, place, gesture, goSky, point, compute, repaint, dock }) {
+// goSky(): «Небо» opens, the map stays; point(what): to that question; compute(): what is known has changed; resumed(): the watching goes on after the page was loaded anew; repaint(line): only what is said, line: of the state alone; onLive(state): it is 'on', 'held' in a pause or off, null; dock: plan-dock.js
+export function createLive({ parts, sight, ask, load, checking, steps, open, hands, lines, shown, empty, place, gesture, goSky, point, compute, resumed, repaint, onLive = () => {}, dock, container }) {
   let name = '', near = [], how;    // the plan watched; its nearest steps; how: of the events on their way to the page
   let heard = [], told = [], till = 0; // [{kind, h | x}]: not told yet; in the message on screen, and till when
-  let hinted = false, heldAt = 0;
+  let hinted = false, heldAt = 0, okAt = 0, asked = false, seenEnd = 0; // asked: the question of the hour is on screen; seenEnd: the end the player has read of
+  let begun = false, wrote = 0, note = null; // begun: the plan has been on screen since the page was loaded; note: why it doesn't go on after that, {id: of the plan, other: another tab has it, or at: when it ended}
+  const chime = createChime();
   const idNow = () => plans.active()?.id ?? null;
   const away = () => document.hidden || !shown();
 
@@ -52,14 +61,34 @@ export function createLive({ parts, sight, ask, load, checking, steps, open, han
     // to all of the page, as its own are: «Линковка» takes its marks by them
     onEvents(events, what) { how = what; try { bus.emit('commEvents', events); } finally { how = undefined; } },
     onNamed: (it, what) => news.named(it, what),
-    onGone(id, at) { news.gone(id, at); compute(); },
+    onGone: (id, at) => news.gone(id, at), // the steps are held against the same load next
     onBack: (b) => news.back(b),
-    onStop: stopped, onChange: () => repaint(),
+    onStop: stopped, onChange() { light(watch.status()); repaint(); },
   });
+  // ---- what the tab keeps ----
+  const read = (key) => { try { return JSON.parse(sessionStorage.getItem(key) ?? 'null'); } catch { return null; } };
+  const write = (key, x) => { try { if (x == null) sessionStorage.removeItem(key); else sessionStorage.setItem(key, JSON.stringify(x)); } catch { /* it goes on without */ } };
+  // how: 'here', the page is in sight; 'hidden'; 'left', it is being loaded anew or closed
+  function remember(how) { wrote = Date.now(); if (watch.on) write(WATCH, { ...watch.record(), how, wrote }); }
+  addEventListener('pagehide', () => { if (watch.on) { remember('left'); news.keep(); } });
+  function resume() {
+    begun = true;
+    const was = read(WATCH), kept = cleanRecord(was), t = Date.now();
+    write(WATCH, null);
+    if (!kept || kept.id !== idNow() || empty()) return;
+    const goesOn = was.how === 'left' || (was.how === 'hidden' && document.wasDiscarded);
+    if (!goesOn || t - kept.left > HOUR_MS) { if (was.how !== 'here') note = { id: kept.id, at: kept.left }; else if (t - was.wrote < 2 * ALIVE_MS) note = { id: kept.id, other: true }; return; }
+    name = plans.active().name; hinted = true;
+    news.begin(kept.id, { on: true });
+    watch.start({ kept });
+    remember('here');
+    resumed();
+  }
+
   const news = createNews({
     me: () => me.agent?.id ?? null, watch, ask, seenAt: { link: (id) => sight.world().seenAt(id), portal: sight.seenAt }, covered, crossed: sight.crossed,
     byHand: (step) => { const marks = hands(); return step.links.some((e) => ['hand', 'sure'].includes(marks.get(e.id)?.state)); },
-    stood: { get: skyMarks.stood, set: skyMarks.setStood }, onChange: () => repaint(),
+    stood: { get: skyMarks.stood, set: skyMarks.setStood }, kept: { get: () => read(NEWS), set: (x) => write(NEWS, x) }, onChange: () => repaint(),
   });
 
   // ---- what is said ----
@@ -71,47 +100,72 @@ export function createLive({ parts, sight, ask, load, checking, steps, open, han
     const now = steps(), all = [...(Date.now() < till ? told : []), ...heard].filter(isOpen).map((it) => (it.h ? { ...it, h: now.hurdles.find((h) => h.id === it.h.id) } : it));
     heard = [];
     if (!all.length) return;
-    say(newsTitle(now, all), TOLD_MS, { label: 'Что делать', onClick() { hush(); point(all.at(-1)); goSky(); } });
+    say(newsTitle(now, all), TOLD_MS, { label: 'Что делать', onClick() { point(all.at(-1)); goSky(); } });
     told = all; till = Date.now() + TOLD_MS;
   }
   const hush = () => { told = []; till = 0; dock.say('sky', null); };
-  const hear = (list) => { if (list.length) { heard.push(...list); tell(); } };
+  const hear = (list) => { if (list.length) { heard.push(...list); chime.ring(); tell(); } };
   function stopped(why) {
-    heard = [];
+    heard = []; write(WATCH, null);
     if (why === 'plan') { say(`Слежение за планом «${name}» остановлено`, TOLD_MS); watch.forgetStop(); }
     else if (why === 'empty') say('Слежение остановлено: в плане не осталось линков', TOLD_MS);
     else if (why === 'other' && place() !== 'sky') say(OTHER_TAB, TOLD_MS);
   }
-  // a long pause, once
+  // what it takes for it to work, once it does
+  function hint(s) {
+    if (hinted || s.state !== 'on') return;
+    hinted = true;
+    say(narrow.matches || matchMedia('(pointer: coarse)').matches ? 'Слежение работает, пока экран включён и план на виду' : 'Держите карту на виду: в скрытой вкладке слежение на паузе', FIRST_MS);
+  }
+  // a long pause, once: till something is answered, however often it is asked for meanwhile
   function held(s) {
-    if (s.state !== 'held') { heldAt = 0; return; }
+    if (s.state !== 'held') { if (s.at !== okAt) heldAt = 0; return; }
+    okAt = s.at;
     heldAt ||= Date.now();
     if (heldAt > 0 && Date.now() - heldAt >= HELD_MS && place() !== 'sky' && !gesture()) { heldAt = -1; say(`Слежение: ${watchText(s).replace(/^./, (c) => c.toLowerCase())}`, TOLD_MS); }
   }
 
+  // whether it goes on is to be seen at every place: 'on', 'held' or null
+  let lit = null;
+  function light({ state }) { const now = !watch.on ? null : state === 'held' ? 'held' : 'on'; if (now !== lit) onLive(lit = now); }
+
+  // ---- the hour ----
+  const hour = createHour({ container, onMore() { chime.wake(); watch.more(); if (watch.on) remember('here'); ofHour(); repaint(); }, onStop() { watch.stop(); ofHour(); repaint(); }, onClose() { seenEnd = watch.status().stopped?.at ?? 0; ofHour(); } });
+  function ofHour() {
+    const { ask, stopped: end } = watch.status(), over = end?.why === 'hour' && end.id === idNow() && end.at !== seenEnd ? end.at : 0;
+    if (ask != null && !asked && !away()) chime.ring();
+    asked = ask != null;
+    hour.show(shown() ? { ask, stoppedAt: over } : {});
+  }
+
   function tick() {
     watch.tick();
+    ofHour();
+    if (watch.on && !document.hidden && Date.now() - wrote > ALIVE_MS) remember('here');
     hear(news.tick());
     tell();
-    held(watch.status());
+    const s = watch.status();
+    hint(s); held(s); light(s);
     if (watch.on) repaint(true);
   }
   setInterval(tick, 1000);
-  document.addEventListener('visibilitychange', tick);
+  document.addEventListener('visibilitychange', () => { tick(); remember(document.hidden ? 'hidden' : 'here'); });
+  addEventListener('pageshow', () => { if (!document.hidden) remember('here'); });
+  for (const what of ['click', 'keydown', 'touchend']) addEventListener(what, () => { if (watch.on && chime.asleep) { chime.wake(); repaint(true); } }, true);
   addEventListener('online', () => watch.retry());
   bus.on('planForked', ({ from, to, moved }) => { if (moved) { watch.rename(from, to); news.rename(from, to); } });
   bus.on('linkRunProgress', () => { if (watch.on) watch.stir(); });
 
   return {
-    watch, news,
+    watch, news, hour,
     start() {
       if (empty()) return false;
       name = plans.active().name;
+      note = null; chime.wake();
       news.begin(idNow());
       watch.start();
+      remember('here');
       compute(); // what stands now is what may fall
-      if (!hinted) say(narrow.matches || matchMedia('(pointer: coarse)').matches ? 'Слежение работает, пока экран включён и план на виду' : 'Держите карту на виду: в скрытой вкладке слежение на паузе', FIRST_MS);
-      hinted = true;
       return true;
     },
     stop: () => watch.stop(),
@@ -133,6 +187,7 @@ export function createLive({ parts, sight, ask, load, checking, steps, open, han
     },
     // the plan is shown or hidden
     turn(on) {
+      if (on && !begun) resume();
       const works = watch.on && !['rest', 'stopped'].includes(watch.status().state);
       tick();
       if (!on && works) say('Слежение на паузе, пока план скрыт', 5000);
@@ -144,6 +199,13 @@ export function createLive({ parts, sight, ask, load, checking, steps, open, han
     get on() { return watch.on; },
     get flood() { return watch.on && watch.status().flood; },
     // the line of the state, null: the check has the word
-    text: (options) => watchText(watch.status(), options),
+    text(options) {
+      if (!watch.on && note?.id === idNow()) return note.other ? OTHER_TAB : `Слежение остановлено в ${clock(note.at)}`;
+      const s = watch.status();
+      return s.state === 'on' && chime.asleep ? '● Слежу. Звук включится после касания' : watchText(s, options);
+    },
+    // null: the browser has none
+    get sound() { return chime.able ? chime.on : null; },
+    mute() { chime.toggle(); repaint(true); },
   };
 }

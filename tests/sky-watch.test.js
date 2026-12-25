@@ -425,3 +425,16 @@ test('Т6: after a break of 1, 12 and 90 minutes: how much is asked for', async 
   const since = r.clock.t; await run(r, 5 * MIN);
   assert.ok(r.count(since, Infinity, 'map') <= 7, `${r.count(since, Infinity, 'map')}`);
 });
+test('what the map has shown is known up to COMM\'s last word, if the watching has gone on since; after a break only what is seen anew', async () => {
+  const { portals, lines } = wideArea(1, 1, 9), r = createRig({ portals, lines });
+  const before = r.clock.t - 20 * MIN;
+  r.watch.start(); await flush(); await run(r, 5 * MIN);
+  const seen = r.clock.t; await run(r, 15 * MIN);
+  assert.ok(r.clock.t - r.watch.knownAt(seen) <= MIN + SEC, 'known as of the last reading');
+  assert.equal(r.watch.knownAt(before), before, 'seen before the watching');
+  // COMM doesn't answer
+  r.fail = (kind) => kind === 'comm' && { code: 'network' }; const last = r.watch.knownAt(seen); await run(r, 5 * MIN);
+  assert.equal(r.watch.knownAt(seen), last);
+  r.fail = null; r.away = true; await run(r, 20 * MIN); r.away = false; await run(r, 3 * MIN);
+  assert.equal(r.watch.knownAt(seen), seen, 'the break has parted them');
+});

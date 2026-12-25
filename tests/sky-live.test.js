@@ -2,7 +2,7 @@
 // See fixtures/sky-app.js
 import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { app, close, draw, go, happens, hide, html, leave, maps, openPlan, press, reopen, screen, server, state, text, wait, whoami } from './fixtures/sky-app.js';
+import { answerHour, app, close, draw, go, happens, hide, hour, html, leave, maps, openPlan, press, reload, reopen, screen, server, sound, state, stopWatching, text, wait, whoami } from './fixtures/sky-app.js';
 import { linkKey } from '../src/game/link-rules.js';
 import { planMarks } from '../src/state/plan-marks.js';
 
@@ -14,12 +14,12 @@ const asks = (path, from = 0) => server.log.slice(from).filter((x) => x.path.sta
 const throws = (a, b, faction = 'enl', who) => { server.world.links.push(link(a, b, faction)); happens('link_create', faction, [a, b], { who }); };
 const until = async (ok, most = 70) => { for (let i = 0; i < most && !ok(); i++) await wait(1000); };
 const drops = (a, b, faction = 'enl', { silent = false } = {}) => { server.world.links = server.world.links.filter((l) => linkKey(l.a, l.b) !== linkKey(a, b)); if (!silent) happens('link_destroy', faction, [a, b]); };
-async function start({ links = [], portals = [], shapes = [tri(A, B, C)], place = null, on = true } = {}) {
-  if (/data-act="watch" title="Остановить/.test(html())) await press('watch');
-  Object.assign(server, { world: { portals: [A, B, C, X, Y, Z, ...portals].map((p) => ({ ...p })), links, fields: [] }, most: {}, me: true, fail: null, feed: [] });
+async function start({ links = [], portals = [], shapes = [tri(A, B, C)], place = null, on = true, most = {} } = {}) {
+  await stopWatching();
+  Object.assign(server, { world: { portals: [A, B, C, X, Y, Z, ...portals].map((p) => ({ ...p })), links, fields: [] }, most, me: true, fail: null, feed: [] });
   await leave(); await wait(3 * MIN);
   await whoami(); await screen(null); await openPlan(shapes); planMarks.forget(app.plans.active().id);
-  await go('sky'); await wait(3000);
+  await go('sky'); await wait(3000); await until(() => !/^Проверяю|^Пауза/.test(state()), 600);
   if (on) { await press('watch'); await wait(1000); }
   await go(place); await wait(1000);
   app.told = []; app.said = {}; app.moves = []; server.log = [];
@@ -169,4 +169,171 @@ test('К2: names and nicknames stay text in the questions, the losses, the feed 
   await press('fold');
   assert.match(html(), /&lt;img src=x/);
   assert.doesNotMatch(html(), /<img/);
+});
+
+test('the sound: once for one trouble, once for five at once, not oftener than in ten seconds; none for the first look, the advice, the player\'s own', async () => {
+  const many = Array.from({ length: 5 }, (_, i) => [portal('n' + i, 520 + i * 40, -200, 'enl'), portal('s' + i, 520 + i * 40, 60, 'enl')]);
+  await start({ links: [link(X, Y)], portals: many.flat() }); sound.rung = 0;
+  assert.equal(app.counts.open, 1);
+  await wait(3 * MIN);
+  assert.equal(sound.rung, 0, 'what was there before');
+  for (const [a, b] of many) throws(a, b);
+  await until(() => app.told.length); await wait(5000);
+  assert.deepEqual([sound.rung, app.told], [1, ['Новых вопросов в «Небе»: 5']]);
+  throws(X, Z, 'enl', 'me'); await wait(MIN);
+  assert.equal(sound.rung, 1, 'the player\'s own doing');
+  await go('sky'); await press('ok'); await wait(MIN);
+  assert.equal(sound.rung, 1);
+  await press('sound');
+  assert.equal(sound.rung, 1, 'switched off');
+  drops(X, Z); drops(X, Y); await wait(MIN); throws(X, Y); await wait(MIN);
+  assert.deepEqual([sound.rung, app.counts.open], [1, 6]);
+  await press('sound');
+  assert.equal(sound.rung, 2, 'switched on it is heard');
+});
+
+test('Т2: after an hour of work a question with a sound; no answer in a minute stops it, the window stays; «Продолжить» gives another hour', async () => {
+  await start(); sound.rung = 0;
+  await wait(30 * MIN); await hide(true); await wait(20 * MIN); await hide(false); await wait(29 * MIN);
+  assert.equal(hour(), null, 'the pause doesn\'t count');
+  await until(hour, 120);
+  assert.deepEqual([hour().slice(0, 1), hour().slice(2), sound.rung], [['Слежение работает уже час'], ['Продолжить', 'Остановить'], 1]);
+  assert.match(hour()[1], /^Остановится через (60|59) с$/);
+  await answerHour('Продолжить');
+  assert.equal(hour(), null);
+  await wait(59 * MIN); assert.equal(hour(), null);
+  await until(hour, 120); await wait(62_000);
+  assert.match(hour()[0], /^Слежение остановлено в \d\d:\d\d$/);
+  assert.deepEqual(hour().slice(1), ['Чтобы не тратить запросы впустую', 'Продолжить', 'Закрыть']);
+  server.log = []; await wait(10 * MIN);
+  assert.equal(server.log.length, 0);
+  assert.ok(hour(), 'the notice stays');
+  await answerHour('Продолжить'); await wait(MIN);
+  assert.equal(hour(), null);
+  assert.ok(asks('activity') > 0, 'it goes on');
+  await until(hour, 3700); await answerHour('Остановить');
+  assert.equal(hour(), null);
+  await go('sky');
+  assert.match(state(), /^Слежение остановлено в/);
+});
+
+test('Т5: loaded anew it goes on with the feed, the questions\' times and the rest of the hour, silent about what was; a copy of the tab doesn\'t', async () => {
+  await start();
+  throws(X, Y); happens('capture', 'enl', [Z]); await until(() => app.told.length);
+  await wait(40 * MIN); app.told = []; sound.rung = 0;
+  await go('sky'); const was = text().match(/\d\d:\d\d (Линк|Противник)[^|]*/g);
+  assert.equal(was.length, 2, text());
+  await go(null);
+  await reload(); await wait(5000);
+  await go('sky');
+  assert.deepEqual(text().match(/\d\d:\d\d (Линк|Противник)[^|]*/g), was);
+  assert.equal(state(), '● Слежу. Звук включится после касания');
+  assert.deepEqual([app.told, sound.rung, app.counts.open], [[], 0, 1]);
+  await go(null); await wait(18 * MIN); assert.equal(hour(), null);
+  await until(hour, 240); assert.ok(hour(), 'the rest of the hour');
+  await answerHour('Продолжить');
+  // another trouble after it: told of
+  throws(X, Z); await until(() => app.told.length, 100);
+  assert.equal(app.told.length, 1);
+  // a copy has the storage of a page that hasn't left
+  await reload(() => {}); await go('sky');
+  assert.match(state(), /^Слежение уже идёт в другой вкладке/);
+  server.log = []; await go(null); await wait(3 * MIN);
+  assert.equal(asks('activity'), 0);
+  // a page closed for two hours
+  await start(); await reload(undefined, 120 * MIN); await go('sky');
+  assert.match(state(), /^Слежение остановлено в \d\d:\d\d$/);
+});
+test('Т5: loaded anew at «Рисунок» and never at another place: the marks are taken all the same; stopped by hand it doesn\'t go on', async () => {
+  await start();
+  await reload(); await wait(3000);
+  const id = app.plans.active().id, key = linkKey(A, C), marked = () => JSON.stringify([...planMarks.get(id) ?? []]).includes(key);
+  throws(A, C, 'res'); await until(marked, 100);
+  assert.ok(marked());
+  await go('sky'); await press('watch'); await reload(); await go('sky');
+  assert.match(state(), /^Проверено в/);
+});
+
+test('a line of what COMM has named goes as soon as any load shows it, the screen\'s too', async () => {
+  await start({ place: 'sky' });
+  happens('link_create', 'enl', [X, Y]); await until(() => /COMM сообщает/.test(html()), 100);
+  server.world.links.push(link(X, Y));
+  const b = at(-500, -1000), t = at(1500, 1500);
+  await screen({ w: b.lng, s: b.lat, e: t.lng, n: t.lat });
+  assert.doesNotMatch(html(), /COMM сообщает/);
+  assert.equal(app.counts.open, 1);
+});
+
+test('a plan too large for one answer: while it is watched it is known as of now, and «Небо» opened anew asks for nothing more', async () => {
+  const far = [portal('a', 0, 0), portal('b', 14_000, 0), portal('c', 7000, 12_000)], links = Array.from({ length: 40 }, (_, i) => { const p = at(300 + 330 * i, 300); return { id: 's' + i, a: { id: 'p' + i, ...p }, b: { id: 'q' + i, lat: p.lat - 0.0001, lng: p.lng + 0.001 }, faction: 'res' }; });
+  await start({ shapes: [tri(...far)], portals: far, links, most: { links: 9 } });
+  await wait(14 * MIN);
+  assert.deepEqual([app.counts.unchecked, app.counts.asOf], [false, 0]);
+  const asked = maps(); await go('sky'); await wait(2000);
+  assert.ok(maps() - asked <= 1, `${maps() - asked}`);
+  assert.match(state(), /^● Слежу/);
+  assert.match(text(), /Плану ничего не мешает/);
+  // the watching over, all of it is as old as it was seen
+  await press('watch'); await go(null); await wait(2000);
+  assert.equal(app.counts.unchecked, true);
+});
+
+test('the message goes when «Небо» is opened by hand; another plan ends the watching at once', async () => {
+  await start(); throws(X, Y); await until(() => app.told.length);
+  await go('sky');
+  assert.equal(app.said.sky, null);
+  await go(null); app.told = [];
+  await openPlan([tri(A, B, X)]);
+  assert.equal(app.told.length, 1);
+});
+
+test('the end of the hour once read of doesn\'t come back', async () => {
+  await start(); await until(() => hour()?.[0].startsWith('Слежение остановлено'), 3800);
+  await answerHour('Закрыть'); await wait(5000);
+  assert.equal(hour(), null);
+});
+
+test('without a connection for long it is said once at another place, not every second', async () => {
+  await start(); await wait(11 * MIN); app.told = [];
+  server.fail = () => 'network'; await wait(19 * MIN);
+  assert.equal(app.told.length, 1, app.told.join('; '));
+  assert.match(app.told[0], /^Слежение: пауза: нет связи\. Повторю через/);
+  await go('sky');
+  assert.match(state(), /^Пауза: нет связи\. Повторю через/);
+});
+
+test('«Отметить все понятными» is of what was there before; what came is above it with its time', async () => {
+  await start({ links: [link(X, Y), link(Z, Y)], place: 'sky' });
+  throws(X, Z); await until(() => /\d\d:\d\d (Линк|Через)/.test(text()), 100);
+  const n = app.counts.open;
+  assert.ok(n >= 2);
+  assert.match(text(), /Требует решения: \d \| \d\d:\d\d /, 'new ones on top');
+  assert.doesNotMatch(text(), new RegExp(`Отметить все понятными \\(${n}\\)`));
+});
+
+test('seven links of the plan fall at once: one question of all of them, their names are text', async () => {
+  const ring = Array.from({ length: 8 }, (_, i) => portal('r' + i, i * 200, (i % 2) * 400, 'res', '<b>r</b>' + i)), line = { type: 'polyline', color: '#a24ac3', latLngs: ring.map(({ lat, lng }) => ({ lat, lng })) };
+  await start({ shapes: [line], portals: ring, links: ring.slice(1).map((p, i) => link(ring[i], p, 'res')) });
+  for (let i = 1; i < 8; i++) drops(ring[i - 1], ring[i], 'res');
+  await until(() => app.told.length, 100);
+  assert.deepEqual([app.told, app.counts.open], [['Новых вопросов в «Небе»: 7'], 7]);
+  await go('sky');
+  assert.match(text(), /Требует решения: 7 \| \d\d:\d\d Упало линков плана: 7 \| Они снова в шагах плана/);
+  await press('fold');
+  assert.match(html(), /&lt;b&gt;r&lt;\/b&gt;0 – /);
+  assert.doesNotMatch(html(), /<b>r/);
+  await press('seen');
+  assert.equal(app.counts.open, 0);
+});
+test('a loss with a name that looks like a tag', async () => {
+  const evil = portal('ev', 300, 300, 'res', '<i>x</i>');
+  await start({ shapes: [tri(A, B, evil)], portals: [evil], links: [link(A, evil, 'res')], place: 'sky' });
+  drops(A, evil, 'res'); await until(() => /Упал линк/.test(html()), 100);
+  assert.match(html(), /&lt;i&gt;x/);
+  assert.doesNotMatch(html(), /<i>x/);
+});
+test('a link of the plan gone with no word of COMM is lost after the second look', async () => {
+  await start({ links: [link(A, B, 'res')] });
+  drops(A, B, 'res', { silent: true }); await until(() => app.told.length, 300);
+  assert.deepEqual(app.told, ['Упал линк плана A – B']);
 });

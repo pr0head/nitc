@@ -142,13 +142,14 @@ export function mountDrawTools(container, engine, menu) {
     setTimeout(() => mark.remove(), 2500);
   }
 
-  const crosses = createCrossCheck({ map, engine, names, ov: OV, markerPane: PANE, dock, goTo,
+  const crosses = createCrossCheck({ container, map, engine, names, ov: OV, markerPane: PANE, dock, goTo,
     onCounts(n) {
       counts = n; screen.counts(n); hint();
       if (watch != null && n.own > watch && screen.state.place === 'draw') flash('Линки плана пересеклись: построится только один', { button: { label: 'Отменить', onClick: undo } });
       watch = null;
     },
     recipe: () => params.recipe(), onParams: () => params.update(),
+    onLive: (state) => screen.live(state),
     gesture: () => !!(select.dragging || pen.half), goSky: () => screen.go({ type: 'place', place: 'sky', tap: false }),
   });
 
@@ -228,6 +229,7 @@ export function mountDrawTools(container, engine, menu) {
       half: { open: () => pen.half, close: () => { pen.cancel(); hint(); } },
       selection: { open: () => select.any, close: () => select.clear() },
       point: params.point,
+      hour: { open: () => crosses.hour.isOver, close: () => crosses.hour.close() },
       fail: { open: () => crosses.fail.isOpen, close: () => crosses.fail.close() },
     },
   });
