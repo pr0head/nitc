@@ -12,6 +12,9 @@ export const VIRUS = { enl: { kind: 'ada', name: 'ADA Refactor' }, res: { kind: 
 // the item by its name in the game, and what it is
 export const virusName = (faction) => (VIRUS[faction] ? `${VIRUS[faction].name} (вирус)` : 'вирус');
 
+// have: null, not known
+export const virusText = (faction, need, have) => `Нужно ${virusName(faction)}: ${need}${have == null ? '' : `, в инвентаре ${have}`}`;
+
 const byPortal = (links, end) => {
   const out = new Map();
   for (const e of links) { const p = e[end]; if (!out.has(p.key)) out.set(p.key, { portal: p, links: [] }); out.get(p.key).links.push(e); }
@@ -49,11 +52,11 @@ export function planProblems({ now, data, level = 0, card = () => null, stock = 
   if (self) out.push({ code: 'self', n: self });
 
   // What is in the way, by what is done about it: a portal of theirs to take down, one
-  // of the player's own to flip, all that falls with it together; what stays, others see
-  // to, or nobody can say about
+  // of the player's own to flip, all that falls with it together; what stays, by the portal
+  // advised for a virus; what others see to, or nobody can say about
   const groups = new Map();
   for (const h of now.hurdles) {
-    const code = !now.faction ? 'blocked' : h.others ? 'others' : !h.portal ? 'stays' : h.mine ? 'flip' : 'raze', key = code + (h.portal?.key ?? '') + (h.others && h.mine ? 'mine' : '');
+    const code = !now.faction ? 'blocked' : h.others ? 'others' : !h.portal ? 'stays' : h.mine ? 'flip' : 'raze', key = code + (h.portal?.key ?? '') + (h.others && h.mine ? 'mine' : '') + (code === 'stays' && h.advice ? ' ' + h.advice.key : '');
     if (!groups.has(key)) groups.set(key, { code, key, portal: h.portal ?? null, step: h.step ?? null, hurdles: [] });
     groups.get(key).hurdles.push(h);
   }

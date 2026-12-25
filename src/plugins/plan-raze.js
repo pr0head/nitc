@@ -9,12 +9,14 @@ export const option = (value, text, on) => `<option value="${esc(value)}"${on ? 
 // the ends without names are told apart by where they are
 const apart = (now, q) => (q.name ? '' : `, ${pathText(Math.min(...now.plan.portals.map((p) => distanceM([p.lat, p.lng], [q.lat, q.lng]))))} от плана`);
 
+// whether a virus on portal q is what the app advises about a hurdle of the player's own faction
+export const isAdvised = (h, q) => h.advice?.key === q.key;
 // one choice for all these hurdles: the ends they share. now: planSteps()
 export function razePick(now, hurdles) {
   const [h] = hurdles, own = h.mine, ends = h.ends.filter((q) => hurdles.every((x) => x.ends.some((v) => v.key === q.key)));
   const advised = hurdles.every((x) => x.said === undefined), value = advised ? '' : hurdles.every((x) => x.said === h.said) ? h.said ?? 'others' : h.portal.key;
   const options = own
-    ? [option('', 'Оставить', advised), ...ends.map((q) => option(q.key, `Вирус на ${quoted(q)}${apart(now, q)}`, value === q.key)), option('others', 'Снимут другие', value === 'others')]
+    ? [option('', 'Оставить', advised), ...ends.map((q) => option(q.key, `Вирус на ${quoted(q)}${apart(now, q)}${isAdvised(h, q) ? ' · советуем' : ''}`, value === q.key)), option('others', 'Снимут другие', value === 'others')]
     : [option('', advised ? `${nameOf(h.portal)} · советуем` : 'Как советует приложение', advised),
       ...ends.filter((q) => !advised || q.key !== h.portal.key).map((q) => option(q.key, nameOf(q) + apart(now, q), value === q.key)), option('others', 'Снесут другие', value === 'others')];
   return `<label class="pg-pick"><span>${own ? 'Что сделать' : 'Снести'}</span><select class="ui-select" data-raze="${esc(hurdles.map((x) => x.id).join(' '))}">${options.join('')}</select></label>`;

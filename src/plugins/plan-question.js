@@ -39,6 +39,6 @@ export function questionOf({ id, model, route = null, thrown, tasks, hold, facti
     marks: JSON.stringify([thrown, [...tasks], hold?.size ? [...hold] : null]),
     rest: JSON.stringify([faction, keys && [...keys], [...names], [...seen]]),
     world: data, links,
-    input: () => ({ shapes: model, route, thrown, tasks: new Map([...tasks].map(([key, r]) => [key, { ...r }])), hold: hold && new Map(hold), faction, keys, names, seen, data: packed(data) }),
+    input: () => ({ shapes: model, route, thrown, tasks: new Map([...tasks].map(([key, r]) => [key, { ...r }])), hold: hold && new Map(hold), faction, keys, names, seen, data: packed(data), advise: true }),
   };
 }

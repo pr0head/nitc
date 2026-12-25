@@ -451,7 +451,7 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
     if (place !== 'ground') return;
     if (now) {
       const done = new Set(thrown()), { links } = now.plan;
-      ground.update({ input: steps.input, now, problems: problems(), status: check.status(checked()), keysState: keys.state, stock: keys.stock(STOCK_MS), level: me.agent?.level || 0,
+      ground.update({ input: steps.input, now, problems: problems(), status: check.status(checked()), items: inv, keysState: keys.state, stock: keys.stock(STOCK_MS), level: me.agent?.level || 0,
         progress: [links.filter((e) => done.has(e.id)).length, links.length], draw: paintRings });
     }
     paint();
