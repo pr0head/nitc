@@ -21,16 +21,20 @@ const coarse = matchMedia('(pointer: coarse)');
 export function createParamsHost({ map, engine, dock, plans, book, crosses, snap, names, ov, pane, color, go, undo, redraw, pale, flash, hint }) {
   const known = () => engine.getData()?.portals ?? [];
   const recipe = recipeReader(plans.active, known);
-  const calc = createPlanCalc({ load: crosses.zone, links: crosses.links, agent: () => me.agent, who: me.load, pause: planPause, worker: calcWorker, onChange: () => panel?.update() });
+  const calc = createPlanCalc({ load: crosses.zone, links: crosses.links, agent: () => me.agent, who: me.load, pause: planPause, worker: calcWorker, onChange: () => soon() });
   const work = createParamWork({ plan: plans.active, recipe, calc,
     facts: () => ({ ...crosses.facts(), color: color() }),
     book: {
-      change(...args) { dock.retract(); book.change(...args); redraw(); },
+      // the drawing is as it was until it is worked out
+      change(...args) { dock.retract(); book.change(...args); crosses.update(book.shapes); hint(); },
       work(...args) { dock.retract(); book.work(...args); redraw(); },
     },
     say: (text, { undo: back } = {}) => dock.say('flash', text && { text, ...(back && { button: { label: 'Отменить', onClick: undo } }) }, SAY_MS),
-    onChange: () => panel?.update(),
+    onChange: () => soon(),
   });
+  // one thing done is several pieces of news: the panel is drawn anew once for all of them
+  let due = false;
+  function soon() { if (!due) { due = true; queueMicrotask(() => { due = false; panel?.update(); }); } }
 
   const enemy = (p) => { const mine = me.agent?.faction; return !!mine && !!p.faction && p.faction !== 'neu' && p.faction !== mine; };
   const reach = (q) => { const p = known().find((x) => coordKey(x) === coordKey(q)); return p && p.faction === me.agent?.faction ? possibleLinkRangeM(p) : Infinity; };
@@ -65,7 +69,7 @@ export function createParamsHost({ map, engine, dock, plans, book, crosses, snap
   }
   function build({ createParams, createSteps }) {
     if (panel) return;
-    panel = createParams({ map, dock, ov, pane, nameAt: (p) => names.at(p)?.name, plan: plans.active, recipe, work, steps: () => crosses.now, known: inZones, portalAt, undo, flash, pale,
+    panel = createParams({ map, dock, ov, pane, nameAt: (p) => names.at(p)?.name, plan: plans.active, recipe, work, numbers: () => crosses.numbers, known: inZones, portalAt, undo, flash, pale,
       tooBig: (ring) => (tooWide(recipe().type, [ring]) ? sizeText(recipe().type) : null),
       pick: (what, k) => go({ type: 'make', plan: recipe().type, change: { what, k } }),
       goTo: (place) => go({ type: 'place', place, tap: true }) });
@@ -84,9 +88,16 @@ export function createParamsHost({ map, engine, dock, plans, book, crosses, snap
       } });
   }
   const load = () => import('./plan-params.js');
+  // The plan just made is worked out and shown whole beside the panel, once; the map moved meanwhile stays
+  async function first() {
+    const id = plans.active()?.id, where = () => map.getCenter().toString() + map.getZoom(), was = where();
+    await work.run({ refresh: false, what: 'План построен' });
+    if (plans.active()?.id === id && plans.active().shapes.length && make === null && where() === was) panel.fit();
+  }
 
   const old = () => recipe()?.type === 'max';
   return {
+    recipe,
     // the key of the dock
     get key() { return old() ? 'area' : 'params'; },
     // fresh: the plan has just been made, and is to be worked out
@@ -107,7 +118,7 @@ export function createParamsHost({ map, engine, dock, plans, book, crosses, snap
       bring('params', load, (part) => {
         build(part);
         panel.show();
-        if (fresh) work.run({ refresh: false, what: 'План построен' });
+        if (fresh) first();
       });
     },
     hide() { asked = null; area?.hide(); panel?.hide(); },
@@ -124,7 +135,7 @@ export function createParamsHost({ map, engine, dock, plans, book, crosses, snap
     say: () => (steps && make ? steps.say() : { title: 'Новый план', text: 'Открываю…' }),
     // true: there was a calculation to stop, and that is all of it
     undo: () => work.undo(),
-    update() { panel?.update(); },
+    update: soon,
     // «Удалить точку» by a point of a zone
     point: { open: () => !!panel?.contour.asked, close: () => panel.contour.clear() },
   };

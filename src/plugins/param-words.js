@@ -25,9 +25,11 @@ export function lostText(lost) {
     lost.late > 0 && `Отложенных бросков вернулось в общий порядок: ${num(lost.late)}`, lost.arrows > 0 && `Стрелок снято: ${num(lost.arrows)}`,
     ...lost.edges.map((k) => `«${EDGE[k]}» сброшено: иначе часть линков не кинуть`)].filter(Boolean).join('. ');
 }
+// in the way is something to be taken down, not the order of the steps alone
+const unrazed = (was, raze) => (raze || was.barred <= (was.bad ?? 0) ? '' : 'без сноса ');
 // what: «Зона изменена»; result: of recalc(); asked: by «Пересчитать», then what stood in the way is told
 export function doneText(what, { was, stats, lost }, { asked = false, raze = false } = {}) {
-  return [what, asked && was?.barred > 0 && `Раньше ${raze ? '' : 'без сноса '}было не кинуть линков: ${num(was.barred)}`, changeOf(was?.fields, stats.fields), stats.bad > 0 && `Не кинуть линков: ${num(stats.bad)}, посмотрите «Землю»`, lostText(lost)].filter(Boolean).join('. ');
+  return [what, asked && was?.barred > 0 && `Раньше ${unrazed(was, raze)}было не кинуть линков: ${num(was.barred)}`, changeOf(was?.fields, stats.fields), stats.bad > 0 && `Не кинуть линков: ${num(stats.bad)}, посмотрите «Землю»`, lostText(lost)].filter(Boolean).join('. ');
 }
 
 // «Пересчитать» has found nothing better
@@ -41,7 +43,7 @@ export function compareText({ better, was, stats, lost }, { raze = false } = {})
     title: better ? 'Пересчитать план?' : 'Расчёт не лучше вашего плана',
     lines: [
       `Полей: ${num(was.fields)} → ${num(stats.fields)}. Линков: ${num(was.links)} → ${num(stats.links)}. Путь: ${from} → ${ways[1]}`,
-      was.barred > 0 && `Сейчас ${raze ? '' : 'без сноса '}не кинуть линков: ${num(was.barred)}, полей выйдет ${num(was.can)}`,
+      was.barred > 0 && `Сейчас ${unrazed(was, raze)}не кинуть линков: ${num(was.barred)}, полей выйдет ${num(was.can)}`,
       edits === 'links' && 'Ваши правки рисунка пропадут',
       edits === 'old' && 'План из прежней версии. Если вы правили его руками, правки пропадут',
       order && (order.bad > 0 && !order.fields ? `Порядок шагов будет новым: с вашим не кинуть линков: ${num(order.bad)}` : `Порядок шагов будет новым: с вашим план потерял бы ${plural(order.fields, 'поле', 'поля', 'полей')}`),

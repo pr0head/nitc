@@ -163,12 +163,12 @@ export function createSight() {
 
     // → what is known, as a load of the map: the same object until it changes. whole(key):
     // when a load last had all there is around the plan's portal, 0: never; since(id),
-    // seenAt(id): the first and the last load with the link
+    // seenAt(id): the first and the last load with the link; wholes, sinces: the same two as maps
     world() {
       const all = [...portals.values()].map((e) => e.it), full = (p) => p.resoCount != null;
       const up = (kept, ends) => [...kept.values()].filter((e) => !passed(ends(e.it), e)).map((e) => e.it);
       return world ??= { portals: all.filter(full), corners: all.filter((p) => !full(p)),
-        links: up(links, (l) => [l.a, l.b]), fields: up(fields, (f) => f.v), names, whole, since: (id) => links.get(id)?.since ?? 0, seenAt: (id) => links.get(id)?.at ?? 0 };
+        links: up(links, (l) => [l.a, l.b]), fields: up(fields, (f) => f.v), names, whole, since: (id) => links.get(id)?.since ?? 0, wholes, sinces: new Map([...links].map(([id, l]) => [id, l.since])), seenAt: (id) => links.get(id)?.at ?? 0 };
     },
     // when a portal of the plan was last heard of, 0: never
     seenAt: (key) => portals.get(key)?.at ?? 0,

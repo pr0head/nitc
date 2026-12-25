@@ -198,6 +198,7 @@ test('what is gone with a portal, what stood in the way, and when nothing better
   assert.equal(doneText('План пересчитан', result, { asked: true }), 'План пересчитан. Раньше без сноса было не кинуть линков: 3. Полей: 40 → 38');
   assert.equal(doneText('План пересчитан', result, { asked: true, raze: true }), 'План пересчитан. Раньше было не кинуть линков: 3. Полей: 40 → 38');
   assert.equal(doneText('Зона изменена', result), 'Зона изменена. Полей: 40 → 38');
+  assert.equal(doneText('План пересчитан', { ...result, was: { fields: 40, barred: 3, bad: 3 } }, { asked: true }), 'План пересчитан. Раньше было не кинуть линков: 3. Полей: 40 → 38', 'the order alone was in the way');
   assert.equal(sameText({ stats: { barred: 0 } }), 'План не изменился: по свежей карте лучше не выходит');
   assert.match(sameText({ stats: { barred: 2 } }), /Не кинуть линков: 2, посмотрите «Землю»$/);
   const { title, lines, gone, added } = compareText({ better: true, was: { fields: 40, links: 50, path: 9000, barred: 3, can: 30 }, stats: { fields: 38, links: 45, path: 8000 }, lost: { ...none, edits: 'order', order: null, marks: 0, gone: 7, added: 2 } });

@@ -83,7 +83,8 @@ export function mountDrawTools(container, engine, menu) {
   const snap = createSnap({ map, engine });
   const names = createPortalNames(engine);
   const book = createDrawBook({ plans, at: (p) => names.at(p), portals: () => engine.getData()?.portals ?? [],
-    save: (shapes) => bus.emit('drawChanged', shapes), settled: (shapes) => bus.emit('drawSettled', shapes) });
+    save: (shapes) => bus.emit('drawChanged', shapes), settled: (shapes) => bus.emit('drawSettled', shapes),
+    walk: { place: () => crosses.walk.place(), back: (place) => crosses.walk.back(place) } });
   const { loose } = book;
   // one edit of the drawing: the shapes it leaves; moved: as in draw-history.js
   function edit(message, next, moved) {
@@ -147,7 +148,7 @@ export function mountDrawTools(container, engine, menu) {
       if (watch != null && n.own > watch && screen.state.place === 'draw') flash('Линки плана пересеклись: построится только один', { button: { label: 'Отменить', onClick: undo } });
       watch = null;
     },
-    onParams: () => params.update(),
+    recipe: () => params.recipe(), onParams: () => params.update(),
   });
 
   // ---- the tools ----
