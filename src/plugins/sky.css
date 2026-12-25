@@ -13,5 +13,6 @@
   display: block; width: 100%; padding: 0; background: none; border: 0; color: var(--text); font: 600 13px/1.4 var(--font); text-align: left;
   overflow-wrap: anywhere; cursor: pointer;
 }
+@media (pointer: coarse) { .sky-title { min-height: 36px; } }
 .sky-title:hover, .sky-q.on .sky-title, .sky-self .pg-thing.on { color: var(--accent); }
 .sky-ask > .pg-row:last-child, .sky-self .pg-row { margin-bottom: 6px; }

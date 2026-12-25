@@ -50,12 +50,14 @@ import { pauseUntil } from './pause-line.js';
 import { mapLinks } from './plan-steps.js';
 
 const ITEMS_MS = 60_000; // the items count that long
+const KNOWN_MS = 600_000; // so long what is known of the map is told of as of now
 
 // names: portal-names.js; ov: {pane, renderer}; dock (plan-dock.js) stands the panel; goTo(place): the player
 // is sent to another place;
 // recipe(): the parameters of the plan; onParams(): the numbers or the marks are others now, while «Параметры» are open;
-// onCounts({own, links, fields, open, unchecked, empty}): after a recount, own: crossings of the plan with itself; links and fields in
-// the way; open: how many wait for an answer, null: not counted yet; unchecked: not all of the plan's place has been seen
+// onCounts({own, links, fields, open, unchecked, asOf, empty}): after a recount, own: crossings of the plan with itself; links and fields in
+// the way; open: how many wait for an answer, null: not counted yet; unchecked: not all of the plan's place has been seen, or, with asOf,
+// only then
 export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goTo, recipe, onParams, onCounts }) {
   const crosses = createCrosses({ map, pane: markerPane });
   const rings = L.layerGroup(), signs = L.layerGroup(); // signs: the arrows and the numbers at the ground
@@ -72,6 +74,11 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
   const sight = createSight(), parts = createSkyZone(); // parts: what of the plan's place has been seen
   const ask = createAsk();
   let planData = null, takenAt = 0; // takenAt: the time of the last load of any part of the map
+  // resolves once the page is in sight
+  const shown = (signal) => (!document.hidden ? Promise.resolve() : new Promise((done) => {
+    const on = () => { if (document.hidden && !signal?.aborted) return; document.removeEventListener('visibilitychange', on); signal?.removeEventListener('abort', on); done(); };
+    document.addEventListener('visibilitychange', on); signal?.addEventListener('abort', on);
+  }));
   const take = (data, around) => { sight.take(data, around); takenAt = Math.max(takenAt, data?.observedAt ?? 0); };
   // the area around the plan, read whole; each answer is of use, even when the rest fails
   async function fetchDetail(bbox, zoom, signal) {
@@ -140,8 +147,10 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
 
     if (data !== planData || key !== crossed?.key) { points = linkCrossings(plan, links); blocking = new Set(points.map((h) => h.q)).size; }
     if (key !== crossed?.key || model !== crossed.model || id !== parts.id) {
-      const capture = model.flatMap((s) => s.nitc?.capture ?? []);
+      const capture = model.flatMap((s) => s.nitc?.capture ?? []), was = parts.version;
       parts.plan(id, plan.map((p) => [p.a, p.b, p.spot]), [...plan.flatMap((p) => [p.a, p.b]), ...capture]);
+      // drawn anew under the open place, in another tab too: what is new in it is to be looked at
+      if (parts.version !== was && needsCheck()) due = true;
     }
     parts.seen(observed);
     planData = data; crossed = { model, drawn, key };
@@ -192,12 +201,33 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
     counted = { id, links: now.hurdles.length - fields, fields, open: ask.count(now), near: new Set(now.steps.filter((s) => !s.done).slice(0, NEAR).flatMap((s) => s.links.map((e) => e.id))) };
     count(true);
   }
+  // as of when all the links along these lines (null: all) are known, if that is too long ago or a request for the map has failed since;
+  // 0: it isn't, or they are not all known
+  function asOf(ids = null) {
+    const all = parts.asOf(ids), last = check.lookedAt(parts.id), at = all && last && parts.links(last.from, ids) ? Math.max(all, last.at) : all; // a check in parts takes minutes
+    return at && at < Math.max(Date.now() - KNOWN_MS, check.failedAt(parts.id)) ? at : 0;
+  }
   // of a plan too large to be looked at in one go only the nearest steps have to be
-  const seenAll = () => parts.links(1, parts.pieces().of > MOST ? counted.near : null);
+  const wanted = () => (parts.first > MOST ? counted.near : null);
+  let told = null; // what was said of it last: {fresh, unchecked, asOf}
+  function seenNow() {
+    const ids = wanted(), old = empty ? 0 : asOf(ids);
+    return { unchecked: !empty && (!!old || !parts.links(1, ids)), asOf: old };
+  }
   // fresh: by the steps of now, else the links in the way are those the crosses are of
   function count(fresh = false) {
-    onCounts({ own: selfCache.length, links: fresh ? counted.links : blocking, fields: empty ? 0 : counted.fields, open: empty ? 0 : counted.open, unchecked: !empty && !seenAll(), empty });
+    told = { fresh, ...seenNow() };
+    onCounts({ own: selfCache.length, links: fresh ? counted.links : blocking, fields: empty ? 0 : counted.fields, open: empty ? 0 : counted.open, unchecked: told.unchecked, asOf: told.asOf, empty });
   }
+  // the map has shown more, a request has failed, or what is known has got old → whether there is anything new to say
+  function retell() {
+    if (!on || !told) return false;
+    const next = seenNow();
+    if (next.unchecked === told.unchecked && next.asOf === told.asOf) return false;
+    count(told.fresh);
+    return true;
+  }
+  setInterval(() => { if (!document.hidden && retell()) showCheck(); }, 1000);
   // the questions are others, the steps are not
   function asked() {
     if (steps.now) answer(plans.active()?.id ?? null, steps.now);
@@ -261,7 +291,7 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
     const card = cachedPortal(id, PORTAL_MAX_AGE);
     return card?.data.planning ? { ...card.data.planning, at: card.at } : null;
   }
-  const cards = createCards({ cached: cachedPortal, get: (id, signal) => getPortal(id, signal, { probe: false }), cooldown: planPause });
+  const cards = createCards({ cached: cachedPortal, get: async (id, signal) => { await shown(signal); return getPortal(id, signal, { probe: false }); }, cooldown: planPause });
   const items = () => (inv && Date.now() - invAt < ITEMS_MS ? inv : null);
   const problems = () => planProblems({ now, data: planData, level: me.agent?.level, card: cardOf, stock: keys.stock(STOCK_MS), items: inv, self: selfCache.length, near: check.status(checked()).near });
   const check = createPlanCheck({
@@ -271,8 +301,8 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
     keys,
     cards: cards.check,
     items: loadItems,
-    pause: planPause, agent: () => me.agent, who: me.load, shownAt: () => loadedAt,
-    onChange: showCheck,
+    pause: planPause, agent: () => me.agent, who: me.load, shownAt: () => loadedAt, shown,
+    onChange() { retell(); showCheck(); },
   });
   // the portals to take down are often far off the map loaded, those of the player's own to flip too
   const ends = createEndNames({
@@ -348,10 +378,11 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
       if (check.status(checked()).state !== 'busy') look({ hand: true });
     },
     onCheck: () => look({ hand: true }),
+    onWho: check.who,
     onAnswer: () => { if (steps.now) answer(plans.active()?.id ?? null, steps.now); },
     price: steps.price, foresee: steps.foresee, trouble,
   });
-  const skyState = (status) => ({ status, load: { busy: reloading, refused }, items: inv, itemsState: invState, seen: parts.links(), some: parts.pieces().seen > 0 });
+  const skyState = (status) => ({ status, load: { busy: reloading, refused }, items: inv, itemsState: invState, seen: parts.links(), some: parts.some(), asOf: asOf() });
   function showSky() {
     if (place !== 'sky') return;
     if (now) sky.update({ input: steps.input, now, ...skyState(check.status(checked())), points, self: selfCache.map((c) => c.x), draw: paintRings });

@@ -61,14 +61,19 @@ export function toDoText({ raze, flip, others }) {
   return all && all[0].toUpperCase() + all.slice(1) + '.';
 }
 
-// No question is open. seen: all the links of the plan's place have been; some: any of them
-export function calmText({ links, fields }, { seen, some }) {
-  if (links + fields) return `Всё решено. ${[links && `Мешающих линков: ${links}`, fields && `мешающих полей: ${fields}`].filter(Boolean).join(', ').replace(/^м/, 'М')}.`;
-  return seen ? 'Плану ничего не мешает.' : some ? 'Среди проверенного помех нет.' : 'План ещё не проверен.';
+// No question is open. seen: all the links of the plan's place have been; some: any of them; asOf: when, if that is too long ago
+// to say so of now, or the last check has failed
+export function calmText({ links, fields }, { seen, some, asOf }) {
+  const n = [links && `Мешающих линков: ${links}`, fields && `мешающих полей: ${fields}`].filter(Boolean).join(', ').replace(/^м/, 'М');
+  if (!seen) return n ? 'Из найденного всё решено. Проверено не всё.' : some ? 'Среди проверенного помех нет.' : 'План ещё не проверен.';
+  if (asOf) return n ? `На ${clock(asOf)} всё решено. ${n}.` : `На ${clock(asOf)} помех не было.`;
+  return n ? `Всё решено. ${n}.` : 'Плану ничего не мешает.';
 }
 // at the places' buttons. open: null, not counted yet
-export function placeNote({ open, links, fields, unchecked }) {
-  const what = open ? `Ждут решения: ${open}` : links + fields ? (open == null ? `План пересекают линки на карте: ${links}` : 'Всё решено') : unchecked ? '' : 'Плану ничего не мешает';
+export function placeNote({ open, links, fields, unchecked, asOf }) {
+  const solved = links + fields > 0 && open != null, was = unchecked && asOf, now = !unchecked || was;
+  const what = open ? `Ждут решения: ${open}` : links + fields && !solved ? `План пересекают линки на карте: ${links}` : solved ? (now ? 'Всё решено' : 'Из найденного всё решено') : now ? 'Плану ничего не мешает' : '';
+  if (was) return open || !what ? [what, `Проверено в ${clock(asOf)}`].filter(Boolean).join('. ') : solved ? `На ${clock(asOf)} всё решено` : `На ${clock(asOf)} помех не было`;
   return [what, unchecked && 'Проверено не всё'].filter(Boolean).join('. ');
 }
 
@@ -77,7 +82,8 @@ export function placeNote({ open, links, fields, unchecked }) {
 export function stateText(s, { busy, refused } = {}, now = Date.now()) {
   if (s.state === 'busy') return checkText(s);
   if (busy) return 'Обновляю карту…';
-  const pause = ({ why, wait }) => `${WHY[why ?? 'limit']}, повтор через ${inText(wait)}`;
+  // nothing goes on by itself here: the player may press again then
+  const pause = ({ why, wait }) => `${why === 'network' ? 'Нет связи' : WHY[why ?? 'limit']}, повторить можно через ${inText(wait)}`;
   if (refused) return refused !== true && refused.until > now ? pause({ why: refused.why, wait: refused.until - now }) : 'Карта не обновилась';
   switch (s.state) {
     case 'none': return 'План ещё не проверен';

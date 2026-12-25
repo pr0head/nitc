@@ -24,9 +24,9 @@ const BLOCKS = 5, SELF_ROWS = 30;
 const RING_KILL = '#ff2d2d', RING_FLIP = '#ffb86b';
 
 // ask: createAsk(); marks(points, colour, class, layer): crosses on the map; cardBeside(portal): its card, if there is room;
-// onRefresh(): the map and the check; onCheck(): the check alone; onAnswer(): a question is answered on the device;
+// onRefresh(): the map and the check; onCheck(): the check alone; onWho(): who the player is, while the check goes on; onAnswer(): a question is answered on the device;
 // the rest as of createGround()
-export function createSky({ dock, plans, ov, marks, ask, goTo, bringIn, cardBeside, onRefresh, onCheck, onAnswer, price, foresee, trouble }) {
+export function createSky({ dock, plans, ov, marks, ask, goTo, bringIn, cardBeside, onRefresh, onCheck, onWho, onAnswer, price, foresee, trouble }) {
   const el = document.createElement('div');
   el.className = 'sky';
   const block = (cls, into) => { const b = document.createElement('div'); b.className = cls; into.append(b); return { el: b, html: null }; };
@@ -34,7 +34,7 @@ export function createSky({ dock, plans, ov, marks, ask, goTo, bringIn, cardBesi
   const blocks = { state, ask: block('sky-ask', body), self: block('sky-self', body), sum: block('sky-sum', body), done: block('sky-done', body), rest: block('sky-rest', body) };
 
   // {input, now, status, load: {busy, refused}, items: kind → how many or null, itemsState, points: the crossings {x, q}, self: [[lat, lng]],
-  // seen, some: see calmText(), draw()}
+  // seen, some, asOf: see calmText(), draw()}
   let it = null, focus = null, late = false, shut = false; // focus: {ids: of hurdles} or {self: [lat, lng]}; shut: the panel is folded by «Показать»
   const folds = new Set();
   let all = false; // every block of questions
@@ -123,9 +123,9 @@ export function createSky({ dock, plans, ov, marks, ask, goTo, bringIn, cardBesi
     const { now } = it, parts = [], n = ask.count(now), sum = sumOf(now);
     if (!now.faction) {
       parts.push(line('Не знаем вашу фракцию: что снести, а что перекрасить, не посчитать', 'pg-warn') +
-        (it.status.state === 'busy' ? line('Загружаем ваш профиль…') : row(btn('check', 'Повторить', it.status.wait ? ' disabled' : ''))));
+        (it.status.who ? line('Загружаем ваш профиль…') : row(btn(it.status.state === 'busy' ? 'who' : 'check', 'Повторить', it.status.wait ? ' disabled' : ''))));
     }
-    if (!n) return parts.join('') + `<p class="${sum.links + sum.fields || it.seen ? 'pg-fine' : 'sky-calm'}">${esc(calmText(sum, it))}</p>`;
+    if (!n) return parts.join('') + `<p class="${it.seen && !it.asOf ? 'pg-fine' : 'sky-calm'}">${esc(calmText(sum, it))}</p>`;
     const shown = all ? groups : groups.slice(0, BLOCKS), old = now.hurdles.filter((h) => isOpen(h) && !ask.why(h));
     parts.push(`<h4>Требует решения: ${n}</h4>`, ...shown.map((g) => groupHtml(g, true)));
     parts.push(row(groups.length > shown.length && btn('all', `Ещё ${groups.length - shown.length}`), now.faction && old.length > 1 && btn('ok', `Отметить все понятными (${old.length})`, idsAttr(old))));
@@ -160,7 +160,7 @@ export function createSky({ dock, plans, ov, marks, ask, goTo, bringIn, cardBesi
 
   // ---- what is pressed ----
   const ACTS = {
-    refresh: onRefresh, check: onCheck, draw: () => goTo('draw'),
+    refresh: onRefresh, check: onCheck, who: onWho, draw: () => goTo('draw'),
     all() { all = true; paint(); },
     fold(d) { if (!folds.delete(d.fold)) folds.add(d.fold); paint(); },
     ok(d) {
@@ -212,7 +212,7 @@ export function createSky({ dock, plans, ov, marks, ask, goTo, bringIn, cardBesi
       it = { ...it, ...next };
       if (busy()) { late = true; return; }
       paintState(); paintRest();
-      if (was.seen !== it.seen || was.some !== it.some || !it.now.faction) paint();
+      if (was.seen !== it.seen || was.some !== it.some || was.asOf !== it.asOf || !it.now.faction) paint();
     },
     // open again, not as «Показать» has left it
     enter() { if (shut && dock.folded) dock.setFold(false); shut = false; },

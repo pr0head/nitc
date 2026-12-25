@@ -1,0 +1,225 @@
+// draw-crosses.js with the check, the questions and the panel of «Небо» it leads: what the player sees when requests fail, time
+// passes, the page is hidden or the plan changes. See fixtures/sky-app.js
+import test, { beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { app, comm, draw, event, forgetMe, go, hide, html, leave, maps, openPlan, press, screen, server, state, text, wait, whoami } from './fixtures/sky-app.js';
+
+const MIN = 60_000, at = (x, y) => ({ lat: +(55.75 + y / 111_320).toFixed(6), lng: +(37.6 + x / 62_660).toFixed(6) });
+const portal = (id, x, y, faction = 'res') => ({ id, name: id, ...at(x, y), faction, level: 8, resoCount: 8 });
+const A = portal('A', 0, 0), B = portal('B', 1000, 0), C = portal('C', 500, 900), X = portal('X', 500, -300, 'enl'), Y = portal('Y', 480, 400, 'enl'), Z = portal('Z', 200, 700, 'enl');
+const link = (a, b) => ({ id: a.id + b.id, a, b, faction: 'enl' }), tri = (...ps) => ({ type: 'polygon', color: '#a24ac3', latLngs: ps.map(({ lat, lng }) => ({ lat, lng })) });
+const clock = (t = Date.now()) => new Date(t).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+// a new plan on the map away from it, the player known
+async function start({ links = [], portals = [], shapes = [tri(A, B, C)], most = {}, me = true } = {}) {
+  Object.assign(server, { world: { portals: [A, B, C, X, Y, Z, ...portals], links, fields: [] }, most, me, fail: null });
+  await leave(); await wait(3 * MIN); // what the last test has left behind it
+  if (me) await whoami(); else forgetMe();
+  await screen(null);
+  await openPlan(shapes);
+  server.log = [];
+}
+beforeEach(() => hide(false));
+
+test('the count at the place: not checked, then how many wait, then «Понятно» takes them off at once', async () => {
+  await start({ links: [link(X, Y), link(X, Z)] });
+  assert.deepEqual([app.counts.unchecked, app.counts.empty], [true, false], 'the map is away: nothing is known');
+  await go('sky'); await wait(2000);
+  assert.deepEqual([state(), app.counts.unchecked, app.counts.open], [`Проверено в ${clock()}`, false, 2]);
+  await press('ok');
+  assert.equal(app.counts.open, 0, 'both fall with X');
+  assert.match(text(), /Всё решено\. Мешающих линков: 2\./);
+});
+
+test('the first request fails: the wait told of is kept, and the check goes on by itself; not when the place is left', async () => {
+  for (const [no, say, ms] of [[500, 'Пауза: ошибка сервера. Повторю', 30_000], [429, 'Пауза: лимит запросов. Продолжу', 30_000], ['network', 'Пауза: нет связи. Повторю', 10_000]]) {
+    await start({ links: [link(X, Y)] });
+    server.fail = () => no;
+    await go('sky');
+    assert.equal(state(), `${say} через ${ms / 1000} с`);
+    assert.equal(maps(), 1);
+    server.fail = null;
+    // the map on screen is answered meanwhile, which ends the pause of an error: no second request before its time
+    await wait(ms / 2); await screen(null);
+    assert.equal(state(), `${say} через ${ms / 2000} с`);
+    assert.equal(maps(), 1);
+    await wait(ms / 2 + 2000);
+    assert.deepEqual([maps(), app.counts.unchecked, app.counts.open], [2, false, 1], String(no));
+    assert.match(state(), /^Проверено в/);
+  }
+  await start(); server.fail = () => 500;
+  await go('sky'); await leave(); server.fail = null; const asked = maps();
+  await wait(2 * MIN);
+  assert.equal(maps(), asked);
+});
+
+test('a hidden page asks for nothing, the check goes on when it is back', async () => {
+  // answers of eight links at most: the plan is looked at in pieces
+  const far = [tri(portal('a', 0, 0), portal('b', 30_000, 0), portal('c', 15_000, 25_000))], links = Array.from({ length: 60 }, (_, i) => { const p = at(500 * i, 40); return { id: 's' + i, a: { id: 'p' + i, ...p }, b: { id: 'q' + i, lat: p.lat - 0.0001, lng: p.lng + 0.001 }, faction: 'res' }; });
+  await start({ shapes: far, links, most: { links: 8 } });
+  await go('sky'); await wait(1000);
+  assert.match(state(), /^Проверяю: \d+ из \d+$/);
+  await hide(true);
+  const asked = maps();
+  await wait(5 * MIN);
+  assert.equal(maps(), asked);
+  await hide(false); await wait(1000);
+  assert.ok(maps() > asked);
+  // it was hidden before the first one
+  await start({ links: [link(X, Y)] });
+  await go('sky'); await leave(); await wait(3 * MIN); await hide(true); const before = server.log.length;
+  await go('sky'); await wait(5 * MIN);
+  assert.equal(server.log.length, before);
+  await hide(false); await wait(2000);
+  assert.equal(state(), `Проверено в ${clock()}`);
+});
+
+test('what was seen long ago is told of as of then, and there is «?»; so it is while the last check fails', async () => {
+  await start();
+  const then = clock();
+  await go('sky'); await wait(1000);
+  assert.match(text(), /Плану ничего не мешает\./);
+  assert.ok(html().includes('pg-fine'));
+  assert.equal(app.counts.unchecked, false);
+  await go('draw'); await wait(9 * MIN);
+  assert.deepEqual([app.counts.unchecked, app.counts.asOf], [false, 0]);
+  await wait(2 * MIN);
+  assert.deepEqual([app.counts.unchecked, clock(app.counts.asOf)], [true, then], 'by itself, with no load of the map');
+  // three hours later without a connection
+  await wait(20 * MIN); server.fail = () => 'network';
+  await go('sky');
+  assert.match(text(), new RegExp(`На ${then} помех не было\\.`));
+  assert.ok(!/Плану ничего не мешает/.test(text()) && !html().includes('pg-fine'));
+  server.fail = null; await wait(12_000);
+  assert.match(text(), /Плану ничего не мешает\./);
+  assert.equal(app.counts.unchecked, false);
+  // the panel stays open and the map is away
+  const last = clock(); await wait(11 * MIN);
+  assert.match(text(), new RegExp(`На ${last} помех не было\\.`));
+
+  // three minutes old, but the check since has failed
+  await start({ links: [link(X, Y)] });
+  await go('sky'); await wait(1000); await press('ok');
+  assert.match(text(), /Всё решено\./);
+  const solved = clock(); await leave(); await wait(3 * MIN); server.fail = () => 500; await go('sky');
+  assert.match(text(), new RegExp(`На ${solved} всё решено\\. Мешающих линков: 1\\.`));
+  assert.equal(app.counts.unchecked, true);
+  await leave();
+  assert.equal(app.counts.unchecked, true, 'left while it waits, it has failed all the same');
+});
+
+test('all that was found is answered, but not all is checked', async () => {
+  const far = [tri(portal('a', 0, 0), portal('b', 30_000, 0), portal('c', 15_000, 25_000))], cut = Array.from({ length: 60 }, (_, i) => { const p = at(500 * i, 40); return { id: 's' + i, a: { id: 'p' + i, ...p }, b: { id: 'q' + i, lat: p.lat - 0.0001, lng: p.lng + 0.001 }, faction: 'res' }; });
+  for (const l of cut.splice(0, 2) && cut) for (const p of [l.a, l.b]) p.lat += 0.002; // inside the plan, across nothing
+  const P = portal('P', 4000, -900, 'enl'), Q = portal('Q', 4000, 900, 'enl');
+  await start({ shapes: far, links: [link(P, Q), ...cut], portals: [P, Q], most: { links: 8 } });
+  await go('sky'); await wait(1000);
+  assert.ok(app.counts.unchecked && app.counts.open);
+  await press('ok');
+  assert.match(text(), /Из найденного всё решено\. Проверено не всё\./);
+  assert.ok(!html().includes('pg-fine'));
+  assert.ok(app.counts.unchecked && app.counts.open === 0 && !app.counts.asOf);
+});
+
+test('the plan changes under the open place: what is new in it is looked at at once', async () => {
+  const far = portal('F', 9000, 200), across = [portal('G', 5000, -500, 'enl'), portal('H', 5000, 900, 'enl')];
+  await start({ portals: [far, ...across], links: [link(...across)] });
+  await go('sky'); await wait(1000);
+  assert.deepEqual([maps(), app.counts.open], [1, 0]);
+  await draw([tri(A, B, C), { type: 'polyline', color: '#a24ac3', latLngs: [B, far].map(({ lat, lng }) => ({ lat, lng })) }]); await wait(1000);
+  assert.deepEqual([maps(), app.counts.open, app.counts.unchecked], [2, 1, false]);
+  assert.ok(!/План ещё не проверен|не всё/.test(text()), text());
+  // a line taken away brings nothing to look at
+  await draw([tri(A, B, C)]); await wait(1000);
+  assert.equal(maps(), 2);
+});
+
+test('a check in pieces is as old as its end, not as its first piece', async () => {
+  const far = [tri(portal('a', 0, 0), portal('b', 30_000, 0), portal('c', 15_000, 25_000))], links = Array.from({ length: 58 }, (_, i) => { const p = at(1000 + 480 * i, 300); return { id: 's' + i, a: { id: 'p' + i, ...p }, b: { id: 'q' + i, lat: p.lat - 0.0001, lng: p.lng + 0.001 }, faction: 'res' }; });
+  await start({ shapes: far, links, most: { links: 8 } });
+  await go('sky');
+  let took = 0;
+  for (; /^Проверяю/.test(state()); took++) await wait(1000);
+  assert.ok(took > 120, `${took} s`);
+  const done = clock();
+  assert.equal(app.counts.unchecked, false);
+  await go('draw'); await wait(9 * MIN);
+  assert.equal(app.counts.unchecked, false);
+  await wait(MIN + 2000);
+  assert.deepEqual([app.counts.unchecked, clock(app.counts.asOf)], [true, done]);
+});
+
+test('a new line between the same portals is looked at too, if its arc is not in what was loaded; so it is while the answer is on its way', async () => {
+  const [p, q, s] = [portal('a', 0, 20_000), portal('b', 40_000, 20_000), portal('c', 20_000, 0)], open = { type: 'polyline', color: '#a24ac3', latLngs: [p, s, q].map(({ lat, lng }) => ({ lat, lng })) };
+  await start({ shapes: [open], portals: [p, q, s] });
+  await go('sky'); await wait(1000);
+  assert.deepEqual([maps(), app.counts.unchecked], [1, false]);
+  await draw([tri(p, s, q)]); await wait(1000);
+  assert.deepEqual([maps(), app.counts.unchecked], [2, false]);
+
+  await start({ shapes: [open], portals: [p, q, s] });
+  let answer;
+  server.hold = new Promise((ok) => { answer = ok; });
+  await go('sky'); await draw([tri(p, s, q)]); server.hold = null; answer(); await wait(1000);
+  assert.deepEqual([maps(), app.counts.unchecked], [2, false]);
+});
+
+test('«?» stays till all is checked, however the pieces divide', async () => {
+  // thirty-odd pieces at first, more than forty once those in the middle, far from the nearest steps, are divided
+  const ends = Array.from({ length: 9 }, (_, i) => portal('e' + i, 60_000 * (i % 2) + 3000 * i, 11_000 * i)), links = [];
+  for (const i of [3, 4]) for (let k = 0; k < 2000; k++) { const u = (k + 0.5) / 2000, [x, y] = [0, 1].map((j) => { const of = (n) => (j ? 11_000 * n : 60_000 * (n % 2) + 3000 * n); return of(i) + (of(i + 1) - of(i)) * u; }); links.push({ id: `s${i} ${k}`, a: { id: `p${i} ${k}`, ...at(x + 300, y + 900) }, b: { id: `q${i} ${k}`, ...at(x + 330, y + 910) }, faction: 'enl' }); }
+  await start({ shapes: [{ type: 'polyline', color: '#a24ac3', latLngs: ends.map(({ lat, lng }) => ({ lat, lng })) }], portals: ends, links, most: { links: 70 } });
+  await go('sky');
+  let most = 0, least = 99;
+  for (let i = 0; i < 40 && /^Проверяю/.test(state()); i++) {
+    await wait(10_000);
+    const [, seen, of] = /проверено (\d+) участ\S+ из (\d+)/.exec(text()) ?? [];
+    if (!of) continue;
+    most = Math.max(most, +of); least = Math.min(least, +of);
+    if (+seen < +of) assert.equal(app.counts.unchecked, true, `${seen} of ${of}`);
+  }
+  assert.ok(least <= 40 && most > 40, `${least} – ${most}`);
+});
+
+test('a half of the plan has been on screen: that much is checked, though no piece of it is whole', async () => {
+  await start(); server.fail = (path) => (path === 'map' ? 500 : 0);
+  await go('sky'); await wait(1000);
+  assert.match(text(), /План ещё не проверен\./);
+  server.fail = null;
+  const [u, v] = [at(-2000, -2000), at(500, 2000)]; await screen({ s: u.lat, w: u.lng, n: v.lat, e: v.lng });
+  assert.match(text(), /Среди проверенного помех нет\./);
+});
+
+test('the cards of the portals wait for the page too', async () => {
+  // too weak for their links: the range is asked of their cards
+  const ps = Array.from({ length: 6 }, (_, i) => ({ ...portal('W' + i, 4000 * (i % 2), 300 * i), level: 1 }));
+  await start({ shapes: [{ type: 'polyline', color: '#a24ac3', latLngs: ps.map(({ lat, lng }) => ({ lat, lng })) }], portals: ps });
+  const cards = () => server.log.filter((x) => x.path.startsWith('portals/')).length;
+  server.fail = (path) => { if (path.startsWith('portals/')) hide(true); };
+  await go('sky'); await wait(MIN);
+  assert.ok(cards() >= 1 && cards() <= 2, String(cards()));
+  server.fail = null; await hide(false); await wait(5000);
+  assert.ok(cards() >= 5, String(cards()));
+});
+
+test('who the player is couldn\'t be learnt: the button is there while the pieces are looked at, and asks for that alone', async () => {
+  const far = [tri(portal('a', 0, 0), portal('b', 30_000, 0), portal('c', 15_000, 25_000))], links = Array.from({ length: 60 }, (_, i) => { const p = at(500 * i, 40); return { id: 's' + i, a: { id: 'p' + i, ...p }, b: { id: 'q' + i, lat: p.lat - 0.0001, lng: p.lng + 0.001 }, faction: 'res' }; });
+  await start({ shapes: far, links, most: { links: 8 }, me: false });
+  await go('sky'); await wait(31_000);
+  assert.match(state(), /^Проверяю/);
+  assert.match(text(), /Не знаем вашу фракцию.*Повторить/);
+  assert.ok(!/Загружаем ваш профиль/.test(text()));
+  server.me = true; const asked = maps();
+  await press('who');
+  assert.ok(!/Не знаем вашу фракцию/.test(text()));
+  assert.equal(maps(), asked, 'the pieces are not begun anew');
+});
+
+test('events of COMM as the server gives them: when a link was thrown is no news, a throw after it is', async () => {
+  await start({ links: [link(X, Y)] });
+  await go('sky'); await wait(1000); await press('ok');
+  await comm(event('link_create', 'enl', Date.now() - 20 * MIN, X, Y), event('capture', 'enl', Date.now() - MIN, Z)); await wait(1000);
+  assert.equal(app.counts.open, 0);
+  await comm(event('link_create', 'enl', Date.now(), Y, X)); await wait(1000);
+  assert.equal(app.counts.open, 1);
+  assert.match(text(), /Линк кинули заново/);
+});

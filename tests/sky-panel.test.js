@@ -209,17 +209,23 @@ test('in all: how many and whose, what is to be done, the viruses against the in
 });
 
 // ---- the words ----
+const THEN = new Date(2026, 11, 25, 13, 55).getTime();
 test('empty, solved and not looked at are told apart', () => {
   const none = { links: 0, fields: 0 };
   assert.deepEqual([calmText(none, { seen: true }), calmText(none, { some: true }), calmText(none, {})], ['Плану ничего не мешает.', 'Среди проверенного помех нет.', 'План ещё не проверен.']);
-  assert.deepEqual([calmText({ links: 7, fields: 0 }, {}), calmText({ links: 0, fields: 2 }, {})], ['Всё решено. Мешающих линков: 7.', 'Всё решено. Мешающих полей: 2.']);
+  assert.deepEqual([calmText({ links: 7, fields: 0 }, { seen: true }), calmText({ links: 0, fields: 2 }, { seen: true })], ['Всё решено. Мешающих линков: 7.', 'Всё решено. Мешающих полей: 2.']);
+  // not all of it has been looked at, or long ago
+  assert.equal(calmText({ links: 7, fields: 0 }, { some: true }), 'Из найденного всё решено. Проверено не всё.');
+  assert.deepEqual([calmText(none, { seen: true, asOf: THEN }), calmText({ links: 7, fields: 0 }, { seen: true, asOf: THEN })], ['На 13:55 помех не было.', 'На 13:55 всё решено. Мешающих линков: 7.']);
 });
 test('the count at the place and the strip of «Рисунок»', () => {
   const n = { open: 2, links: 7, fields: 0, unchecked: true };
   assert.equal(placeNote(n), 'Ждут решения: 2. Проверено не всё');
   assert.deepEqual([{ ...n, open: 0, unchecked: false }, { ...n, open: 0, links: 0 }, { open: 0, links: 0, fields: 0 }, { ...n, open: null, unchecked: false }].map(placeNote), ['Всё решено', 'Проверено не всё', 'Плану ничего не мешает', 'План пересекают линки на карте: 7']);
+  assert.deepEqual([{ ...n, open: 0 }, { ...n, asOf: THEN }, { ...n, open: 0, asOf: THEN }, { ...n, open: 0, links: 0, asOf: THEN }].map(placeNote), ['Из найденного всё решено. Проверено не всё', 'Ждут решения: 2. Проверено в 13:55', 'На 13:55 всё решено', 'На 13:55 помех не было']);
   const title = (more) => restText({ empty: false, own: 0, ...n, ...more }, {})?.title;
-  assert.deepEqual([title(), title({ open: 0 }), title({ open: null }), title({ links: 0, fields: 1, open: 1 }), title({ links: 0, open: 0 })],
+  assert.deepEqual([title({ open: 0 }), title({ open: 0, asOf: THEN })], ['Мешают линки: 7, всё решено, проверено не всё', 'Мешают линки: 7, на 13:55 всё решено']);
+  assert.deepEqual([title(), title({ open: 0, unchecked: false }), title({ open: null }), title({ links: 0, fields: 1, open: 1 }), title({ links: 0, open: 0 })],
     ['Мешают линки: 7, ждут решения: 2', 'Мешают линки: 7, всё решено', 'Мешают линки: 7', 'Мешают поля: 1, ждут решения: 1', undefined]);
 });
 test('the state in one line: short, whatever has happened', () => {
@@ -227,7 +233,7 @@ test('the state in one line: short, whatever has happened', () => {
     [{ ...FULL, state: 'wait', wait: 25_000, why: 'network' }], [{ ...FULL, state: 'failed', why: 'server' }], [FULL, { busy: true }], [FULL, { refused: true }], [FULL, { refused: { why: 'limit', until: t + 9000 } }]].map(([s, load]) => stateText(s, load, t));
   const at = /^Проверено в \d\d:\d\d/;
   assert.ok(at.test(texts[0]) && texts[1] === texts[0] + ', не всё' && texts[2] === texts[0]);
-  assert.deepEqual(texts.slice(3), ['Проверяю: 12 из 22', 'Пауза: лимит запросов. Продолжу через 25 с', 'План ещё не проверен', 'Нет связи с сервером, повтор через 25 с', 'Ошибка сервера', 'Обновляю карту…', 'Карта не обновилась', 'Лимит запросов, повтор через 9 с']);
+  assert.deepEqual(texts.slice(3), ['Проверяю: 12 из 22', 'Пауза: лимит запросов. Продолжу через 25 с', 'План ещё не проверен', 'Нет связи, повторить можно через 25 с', 'Ошибка сервера', 'Обновляю карту…', 'Карта не обновилась', 'Лимит запросов, повторить можно через 9 с']);
   assert.ok(texts.every((x) => x.length <= 43));
 });
 test('what has been looked at of a large plan', () => {
