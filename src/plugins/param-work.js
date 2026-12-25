@@ -5,15 +5,16 @@
 // Changes close to one another are worked out together. A plan the player has edited by hand is
 // not worked out unasked: «Пересчитать» does it. A result comes to the very plan it was
 // asked for: of one changed since it is dropped.
-import { changeOf, doneText } from './param-words.js';
+import { changeOf, doneText, heldText } from './param-words.js';
 import { handEdits, outdated } from './plan-figures.js';
+import { sameRecipe } from './plan-recipe.js';
 
 const TOGETHER_MS = 400;
 const nothing = () => ({ error: null, ask: null, note: null, stale: false });
 
 // plan(): the open one; recipe(): its parameters (plan-recipe.js); book: draw-book.js, its
 // change() and work(); calc: plan-calc.js; facts(): {thrown, hold, tasks, color}; say(text, {undo}):
-// what was done; onChange(): something to be drawn anew
+// what was done, null: nothing any more; onChange(): something to be drawn anew
 export function createParamWork({ plan, recipe, book, calc, facts, say, onChange, later = setTimeout, never = clearTimeout }) {
   let state = nothing(), timer = null, own = false; // own: the calculation is of «Пересчитать», not of a change
   const last = new Map(); // plan → {made, result}: what its last calculation left to be said
@@ -28,6 +29,7 @@ export function createParamWork({ plan, recipe, book, calc, facts, say, onChange
     state = { ...nothing(), again: options };
     own = asked;
     if (!p || !of) return;
+    say(null); // of the calculation before
     const before = print(), { thrown, hold, tasks, color } = facts();
     const got = calc.start({ recipe: of, plan: { shapes: p.shapes, route: p.route ?? null, area: p.area }, thrown, hold, tasks, color, refresh });
     onChange();
@@ -41,7 +43,8 @@ export function createParamWork({ plan, recipe, book, calc, facts, say, onChange
   }
   function take(result, what) {
     const { next, same } = result;
-    if (!same) book.work(next, own ? 'План возвращён' : undefined);
+    // the same drawing, but the anchors were to be picked anew, and those picked are to be kept
+    if (!same || !sameRecipe(next.area, plan().area)) book.work(next, own ? 'План возвращён' : undefined);
     last.set(plan().id, { made: JSON.stringify(plan().area?.made), result });
     if (!same) say(doneText(what, result), { undo: !!result.was });
     else if (own) say('Лучшего плана не нашлось, рисунок прежний');
@@ -64,7 +67,8 @@ export function createParamWork({ plan, recipe, book, calc, facts, say, onChange
       state = nothing();
       book.change(message, next, { join });
       own = false;
-      if (handEdits(plan())) say(what, { undo: true });
+      const edits = handEdits(plan());
+      if (edits) say(heldText(what, edits), { undo: true });
       else timer = later(() => { timer = null; count({ what }); }, TOGETHER_MS);
       onChange();
     },

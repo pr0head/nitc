@@ -36,7 +36,7 @@ async function open({ type = 'star', said = {} } = {}) {
       return new Promise((done) => { running = done; u.waits.push(() => { if (running !== done) return; running = null; done(u.error ? { error: u.error } : recalc({ ...input, data: D, faction: 'res' })); }); });
     } };
   u.work = createParamWork({ plan: plans.active, recipe: u.recipe, book, calc, facts: () => ({ thrown: u.thrown, tasks: new Map(), color: '#a24ac3' }), onChange() {},
-    say: (text, more) => u.said.push([text, !!more?.undo]), later: (fn) => { u.timers.push(fn); return fn; }, never: (fn) => { u.timers = u.timers.filter((f) => f !== fn); } });
+    say: (text, more) => text && u.said.push([text, !!more?.undo]), later: (fn) => { u.timers.push(fn); return fn; }, never: (fn) => { u.timers = u.timers.filter((f) => f !== fn); } });
   plans.startTyped(type, emptyRecipe(type, { ring: D.ring, base: type === 'star' ? [middle(D)] : [], ...said }));
   u.work.run({ what: 'План построен' });
   await u.land();
@@ -147,6 +147,16 @@ test('nothing comes of it: the drawing is as it was, the parameter stays, it can
   assert.match(staleText(null, true), /по прежним параметрам/);
 });
 
+test('the anchors picked anew are the same ones: they are in the plan again, nothing is out of date', async () => {
+  const u = await open({ type: 'nest' }), first = u.all();
+  assert.equal(u.plan.area.base.filter((p) => p.auto).length, 2);
+  u.work.change('Основание прежнее', { ...u.recipe(), base: [] }, 'Основание подобрано заново');
+  await u.land();
+  assert.deepEqual([u.plan.area, u.plan.shapes, u.work.changed], [first.area, first.shapes, false]);
+  u.book.undo();
+  assert.deepEqual(u.all(), first);
+});
+
 test('marks would go: it asks, for a parameter too; the answer goes into the step of the parameter', async () => {
   const u = await open({ type: 'nest', said: { base: D.portals.slice(0, 2) } }), first = u.all();
   u.thrown = planSteps({ shapes: u.plan.shapes, route: null, thrown: [], faction: 'res', data: D }).steps.flatMap((s) => s.todo).slice(0, 18).map((e) => e.id);
@@ -168,8 +178,9 @@ test('the words: numbers, the comparison, every refusal has a text of its own', 
   const lost = { edits: 'old', marks: 0, order: { kept: false, fields: 6, bad: 0 }, late: 2, arrows: 1, edges: ['start'], gone: 1, added: 2 };
   const { title, lines } = compareText({ was: { fields: 122, links: 160, path: 21000 }, stats: { fields: 128, links: 163, path: 17900 }, lost });
   assert.equal(title, 'Пересчитать план?');
-  assert.deepEqual(lines.slice(0, 3), ['Полей: 122 → 128. Линков: 160 → 163. Путь: 21,0 км → 17,9 км', 'План из прежней версии. Если вы правили его руками, правки пропадут', 'Порядок шагов будет новым: с вашим план потерял бы 6 полей']);
+  assert.deepEqual(lines.slice(0, 3), ['Полей: 122 → 128. Линков: 160 → 163. Путь: 21,0 → 17,9 км', 'План из прежней версии. Если вы правили его руками, правки пропадут', 'Порядок шагов будет новым: с вашим план потерял бы 6 полей']);
   assert.match(lines[3], /Отложенных бросков вернулось.*: 2\. Стрелок снято: 1\. «Начать с» сброшено/);
+  assert.equal(compareText({ was: { fields: 5, links: 1, path: 9 }, stats: { fields: 5, links: 1, path: 8 }, lost: { ...lost, order: null } }).title, 'Пересчитать план?', 'a shorter way is better too');
   assert.equal(compareText({ was: { fields: 5, links: 1, path: 0 }, stats: { fields: 5, links: 1, path: 0 }, lost: { ...lost, order: null } }).title, 'Расчёт не лучше вашего плана');
   assert.equal(doneText('Зона изменена', { was: { fields: 382 }, stats: { fields: 382, bad: 0 }, lost: null }), 'Зона изменена. Полей по-прежнему 382');
   const codes = ['zone', 'size', 'many', 'pick', 'few', 'taken', 'covered', 'enemy', 'under', 'base', 'layers', 'rays', 'faction', 'cut', 'load', 'changed', 'worker'];

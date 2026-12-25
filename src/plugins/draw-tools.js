@@ -116,7 +116,7 @@ export function mountDrawTools(container, engine, menu) {
   const strip = createStrip(dock);
   const goTo = (place) => screen.go({ type: 'place', place, tap: true });
   // why the last tap did nothing, or what the edit did
-  const flash = (text, { err = true, button } = {}) => dock.say('flash', { text, err, button }, 3500);
+  const flash = (text, { err = true, button } = {}) => dock.say('flash', text && { text, err, button }, 3500);
   // what happened to the plan stays for its time, whatever the tool says meanwhile
   bus.on('planNotice', (text) => dock.say('notice', { text }, 5000));
 
@@ -188,7 +188,7 @@ export function mountDrawTools(container, engine, menu) {
 
   // the panes of the drawing while another one is worked out
   const pale = (on) => { for (const name of [SHAPES_PANE, SHAPE_OV.pane]) map.getPane(name).classList.toggle('draw-pale', on); };
-  const params = createParamsHost({ map, engine, dock, plans, book, crosses, snap, ov: OV, pane: PANE, color: () => color, undo, redraw, pale, flash,
+  const params = createParamsHost({ map, engine, dock, plans, book, crosses, snap, names, ov: OV, pane: PANE, color: () => color, undo, redraw, pale, flash,
     go: (ev) => screen.go(ev), hint: () => hint() });
 
   function setTool(t, options) {

@@ -16,7 +16,7 @@ const FAR_OUT = 'Приблизьте карту, чтобы увидеть по
 const km = (m) => (m / 1000 < 10 ? (m / 1000).toFixed(1).replace('.', ',') : String(Math.round(m / 1000)));
 
 // ov, pane: where it draws; portalAt(latlng) → {p} or {err}; seesPortals(): the map shows them at this zoom;
-// enemy(portal): held by the other faction; reach(portal): as far as it can throw, metres; tooBig(type): the text; flash(text, {err}); go(event): of the
+// enemy(portal): held by the other faction; reach(portal): as far as it can throw, metres; tooBig(type): the text; flash(text, {err}), null: hush; go(event): of the
 // screen; done(recipe, change): all is said; hint(): the strip says something else now
 export function createSteps({ map, ov, pane, portalAt, seesPortals, enemy, reach, tooBig, flash, go, done, hint }) {
   let make = null, draft = null; // draft: {recipe, points}
@@ -34,7 +34,7 @@ export function createSteps({ map, ov, pane, portalAt, seesPortals, enemy, reach
 
   // ---- a portal ----
   function pickPortal(k, latlng) {
-    if (!seesPortals()) { flash(FAR_OUT); return; }
+    if (!seesPortals()) return; // the strip says what to do
     const got = portalAt(latlng), { recipe } = draft, star = recipe.type === 'star', p = got?.p;
     if (!p) { flash(got?.err || 'Нажмите ближе к порталу'); return; }
     const other = star ? null : recipe.base[1 - k];
@@ -46,6 +46,7 @@ export function createSteps({ map, ov, pane, portalAt, seesPortals, enemy, reach
     const base = [...recipe.base];
     base[k] = { lat: p.lat, lng: p.lng, id: p.id, name: p.name };
     const capture = recipe.capture || enemy(p);
+    flash(null); // why the press before did nothing is over
     draft.recipe = { ...recipe, base, capture };
     if (capture && !recipe.capture) flash('Портал держит противник, поэтому включено «Планировать снос»', { err: false });
     if (make.change) finish(); else next();
@@ -62,6 +63,7 @@ export function createSteps({ map, ov, pane, portalAt, seesPortals, enemy, reach
   function addPoint({ lat, lng }) {
     const p = { lat, lng }, issue = nextIssue(draft.points, p, LIMIT());
     if (issue) { flash(said[issue]()); return; }
+    flash(null);
     draft.points = [...draft.points, p];
     show();
   }

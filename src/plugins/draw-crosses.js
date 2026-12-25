@@ -138,7 +138,8 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
   // what a calculation of the plan has loaded is of use to the check for as long
   async function zone(points, options) {
     const got = await snapshots.load(points, { maxAge: FRESH_MS, ...options });
-    if (got.data) sight.take(got.data, true);
+    // the numbers of the plan are by what is known now, a calculation's comparison goes beside them
+    if (got.data) { sight.take(got.data, true); if (place === 'params') update(model); }
     return got;
   }
   const AROUND = 0.002; // °, one point has no area to load

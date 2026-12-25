@@ -459,7 +459,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
     status(status) { checked = status; if (shown && lp) paintCheck(); },
     update(next, status, from) {
       const was = steps()[idx]?.portal.key, off = left;
-      if (walk.changed()) edited = true;
+      if (walk.changed() && (walk.thrown.size || walk.tasks.size)) edited = true; // not begun yet, there is no rest of it
       now = next; input = from; lp = next?.plan ?? null; checked = status; left = null;
       if (!lp) { settleDown(); fail.close(); idx = 0; empty(); return; }
       const known = (p) => p.resos != null, s = steps();

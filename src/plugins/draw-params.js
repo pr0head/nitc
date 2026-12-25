@@ -18,7 +18,7 @@ const coarse = matchMedia('(pointer: coarse)');
 // book, crosses (draw-crosses.js), snap, names; ov, pane: where it draws; color(): the drawing tools';
 // go(event): of the screen; undo(): of the drawing; redraw(): the drawing is another now;
 // pale(on): the drawing of before; flash(text, {err}); hint(): the strip has something else to say
-export function createParamsHost({ map, engine, dock, plans, book, crosses, snap, ov, pane, color, go, undo, redraw, pale, flash, hint }) {
+export function createParamsHost({ map, engine, dock, plans, book, crosses, snap, names, ov, pane, color, go, undo, redraw, pale, flash, hint }) {
   const known = () => engine.getData()?.portals ?? [];
   const recipe = recipeReader(plans.active, known);
   const calc = createPlanCalc({ load: crosses.zone, links: crosses.links, agent: () => me.agent, who: me.load, pause: planPause, worker: calcWorker, onChange: () => panel?.update() });
@@ -28,7 +28,7 @@ export function createParamsHost({ map, engine, dock, plans, book, crosses, snap
       change(...args) { dock.retract(); book.change(...args); redraw(); },
       work(...args) { dock.retract(); book.work(...args); redraw(); },
     },
-    say: (text, { undo: back } = {}) => dock.say('flash', { text, ...(back && { button: { label: 'Отменить', onClick: undo } }) }, SAY_MS),
+    say: (text, { undo: back } = {}) => dock.say('flash', text && { text, ...(back && { button: { label: 'Отменить', onClick: undo } }) }, SAY_MS),
     onChange: () => panel?.update(),
   });
 
@@ -65,7 +65,7 @@ export function createParamsHost({ map, engine, dock, plans, book, crosses, snap
   }
   function build({ createParams, createSteps }) {
     if (panel) return;
-    panel = createParams({ map, dock, ov, pane, plan: plans.active, recipe, work, steps: () => crosses.now, known: inZones, portalAt, undo, flash, pale,
+    panel = createParams({ map, dock, ov, pane, nameAt: (p) => names.at(p)?.name, plan: plans.active, recipe, work, steps: () => crosses.now, known: inZones, portalAt, undo, flash, pale,
       tooBig: (ring) => (tooWide(recipe().type, [ring]) ? sizeText(recipe().type) : null),
       pick: (what, k) => go({ type: 'make', plan: recipe().type, change: { what, k } }),
       goTo: (place) => go({ type: 'place', place, tap: true }) });
@@ -113,6 +113,7 @@ export function createParamsHost({ map, engine, dock, plans, book, crosses, snap
     hide() { asked = null; area?.hide(); panel?.hide(); },
     // the steps of the screen; null: none
     make(now) {
+      if (now && !make) flash(null); // said of the plan that is put aside, with its «Отменить»
       make = now;
       if (!now) { if (steps) steps.at(null); return; }
       if (steps) { steps.at(now, recipe); hint(); } else bring('params', load, (part) => { build(part); steps.at(make, recipe); for (const at of taps) steps.tap(at); });

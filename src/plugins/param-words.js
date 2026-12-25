@@ -31,12 +31,13 @@ export function doneText(what, { was, stats, lost }) {
 
 // the comparison: {title, lines}
 export function compareText({ was, stats, lost }) {
-  const { edits, order, marks } = lost, wayM = (m) => pathText(m);
+  const { edits, order, marks } = lost, ways = [was.path, stats.path].map(pathText), unit = (t) => t.split(/\s/).at(-1);
+  const from = unit(ways[0]) === unit(ways[1]) ? ways[0].slice(0, -unit(ways[0]).length).trim() : ways[0]; // one «км» for both
   return {
-    title: stats.fields > was.fields ? 'Пересчитать план?' : 'Расчёт не лучше вашего плана',
+    title: stats.fields > was.fields || (stats.fields === was.fields && stats.path < was.path) ? 'Пересчитать план?' : 'Расчёт не лучше вашего плана',
     lines: [
-      `Полей: ${num(was.fields)} → ${num(stats.fields)}. Линков: ${num(was.links)} → ${num(stats.links)}. Путь: ${wayM(was.path)} → ${wayM(stats.path)}`,
-      edits === 'links' && `Ваши правки рисунка пропадут. Линков исчезнет: ${num(lost.gone)}, появится: ${num(lost.added)}`,
+      `Полей: ${num(was.fields)} → ${num(stats.fields)}. Линков: ${num(was.links)} → ${num(stats.links)}. Путь: ${from} → ${ways[1]}`,
+      edits === 'links' && ['Ваши правки рисунка пропадут', lost.gone > 0 && `Линков исчезнет: ${num(lost.gone)}`, lost.added > 0 && `Линков появится: ${num(lost.added)}`].filter(Boolean).join('. '),
       edits === 'old' && 'План из прежней версии. Если вы правили его руками, правки пропадут',
       order && (order.bad > 0 && !order.fields ? `Порядок шагов будет новым: с вашим не кинуть линков: ${num(order.bad)}` : `Порядок шагов будет новым: с вашим план потерял бы ${plural(order.fields, 'поле', 'поля', 'полей')}`),
       marks > 0 && `Отметок пропадёт: ${num(marks)}`,
@@ -83,6 +84,8 @@ export function roundText(zone) {
   if (!zone) return '';
   return [zone.theirs > 0 && `Порталы противника не берём: ${num(zone.theirs)}`, zone.links > 0 && `Чужих линков в зоне: ${num(zone.links)}`, zone.under > 0 && `Порталов под полями: ${num(zone.under)}`].filter(Boolean).join('. ');
 }
+// a parameter of a plan the player has worked on: what is done and what isn't
+export const heldText = (what, edits) => `${what}. Рисунок прежний: ${edits === 'old' ? 'план из прежней версии' : 'в плане есть ваши правки'}`;
 // the state of the plan before any calculation; edits: handEdits(), changed: the drawing was made by other parameters
 export function staleText(edits, changed) {
   if (!changed) return '';

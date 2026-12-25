@@ -28,13 +28,14 @@ const btn = (act, text, more = '') => `<button type="button" class="ui-btn" data
 const seg = (act, now, list) => list.map(([value, text]) => `<button type="button" data-act="${act}" data-v="${value}" class="${value === now ? 'on' : ''}" aria-pressed="${value === now}">${text}</button>`).join('');
 const WAYS = [['fan', '<b>Веер</b><span>больше полей</span>'], ['wheel', '<b>Колесо</b><span>меньше бросков</span>']];
 const RAZE = [['', 'Обходить'], ['1', 'Планировать снос']];
-const nameOf = (p) => p.name || 'Портал без названия';
 
 // recipe(): the parameters of the open plan; work: param-work.js; steps(): planSteps() of the plan or null;
 // known(recipe): the portals in the zones by the map loaded, or null; portalAt(latlng): the one pressed, or null;
-// pick(what, k): the steps; undo(): of the drawing; goTo(place); flash(text); tooBig(ring); pale(on): the drawing of before;
+// nameAt(portal): by the map; pick(what, k): the steps; undo(): of the drawing; goTo(place); flash(text); tooBig(ring); pale(on): the drawing of before;
 // ov, pane: where it draws
-export function createParams({ map, dock, ov, pane, plan, recipe, work, steps, known, portalAt, pick, undo, goTo, flash, tooBig, pale }) {
+export function createParams({ map, dock, ov, pane, nameAt, plan, recipe, work, steps, known, portalAt, pick, undo, goTo, flash, tooBig, pale }) {
+  // a plan of old knows its portals by their places alone
+  const nameOf = (p) => p.name || nameAt(p) || 'Портал без названия';
   const el = document.createElement('div');
   el.className = 'pp-box';
   el.innerHTML = '<div class="pp-scroll"></div>';
@@ -79,7 +80,7 @@ export function createParams({ map, dock, ov, pane, plan, recipe, work, steps, k
     }
     if (ask) {
       const { title, lines } = compareText(ask.result);
-      return `<div class="pp-ask"><b>${title}</b>${lines.map((t) => `<p>${esc(t)}.</p>`).join('')}<div class="pg-row">${btn('apply', 'Применить').replace('ui-btn', 'ui-btn primary')}${btn('keep', 'Оставить как есть')}</div></div>`;
+      return `<div class="pp-ask"><b>${title}</b>${lines.map((t) => `<p>${esc(t)}.</p>`).join('')}</div>`;
     }
     if (error) {
       const { text, retry, pause: wait } = errorText(error, r.type);
@@ -156,7 +157,8 @@ export function createParams({ map, dock, ov, pane, plan, recipe, work, steps, k
     if (!busy) { clearTimeout(quiet); quiet = null; } else if (quiet === null) quiet = setTimeout(() => { quiet = true; paint(); }, QUIET_MS);
     pale(!!ask || (!!busy && quiet === true));
     put('state', stateHtml(r)); put('sum', sumHtml(r)); put('body', bodyHtml(r));
-    put('foot', `<button type="button" class="ui-btn primary" data-act="count"${busy || !r.ring ? ' disabled' : ''}>${plan().shapes.length ? 'Пересчитать' : 'Рассчитать'}</button>`);
+    // the answer is always in sight
+    put('foot', ask ? btn('apply', 'Применить').replace('ui-btn', 'ui-btn primary') + btn('keep', 'Оставить как есть') : `<button type="button" class="ui-btn primary" data-act="count"${busy || !r.ring ? ' disabled' : ''}>${plan().shapes.length ? 'Пересчитать' : 'Рассчитать'}</button>`);
     if (ask !== asking) {
       asking = ask;
       fresh.clearLayers();

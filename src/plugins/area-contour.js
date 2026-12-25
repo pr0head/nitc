@@ -67,9 +67,9 @@ export function createContour({ map, ov, pane, change, tooBig = () => null, flas
     handles.eachLayer((m) => m.getElement()?.classList.toggle('on', !!what && m.zonePoint?.[0] === what[0] && m.zonePoint[1] === what[1]));
     asked = what;
     if (!what) return;
-    const p = it.zones[what[0]][what[1]];
+    const p = it.zones[what[0]][what[1]], left = map.latLngToContainerPoint(at(p)).x > map.getSize().x - 140; // no room to the right
     button = L.marker([p.lat, p.lng], { pane, interactive: true, keyboard: false, bubblingMouseEvents: false, zIndexOffset: 1000,
-      icon: L.divIcon({ className: 'ac-ask', iconSize: null, html: '<button type="button" class="ui-btn">Удалить точку</button>' }) }).addTo(map);
+      icon: L.divIcon({ className: 'ac-ask' + (left ? ' ac-left' : ''), iconSize: null, html: '<button type="button" class="ui-btn">Удалить точку</button>' }) }).addTo(map);
     const b = button.getElement().firstChild;
     b.addEventListener('click', (e) => { e.stopPropagation(); drop(...what); });
     b.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') e.stopPropagation(); });
