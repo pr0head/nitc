@@ -116,7 +116,7 @@ export function stateText(s, { busy, refused } = {}, now = Date.now()) {
 }
 // and in full
 export function checkedText(s) {
-  if (s.state === 'none') return '';
+  if (s.state === 'none' || s.state === 'failed') return '';
   if (!s.pieces) return s.state === 'busy' ? '' : s.state === 'full' ? 'Все линки и порталы плана.' : `${checkText(s)}.`;
   const { seen, of } = s.pieces, lack = s.state === 'busy' ? '' : lackText(s);
   const portals = s.seen === s.of ? 'Порталы проверены' : s.near ? 'Порталы проверены у ближайших шагов, резонаторы и моды остальных посмотрим, когда до них дойдёт очередь' : `Порталы: проверено ${s.seen} из ${s.of}`;

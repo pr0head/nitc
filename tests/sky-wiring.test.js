@@ -52,6 +52,16 @@ test('the first request fails: the wait told of is kept, and the check goes on b
   assert.equal(maps(), asked);
 });
 
+test('the server refuses, and there is nothing to wait for: the check has failed, and says so', async () => {
+  await start({ links: [link(X, Y)] });
+  server.fail = (path) => (path === 'map' ? 403 : 0);
+  await go('sky'); await wait(2 * MIN);
+  assert.equal(state(), 'Проверить не удалось');
+  assert.ok(/План ещё не проверен\./.test(text()) && !/Проверено в|участк/.test(text()), text());
+  server.fail = null; await leave(); await wait(MIN); await go('sky'); await wait(2000);
+  assert.equal(state(), `Проверено в ${clock()}`);
+});
+
 test('a hidden page asks for nothing, the check goes on when it is back', async () => {
   // answers of eight links at most: the plan is looked at in pieces
   const far = [tri(portal('a', 0, 0), portal('b', 30_000, 0), portal('c', 15_000, 25_000))], links = Array.from({ length: 60 }, (_, i) => { const p = at(500 * i, 40); return { id: 's' + i, a: { id: 'p' + i, ...p }, b: { id: 'q' + i, lat: p.lat - 0.0001, lng: p.lng + 0.001 }, faction: 'res' }; });

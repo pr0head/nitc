@@ -250,8 +250,10 @@ export function createPlanCheck({ zone, recount, wants, keys, cards, items, paus
       if (!near && !last.busy) missing.add('cards');
       const whole = seen === of && !missing.size && (!large || links);
       const pages = missing.has('keys') ? keys.wait() : 0; // a long inventory needs more room in the minute
-      const held = last.busy && last.held, wait = last.busy ? (held ? Math.max(0, held.until - now()) : 0) : Math.max(pause.remaining(), pages), why = !wait ? last.why : held ? held.why : pages > pause.remaining() ? 'limit' : pause.why();
-      const state = last.busy ? 'busy' : whole ? 'full' : links && !missing.size ? 'links' : wait ? 'wait' : large ? (links && near ? 'links' : 'part') : ['failed', 'rate'].includes(last.zone) && seen < of ? 'failed' : 'part';
+      // another request that has failed meanwhile, that of the screen, makes the pause longer: told of at once, not when it is over
+      const own = last.busy && last.held, longer = own && pause.remaining() > own.until - now(), held = longer ? { until: now() + pause.remaining(), why: pause.why() } : own;
+      const wait = last.busy ? (held ? Math.max(0, held.until - now()) : 0) : Math.max(pause.remaining(), pages), why = !wait ? last.why : held ? held.why : pages > pause.remaining() ? 'limit' : pause.why();
+      const state = last.busy ? 'busy' : whole ? 'full' : links && !missing.size ? 'links' : wait ? 'wait' : large && (last.zone !== 'failed' || pieces.seen || checked) ? (links && near ? 'links' : 'part') : ['failed', 'rate'].includes(last.zone) && seen < of ? 'failed' : 'part';
       const at = large && !last.busy ? looked.at : last.at;
       return { state, at, fresh: now() - at < FRESH_MS, who: last.who, ...(large && { pieces, near: last.all ? null : plan.near, ready: last.ready,
         progress: { done: last.done, of: Math.min(MOST, last.done - last.asking + last.left + parts.due(from, last.here?.links).length) } }), seen, of, missing: [...missing], wait, why, shownAt: shownAt() };

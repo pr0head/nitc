@@ -86,6 +86,19 @@ test('the first request has failed: it is made again when the pause told of is o
   }
 });
 
+test('the pause has got longer while the check waits: that is told at once, not once the time told of is over', async () => {
+  const t = setup({ why: 'server' });
+  t.zone = () => { t.wait = 25_000; return { status: 'failed', wait: 25_000, why: 'server' }; };
+  await t.go();
+  t.now += 18_000; t.wait = 7000;
+  assert.deepEqual([t.status().wait, t.status().why], [7000, 'server']);
+  t.wait = 30_000; t.why = 'network'; // the map on screen has failed
+  assert.deepEqual([t.status().wait, t.status().why], [30_000, 'network']);
+  assert.match(t.says()[0], /^Пауза: нет связи\. Повторю через 30 с$/);
+  t.now += 7000; t.wait = 23_000; t.wake(); for (let i = 0; i < 5; i++) await turn();
+  assert.deepEqual([t.log.length, t.status().wait], [1, 23_000]);
+});
+
 test('left while it waits it asks for nothing more; that it has failed is remembered', async () => {
   const t = setup({ wait: 0, why: 'server' });
   t.zone = () => { t.wait = 25_000; return { status: 'failed', wait: 25_000, why: 'server' }; };
