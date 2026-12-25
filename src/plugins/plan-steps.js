@@ -212,11 +212,12 @@ export function planSteps(input) {
   const todo = new Set(throws.map((e) => e.id));
   // what stands without a mark gets one as soon as the linking opens: the order is the same before that
   const up = [...new Set([...marked, ...seenLinks.map((q) => q.key)])].filter((id) => ids.has(id) && !todo.has(id));
-  const order = orderSteps(plan, after, up, { start: open.start, end: open.end, calc: list.calc });
-  const world = linkWorld(plan, after);
+  const world = linkWorld(plan, after), order = orderSteps(plan, after, up, { start: open.start, end: open.end, calc: list.calc, world });
   const standing = new Set(plan.links.filter((e) => !todo.has(e.id)).map((e) => e.id));
 
   // ---- who needs what ----
+  const byEnd = new Map(); // portal → the throws from it and to it
+  for (const e of throws) for (const { key } of [e.from, e.to]) { if (!byEnd.has(key)) byEnd.set(key, []); byEnd.get(key).push(e.id); }
   const touching = (keys) => throws.filter((e) => keys.has(e.from.key) || keys.has(e.to.key)).map((e) => e.id);
   const needs = new Map(); // portal key → {portal, tasks, ids: the throws that need it}
   const need = (portal, task, of) => {
@@ -235,7 +236,7 @@ export function planSteps(input) {
       need(portal, { kind: 'virus', fall: going.length }, [...touching(new Set([key, ...beside])), ...throws.filter((e) => lids.some((over) => over(e.from))).map((e) => e.id)]);
     }
     for (const p of plan.portals) {
-      const of = touching(new Set([p.key])), s = side(p);
+      const of = byEnd.get(p.key) ?? [], s = side(p);
       if (!of.length) continue;
       if (s === 'neu' || s === 'enemy') need(p, { kind: 'own', enemy: s === 'enemy', capture: true, deploy: true }, of);
       else if (s === 'mine' && p.resos != null && p.resos < 8) need(p, { kind: 'own', enemy: false, capture: false, deploy: true, resos: p.resos }, of);

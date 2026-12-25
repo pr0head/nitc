@@ -1,6 +1,6 @@
 // Combines a plan with the map snapshot: every triangle its links close, drawn as one
 // or not, among themselves or with links already on the map.
-import { coordKey, fieldSize, fieldTest, pairKey, validPoint } from '../game/link-rules.js';
+import { coordKey, fieldSize, fieldTest, pairKey, pointVector, validPoint } from '../game/link-rules.js';
 
 const stamp = (ps) => ps.map((p) => p.key).sort().join('|');
 
@@ -56,6 +56,8 @@ export function linkWorld(plan, data = {}) {
     }
   }
   const all = [...fields.values()];
-  for (const f of all) f.over = plan.portals.filter(fieldTest(f.ps));
+  // each portal is looked at under every field: where it is on the sphere is worked out once
+  const seen = new Map(), vector = (p) => { let v = seen.get(p); if (!v) seen.set(p, v = pointVector(p)); return v; };
+  for (const f of all) f.over = plan.portals.filter(fieldTest(f.ps, { vector }));
   return { fields: all, initial, covered };
 }
