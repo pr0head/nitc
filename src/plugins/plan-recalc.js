@@ -200,8 +200,9 @@ function work({ recipe, plan, data, faction, thrown = [], hold, tasks = new Map(
     for (;;) {
       const made = typed(g, throws.map((e) => [at(e.from), at(e.to)]).filter(([i, j]) => i >= 0 && j >= 0), { sure: true, bare: true });
       if (!made.fields.length) return null;
-      const got = dress(made, stays), next = todoOf(got.value.now);
-      if (!got.value.bars.size || next.length >= throws.length) return got;
+      // one that goes from its other end now may be short of a key there
+      const got = dress(made, stays), todo = todoOf(got.value.now), next = max ? fine(todo) : todo;
+      if (next.length === todo.length && (!got.value.bars.size || next.length >= throws.length)) return got;
       throws = next;
     }
   }
