@@ -110,7 +110,10 @@
 .draw-x--focus { z-index: 10000 !important; }
 .draw-x--focus svg { transform: scale(1.45); transform-origin: 50% 50%; }
 /* the links and the steps on the map (draw-linkplan.js) */
-.lp-arrow { display: flex; align-items: center; justify-content: center; background: none; border: 0; pointer-events: none; }
+/* one layer of many (map-pins.js): they stand among the other marks of the pane, as if by themselves */
+.map-pins { display: contents; }
+/* a finger-sized target around the small arrow */
+.lp-arrow { width: 32px; height: 32px; margin: -16px 0 0 -16px; display: flex; align-items: center; justify-content: center; background: none; border: 0; pointer-events: none; }
 .lp-arrow.leaflet-interactive { pointer-events: auto; cursor: pointer; }
 .lp-arrow svg { display: block; }
 /* over the link it sits on, wherever the map is panned (see .map-lbl) */
@@ -120,7 +123,7 @@
   text-decoration: underline dotted; text-underline-offset: 3px;
 }
 .lp-to:hover { color: var(--accent); }
-.lp-num { background: none; border: 0; pointer-events: none; }
+.lp-num { width: 0; height: 0; background: none; border: 0; pointer-events: none; }
 .lp-num b {
   position: absolute; left: 1px; bottom: 1px; min-width: 16px; padding: 0 3px; border-radius: 8px 8px 8px 2px; white-space: nowrap;
   background: #ffe14a; color: #000; font: 700 11px/16px var(--font); text-align: center; box-shadow: 0 0 0 1.5px #000;

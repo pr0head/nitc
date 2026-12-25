@@ -1,6 +1,5 @@
 // The link plan (link-plan.js) on the map: an arrow on every link and the numbers of
 // the steps. And the words for its lengths and mods.
-import L from 'leaflet';
 import { GAME } from '../config.js';
 import { geodesicPath, midpoint } from '../map/geo.js';
 import { rangeMods } from '../state/mods.js';
@@ -9,6 +8,7 @@ import { me } from '../state/me.js';
 import { plural } from './plan-format.js';
 import { planLinks } from './link-plan.js';
 import { lostIn } from './plan-steps.js';
+import { mapPins } from './map-pins.js';
 export { pathText as fmtLen } from './plan-steps.js';
 
 // a plan with its order, as the area planner shows it before it is taken
@@ -48,12 +48,8 @@ export const troubled = (now, st) => !st.done && (!!st.bad || lostIn(now, st) > 
 export function planNumbers(now, into, pane) {
   const at = new Map();
   for (const st of now.steps) if (!st.done) at.set(st.portal.key, [...(at.get(st.portal.key) ?? []), st]);
-  for (const [{ portal }, list] of [...at.values()].map((l) => [l[0], l])) {
-    L.marker([portal.lat, portal.lng], {
-      interactive: false, keyboard: false, pane,
-      icon: L.divIcon({ className: 'lp-num' + (list.some((st) => troubled(now, st)) ? ' bad' : ''), iconSize: [0, 0], html: `<b>${list.map((st) => st.n).join(', ')}</b>` }),
-    }).addTo(into);
-  }
+  mapPins([...at.values()].map((list) => ({ at: [list[0].portal.lat, list[0].portal.lng],
+    cls: 'lp-num' + (list.some((st) => troubled(now, st)) ? ' bad' : ''), html: `<b>${list.map((st) => st.n).join(', ')}</b>` })), { pane }).addTo(into);
 }
 // an arrow on every link just past the portal it is thrown from (clear of the
 // vertex handle), pointing the way it goes: standing at a portal, its own
@@ -74,7 +70,7 @@ function followBearing(map) {
 }
 export function planArrows(r, map, into, pane, onFlip) {
   followBearing(map);
-  const bearing = map.getBearing?.() || 0;
+  const bearing = map.getBearing?.() || 0, pins = [], links = [];
   for (const e of r.links) {
     const a = map.latLngToContainerPoint([e.from.lat, e.from.lng]), b = map.latLngToContainerPoint([e.to.lat, e.to.lng]);
     const d = a.distanceTo(b);
@@ -106,12 +102,9 @@ export function planArrows(r, map, into, pane, onFlip) {
     }
     const deg = (Math.atan2(dir.y, dir.x) * 180) / Math.PI - bearing; // on the map, unturned
     const stroke = e.pin ? 'stroke="#ff2d2d" stroke-width="2.5"' : 'stroke="#000" stroke-width="1.5"';
-    L.marker(at, {
-      interactive: !!onFlip, keyboard: false, pane, bubblingMouseEvents: false,
-
-      // a finger-sized target around the small arrow
-      icon: L.divIcon({ className: 'lp-arrow', iconSize: [32, 32],
-        html: `<svg width="16" height="16" viewBox="0 0 16 16" style="transform:rotate(calc(${deg.toFixed(2)}deg + var(--map-bearing)))"><path d="M3 2l11 6-11 6z" fill="#ffe14a" ${stroke} stroke-linejoin="round"/></svg>` }),
-    }).on('click', (ev) => { L.DomEvent.stop(ev); onFlip?.(e); }).addTo(into);
+    links.push(e);
+    pins.push({ at, cls: 'lp-arrow',
+      html: `<svg width="16" height="16" viewBox="0 0 16 16" style="transform:rotate(calc(${deg.toFixed(2)}deg + var(--map-bearing)))"><path d="M3 2l11 6-11 6z" fill="#ffe14a" ${stroke} stroke-linejoin="round"/></svg>` });
   }
+  mapPins(pins, { pane, onClick: onFlip && ((i) => onFlip(links[i])) }).addTo(into);
 }
