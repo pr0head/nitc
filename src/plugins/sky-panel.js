@@ -165,7 +165,7 @@ export function createSky({ dock, plans, ov, marks, ask, goTo, bringIn, cardBesi
     const { now } = it, { hurdles, portal } = g, on = isOn(hurdles), more = folds.has(g.key), advice = adviceText(now, g, { kept: !open && hurdles.every(ask.isKept), turned: open && hurdles.some((h) => ask.why(h) === 'side') }), mine = open && now.faction && hurdles[0].mine, again = open && againText(g, ask.why), toll = mine && portal ? tollText(now, portal, hurdles) : '';
     return `<div class="pg-item sky-q${on ? ' on' : ''}${isNew(born) ? ' new' : ''}"><button type="button" class="sky-title" data-act="trace"${idsAttr(hurdles)}>${esc(timed(at) + titleText(now, g))}</button>` +
       (again ? line(esc(again), 'pg-warn') : '') + (advice ? (mine ? adviceHtml(advice) : line(esc(advice))) : '') + (toll ? `<p class="pg-warn sky-toll" title="${esc(toll)}">${esc(toll)}</p>` : '') + (mine ? line(esc(priceText(now, g))) : '') +
-      row(...(open && now.faction ? answers(hurdles) : []), btn('trace', 'Показать', `${idsAttr(hurdles)} aria-pressed="${on}"`),
+      row(...(open && now.faction ? answers(hurdles) : []), btn('trace', 'Показать', `${idsAttr(hurdles)} aria-pressed="${on && !focus.led}"`),
         now.faction && btn('fold', `Ещё ${more ? '▴' : '▾'}`, ` data-fold="${esc(g.key)}" aria-expanded="${more}"`)) +
       (more ? `<div class="pg-part">${moreHtml(g, open)}</div>` : '') + '</div>';
   }
@@ -173,7 +173,7 @@ export function createSky({ dock, plans, ov, marks, ask, goTo, bringIn, cardBesi
     const { now } = it, on = focus?.loss === x.key, more = folds.has(`loss ${x.key}`), many = x.kind === 'links', k = ` data-k="${esc(x.key)}"`, ends = endsOf(x);
     const list = ends.slice(0, SELF_ROWS).map(([a, b]) => line(esc(`${a.name || 'без имени'} – ${b.name || 'без имени'}`))).join('') + (ends.length > SELF_ROWS ? line(`…и ещё ${ends.length - SELF_ROWS}`) : '');
     return `<div class="pg-item sky-q${on ? ' on' : ''}${isNew(x.born) ? ' new' : ''}"><button type="button" class="sky-title" data-act="loss"${k}>${esc(timed(x.at) + (many ? lossesTitle(x.list.length) : lossTitle(x)))}</button>` +
-      `<p>${esc(many ? 'Они снова в шагах плана' : lossAdvice(now, x))}</p>` + row(btn('seen', 'Понятно', k), btn('loss', 'Показать', `${k} aria-pressed="${on}"`), btn('fold', `Ещё ${more ? '▴' : '▾'}`, ` data-fold="${esc(`loss ${x.key}`)}" aria-expanded="${more}"`)) +
+      `<p>${esc(many ? 'Они снова в шагах плана' : lossAdvice(now, x))}</p>` + row(btn('seen', 'Понятно', k), btn('loss', 'Показать', `${k} aria-pressed="${on && !focus.led}"`), btn('fold', `Ещё ${more ? '▴' : '▾'}`, ` data-fold="${esc(`loss ${x.key}`)}" aria-expanded="${more}"`)) +
       (more ? `<div class="pg-part">${x.kind === 'link' ? '' : list}${whoHtml(x.nick)}${row(copyBtn('loss', x.key))}</div>` : '') + '</div>';
   }
   function feedHtml() {
@@ -198,7 +198,7 @@ export function createSky({ dock, plans, ov, marks, ask, goTo, bringIn, cardBesi
     const { self } = it, n = self.length;
     if (!n) return '';
     return '<h4>План пересекает сам себя</h4>' + line('Из двух пересекающихся линков построится только один.') + row(btn('draw', 'Исправить в «Рисунке»')) +
-      self.slice(0, SELF_ROWS).map((x, i) => { const on = same(focus?.self, x); return `<button type="button" class="pg-fold pg-thing${on ? ' on' : ''}" data-act="self" data-i="${i}" aria-pressed="${on}" title="Показать на карте">Пересечение ${i + 1}</button>`; }).join('') +
+      self.slice(0, SELF_ROWS).map((x, i) => { const on = same(focus?.self, x); return `<button type="button" class="pg-fold pg-thing${on ? ' on' : ''}" data-act="self" data-i="${i}" aria-pressed="${on && !focus.led}" title="Показать на карте">Пересечение ${i + 1}</button>`; }).join('') +
       (n > SELF_ROWS ? line(`…и ещё ${n - SELF_ROWS}`) : '');
   }
   function sumHtml() {
@@ -221,11 +221,11 @@ export function createSky({ dock, plans, ov, marks, ask, goTo, bringIn, cardBesi
     prices.skips(seen.flatMap((g) => (g.hurdles.length === 1 ? g.hurdles : g.hurdles.filter((h) => folds.has(h.id)))), () => paint());
   }
 
-  // the question a message told of
+  // the question a message told of: it is lit, the map stays, «Показать» is still to be pressed
   function seek() {
     const { kind, h, x } = sought, key = kind === 'hurdle' ? null : losses().find((y) => [y.key, ...(y.list ?? []).map((z) => z.id)].includes(x.id ?? x.key))?.key, group = h && questions().find((g) => g.hurdles.some((y) => y.id === h.id));
     sought = null;
-    if (key || group) focus = key ? { loss: key } : { ids: new Set(group.hurdles.map((y) => y.id)) };
+    if (key || group) focus = { led: true, ...(key ? { loss: key } : { ids: new Set(group.hurdles.map((y) => y.id)) }) };
     if (key || group) requestAnimationFrame(() => el.querySelector('.sky-q.on')?.scrollIntoView?.({ block: 'nearest' }));
   }
 
@@ -269,7 +269,7 @@ export function createSky({ dock, plans, ov, marks, ask, goTo, bringIn, cardBesi
     loss({ k }) {
       const x = losses().find((y) => y.key === k);
       if (!x) return;
-      if (focus?.loss === k) { look(null); return; }
+      if (focus?.loss === k && !focus.led) { look(null); return; }
       look({ loss: k }, (x.p ? [x.p] : endsOf(x).flat()).map((p) => [p.lat, p.lng]), x.p);
     }, draw: () => goTo('draw'),
     all() { all = true; paint(); },
@@ -292,7 +292,7 @@ export function createSky({ dock, plans, ov, marks, ask, goTo, bringIn, cardBesi
     trace(d) {
       const hs = hurdlesOf(it.now, d.h);
       if (!hs.length) return;
-      if (isOn(hs)) { look(null); return; }
+      if (isOn(hs) && !focus.led) { look(null); return; }
       const p = hs.map(targetOf).find(Boolean);
       look({ ids: new Set(hs.map((h) => h.id)) }, (p ? [p] : hs.flatMap((h) => h.ends)).map((q) => [q.lat, q.lng]), p);
     },

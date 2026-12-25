@@ -68,6 +68,8 @@ test('a new question at another place: one message for eight seconds with the wa
   assert.match(html(), /sky-q on new/, html());
   assert.match(text(), /Требует решения: 1 \| \d\d:\d\d Линк Почта – Гидрант пересёк план: 1 линк/);
   assert.deepEqual(app.moves, [], 'the map stays');
+  await press('trace', 1); assert.equal(app.moves.length, 1, '«Показать» shows the place at the first press'); assert.match(html(), /sky-q on/);
+  await press('trace', 1); assert.doesNotMatch(html(), /sky-q on/); await press('trace', 1);
   await wait(11_000);
   assert.match(html(), /sky-q on"/, 'new no more');
   app.told = [];
@@ -366,4 +368,13 @@ test('a link of the player\'s own that is kept: news of it, of the virus for ano
   await tell('click', {}); // touched, the page may sound again
   throws(T, S, 'res', 'friend'); await until(() => app.told.length, 100); await wait(2000);
   assert.deepEqual([app.told.length, app.counts.open, sound.rung], [1, 2, 1]);
+});
+
+test('a loss opened from its message: «Показать» shows the place at the first press, the second puts it out', async () => {
+  await start({ links: [link(A, B, 'res')] });
+  drops(A, B, 'res'); await until(() => app.told.length);
+  app.said.sky.button.onClick(); await wait(1000);
+  assert.match(html(), /sky-q on/); assert.deepEqual(app.moves, []);
+  await press('loss'); assert.equal(app.moves.length, 1); assert.match(html(), /sky-q on/);
+  await press('loss'); assert.equal(app.moves.length, 1); assert.doesNotMatch(html(), /sky-q on/);
 });
