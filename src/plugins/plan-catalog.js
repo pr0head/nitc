@@ -4,6 +4,7 @@
 import './plans.css';
 import { bus } from '../state/bus.js';
 import { planMarks } from '../state/plan-marks.js';
+import { skyMarks } from './sky-ask.js';
 import { plans } from './plans.js';
 import { exportPlanBox } from './draw-share.js';
 import { receivePlan, showPlan } from './plan-receive.js';
@@ -218,6 +219,7 @@ async function deletePlan(id) {
   if (!await confirmBox(msg, 'Удалить')) return;
   plans.remove(id);
   planMarks.forget(id);
+  skyMarks.forget(id);
 }
 
 let room = null; // the line about old plans left without room

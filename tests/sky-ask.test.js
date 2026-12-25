@@ -1,0 +1,339 @@
+// The questions of «Небо»: what waits for the player's word, what opens an answered one again, and how the answers are kept
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createAsk, createSkyMarks, SKY_KEY } from '../src/plugins/sky-ask.js';
+import { planSteps } from '../src/plugins/plan-steps.js';
+import { setRaze } from '../src/plugins/plan-edits.js';
+import { planText } from '../src/plugins/plan-question.js';
+import { readPlan, revOf, writePlan } from '../src/plugins/plan-format.js';
+import { compareVersions } from '../src/plugins/plan-merge.js';
+import { coordKey, linkKey } from '../src/game/link-rules.js';
+import { createStorage } from './fixtures/storage.js';
+import { createBus } from './fixtures/tabs.js';
+import { randomWar, rng } from './fixtures/random-plans.js';
+import { at, portalAt } from './fixtures/districts.js';
+
+const MIN = 60_000, DAY = 86_400_000, T0 = 1_800_000_000_000;
+const enemy = (id, x, y) => portalAt(id, x, y, { faction: 'enl' });
+// a plan of three throws, two links of the other faction across, both from one portal
+const A = portalAt('A', 0, 0), B = portalAt('B', 1000, 0), C = portalAt('C', 500, 900), E = enemy('E', 500, -300), F = enemy('F', 480, 400), G = enemy('G', 200, 420), H = enemy('H', 760, 300), K = enemy('K', 1200, 420);
+const link = (a, b, faction = 'enl') => ({ id: a.id + b.id, a, b, faction });
+
+// the server's clock and the device's are `skew` apart
+function app({ links = [link(E, F)], tab = createStorage().openTab(), skew = 0, bus = createBus(), id = 'p', portals = [] } = {}) {
+  const it = { time: T0, links, thrown: [], route: null, faction: 'res', since: new Map(), shapes: [{ type: 'polygon', color: '#a24ac3', latLngs: [A, B, C].map(({ lat, lng }) => ({ lat, lng })) }], land: new Map([A, B, C, E, F, G, H, K, ...portals].map((p) => [coordKey(p), { ...p }])), whole: true, id };
+  it.store = createSkyMarks({ storage: tab.storage, bus, now: () => it.time });
+  it.ask = createAsk({ store: it.store });
+  const real = () => it.time + skew; // as the server has it
+  it.count = () => {
+    for (const l of it.links) if (!it.since.has(linkKey(l.a, l.b))) it.since.set(linkKey(l.a, l.b), it.time);
+    for (const key of [...it.since.keys()]) if (!it.links.some((l) => linkKey(l.a, l.b) === key)) it.since.delete(key);
+    const data = { portals: [...it.land.values()], corners: [], links: it.links, fields: it.fields ?? [], names: new Map(), wholes: new Map(), sinces: new Map(it.since) };
+    const input = { shapes: it.shapes, route: it.route, thrown: it.thrown, faction: it.faction, data, advise: true };
+    it.input = input;
+    return it.now = planSteps(input);
+  };
+  // a load of the map, ms after the last thing
+  it.load = (ms = 30_000) => { it.time += ms; const now = it.count(); return it.ask.update({ id: it.id, now, plan: planText(it.id, it.shapes, it.route), data: it.input.data, at: it.time, whole: it.whole }); };
+  it.event = (kind, ...portals) => it.ask.hear([{ kind, time: real(), portals, faction: 'enl' }]);
+  it.of = (a, b) => it.now.hurdles.find((h) => h.id === linkKey(a, b));
+  it.open = () => it.now.hurdles.filter(it.ask.isOpen).map((h) => h.ends.map((p) => p.id).join('')).sort();
+  it.raze = (h, p) => { it.route = setRaze(it.input, [h], p).route; };
+  it.reload = () => { it.ask = createAsk({ store: it.store }); it.since = new Map(); };
+  it.event('capture', C); // there is always something in COMM
+  it.load();
+  return it;
+}
+
+test('a new link that changes the advice of the old ones opens one question, its own', () => {
+  let changed = 0;
+  for (let seed = 1; changed < 25; seed++) {
+    const r = rng(seed), war = randomWar(r), { data } = war.input;
+    if (data.links.filter((l) => l.faction === 'enl').length < 4) continue;
+    const more = data.links.filter((l) => l.faction === 'enl').at(-1), before = { ...war.input, advise: true, data: { ...data, fields: [], links: data.links.filter((l) => l !== more) } };
+    const was = planSteps(before), ask = createAsk({ store: createSkyMarks({ storage: createStorage().openTab().storage, bus: createBus() }) }), plan = 'x';
+    ask.hear([{ kind: 'capture', time: 5, portals: [] }]);
+    const see = (now, input, time) => ask.update({ id: 'a', now, plan, data: input.data, at: time });
+    see(was, before, T0);
+    ask.accept(was.hurdles, T0);
+    assert.equal(ask.count(was), 0);
+    const after = { ...before, data: { ...before.data, links: data.links } }, now = planSteps(after), fresh = now.hurdles.filter((h) => !was.hurdles.some((x) => x.id === h.id));
+    see(now, after, T0 + MIN);
+    const old = now.hurdles.filter((h) => !fresh.includes(h)), adviceOf = (h) => h.portal?.key ?? h.advice?.key, moved = old.filter((h) => adviceOf(h) !== adviceOf(was.hurdles.find((x) => x.id === h.id)));
+    if (fresh.length !== 1) continue;
+    // every one open is the new link itself or tells of advice that is another portal now
+    for (const h of now.hurdles.filter(ask.isOpen)) assert.ok(h === fresh[0] || (moved.includes(h) && ask.why(h) === 'advice'), `seed ${seed}`);
+    assert.ok(ask.isOpen(fresh[0]), `seed ${seed}`);
+    for (const h of old) if (!moved.includes(h)) assert.equal(ask.isOpen(h), false, `seed ${seed}: the same advice asks nothing`);
+    // counted again by a portal's changes of its own: throws made on the way ask nothing either
+    changed += moved.length > 0;
+  }
+});
+
+test('«Понятно» leaves the plan and its version as they are: a new one from the chat is a new one', () => {
+  const it = app(), plan = { id: 'pabcdef01', type: 'own', name: 'Центр', note: '', area: null, shapes: it.shapes, route: null, updated: T0, past: [] };
+  const rev = revOf(plan), text = writePlan(plan);
+  it.ask.accept(it.now.hurdles, it.time); it.load();
+  assert.deepEqual(it.open(), []);
+  const mine = { ...plan, shapes: it.shapes, route: it.route };
+  assert.equal(revOf(mine), rev);
+  assert.equal(writePlan(mine), text);
+  // the other one goes on from this one
+  const next = readPlan(writePlan({ ...plan, note: 'новое', past: [rev], updated: T0 + 1 })).plan;
+  assert.equal(compareVersions(mine, next), 'newer');
+  // an answer that is in the plan makes it a version of one's own
+  it.raze(it.of(E, F), null);
+  assert.notEqual(revOf({ ...plan, route: it.route }), rev);
+});
+
+// ---- when an answered question opens again ----
+for (const skew of [0, 3 * MIN, -3 * MIN]) {
+  const say = `the clock of the device ${skew / MIN} min behind`;
+  const understood = (more) => { const it = app({ skew, ...more }); it.ask.accept(it.now.hurdles, it.time); it.load(); assert.deepEqual(it.open(), []); return it; };
+  const gone = (it, l) => { it.links = it.links.filter((x) => x !== l); };
+
+  test(`COMM tells the link was made anew, and the map has it: open; an old event, or none of the link itself: not (${say})`, () => {
+    const it = understood(), [l] = it.links;
+    it.event('link_create', E, F);
+    assert.equal(it.load(), true);
+    assert.deepEqual([it.open(), it.ask.why(it.of(E, F))], [['EF'], 'made']);
+    it.ask.accept(it.now.hurdles, it.time); it.load();
+    // a page of old events, or events of others
+    it.ask.hear([{ kind: 'link_create', time: T0 + skew - 60 * MIN, portals: [E, F] }]); it.event('link_create', G, H); it.event('capture', E);
+    it.load();
+    assert.deepEqual(it.open(), []);
+    // told of, but the map doesn't show it: there is nothing to ask about
+    gone(it, l); it.load(); it.event('link_create', E, F); it.load(10_000);
+    assert.deepEqual(it.open(), []);
+    it.links = [l]; it.load();
+    assert.deepEqual(it.open(), ['EF']);
+  });
+  test(`away from the map for less than ten minutes: not; for longer: open (${say})`, () => {
+    const it = understood(), [l] = it.links;
+    gone(it, l); it.load(); it.load(8 * MIN);
+    it.links = [l]; it.load();
+    assert.deepEqual(it.open(), []);
+    gone(it, l); it.load(); it.load(10 * MIN);
+    it.links = [l]; it.load();
+    assert.deepEqual([it.open(), it.ask.why(it.of(E, F))], [['EF'], 'back']);
+  });
+  test(`away, and the page closed meanwhile (${say})`, () => {
+    const it = understood(), [l] = it.links;
+    gone(it, l); it.load();
+    it.reload(); it.load(5 * MIN); it.links = [l]; it.load();
+    assert.deepEqual(it.open(), []);
+    gone(it, l); it.load(); it.reload(); it.load(15 * MIN); it.links = [l]; it.load();
+    assert.deepEqual(it.open(), ['EF']);
+  });
+  test(`in the way of a throw it wasn't in the way of: open; of fewer: not (${say})`, () => {
+    const it = app({ skew });
+    it.thrown = [linkKey(B, C)]; it.links = [link(G, K)]; it.load(); // across C – A and B – C, the second thrown
+    assert.equal(it.of(G, K).over.length, 1);
+    it.ask.accept(it.now.hurdles, it.time); it.load();
+    assert.deepEqual(it.open(), []);
+    it.thrown = []; it.load();
+    assert.deepEqual([it.open(), it.ask.why(it.of(G, K))], [['GK'], 'throws']);
+    it.ask.accept(it.now.hurdles, it.time);
+    it.thrown = [linkKey(B, C)]; it.load();
+    assert.deepEqual(it.open(), []);
+  });
+}
+
+test('the advice is another portal because of the map: open; because of the player\'s own throws and edits, or while the page was closed: not', () => {
+  // E – F alone falls with E or F; one more link from the other end moves the advice there
+  const it = app(), first = it.of(E, F).portal.id, other = first === 'E' ? F : E;
+  const more = link(other, other === F ? enemy('X', 500, -500) : enemy('X', 520, 500));
+  it.ask.accept(it.now.hurdles, it.time); it.load();
+  it.links = [...it.links, more]; it.load();
+  assert.equal(it.of(E, F).portal.id, other.id);
+  assert.deepEqual([it.open().length, it.ask.why(it.of(E, F)), it.ask.why(it.now.hurdles.find((h) => h.id !== linkKey(E, F)))], [2, 'advice', null]);
+
+  // the same while the page is closed
+  const shut = app();
+  shut.ask.accept(shut.now.hurdles, shut.time); shut.load();
+  shut.reload(); shut.links = [...shut.links, more]; shut.load();
+  assert.deepEqual(shut.open().length, 1, 'the new one alone');
+  shut.load();
+  assert.equal(shut.ask.isOpen(shut.of(E, F)), false);
+
+  // and while its place is still being looked at: it was there before
+  const slow = app();
+  slow.ask.accept(slow.now.hurdles, slow.time); slow.load();
+  slow.reload(); slow.whole = false; slow.load(); slow.links = [...slow.links, more]; slow.load(); slow.whole = true; slow.load();
+  assert.equal(slow.ask.isOpen(slow.of(E, F)), false);
+
+  const last = app();
+  last.whole = false; last.load(); last.ask.accept(last.now.hurdles, last.time); last.load();
+  last.links = [...last.links, more]; last.whole = true; last.load();
+  assert.equal(last.of(E, F).portal.id, other.id);
+  assert.deepEqual([last.open().length, last.ask.isOpen(last.of(E, F))], [1, false]);
+
+  // by an edit that brings a throw another link is across of, and a portal of the other faction
+  const P = enemy('P', 400, 450), Q = portalAt('Q', 560, 450), near = enemy('X', 480, 500), drawn = app({ links: [link(E, F), link(F, near)], portals: [P, Q, near] });
+  drawn.ask.accept(drawn.now.hurdles, drawn.time); drawn.load();
+  assert.deepEqual([drawn.now.hurdles.length, drawn.of(E, F).portal.id], [1, 'E']);
+  drawn.shapes = [...drawn.shapes, { type: 'polyline', color: '#a24ac3', latLngs: [P, Q].map(({ lat, lng }) => ({ lat, lng })) }]; drawn.load();
+  assert.equal(drawn.of(E, F).portal.id, 'F');
+  assert.deepEqual([drawn.open().length, drawn.ask.isOpen(drawn.of(E, F))], [1, false]);
+
+  // by an edit of the plan: the other link is told to be taken down with this end
+  const own = app({ links: [link(E, F), more] }), theirs = own.now.hurdles.find((h) => h.id !== linkKey(E, F));
+  own.ask.accept(own.now.hurdles, own.time); own.load();
+  const was = own.of(E, F).portal.key;
+  own.raze(theirs, null); own.load();
+  assert.notEqual(own.of(E, F).portal?.key, undefined);
+  assert.deepEqual(own.open(), [], was);
+
+  // a portal of the plan taken by the other faction moves it too
+  let moved = 0;
+  for (let seed = 1; seed < 400 && !moved; seed++) {
+    const war = randomWar(rng(seed)), input = { ...war.input, advise: true, thrown: [], data: { ...war.input.data, fields: [] } }, now = planSteps(input), mine = now.plan.portals.find((p) => p.side !== 'enemy' && now.side(p) === 'mine');
+    if (!mine) continue;
+    const next = { ...input, data: { ...input.data, portals: input.data.portals.map((p) => (coordKey(p) === mine.key ? { ...p, faction: 'enl' } : p)), links: input.data.links.filter((l) => ![l.a, l.b].some((p) => coordKey(p) === mine.key)) } }, then = planSteps(next);
+    const turned = then.hurdles.filter((h) => { const x = now.hurdles.find((q) => q.id === h.id); return x && h.portal && x.portal && h.portal.key !== x.portal.key && h.over.every((id) => x.over.includes(id)); });
+    if (!turned.length || then.hurdles.some((h) => !now.hurdles.some((x) => x.id === h.id))) continue;
+    const ask = createAsk({ store: createSkyMarks({ storage: createStorage().openTab().storage, bus: createBus() }) });
+    ask.update({ id: 'a', now, plan: 'x', data: input.data, at: T0 }); ask.accept(now.hurdles, T0);
+    ask.update({ id: 'a', now: then, plan: 'x', data: next.data, at: T0 + MIN });
+    assert.deepEqual(turned.map((h) => ask.why(h)), turned.map(() => 'advice'), `seed ${seed}`);
+    moved++;
+  }
+  assert.ok(moved);
+});
+
+test('throws made one after another change the advice and ask nothing', () => {
+  let turned = 0;
+  for (let seed = 1; seed < 160; seed++) {
+    const war = randomWar(rng(seed)), input = { ...war.input, advise: true, thrown: [] }, ask = createAsk({ store: createSkyMarks({ storage: createStorage().openTab().storage, bus: createBus() }) });
+    let now = planSteps(input), time = T0;
+    const see = () => ask.update({ id: 'a', now, plan: 'x', data: input.data, at: time += MIN });
+    see(); ask.accept(now.hurdles, time); see();
+    const advice = new Map(now.hurdles.map((h) => [h.id, h.portal?.key]));
+    for (const e of now.throws.slice(0, 5)) {
+      input.thrown = [...input.thrown, e.id]; now = planSteps(input); see();
+      turned += now.hurdles.some((h) => advice.get(h.id) !== h.portal?.key);
+      assert.equal(ask.count(now), 0, `seed ${seed}`);
+    }
+  }
+  assert.ok(turned > 10, 'the advice did change');
+});
+
+test('an answer kept in the plan closes the question; only the thing itself opens it again; taken back it is a question as before', () => {
+  const it = app(), [l] = it.links;
+  assert.deepEqual(it.open(), ['EF']);
+  it.raze(it.of(E, F), null); it.load();
+  assert.deepEqual(it.open(), []);
+  // more throws under it and other advice are nothing to it
+  it.links = [l, link(F, enemy('X', 500, -500))]; it.load();
+  assert.deepEqual(it.open(), ['FX']);
+  it.links = [l];
+  it.load();
+  it.event('link_create', E, F); it.load();
+  assert.deepEqual([it.open(), it.ask.why(it.of(E, F))], [['EF'], 'made']);
+  // «Понятно», or another answer
+  it.ask.accept([it.of(E, F)], it.time); it.load();
+  assert.deepEqual(it.open(), []);
+  it.links = []; it.load(); it.load(11 * MIN); it.links = [l]; it.load();
+  assert.deepEqual([it.open(), it.ask.why(it.of(E, F))], [['EF'], 'back']);
+  it.raze(it.of(E, F), it.of(E, F).ends[1]); it.load();
+  assert.deepEqual(it.open(), []);
+  // «Отменить»: it waits as it did
+  it.route = null; it.load();
+  assert.deepEqual(it.open(), ['EF']);
+  // but what was understood before the answer still is
+  it.ask.accept([it.of(E, F)], it.time); it.raze(it.of(E, F), null); it.load(); it.route = null; it.load();
+  assert.deepEqual(it.open(), []);
+});
+
+test('no answer yet: away and back it is open as it was', () => {
+  const it = app(), [l] = it.links;
+  it.links = []; it.load(); it.load(2 * MIN); it.links = [l]; it.load();
+  assert.deepEqual([it.open(), it.ask.why(it.of(E, F))], [['EF'], null]);
+});
+
+test('nothing was heard of COMM at the answer: its first page is of what was before, the next event is news', () => {
+  const tab = createStorage().openTab(), it = app({ tab });
+  it.ask = createAsk({ store: it.store }); it.load();
+  it.ask.accept(it.now.hurdles, it.time);
+  it.ask.hear([{ kind: 'link_create', time: it.time - 5 * MIN, portals: [E, F] }, { kind: 'capture', time: it.time - MIN, portals: [C] }]);
+  it.load();
+  assert.deepEqual(it.open(), []);
+  it.event('link_create', E, F); it.load();
+  assert.deepEqual(it.open(), ['EF']);
+});
+
+// ---- the storage ----
+test('two tabs answer different questions: both are kept; an answer lives through a reload', () => {
+  const disk = createStorage(), links = [link(E, F), link(G, H)], one = app({ tab: disk.openTab(), links }), two = app({ tab: disk.openTab(), links });
+  assert.equal(one.open().length, 2);
+  one.ask.accept([one.of(E, F)], one.time); two.ask.accept([two.of(G, H)], two.time);
+  assert.equal(Object.keys(disk.json(SKY_KEY).p.marks).length, 2);
+  assert.equal(one.ask.sync(), true); assert.equal(one.ask.sync(), false); two.ask.sync();
+  assert.deepEqual([one.open(), two.open()], [[], []]);
+  one.reload(); one.load();
+  assert.deepEqual(one.open(), []);
+  // the other plan is another matter
+  one.id = 'q'; one.load();
+  assert.equal(one.open().length, 2);
+  one.id = 'p'; one.load();
+  assert.deepEqual(one.open(), []);
+});
+
+test('what can\'t be read is thrown away, the rest is used', () => {
+  const good = [T0, 0, 1, null, [], 0], id = linkKey(E, F);
+  for (const text of ['{', 'null', '[]', '7', JSON.stringify({ p: 1 }), JSON.stringify({ p: { marks: [good] } }), JSON.stringify({ p: { marks: { [id]: 'x' } } }), ...[[], [1], [-1, 0, 1, null, [], 0], ['1', 0, 1, null, [], 0], [1, 0, 1, 5, [], 0], [1, 0, 1, null, 'x', 0], [1, 0, 1, null, [1], 0], [1, 0, 1, null, [], 3]].map((m) => JSON.stringify({ p: { marks: { [id]: m } } }))]) {
+    const disk = createStorage(), tab = disk.openTab();
+    tab.storage.setItem(SKY_KEY, text);
+    const it = app({ tab });
+    assert.deepEqual(it.open(), ['EF'], text);
+    it.ask.accept(it.now.hurdles, it.time); it.reload(); it.load();
+    assert.deepEqual(it.open(), [], text);
+  }
+  const tab = createStorage().openTab();
+  tab.storage.setItem(SKY_KEY, JSON.stringify({ p: { marks: { [id]: [T0 * 2, 0, Math.floor(T0 / DAY), null, [], 0], bad: 5 } } }));
+  assert.equal(createSkyMarks({ storage: tab.storage, bus: createBus() }).get('p').size, 1);
+});
+
+test('no room, or no storage at all: the answers hold while the page is open, nobody is told, and are written once there is', () => {
+  const disk = createStorage({ limit: 10 }), it = app({ tab: disk.openTab() });
+  it.ask.accept(it.now.hurdles, it.time); it.load(); it.ask.sync(); it.load();
+  assert.deepEqual(it.open(), []);
+  assert.equal(disk.json(SKY_KEY), null);
+  disk.setLimit(Infinity);
+  it.load(2 * DAY);
+  assert.equal(Object.keys(disk.json(SKY_KEY).p.marks).length, 1);
+  const shut = createStorage().openTab();
+  shut.blocked = true;
+  const none = app({ tab: shut });
+  none.ask.accept(none.now.hurdles, none.time); none.load();
+  assert.deepEqual(none.open(), []);
+});
+
+test('twenty plans and three hundred marks of each are kept, the old ones go; a mark of what is not on the map for a week goes too', () => {
+  const disk = createStorage(), bus = createBus();
+  let time = T0;
+  const store = createSkyMarks({ storage: disk.openTab().storage, bus, now: () => time++ }), mark = [1, 0, 1, null, [], 0];
+  for (let i = 0; i < 21; i++) store.save('plan' + i, new Map([['x', mark]]));
+  assert.deepEqual([Object.keys(disk.json(SKY_KEY)).length, store.get('plan0').size, store.get('plan1').size], [20, 0, 1]);
+  store.save('plan5', new Map(Array.from({ length: 310 }, (_, i) => ['m' + i, mark])));
+  assert.deepEqual([store.get('plan5').size, store.get('plan5').has('m309'), store.get('plan5').has('m0')], [300, true, false]);
+
+  const it = app(), [l] = it.links;
+  it.ask.accept(it.now.hurdles, it.time);
+  it.links = []; it.load(); it.load(6 * DAY);
+  assert.equal(it.store.get('p').size, 1);
+  it.load(2 * DAY);
+  assert.equal(it.store.get('p').size, 0);
+  it.links = [l]; it.load();
+  assert.deepEqual(it.open(), ['EF']);
+});
+
+test('a plan deleted takes its answers with it, one that goes on under another id or is copied has them too', () => {
+  const bus = createBus(), it = app({ bus });
+  it.ask.accept(it.now.hurdles, it.time);
+  bus.emit('planForked', { from: 'p', to: 'q', moved: true });
+  it.id = 'q'; it.load();
+  assert.deepEqual(it.open(), []);
+  it.store.forget('p');
+  assert.deepEqual([it.store.get('p').size, it.store.get('q').size], [0, 1]);
+});
