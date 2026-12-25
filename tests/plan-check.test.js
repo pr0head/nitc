@@ -7,7 +7,7 @@ const load = (w, e, more) => ({ bbox: { s: -1, n: 1, w, e }, portals: [], links:
 const turn = () => new Promise((ok) => setImmediate(ok));
 
 function setup(over = {}) {
-  const t = { now: new Date(2026, 0, 1, 14, 5).getTime(), log: [], stockAt: -Infinity, wait: 0, keysWait: 0, agent: { faction: 'res', level: 8 }, want: { keys: true, cards: [], items: false }, zone: () => ({ status: 'ready', data: load(-1, 9) }) };
+  const t = { now: new Date(2026, 0, 1, 14, 5).getTime(), log: [], stockAt: -Infinity, wait: 0, keysWait: 0, agent: { faction: 'res', level: 8 }, want: { keys: true, cards: [], items: false }, zone: () => ({ status: 'ready', data: load(-1, 9) }), naps: [] };
   Object.assign(t, over);
   t.plan = { id: 'a', ring: [], portals: [portal(0), portal(5)] };
   t.check = createPlanCheck({
@@ -17,6 +17,7 @@ function setup(over = {}) {
     cards: async (ids, signal, again) => { t.log.push((again ? 'cards! ' : 'cards ') + ids); return t.cardsFail ? 0 : ids.length; },
     items: async () => { t.log.push('items'); if (t.itemsFail) throw new Error('down'); },
     pause: { remaining: () => t.wait, canStart: () => !t.wait, note() {}, why: () => (t.wait ? t.why ?? 'limit' : null) },
+    sleep: (ms, signal) => new Promise((ok) => { t.naps.push(ms); t.wake = ok; signal.addEventListener('abort', ok); }), shown: () => t.hidden ?? Promise.resolve(),
     agent: () => t.agent, who: async () => { t.log.push('me'); if (t.me) t.agent = t.me; else throw new Error('down'); }, shownAt: () => t.now - 4 * 60_000, onChange() {}, now: () => t.now,
   });
   t.go = async (o) => { const on = t.check.look(t.plan, o); for (let i = 0; i < 5; i++) await turn(); return on; };
@@ -50,22 +51,98 @@ test('each state and its words, with no problems found', async () => {
   assert.deepEqual(failed.says(), ['Проверить не удалось. Показаны данные на 14:01', 'Среди загруженного проблем нет']);
   const rate = setup({ wait: 39_500, zone: () => ({ status: 'rate', wait: 39_500 }) });
   await rate.go();
-  assert.deepEqual(rate.says(), ['Лимит запросов. Повторить можно через 40 с', 'Среди загруженного проблем нет']);
+  assert.deepEqual(rate.says(), ['Пауза: лимит запросов. Продолжу через 40 с', 'Среди загруженного проблем нет']);
   assert.deepEqual(rate.log, ['zone']);
-  rate.wait = 0;
-  assert.equal(rate.says()[0], 'Проверить не удалось. Показаны данные на 14:01');
   const pages = setup({ keysFail: true, keysWait: 50_000 });
   await pages.go();
   assert.deepEqual([pages.status().state, pages.says()[0]], ['wait', 'Лимит запросов. Повторить можно через 50 с']);
   // a failure is told as what it is, while it may not be asked again and after that
-  for (const [why, text] of [['server', 'Ошибка сервера'], ['network', 'Нет связи с сервером']]) {
+  for (const [why, text, held] of [['server', 'Ошибка сервера', 'ошибка сервера'], ['network', 'Нет связи с сервером', 'нет связи']]) {
     const t = setup({ why, wait: 30_000, zone: () => ({ status: 'failed', wait: 30_000, why }) });
     await t.go();
-    assert.deepEqual([t.says()[0], t.log], [`${text}. Повторить можно через 30 с`, ['zone']]);
-    t.wait = 0;
-    assert.equal(t.says()[0], `${text}. Показаны данные на 14:01`);
+    assert.deepEqual([t.says()[0], t.log], [`Пауза: ${held}. Повторю через 30 с`, ['zone']]);
+    const lost = setup({ zone: () => ({ status: 'failed', why }) });
+    await lost.go();
+    assert.equal(lost.says()[0], `${text}. Показаны данные на 14:01`);
     assert.equal(pauseText({ why, wait: 100_000 }), `${text}. Повторить можно через 2 мин`);
   }
+});
+
+test('the first request has failed: it is made again when the pause told of is over, and the check goes on to its end', async () => {
+  for (const [no, why] of [[{ status: 'failed', wait: 25_000, why: 'server' }, 'server'], [{ status: 'rate', wait: 25_000 }, 'limit'], [{ status: 'failed', wait: 25_000, why: 'network' }, 'network']]) {
+    let down = 2;
+    const t = setup({ why });
+    t.zone = () => { if (!down) return { status: 'ready', data: load(-1, 9) }; down--; t.wait = 25_000; return no; };
+    await t.go();
+    assert.deepEqual([t.status().state, t.status().wait, t.naps, t.check.failedAt('a') > 0], ['busy', 25_000, [25_000], true]);
+    // another answer of the server ends the pause: the wait is still as told, and there is no second request before it
+    t.wait = 0; t.now += 5000;
+    assert.match(t.says()[0], /^Пауза: .* через 20 с$/);
+    assert.equal(await t.go(), false, 'it is still the same check');
+    t.now += 20_000; t.wake(); for (let i = 0; i < 5; i++) await turn();
+    assert.deepEqual([t.log, t.naps.length], [['zone', 'zone'], 2]);
+    t.wait = 0; t.now += 25_000; t.wake(); for (let i = 0; i < 5; i++) await turn();
+    assert.deepEqual([t.log, t.status().state, t.status().at, t.check.failedAt('a')], [['zone', 'zone', 'zone', 'keys'], 'full', t.now, 0]);
+  }
+});
+
+test('the pause has got longer while the check waits: that is told at once, not once the time told of is over', async () => {
+  const t = setup({ why: 'server' });
+  t.zone = () => { t.wait = 25_000; return { status: 'failed', wait: 25_000, why: 'server' }; };
+  await t.go();
+  t.now += 18_000; t.wait = 7000;
+  assert.deepEqual([t.status().wait, t.status().why], [7000, 'server']);
+  t.wait = 30_000; t.why = 'network'; // the map on screen has failed
+  assert.deepEqual([t.status().wait, t.status().why], [30_000, 'network']);
+  assert.match(t.says()[0], /^Пауза: нет связи\. Повторю через 30 с$/);
+  t.now += 7000; t.wait = 23_000; t.wake(); for (let i = 0; i < 5; i++) await turn();
+  assert.deepEqual([t.log.length, t.status().wait], [1, 23_000]);
+});
+
+test('left while it waits it asks for nothing more; that it has failed is remembered', async () => {
+  const t = setup({ wait: 0, why: 'server' });
+  t.zone = () => { t.wait = 25_000; return { status: 'failed', wait: 25_000, why: 'server' }; };
+  await t.go();
+  t.check.stop(); t.wait = 0; t.wake(); for (let i = 0; i < 5; i++) await turn();
+  assert.deepEqual([t.log, t.status().state, t.check.failedAt('a'), t.check.failedAt('b')], [['zone'], 'none', t.now, 0]);
+});
+
+test('in a pause what is loaded already still does', async () => {
+  const t = setup({ wait: 30_000, want: { cards: [] } });
+  await t.go();
+  assert.deepEqual([t.log, t.status().state, t.naps], [['zone'], 'full', []]);
+});
+
+test('with the page hidden nothing is asked for; back in sight it goes on', async () => {
+  const t = setup({ want: { keys: true, cards: [1], items: true } });
+  const hide = () => { let show; t.hidden = new Promise((ok) => { show = ok; }); return async () => { t.hidden = null; show(); for (let i = 0; i < 5; i++) await turn(); }; };
+  let show = hide();
+  await t.go();
+  assert.deepEqual([t.log, t.status().state], [[], 'busy']);
+  t.now += 3 * 3_600_000;
+  const { zone } = t;
+  let again;
+  t.zone = (...x) => { again = hide(); return zone(...x); };
+  await show();
+  assert.deepEqual([t.log, t.status().at], [['zone'], t.now], 'the time is that of the request');
+  t.want = { ...t.want };
+  await again();
+  assert.deepEqual([t.log, t.status().state], [['zone', 'keys', 'cards 1', 'items'], 'full']);
+});
+
+test('who the player is: asked for by a button while the check waits, and told of while it is', async () => {
+  let ok;
+  const t = setup({ agent: null, want: { cards: [] }, wait: 0 });
+  t.zone = () => new Promise((done) => { ok = done; });
+  await t.go();
+  assert.deepEqual([t.log, t.status().state, t.status().who], [['me', 'zone'], 'busy', false], 'it has failed already');
+  t.me = { faction: 'res', level: 8 };
+  t.check.who();
+  assert.equal(t.status().who, true);
+  await turn();
+  assert.deepEqual([t.log, t.status().who, t.agent.faction], [['me', 'zone', 'me'], false, 'res']);
+  ok({ status: 'ready', data: load(-1, 9) }); for (let i = 0; i < 5; i++) await turn();
+  assert.equal(t.status().state, 'full');
 });
 
 test('a part of the zone; what the map shows later completes it, a cut load does not', async () => {

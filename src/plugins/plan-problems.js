@@ -12,6 +12,9 @@ export const VIRUS = { enl: { kind: 'ada', name: 'ADA Refactor' }, res: { kind: 
 // the item by its name in the game, and what it is
 export const virusName = (faction) => (VIRUS[faction] ? `${VIRUS[faction].name} (вирус)` : 'вирус');
 
+// have: null, not known
+export const virusText = (faction, need, have) => `Нужно ${virusName(faction)}: ${need}${have == null ? '' : `, в инвентаре ${have}`}`;
+
 const byPortal = (links, end) => {
   const out = new Map();
   for (const e of links) { const p = e[end]; if (!out.has(p.key)) out.set(p.key, { portal: p, links: [] }); out.get(p.key).links.push(e); }
@@ -41,19 +44,20 @@ export function cardsWanted(now, data) {
 
 // now: planSteps(); data: the map (plan-sight.js); level: the agent's, 0: not known;
 // card(id) → `planning` of a fresh card and `at`, its time, or null; stock: the keys (state/keys.js) or
-// null; items: Map kind → how many, or null; self: how many times the plan crosses itself
+// null; items: Map kind → how many, or null; self: how many times the plan crosses itself; near: the keys of
+// the portals the check has seen to, null: all of the plan; what isn't known of others isn't told here
 // → [{code, …}] in the order they are shown; ok: nothing is wrong, only worth knowing
-export function planProblems({ now, data, level = 0, card = () => null, stock = null, items = null, self = 0 }) {
+export function planProblems({ now, data, level = 0, card = () => null, stock = null, items = null, self = 0, near = null }) {
   const out = [], { throws, plan } = now;
   const have = (kind) => (items ? items.get(kind) || 0 : null), whole = (key) => data.whole?.(key) ?? 0;
   if (self) out.push({ code: 'self', n: self });
 
   // What is in the way, by what is done about it: a portal of theirs to take down, one
-  // of the player's own to flip, all that falls with it together; what stays, others see
-  // to, or nobody can say about
+  // of the player's own to flip, all that falls with it together; what stays, by the portal
+  // advised for a virus; what others see to, or nobody can say about
   const groups = new Map();
   for (const h of now.hurdles) {
-    const code = !now.faction ? 'blocked' : h.others ? 'others' : !h.portal ? 'stays' : h.mine ? 'flip' : 'raze', key = code + (h.portal?.key ?? '') + (h.others && h.mine ? 'mine' : '');
+    const code = !now.faction ? 'blocked' : h.others ? 'others' : !h.portal ? 'stays' : h.mine ? 'flip' : 'raze', key = code + (h.portal?.key ?? '') + (h.others && h.mine ? 'mine' : '') + (code === 'stays' && h.advice ? ' ' + h.advice.key : '');
     if (!groups.has(key)) groups.set(key, { code, key, portal: h.portal ?? null, step: h.step ?? null, hurdles: [] });
     groups.get(key).hurdles.push(h);
   }
@@ -118,7 +122,8 @@ export function planProblems({ now, data, level = 0, card = () => null, stock = 
     const dark = [...ends.values()].filter((p) => p.onPortal && (now.side(p) == null || (now.side(p) === 'mine' && p.resos == null)));
     const told = new Set([...data.portals, ...(data.corners || [])].filter((p) => p.faction).map(coordKey));
     for (const c of plan.capture) if (!told.has(coordKey(c)) && !ends.has(coordKey(c))) dark.push({ ...c, key: coordKey(c) });
-    if (dark.length) out.push({ code: 'unseen', portals: dark });
+    const unseen = near ? dark.filter((p) => near.includes(p.key)) : dark;
+    if (unseen.length) out.push({ code: 'unseen', portals: unseen });
   }
   if (!now.faction && throws.length) out.unshift({ code: 'agent' });
   const loose = plan.portals.filter((p) => !p.onPortal && whole(p.key)); // elsewhere there may be one

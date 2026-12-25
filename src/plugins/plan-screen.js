@@ -11,6 +11,7 @@ import { prefs } from '../state/prefs.js';
 import { plans } from './plans.js';
 import { editText, newPlan, openPlans, sendPlan } from './plan-catalog.js';
 import { fullName, TYPES } from './plan-format.js';
+import { placeNote } from './sky-words.js';
 import { deep, EMPTY, escapes, next, PLACES, rowStep } from './plan-state.js';
 import { isDrawUndoKey } from './draw-history.js';
 import { backClosed, backOpen } from '../ui/back.js';
@@ -204,11 +205,11 @@ export function createPlanScreen({ container, menu, dock, getColor, onState, loo
     copy.remove();
     return sizes;
   }
-  // what waits at the places. own: crossings of the plan with itself; sky: links on
-  // the map across it; why: what the check has left out
+  // what waits at the places, see onCounts() of draw-crosses.js: the crossings of the plan with itself, the questions
+  // of the sky; "?": not all of its place has been looked at
   let shown = '';
-  function counts({ own, sky, why, empty }) {
-    const now = JSON.stringify([own, sky, why, empty]);
+  function counts(what) {
+    const now = JSON.stringify(what), { own, open, unchecked, empty } = what;
     if (now === shown) return;
     shown = now;
     const cap = (n) => (n > 99 ? '99+' : n);
@@ -218,8 +219,7 @@ export function createPlanScreen({ container, menu, dock, getColor, onState, loo
       b.title = title; b.setAttribute('aria-label', title);
     };
     set('draw', own ? '×' + cap(own) : '', own && `Линки плана пересекают друг друга: ${own}`);
-    set('sky', (sky ? cap(sky) : '') + (why.length ? '?' : ''), !empty && [sky ? `План пересекают линки на карте: ${sky}` : !why.length && 'Помех не видно',
-      why.length && `Проверено не всё: ${why.join('; ')}`].filter(Boolean).join('. '));
+    set('sky', (open ? cap(open) : '') + (unchecked ? '?' : ''), !empty && placeNote(what));
     set('ground', ''); set('run', '');
     sizes = null; layout();
   }

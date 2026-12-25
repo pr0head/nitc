@@ -105,9 +105,9 @@ export function setEdge({ shapes, route = null }, which, portal) {
 // sides are counted as if such were gone, or leaving links out would seem to cost nothing
 export function priceOf(input, now, change) {
   if (!now.faction) return null;
-  const own = now.hurdles.filter((h) => h.mine && h.said === undefined), next = { ...input, ...change };
+  const own = now.hurdles.filter((h) => h.mine && h.said === undefined), next = { ...input, ...change, advise: false };
   const fields = (it) => planSteps(own.length ? { ...it, ...setRaze(it, own, null) } : it).total.fields;
-  return fields(next) - (own.length ? fields(input) : now.total.fields);
+  return fields(next) - (own.length ? fields({ ...input, advise: false }) : now.total.fields);
 }
 export const rolesOf = (route) => openRoute(route).roles;
 export const edgesOf = (route) => { const { start, end } = openRoute(route); return { start, end }; };

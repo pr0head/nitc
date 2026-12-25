@@ -110,7 +110,9 @@ export function coverOf(things, cost) {
 // the marks; hold: directions the linking goes by; faction: the agent's, null: not
 // known, then no tasks; data: the map (plan-sight.js); stock(id): the keys of a portal in
 // hand, null: not known; naming(portal): its name, if neither the plan nor the map has it.
-// tasks: what is marked besides, key → record (link-walk.js).
+// tasks: what is marked besides, key → record (link-walk.js). advise: a virus is advised against the links of the
+// player's own faction, for a place to show it; of a hundred of them the search takes as long as the steps, so prices and
+// new calculations go without.
 // What goes to the worker (plan-aside.js) has no functions in it: keys, portal's id → how many, and
 // names, portal → its name, stand for stock and naming, seen for the portals the app has seen (link-plan.js),
 // and in data wholes and sinces for whole and since
@@ -524,6 +526,7 @@ export function planSteps(input) {
   });
   const steps = arrange(base, spots), sum = tally(steps);
   for (const s of steps) for (const t of s.tasks) for (const h of t.ends ?? []) Object.assign(h, { portal: s.portal, step: s });
+  if (input.advise) advise(hurdles);
   for (const s of steps) {
     s.fields = sum.made.get(s);
     if (s.bad?.by) s.bad = { ...s.bad, by: steps.find((x) => x.i === s.bad.by - 1).n };
@@ -576,6 +579,16 @@ export function planSteps(input) {
     // what the functions of wrapSteps() answer from
     facts: { flipped, going: new Set([...leaving, ...razed, ...virus, ...down.keys()]), targets: new Map([...targets].reverse().map((t) => [t.portal.key, t.side])), gains: sum.gains, wanting },
   }, input, { places, reorder });
+}
+// The portal to flip for each hurdle of the player's own faction that nothing is said about yet, the fewest
+// for all of them, in h.advice. It is advice alone: the hurdle stays till the player picks
+function advise(hurdles) {
+  const rest = hurdles.filter((h) => h.mine && h.said === undefined && !h.portal), of = (hs) => hs.map((h) => h.ends.map((p) => p.key));
+  const flips = new Set(coverOf(of(rest.filter((h) => !h.field)), () => 1));
+  // a field falls with the links more often than not
+  for (const key of coverOf(of(rest.filter((h) => h.field && !h.ends.some((p) => flips.has(p.key)))), () => 1)) flips.add(key);
+  const falls = (p) => rest.filter((h) => h.ends.some((q) => q.key === p.key)).length;
+  for (const h of rest) h.advice = h.ends.filter((p) => flips.has(p.key)).sort((x, y) => falls(y) - falls(x))[0];
 }
 const sideOf = (p, flipped, faction) => (flipped.has(p.key) ? 'enemy' : holdOf(p, faction));
 

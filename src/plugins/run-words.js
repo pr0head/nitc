@@ -72,7 +72,7 @@ export function backWords(way, e) {
   return { no: from + { slots: 'исходящие кончились', range: 'не хватает дальности', covered: 'портал уже под полем',
     cover: `${way.n ? `на шаге ${way.n} ` : ''}портал накроет поле`, other: `тогда не кинуть линк на ${way.to ? onto(way.to) : ''}` }[way.why] };
 }
-export const flipWords = (way, p) => ({ text: `Вирус на ${onto(p)}`, price: `${way.fall ? `упадёт ${way.fall}, ` : ''}${changeText(way.fields)}` });
+export const flipWords = (way, p, advised = false) => ({ text: `Вирус на ${onto(p)}${advised ? ' · советуем' : ''}`, price: `${way.fall ? `упадёт ${way.fall}, ` : ''}${changeText(way.fields)}` });
 export const ROUND_NO = {
   long: 'Для пересчёта план должен быть до 180 линков',
   incomplete: 'Для пересчёта нужен полный снимок области. Порядок не изменён',

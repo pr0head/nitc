@@ -51,8 +51,8 @@ export function createNow({ ask, settle, aside, shown, trouble, small = SMALL })
   return {
     // here: the player waits for it. → whether the steps are those of now, else shown() will tell
     recount({ here = false } = {}) { rounds = 0; return go(here); },
-    // counted beforehand, nobody looks at them yet
-    warm() { const q = ask(); if (!same(last, q) && aside.works && q.links > small) { rounds = ROUNDS; send(q, true); } },
+    // Counted beforehand, nobody looks at them yet → whether they are: a small plan isn't worth it, nor what is counted already
+    warm() { const q = ask(); if (same(last, q) || !aside.works || q.links <= small) return false; rounds = ROUNDS; send(q, true); return true; },
     // what is on screen is of no use: another place opens, or none
     clear() { pair = null; aside.forgetPrices(); },
     // and nothing of the last count is

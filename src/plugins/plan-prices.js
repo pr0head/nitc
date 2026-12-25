@@ -13,7 +13,8 @@ export function endPlace(now, which, key) {
 }
 // what: {skip: [links]} → fields, null: not to be told; {edge: 'start' or 'end', portal: {key, …}} → {path,
 // fields} or null: no such place. All as it changes
-export function priceFor(input, now, { skip, edge, portal }) {
+export function priceFor(asked, now, { skip, edge, portal }) {
+  const input = { ...asked, advise: false };
   if (skip) return priceOf(input, now, skipLinks(input, now, skip));
   if (now.own) { const to = endPlace(now, edge, portal.key); return to ? { path: to.path, fields: to.fields } : null; }
   const { total } = planSteps({ ...input, ...setEdge(input, edge, portal) });

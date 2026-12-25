@@ -78,7 +78,7 @@ export function mountDrawTools(container, engine, menu) {
   const SHAPE_OV = vectors('nitcDrawShapesGeo', 639);
 
   let active = false, tool = null, color = DEF_COLOR;
-  let counts = { own: 0, sky: 0 }, watch = null; // what crosses the plan; its own crossings before an edit
+  let counts = { own: 0, links: 0, fields: 0, open: null }, watch = null; // what crosses the plan; its own crossings before an edit
 
   const snap = createSnap({ map, engine });
   const names = createPortalNames(engine);
