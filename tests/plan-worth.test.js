@@ -85,10 +85,10 @@ test('nothing can be built any more without taking down: said so, and «План
   const got = again(p, data);
   assert.deepEqual([got.error.code, got.error.helps], ['enemy', true]);
   assert.ok(again(p, data, { change: { capture: true } }).next, 'and so it does');
-  // one's own field over the anchor is taken down by nobody
+  // one's own field over the whole zone is taken down by nobody
   const big = [at(-9000, -9000), at(9000, -9000), at(0, 12000)], under = { ...D, fields: [{ id: 'f', faction: 'res', v: big }] };
   const no = again(p, under);
-  assert.deepEqual([no.error.code, no.error.helps], ['under', false]);
+  assert.deepEqual([no.error.code, no.error.helps], ['covered', false]);
 });
 
 test('«Начать с» and «Пересчитать»: a fan is built from the portal, a nest from its other anchor', () => {

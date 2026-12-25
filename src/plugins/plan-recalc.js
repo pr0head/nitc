@@ -66,7 +66,7 @@ function roundOf(shapes, hub) {
 const without = (g, code, more) => { const k = g.base.findIndex(g.shut); refuse(...(k < 0 ? [code, more] : ['under', { who: g.type === 'star' ? 'hub' : 'anchor', k, name: g.list[g.base[k]].name }])); };
 
 // The drawing the parameters give, on the map of the ground. → {g, made: run() of calc-base.js, recipe:
-// with the anchors picked}. For as many fields as possible: search — as maximum() has it, links: of the drawing there is
+// with the anchors picked; none: instead of made, why there is no drawing of as many fields as possible}. For as many fields as possible: search — as maximum() has it, links: of the drawing there is
 function draw({ recipe, ground, start, was, round, links, search, rebased: moved, progress }) {
   const { type } = recipe;
   let g = ground(recipe), made;
@@ -86,8 +86,14 @@ function draw({ recipe, ground, start, was, round, links, search, rebased: moved
   } else if (type === 'max') {
     const from = links.map((e) => [at(e.a.key), at(e.b.key)]).filter((t) => t.every((i) => i >= 0));
     made = maximum(g, { ...search, from: from.length ? from : null, fresh: search.fresh || !from.length, progress });
+    // keys share out by chance: without taking down what is in the way there may come more
+    if (made && search.stock && g.raze && g.zoned.theirs + g.zoned.links) {
+      const round = ground({ ...recipe, capture: false }), got = maximum(round, { ...search, fresh: true }), here = (i) => at(round.list[i].key);
+      const same = got && g.run(got.throws.slice(round.thrown.length).map((t) => t.map(here)));
+      if (same && !same.gone.length && !same.turned && same.fields.length > made.fields.length) made = { ...same, stopped: got.stopped };
+    }
     // is it the keys
-    if (!made) refuse(search.stock && maximum(g, { fresh: true, effort: 0.01 }) ? 'keys' : 'fields');
+    if (!made) return { g, recipe, made, none: search.stock && maximum(g, { fresh: true, effort: 0.01 }) ? 'keys' : 'fields' };
   } else {
     const rays = raysOf(g).length;
     if (rays < 2) without(g, 'rays', { n: rays });
@@ -135,11 +141,12 @@ function work({ recipe, plan, data, faction, thrown = [], hold, tasks = new Map(
   const drawn = (r, tell, more) => draw({ recipe: r, ground, links: [...links.values()], search: { stock: owned ? stock : null, fresh: anew || unchanged, ...more }, start: up.length ? null : open.start, was: mine, round: (hub) => roundOf(shapes, hub), rebased: (x) => rebased(plan.area, x), progress: tell });
   // what comes of the same parameters with the links in the way taken down, or null; as many fields as possible
   // take long to be found, so there it is only whether there are any
-  const razed = (r) => { try { return drawn({ ...r, capture: true }, undefined, { fresh: true, effort: 0.01 }); } catch (error) { if (error instanceof Refusal) return null; throw error; } };
+  const razed = (r) => { try { const got = drawn({ ...r, capture: true }, undefined, { fresh: true, effort: 0.01 }); return got.made && got; } catch (error) { if (error instanceof Refusal) return null; throw error; } };
 
+  const helped = (code) => (!recipe.capture && ['taken', 'covered', 'enemy', 'under', 'base', 'layers', 'rays', 'fields', 'keys'].includes(code) ? { helps: !!razed(recipe) } : {});
   let fresh;
   try { fresh = drawn(recipe, (x) => progress?.(x * (max ? 0.8 : 0.6))); } catch (error) {
-    if (error instanceof Refusal && !recipe.capture && ['taken', 'covered', 'enemy', 'under', 'base', 'layers', 'rays', 'fields', 'keys'].includes(error.told.code)) error.told.helps = !!razed(recipe);
+    if (error instanceof Refusal) Object.assign(error.told, helped(error.told.code));
     throw error;
   }
   const { g } = fresh, raze = g.raze;
@@ -215,11 +222,11 @@ function work({ recipe, plan, data, faction, thrown = [], hold, tasks = new Map(
   const todoOf = (now) => now.steps.flatMap((s) => s.todo);
   const idOf = new Map(data.portals.map((p) => [coordKey(p), p.id])), fine = (list) => allowed(recipe, list, owned ? (key) => (idOf.has(key) ? stock(idOf.get(key)) : 0) : null);
 
-  let best = dress(fresh.made);
+  let best = fresh.made && dress(fresh.made);
   progress?.(max ? 0.92 : 0.85);
   // ---- against the one there is ----
   const edits = handEdits(plan), old = present && worth(plan, open.skip.size ? undefined : present), had = old && { ...old, heed: heed(old.now) };
-  const better = !had || compareWorth(best.value, had) < 0;
+  const better = !!best && (!had || compareWorth(best.value, had) < 0);
   // what the parameters allow of it, and whether that is all
   const left = max && present && !edits ? fine(todoOf(had.now)) : null, plain = !!present && !edits && (max ? fine(todoOf(present)).length === todoOf(present).length : unchanged);
   let same = plain && !better;
@@ -228,9 +235,14 @@ function work({ recipe, plan, data, faction, thrown = [], hold, tasks = new Map(
     // a throw the order alone is in the way of may be made from the other end or in another order
     const every = open.skip.size ? count(whole(plan)) : present, late = new Set(every.total.bad.filter(({ by }) => by.cover).map(({ e }) => e.id));
     if (late.size) tries.push(rest((max ? fine : (list) => list)(todoOf(every).filter((e) => late.has(e.id) || !had.bars.has(e.id))), false));
-    for (const less of tries) if (less && compareWorth(less.value, best.value) < 0 && (!plain || compareWorth(less.value, had) < 0)) { best = less; same = false; }
+    for (const less of tries) if (less && (!best || compareWorth(less.value, best.value) < 0) && (!plain || compareWorth(less.value, had) < 0)) { best = less; same = false; }
   }
-  const { next, ids, pins, portals, lost: gone } = best;
+  // No drawing comes of it, but the one there is can be thrown to the end: over a link that only passes, say
+  if (!best) {
+    same = !!present && (!edits || edits === 'order') && !had.bars.size && fine(todoOf(present)).length === todoOf(present).length;
+    if (!same) refuse(fresh.none, helped(fresh.none));
+  }
+  const { next, ids, pins, portals, lost: gone } = best ?? {};
   const area = (list) => cleanRecipe({ ...recipe, ...(type === 'star' && { anchor: recipe.base[0].id ?? '' }), made: [linksHash(list), ...recipeHashes(recipe)] });
   // the numbers of «Земля»; less: the fields the links left out cost
   const told = (it, now, all) => { const got = figures(now, recipe); return { ...got, less: got.skipped ? all().total.fields - got.fields : 0 }; };
@@ -243,8 +255,8 @@ function work({ recipe, plan, data, faction, thrown = [], hold, tasks = new Map(
   // would there be more with the links in the way taken down
   const more = !raze && zone.theirs + zone.links > 0 && (max ? owned : inPlan < zone.portals) ? razed(recipe) : null;
   // most of what is left empty of a zone of as many fields as possible is so for them, unless there are too few keys
-  const empty = max && !owned && !raze && zone.theirs + zone.links > 0 && emptyShare(g, fresh.made.fields) > 0.1;
-  const stats = { ...now, zone: { ...zone, used: inPlan }, stopped: !!fresh.made.stopped, empty, barred: same ? had.bars.size : best.value.bars.size,
+  const empty = max && !owned && !raze && zone.theirs + zone.links > 0 && emptyShare(g, fresh.made?.fields ?? []) > 0.1;
+  const stats = { ...now, zone: { ...zone, used: inPlan }, stopped: !!fresh.made?.stopped, empty, barred: same ? had.bars.size : best.value.bars.size,
     more: !!more && more.made.fields.length > now.fields };
   if (same) return { same, better, next: { shapes, route, area: area(shapes) }, stats, was, lost: null, ask: false };
   const marks = up.filter(([a, b]) => !ids.has(linkKey(a, b))).length;
