@@ -8,6 +8,9 @@
 // nearest steps, and after the keys and the cards the links piece by piece. What was seen in the last
 // ten minutes isn't asked for again, whatever showed it. A step of the linking looks around itself alone.
 //
+// A pause, for the limit or after an error, is waited out, by the first request too: what is said of it on screen
+// is a promise. With the page hidden nothing is asked for, the check goes on when it is back.
+//
 // It runs by itself when a place that needs it opens, not more often than once in two
 // minutes, a failed one too. Whole is a check that got all it needed; fresh, one of
 // the last two minutes: only then "no problems" may be said for certain. A portal is
@@ -31,11 +34,12 @@ const sleepFor = (ms, signal) => new Promise((done) => { const timer = setTimeou
 // keys: state/keys.js; cards(ids, signal, again) → how many came, again: not from what is kept; items(signal): throws if
 // they didn't; pause: api/budget.js; agent() → {faction, level} or null, who(): asks who it is; shownAt(): the
 // time of the last load of the map; parts: sky-zone.js, it has the lines of the plan; load(box, zoom, signal) → the map there: without
-// the two only what comes in one answer is checked
-export function createPlanCheck({ zone, recount, wants, keys, cards, items, pause, agent, who = async () => {}, shownAt = () => 0, parts = null, load = null, sleep = sleepFor, onChange, now = () => Date.now() }) {
+// the two only what comes in one answer is checked; shown(signal): resolves once the page is in sight
+export function createPlanCheck({ zone, recount, wants, keys, cards, items, pause, agent, who = async () => {}, shownAt = () => 0, parts = null, load = null, sleep = sleepFor, shown = async () => {}, onChange, now = () => Date.now() }) {
   let last = null; // {id, at, busy, controller, seen, zone: status, missing}; of a large plan with pieces: true, from: what was seen since counts
+  let failed = null; // {id, at}: the last request for the map has failed, till one doesn't
   let timer, sent = []; // sent: the times of the last requests for the parts
-  let looked = null;    // {id, at}: when the last check of a large plan was over
+  let looked = null;    // {id, at, from}: when the last check of a large plan was over, since when what was seen counted for it
 
   const inZone = (plan) => !!last && last.id === plan.id && plan.portals.every((p) => last.asked.has(p.key) || last.seen.has(p.key));
   function mark(run, data) {
@@ -51,26 +55,43 @@ export function createPlanCheck({ zone, recount, wants, keys, cards, items, paus
     const was = here && last, extras = !was || now() - was.at >= STEP_MS;
     const my = last = { id: plan.id, at: extras ? now() : was.at, busy: true, controller, portals: plan.portals, asked: new Set(plan.portals.map((p) => p.key)),
       seen: new Set(was?.seen), zone: null, missing: new Set(extras ? [] : was.missing), blind: !agent()?.faction, // blind: whose the agent is wasn't known
-      plan, here, pieces: !!here, from: now() - (refresh ? FRESH_MS : PIECE_MS), done: 0, left: 0, all: was?.all ?? false, ready: false, held: false, asking: 0 };
+      plan, here, pieces: !!here, from: now() - (refresh ? FRESH_MS : PIECE_MS), done: 0, left: 0, all: was?.all ?? false, ready: false, held: null, asking: 0, who: false, version: parts?.version, box: null };
     const over = () => last !== my || signal.aborted;
     onChange();
-    // the start of the app may have failed to learn it
-    const told = my.blind && pause.canStart() ? who().catch((error) => pause.note(error)) : null;
-    let got = { status: 'incomplete' };
-    if (!here && !parts?.isLarge(my.from)) try { got = await zone([...plan.ring, ...plan.portals], { refresh, signal, ...(parts && { allowance: { left: 1 } }) }); } catch { got = { status: 'failed' }; }
+    const whole = !here && !parts?.isLarge(my.from);
+    let got = { status: 'incomplete' }, told = null;
+    // One request for all of it, again after a pause it has met with. What is loaded already needs none, so
+    // the first time the pause isn't waited for here
+    for (let least = 0; ;) {
+      if (whole && !await turn(my, over, { least, stop: least > 0 })) return;
+      // the start of the app may have failed to learn it
+      if (!agent()?.faction && !my.who && pause.canStart()) told = askWho(my);
+      if (!whole) break;
+      if (extras) my.at = now();
+      my.version = parts?.version;
+      const may = pause.canStart(), area = my.box = parts?.area() ?? null, corners = area ? [{ lat: area.s, lng: area.w }, { lat: area.n, lng: area.e }] : [];
+      try { got = await zone([...plan.ring, ...plan.portals, ...corners], { refresh, signal, ...(parts && { allowance: { left: 1 } }) }); } catch { got = { status: 'failed' }; }
+      if (over()) return;
+      const no = ['failed', 'rate'].includes(got.status);
+      if (!no) failed = null; else if (may) failed = { id: my.id, at: my.at };
+      least = no ? got.wait || pause.remaining() : 0;
+      if (!least) break;
+    }
     await told;
     if (over()) return;
     my.blind = !agent()?.faction;
     my.zone = got.status;
     if (got.data) { mark(my, got.data); recount(got.data); }
     my.why = got.why ?? null;
-    if (parts && !got.data && (got.status === 'incomplete' || (got.status === 'failed' && !got.wait && pause.canStart()))) {
+    if (parts && !got.data && ['incomplete', 'failed'].includes(got.status)) {
       my.pieces = true;
       if (!here) { if (!parts.isLarge(my.from)) parts.tooLarge(now()); parts.again(); }
       await around(my, over);
       if (over()) return;
     }
-    if (extras && got.status !== 'rate' && !got.wait) {
+    if (extras) {
+      await shown(signal);
+      if (over()) return;
       const first = wants();
       const part = async (name, need, load) => {
         if (!need) return;
@@ -84,6 +105,8 @@ export function createPlanCheck({ zone, recount, wants, keys, cards, items, paus
       ]);
       if (over()) return;
       if (first.cards.length) recount();
+      await shown(signal);
+      if (over()) return;
       await part('items', wants().items, async () => { if (!pause.canStart()) return false; await items(signal); return true; });
       if (over()) return;
     }
@@ -92,9 +115,11 @@ export function createPlanCheck({ zone, recount, wants, keys, cards, items, paus
       onChange();
       await along(my, over);
       if (over()) return;
-      my.version = was ? was.version : parts.version;
-      if (my.done || looked?.id !== my.id) looked = { id: my.id, at: my.done ? now() : my.from };
+      if (was) my.version = was.version; else if (parts.links(my.from)) my.version = parts.version;
+      if (my.done || looked?.id !== my.id) looked = { id: my.id, at: my.done ? now() : my.from, from: my.from };
     }
+    // whose the player is came when the rest had been asked for already
+    if (my.blind && agent()?.faction) { run(my.plan, false, here); return; }
     my.busy = false;
     clearTimeout(timer);
     timer = setTimeout(onChange, FRESH_MS + 50); // it is fresh no more
@@ -103,30 +128,49 @@ export function createPlanCheck({ zone, recount, wants, keys, cards, items, paus
     onChange();
   }
 
+  // Waits till a request may be made: the page is in sight, there is no pause (stop: false: that doesn't matter), and pace() ms
+  // have passed, at first `least` → whether it is to be made still. held: {until, why}, what the player is told of the wait
+  async function turn(my, over, { least = 0, stop = true, pace = () => 0 } = {}) {
+    for (;;) {
+      const hid = now();
+      await shown(my.controller.signal);
+      if (over()) return false;
+      // what has got old meanwhile is looked at anew
+      if (now() > hid) my.from = Math.max(my.from, now() - PIECE_MS);
+      const held = stop ? Math.max(pause.remaining(), least) : 0, wait = Math.max(held, pace());
+      my.held = held > 0 ? { until: now() + held, why: pause.why() ?? my.held?.why ?? null } : null;
+      if (wait <= 0) return true;
+      least = 0;
+      onChange();
+      await sleep(wait, my.controller.signal);
+      if (over()) return false;
+    }
+  }
+  // who the player is, if the start of the app has failed to learn it
+  function askWho(run) {
+    run.who = true;
+    return who().catch((error) => pause.note(error)).finally(() => { run.who = false; if (last === run) onChange(); });
+  }
+
   // ---- in parts ----
   // One request more, when it may be made → the map there; null: it can't be had
   async function ask(my, over, box, zoom) {
     for (;;) {
-      const pace = sent.length < PER_MINUTE ? 0 : sent[0] + 60_000 - now(), wait = Math.max(pause.remaining(), pace);
-      if (wait > 0) {
-        my.held = pause.remaining() > 0;
-        onChange();
-        await sleep(wait, my.controller.signal);
-        if (over()) return null;
-        continue;
-      }
-      my.held = false; my.done++;
+      if (!await turn(my, over, { pace: () => (sent.length < PER_MINUTE ? 0 : sent[0] + 60_000 - now()) })) return null;
+      my.done++;
       sent = [...sent, now()].slice(-PER_MINUTE);
       try {
         my.asking = 1;
         const data = await load(box, zoom, my.controller.signal).finally(() => { my.asking = 0; });
         if (over()) return null;
+        failed = null;
         if (data) recount(data);
         onChange();
         return data ?? null;
       } catch (error) {
         if (over()) return null;
         pause.note(error);
+        failed = { id: my.id, at: now() };
         if (pause.canStart()) return null;
         my.done--; // it is asked for again
       }
@@ -165,8 +209,8 @@ export function createPlanCheck({ zone, recount, wants, keys, cards, items, paus
     // linking's; hand: the player asked. → whether it has started
     look(plan, { step = false, hand = false } = {}) {
       if (!plan?.portals.length) return false;
-      const same = last?.id === plan.id;
-      if (same && last.busy && !hand && (last.pieces ? !last.here : inZone(plan))) { last.plan = plan; return false; }
+      const same = last?.id === plan.id, drawn = !parts || last?.version === parts.version; // drawn: the lines are those it has looked at
+      if (same && last.busy && !hand && (last.pieces ? !last.here : inZone(plan) && (drawn || parts.inside(last.box)))) { last.plan = plan; return false; }
       const blind = last?.blind && agent()?.faction;
       if (!hand && same && step && last.pieces && !blind) {
         const { here } = plan, from = now() - PIECE_MS;
@@ -174,12 +218,18 @@ export function createPlanCheck({ zone, recount, wants, keys, cards, items, paus
         run(plan, false, here);
         return true;
       }
-      if (hand ? pause.remaining() > 0 : same && (last.pieces ? last.version === parts.version : inZone(plan)) && !blind && now() - last.at < (step ? STEP_MS : FRESH_MS)) return false;
+      if (hand ? pause.remaining() > 0 : same && (last.pieces ? drawn : inZone(plan) && (drawn || parts.links())) && !blind && now() - last.at < (step ? STEP_MS : FRESH_MS)) return false;
       run(plan, hand);
       return true;
     },
     // any load of the map: it may show what the check has missed
     seen(data) { parts?.seen(data); if (last && (mark(last, data) || last.pieces) && !last.busy) onChange(); },
+    // who the player is, asked for while the check goes on; a finished one is done anew by look()
+    who() { if (last && !last.who && pause.canStart()) { askWho(last); onChange(); } },
+    // when the last request for the map there failed, 0: it didn't
+    failedAt: (id) => (failed?.id === id ? failed.at : 0),
+    // the last check in parts that was over: {at, from}, null: there was none
+    lookedAt: (id) => (looked?.id === id ? looked : null),
     // both places are left, or the plan: what is asked for is dropped, and doesn't count
     stop() {
       if (last?.busy) { last.controller.abort(); last = null; }
@@ -187,7 +237,7 @@ export function createPlanCheck({ zone, recount, wants, keys, cards, items, paus
     // → {state: 'none' | 'busy' | 'full' | 'part' | 'failed' | 'wait', at, fresh, seen, of, missing: [names],
     // wait: ms, why: what for, or what has failed (api/budget.js), shownAt}. Of a large plan the state may be 'links': only the
     // portals of the far steps are left, and there are pieces: {seen, of} of its links, busy with progress: {done, of} and ready: the
-    // nearest steps are known; near: the keys of the portals seen to, null: all of them
+    // nearest steps are known; who: who the player is is being asked for; near: the keys of the portals seen to, null: all of them
     status(plan) {
       const missing = new Set(last?.missing), player = agent();
       if (!player?.faction || last?.blind) missing.add('faction'); else if (!player.level) missing.add('level');
@@ -200,10 +250,10 @@ export function createPlanCheck({ zone, recount, wants, keys, cards, items, paus
       if (!near && !last.busy) missing.add('cards');
       const whole = seen === of && !missing.size && (!large || links);
       const pages = missing.has('keys') ? keys.wait() : 0; // a long inventory needs more room in the minute
-      const wait = last.busy ? (last.held ? pause.remaining() : 0) : Math.max(pause.remaining(), pages), why = !wait ? last.why : pages > pause.remaining() ? 'limit' : pause.why();
+      const held = last.busy && last.held, wait = last.busy ? (held ? Math.max(0, held.until - now()) : 0) : Math.max(pause.remaining(), pages), why = !wait ? last.why : held ? held.why : pages > pause.remaining() ? 'limit' : pause.why();
       const state = last.busy ? 'busy' : whole ? 'full' : links && !missing.size ? 'links' : wait ? 'wait' : large ? (links && near ? 'links' : 'part') : ['failed', 'rate'].includes(last.zone) && seen < of ? 'failed' : 'part';
       const at = large && !last.busy ? looked.at : last.at;
-      return { state, at, fresh: now() - at < FRESH_MS, ...(large && { pieces, near: last.all ? null : plan.near, ready: last.ready,
+      return { state, at, fresh: now() - at < FRESH_MS, who: last.who, ...(large && { pieces, near: last.all ? null : plan.near, ready: last.ready,
         progress: { done: last.done, of: Math.min(MOST, last.done - last.asking + last.left + parts.due(from, last.here?.links).length) } }), seen, of, missing: [...missing], wait, why, shownAt: shownAt() };
     },
   };

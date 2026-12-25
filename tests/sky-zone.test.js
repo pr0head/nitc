@@ -48,6 +48,37 @@ test('the pieces cover the arcs of the lines, not the straight ways between thei
   assert.ok(bent > 5);
 });
 
+test('the first request is of all the arcs of the plan: seen whole by one answer, it has nothing left', async () => {
+  // a level northern side of nine kilometres: its arc goes to the north of both its ends
+  const flat = [[at(0, 5000), at(9000, 5000)], [at(9000, 5000), at(4500, 0)], [at(4500, 0), at(0, 5000)]], t = place({ plan: flat });
+  await t.go();
+  assert.deepEqual([t.maps(), t.status().state, t.zone.links()], [1, 'full', true]);
+  const r = rng(11);
+  let bent = 0;
+  for (let i = 0; i < 900; i++) {
+    const km = 30 + r.next() * 120, ps = Array.from({ length: 3 + r.int(6) }, () => at(r.next() * km * 1000, r.next() * km * 700)), top = Math.max(...ps.map((p) => p.lat));
+    const lines = ps.flatMap((p, k) => ps.slice(k + 1).map((q) => [p, q])), one = place({ plan: lines });
+    bent += lines.some(([a, b]) => onArc(a, b, 20).some(([lat]) => lat > top + 1e-6));
+    await one.go();
+    assert.deepEqual([one.maps(), one.status().state, one.zone.links()], [1, 'full', true], `${i}: ${km} km`);
+  }
+  assert.ok(bent > 3, `${bent} of them bend out of their portals`);
+});
+
+test('what is known: any part of a line, and since when all of it', () => {
+  const [a, b] = [at(0, 0), at(3000, 0)], zone = createSkyZone(), half = (x, w, e, t) => ({ bbox: { s: 55, n: 56, w: at(w, 0).lng, e: at(e, 0).lng }, observedAt: t, links: [] });
+  zone.plan('a', [line(a, b)], [a, b]);
+  assert.deepEqual([zone.some(), zone.asOf()], [false, 0]);
+  zone.seen(half(0, -100, 1600, 5));
+  assert.deepEqual([zone.some(), zone.asOf(), zone.pieces().seen], [true, 0, 0]);
+  zone.seen(half(1, 1400, 3100, 9));
+  assert.deepEqual([zone.asOf(), zone.asOf(new Set(['none'])), zone.links(5), zone.links(6)], [5, 0, true, false]);
+  // how many pieces there were stays as they are divided
+  const large = place({ km: 10, dense: 200 }), { first } = large.zone;
+  for (let i = 0; i < 6; i++) { const next = large.zone.next(1); large.zone.came(next.piece, { ...large.map.answer(next.box, 13), truncated: { links: true } }); }
+  assert.ok(large.zone.pieces().of > first && large.zone.first === first);
+});
+
 test('several lines of one place are in one piece, a large plan has larger ones', () => {
   const zone = createSkyZone(), of = (km, n) => { const ps = Array.from({ length: n }, (_, i) => at((i % 7) / 6 * km * 1000, (i * 3 % 5) / 4 * km * 1000)); zone.plan('p' + km, ps.slice(1).map((p, i) => line(ps[i], p)), ps); return zone.pieces().of; };
   assert.equal(of(1, 20), 1);
@@ -98,7 +129,7 @@ function place({ km = 10, dense = 0, portals = 0, links = null, plan = null, mos
   t.budget = budget; t.world = world; t.states = [];
   t.check = (before ? checkBefore : createPlanCheck)({
     zone: (points, options) => snapshots.load(points, { maxAge: MIN, ...options }), ...(!before && { parts: zone, load: fetchDetail }),
-    sleep: async (ms, signal) => { t.waits++; await t.hold; if (!signal.aborted) t.now += ms; }, recount() {}, wants: () => t.want,
+    shown: () => t.hidden ?? Promise.resolve(), sleep: async (ms, signal) => { t.waits++; await t.hold; if (!signal.aborted) t.now += ms; }, recount() {}, wants: () => t.want,
     keys: { reload: async () => { t.log.push('keys'); budget.note(); t.stockAt = t.now; }, stock: () => (t.stockAt > 0 ? { at: t.stockAt } : null), wait: () => 0 },
     cards: async (ids) => { t.log.push('cards'); return ids.length; }, items: async () => { t.log.push('items'); },
     pause, agent: () => t.agent, onChange() { t.states.push(checkText(t.status())); t.each?.(); }, now: () => t.now });
@@ -251,6 +282,39 @@ test('how far it is, and a pause in the middle: the check waits and goes on by i
   assert.ok(t.states.some((x) => /^Проверяю: \d+ из \d+$/.test(x)));
   assert.equal(t.status().state, 'links');
   for (const x of t.states) { const m = /^Проверяю: (\d+) из (\d+)$/.exec(x); if (m) assert.ok(+m[1] <= +m[2], x); }
+});
+
+test('a request that a pause has cut off is not one of the forty', async () => {
+  const t = place({ km: 10, dense: 40, portals: 120, most: { links: 100 } });
+  let n = 0, no = 0;
+  t.map.fail = () => (++n % 5 ? null : (no++, Object.assign(new Error('down'), { status: 503, retryAfter: 20 })));
+  await t.go();
+  assert.ok(no >= 8);
+  assert.equal(t.map.asked.length - no, 41, 'the first one, and forty with an answer');
+});
+
+test('who the player is has come after all else was asked for: that is asked for again, what was seen isn\'t', async () => {
+  const t = place({ km: 10, dense: 200, portals: 40 });
+  t.agent = null; t.want = { keys: false, cards: [], items: false };
+  t.each = () => { if (t.map.asked.length === 9 && !t.agent) { t.agent = { faction: 'res', level: 8 }; t.want = { keys: true, cards: ['x'], items: false }; } };
+  await t.go();
+  assert.deepEqual([t.status().state, t.log.filter((x) => x === 'keys').length], ['links', 1]);
+  const whole = place({ km: 10, dense: 200, portals: 40 });
+  await whole.go();
+  assert.ok(t.map.asked.length <= whole.map.asked.length + 1, `${t.map.asked.length} for ${whole.map.asked.length}`);
+});
+
+test('hidden for hours in the middle: what has got old is looked at anew', async () => {
+  const t = place({ km: 10, dense: 200, portals: 40 });
+  let show;
+  t.each = () => { if (t.map.asked.length === 9 && !show) { t.hidden = new Promise((ok) => { show = ok; }); } };
+  const on = t.go();
+  for (let i = 0; i < 3000 && !show; i++) await null;
+  for (let i = 0; i < 300; i++) await null;
+  assert.equal(t.map.asked.length, 9);
+  t.now += 180 * MIN; t.hidden = null; show();
+  await on;
+  assert.ok(t.zone.links(t.now - 10 * MIN));
 });
 
 test('room in the minute is left for the map and COMM', async () => {

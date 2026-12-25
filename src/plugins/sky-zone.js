@@ -87,7 +87,7 @@ const allPortals = (d) => allLinks(d) && !d.portalsOmitted && d.lod?.has_portals
 export function createSkyZone() {
   let id = null, lines = new Map(), pieces = [], level = 0; // lines: the link → {parts, rank}; a piece: {parts, depth}; level: how many times the last ones had to be divided
   let portals = new Map(), loads = [];                      // portals: key → {key, lat, lng, at}
-  let version = 0, overview = 0, cut = null;                             // when the long links were asked for; the box one answer was too small for, {box, at}
+  let version = 0, first = 0, overview = 0, cut = null;                  // first: pieces by the first division; overview: when the long links were asked for; the box one answer was too small for, {box, at}
 
   const parts = () => [...lines.values()].flatMap((l) => l.parts);
   const oldest = (piece) => { let at = Infinity; for (const p of piece.parts) if (p.at < at) at = p.at; return at; };
@@ -118,6 +118,7 @@ export function createSkyZone() {
           lines.set(key, line);
         }
         pieces = cells(parts()).map((list) => ({ parts: list, depth: 0 }));
+        first = pieces.length;
       }
       portals = new Map(ps.map(({ lat, lng, key = coordKey({ lat, lng }) }) => [key, was.get(key) ?? { key, lat, lng, at: 0 }]));
       for (const [key, p] of portals) if (!was.has(key)) news.push(p);
@@ -136,10 +137,20 @@ export function createSkyZone() {
     // ---- what is known ----
     // whether the links along these lines (all: null) were seen since; the portals
     links(since = 1, ids = null) { return [...lines].every(([key, l]) => (ids && !ids.has(key)) || l.parts.every((p) => p.at >= since)); },
+    // whether any of them, a part of one will do; and as of when all of them are known, 0: not all are
+    some() { for (const l of lines.values()) if (l.parts.some((p) => p.at)) return true; return false; },
+    asOf(ids = null) { let at = Infinity; for (const [key, l] of lines) if (!ids || ids.has(key)) for (const p of l.parts) if (p.at < at) at = p.at; return at === Infinity ? 0 : at; },
     portal: (key, since = 1) => (portals.get(key)?.at ?? 0) >= since,
+    // how many pieces the plan has before any is divided
+    get first() { return first; },
     pieces: (since = 1) => ({ seen: pieces.filter((p) => oldest(p) >= since).length, of: pieces.length }),
 
     // ---- what to ask for ----
+    // The box of all of it, by the arcs: a line between two portals bends to the north of both. null: there is nothing,
+    // or it is on both sides of the 180th meridian
+    area() { const b = box(); return b && b.e - b.w <= 180 ? wide(b) : null; },
+    // whether all of it is in that box
+    inside(b) { const now = box(); return !now || (!!b && within(now, b)); },
     // one answer was too small for all of it; whether that is known
     tooLarge(at) { cut = { box: box(), at }; },
     isLarge(since) { const now = cut && box(); return !!now && cut.at >= since && within(cut.box, now); },
