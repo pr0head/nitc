@@ -1,7 +1,7 @@
 // A star: fields around one anchor. Two ways to build it, both on the ground of calc-base.js,
 // both → {throws, fields, …} as its run() gives them, or null: fewer than two portals reach
 // the anchor, or none can throw. No DOM and no map here.
-import { AREA_DEADLINE, starFields } from './area-fields.js';
+import { ENOUGH, starFields } from './calc-wheel.js';
 import { better } from './calc-base.js';
 import { GAME } from '../config.js';
 
@@ -99,13 +99,13 @@ export function wheel(g, { checks = WHEEL_CHECKS } = {}) {
     fields: [...g.data.fields, ...g.run([]).fields.map((v) => ({ v: v.map((k) => list[k]), faction: g.faction }))],
   };
   let left = checks, stopped = false, fields = [];
-  const checkpoint = () => { if (left-- <= 0) throw AREA_DEADLINE; };
+  const checkpoint = () => { if (left-- <= 0) throw ENOUGH; };
   const either = (a, b) => g.joins(i(a), i(b)) && (g.wanted(i(a), i(b), false) || g.wanted(i(b), i(a), false));
   try {
-    fields = starFields(list[hub], others.sort((a, b) => g.len(hub, i(a)) - g.len(hub, i(b)) || i(a) - i(b)), data, either, () => Infinity,
+    fields = starFields(list[hub], others.sort((a, b) => g.len(hub, i(a)) - g.len(hub, i(b)) || i(a) - i(b)), data, either,
       { ...GAME, faction: g.faction }, (a, b) => g.up(i(a), i(b)), checkpoint, (found) => { fields = found; });
   } catch (error) {
-    if (error !== AREA_DEADLINE) throw error;
+    if (error !== ENOUGH) throw error;
     stopped = true;
   }
   const steps = new Map();
