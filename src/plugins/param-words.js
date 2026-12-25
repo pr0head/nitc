@@ -70,7 +70,7 @@ function refusal(error, type) {
     case 'pick': return { text: `Подобрать оба опорника можно, пока в зоне до ${error.max} порталов, сейчас ${num(n)}. Выберите один сами` };
     case 'few': return { text: `В зоне мало порталов: ${num(n)}. Сделайте её больше` };
     case 'taken': return { text: `В зоне ${portals(n)}, и ${num(error.theirs)} из них у противника. ${or('обведите другую зону')}` };
-    case 'covered': return { text: `В зоне ${portals(n)}, и ${num(error.under)} из них под полями. ${or('обведите другую зону')}` };
+    case 'covered': return { text: `В зоне ${portals(n)}${error.theirs ? `: у противника ${num(error.theirs)}, под полями ${num(error.under)}` : `, и ${num(error.under)} из них под полями`}. ${or('обведите другую зону')}` };
     case 'enemy': return { text: `${star ? 'Опору' : 'Опорник'}${quoted(error.name)} держит противник. ${or(`выберите ${star ? 'другую' : 'другой'}`)}` };
     case 'under': return { text: `${star ? 'Опора' : 'Опорник'}${quoted(error.name)} ${star ? 'накрыта' : 'накрыт'} полем, ${star ? 'линк к ней не кинуть' : 'линк с него не кинуть'}. ${or(`выберите ${star ? 'другую' : 'другой'}`)}` +
       (error.raze ? '. Или обведите зону так, чтобы в неё попал угол этого поля' : '') };

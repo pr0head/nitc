@@ -13,7 +13,7 @@
 // allow it, and what they allow of it is a drawing too.
 import { coordKey, linkKey } from '../game/link-rules.js';
 import { calcGround } from './calc-base.js';
-import { allowed, emptyShare, maximum } from './calc-max.js';
+import { allowed, emptyShare, GUARD_MS, maximum } from './calc-max.js';
 import { nest, pickAnchors } from './calc-nest.js';
 import { calcShapes } from './calc-shapes.js';
 import { fan, raysOf, wheel } from './calc-star.js';
@@ -29,6 +29,11 @@ import { compareWorth, worthOf } from './plan-worth.js';
 // The player's own order and a new calculation: it stays if with it no field is lost and
 // no more throws can't be made; the way is the player's
 const keepOwn = (own, calc) => own.fields >= calc.fields && own.bars.size <= calc.bars.size;
+
+// as many fields as possible take long to be found: only whether there are any, and about how many
+const ROUGH = { rough: true, effort: 0.01 };
+// The share of the fields that has to come of going round, by a rough look, for it to be worked out in full, too
+const CLOSE = 0.8, FEW = 30;
 
 class Refusal extends Error { constructor(code, more) { super(code); this.told = { code, ...more }; } }
 const refuse = (code, more = {}) => { throw new Refusal(code, more); };
@@ -48,7 +53,7 @@ function check(type, recipe, g) {
   const inside = g.base.filter((i) => g.list[i].zone).length, need = type === 'star' ? 2 : 3 - g.base.length, free = n - inside;
   if (free < need) refuse('few', { n: all });
   if (!g.raze && free - theirs < need) refuse('taken', { n: all, theirs });
-  if (under && free - theirs * !g.raze - under < need) refuse('covered', { n: all, under });
+  if (under && free - theirs * !g.raze - under < need) refuse('covered', { n: all, under, ...(theirs && !g.raze && { theirs }) });
 }
 
 // the way round the present fan goes: [its first portal, 1 or -1], by the keys
@@ -85,15 +90,17 @@ function draw({ recipe, ground, start, was, round, links, search, rebased: moved
     if (!made) without(g, g.base.length === 2 && !g.up(...g.base) && !g.can(...g.base, false) && !g.can(...[...g.base].reverse(), false) ? 'base' : 'layers');
   } else if (type === 'max') {
     const from = links.map((e) => [at(e.a.key), at(e.b.key)]).filter((t) => t.every((i) => i >= 0));
-    made = maximum(g, { ...search, from: from.length ? from : null, fresh: search.fresh || !from.length, progress });
-    // keys share out by chance: without taking down what is in the way there may come more
-    if (made && search.stock && g.raze && g.zoned.theirs + g.zoned.links) {
-      const round = ground({ ...recipe, capture: false }), got = maximum(round, { ...search, fresh: true }), here = (i) => at(round.list[i].key);
-      const same = got && g.run(got.throws.slice(round.thrown.length).map((t) => t.map(here)));
+    const round = search.stock && !search.rough && g.raze && g.zoned.theirs + g.zoned.links > 0 ? ground({ ...recipe, capture: false }) : null, part = round ? 0.6 : 1;
+    made = maximum(g, { ...search, from: from.length ? from : null, fresh: search.fresh || !from.length, guard: GUARD_MS * part, progress: (x) => progress?.(x * part) });
+    // The keys share out by chance: with little in the way there may come more of going round it. That is worked
+    // out where a rough look says it may be so, and on a few portals always: there is time for both
+    if (made && round && (g.n <= FEW || maximum(round, { stock: search.stock, fresh: true, ...ROUGH })?.fields.length >= made.fields.length * CLOSE)) {
+      const got = maximum(round, { ...search, fresh: true, guard: GUARD_MS * (1 - part), progress: (x) => progress?.(part + (1 - part) * x) });
+      const same = got && g.run(got.throws.slice(round.thrown.length).map((t) => t.map((i) => at(round.list[i].key))));
       if (same && !same.gone.length && !same.turned && same.fields.length > made.fields.length) made = { ...same, stopped: got.stopped };
     }
     // is it the keys
-    if (!made) return { g, recipe, made, none: search.stock && maximum(g, { fresh: true, effort: 0.01 }) ? 'keys' : 'fields' };
+    if (!made) return { g, recipe, made, none: search.stock && maximum(g, { fresh: true, ...ROUGH }) ? 'keys' : 'fields' };
   } else {
     const rays = raysOf(g).length;
     if (rays < 2) without(g, 'rays', { n: rays });
@@ -141,17 +148,19 @@ function work({ recipe, plan, data, faction, thrown = [], hold, tasks = new Map(
   const drawn = (r, tell, more) => draw({ recipe: r, ground, links: [...links.values()], search: { stock: owned ? stock : null, fresh: anew || unchanged, ...more }, start: up.length ? null : open.start, was: mine, round: (hub) => roundOf(shapes, hub), rebased: (x) => rebased(plan.area, x), progress: tell });
   // what comes of the same parameters with the links in the way taken down, or null; as many fields as possible
   // take long to be found, so there it is only whether there are any
-  const razed = (r) => { try { const got = drawn({ ...r, capture: true }, undefined, { fresh: true, effort: 0.01 }); return got.made && got; } catch (error) { if (error instanceof Refusal) return null; throw error; } };
+  const razed = (r, tell) => { try { const got = drawn({ ...r, capture: true }, tell, { fresh: true, ...ROUGH }); return got.made && got; } catch (error) { if (error instanceof Refusal) return null; throw error; } };
 
   const helped = (code) => (!recipe.capture && ['taken', 'covered', 'enemy', 'under', 'base', 'layers', 'rays', 'fields', 'keys'].includes(code) ? { helps: !!razed(recipe) } : {});
+  // the share of it all that the drawing takes; by the keys in hand what taking down would give is looked at in the end
+  const main = max ? (owned && !recipe.capture ? 0.65 : 0.85) : 0.6;
   let fresh;
-  try { fresh = drawn(recipe, (x) => progress?.(x * (max ? 0.8 : 0.6))); } catch (error) {
+  try { fresh = drawn(recipe, (x) => progress?.(x * main)); } catch (error) {
     if (error instanceof Refusal) Object.assign(error.told, helped(error.told.code));
     throw error;
   }
   const { g } = fresh, raze = g.raze;
   recipe = fresh.recipe;
-  progress?.(max ? 0.85 : 0.7);
+  progress?.(max ? main + 0.03 : 0.7);
 
   // ---- the plan of a drawing ----
   const ink = new Map();
@@ -223,7 +232,7 @@ function work({ recipe, plan, data, faction, thrown = [], hold, tasks = new Map(
   const idOf = new Map(data.portals.map((p) => [coordKey(p), p.id])), fine = (list) => allowed(recipe, list, owned ? (key) => (idOf.has(key) ? stock(idOf.get(key)) : 0) : null);
 
   let best = fresh.made && dress(fresh.made);
-  progress?.(max ? 0.92 : 0.85);
+  progress?.(max ? main + 0.07 : 0.85);
   // ---- against the one there is ----
   const edits = handEdits(plan), old = present && worth(plan, open.skip.size ? undefined : present), had = old && { ...old, heed: heed(old.now) };
   const better = !!best && (!had || compareWorth(best.value, had) < 0);
@@ -253,7 +262,7 @@ function work({ recipe, plan, data, faction, thrown = [], hold, tasks = new Map(
   const was = present && { ...told(plan, present, () => count(whole(plan))), barred: had.bars.size, can: had.fields };
   const now = same ? was : told(next, counted(next, best.value), () => count(whole(next)));
   // would there be more with the links in the way taken down
-  const more = !raze && zone.theirs + zone.links > 0 && (max ? owned : inPlan < zone.portals) ? razed(recipe) : null;
+  const more = !raze && zone.theirs + zone.links > 0 && (max ? owned : inPlan < zone.portals) ? razed(recipe, (x) => progress?.(max ? main + 0.07 + (0.93 - main) * x : 0.9)) : null;
   // most of what is left empty of a zone of as many fields as possible is so for them, unless there are too few keys
   const empty = max && !owned && !raze && zone.theirs + zone.links > 0 && emptyShare(g, fresh.made?.fields ?? []) > 0.1;
   const stats = { ...now, zone: { ...zone, used: inPlan }, stopped: !!fresh.made?.stopped, empty, barred: same ? had.bars.size : best.value.bars.size,

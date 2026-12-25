@@ -132,10 +132,10 @@ export function seenOf(model, data) {
 // hold: link → the portal it is thrown from, directions the linking goes by already
 // (link-walk.js); route: the player's steps (plan-route.js), with the links left
 // out: those are listed apart and take no part but in telling the busier ends;
-// stands(id): the link is up already, nothing to leave out; seen: seenOf() of the page, where it isn't
-// this one that has the loads
+// stands(id): the link is up already, nothing to leave out; sent(id): the portal it was thrown from by the map, or null;
+// seen: seenOf() of the page, where it isn't this one that has the loads
 // → the plan's portals, directed links and fields; the order is draw-linkorder.js's
-export function planLinks(model, data, { faction = null, hold, route = null, stands = () => false, seen = null } = {}) {
+export function planLinks(model, data, { faction = null, hold, route = null, stands = () => false, sent, seen = null } = {}) {
   const { roles, skip: said } = openRoute(route), skip = new Set([...said].filter((id) => !stands(id)));
   const placed = orderOf(model, route).links;
   if (!seen) learn(data);
@@ -191,7 +191,7 @@ export function planLinks(model, data, { faction = null, hold, route = null, sta
   }
   const links = [...edges.values()].filter((e) => !skip.has(e.id));
   const skipped = [...edges.values()].filter((e) => skip.has(e.id));
-  directLinks(links, [...portals.values()], { hold, stands, roles, ours: (p) => holdOf(p, faction) === 'mine', reach, limit: GAME.outLinks });
+  directLinks(links, [...portals.values()], { hold, stands, sent, roles, ours: (p) => holdOf(p, faction) === 'mine', reach, limit: GAME.outLinks });
   for (const e of links) e.from.longest = Math.max(e.from.longest, e.len);
 
   const list = [...portals.values()].sort((x, y) => y.inc - x.inc || y.out - x.out || y.longest - x.longest);

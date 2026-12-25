@@ -1,19 +1,20 @@
-// Which way each link of the plan is thrown: as pinned by the player, else as the roles
-// of its portals say, else as the plan was worked out, else as the linking goes by already, if that can still be thrown,
+// Which way each link of the plan is thrown: one worked out that is up already as it stands on the map, else as pinned
+// by the player, else as the roles of its portals say, else as the plan was worked out, else as the linking goes by already, if that can still be thrown,
 // else toward the busier end, corrected by the reach and the limit of outgoing links. No DOM and no map here; the plan is link-plan.js.
 
 // links: [{id, a, b, len, pin, calc}] → from, to (and held) set on each, inc and out
 // counted on the portals. hold: link → the portal it is thrown from in the
-// linking; stands(id): it is thrown; ours(p): the portal is the agent's; reach(p, len): false if surely not;
+// linking; stands(id): it is thrown; sent(id): from which portal by the map, or null; ours(p): the portal is the agent's; reach(p, len): false if surely not;
 // limit: outgoing links per portal; roles: key → 'in' (only takes links) or 'out'
 // (throws them). Two ends that both want the same leave the link to the app
-export function directLinks(links, portals, { hold, stands = () => false, ours, reach, limit, roles }) {
+export function directLinks(links, portals, { hold, stands = () => false, sent = () => null, ours, reach, limit, roles }) {
   const count = (e, n) => { e.from.out += n; e.to.inc += n; };
   const wants = (p, q) => roles?.get(p.key) === 'out' || roles?.get(q.key) === 'in';
   const far = (p, q, len) => reach(p, len) === false && reach(q, len) !== false;
   for (const e of links) {
-    const by = hold?.get(e.id), held = by === e.a.key ? [e.a, e.b] : by === e.b.key ? [e.b, e.a] : null;
-    if (e.pin) [e.from, e.to] = e.pin === e.a ? [e.a, e.b] : [e.b, e.a];
+    const there = e.calc && sent(e.id), by = there ?? hold?.get(e.id), held = by === e.a.key ? [e.a, e.b] : by === e.b.key ? [e.b, e.a] : null;
+    if (there && held) [e.from, e.to] = held;
+    else if (e.pin) [e.from, e.to] = e.pin === e.a ? [e.a, e.b] : [e.b, e.a];
     else if (wants(e.a, e.b) !== wants(e.b, e.a)) {
       e.role = true;
       [e.from, e.to] = wants(e.a, e.b) ? [e.a, e.b] : [e.b, e.a];

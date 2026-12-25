@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { calcGround } from '../src/plugins/calc-base.js';
+import { calcGround, openOnly } from '../src/plugins/calc-base.js';
 import { calcShapes } from '../src/plugins/calc-shapes.js';
 import { purseOf } from '../src/plugins/calc-keys.js';
 import { allowed, emptyShare, facesOf, maximum } from '../src/plugins/calc-max.js';
@@ -293,6 +293,17 @@ test('portals under a field of one\'s own are in the plan: thrown to, never from
     assert.equal(q.g.zoned.under, d.portals.filter((p) => q.g.shut(q.g.index.get(coordKey(p)))).length);
   }
   assert.ok(seen > 9);
+});
+
+test('a large field of one\'s own: never fewer fields than without the portals under it', () => {
+  let more = 0;
+  for (const seed of [1, 6, 9, 11, 3, 8, 15]) {
+    const S = 2000, d = lidded(district({ kind: KINDS[seed % 4], n: 120, side: S, seed, neutral: 0 }), [[S * 0.02, S * 0.02], [S * 0.98, S * 0.04], [S / 2, S * 0.98]]), g = groundOf(d);
+    const [all, less] = [g, openOnly(g)].map((x) => maximum(x, { effort: 0.1 }).fields.length);
+    assert.ok(all >= less, `seed ${seed}: ${all}, ${less} without them`);
+    more += all > less;
+  }
+  assert.ok(more >= 2, `${more}`);
 });
 
 test('М9: thrown links stay in the plan, whatever is left out, and those portals get no new ones', () => {
