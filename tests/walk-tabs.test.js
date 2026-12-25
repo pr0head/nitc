@@ -42,7 +42,7 @@ function two({ links = [{ a: X, b: Y, faction: 'enl' }], shapes = LINES, late = 
   return t;
 }
 const sorted = (x) => [...x].sort();
-const hand = (g) => [...g.walk.tasks.keys()].filter((k) => !k.startsWith('keys'));
+const hand = (g) => [...g.walk.tasks].filter(([k, r]) => !k.startsWith('keys') && (k.includes(':') || r.state !== 'map')).map(([k]) => k);
 
 test('the progress reset with another tab reading after every write: nothing comes back', () => {
   for (const late of [false, true]) for (const twoMarks of [false, true]) {

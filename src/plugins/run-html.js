@@ -6,7 +6,8 @@ import { quoted } from './plan-steps.js';
 export const btn = (act, text, more = '') => `<button type="button" class="ui-btn" data-act="${act}"${more}>${esc(text)}</button>`;
 
 // throw e, marked by the player, that the map goes on not to show
-export const askHtml = (e) => `<div class="lr-ask" role="status"><p>${esc(`Линк на ${quoted(e.to)} не виден на карте. Кинули?`)}</p>` +
+// foreign: another faction's link is seen in its place
+export const askHtml = (e, foreign = false) => `<div class="lr-ask" role="status"><p>${esc(foreign ? `Линк на ${quoted(e.to)}: на карте там чужой линк. Кинули свой?` : `Линк на ${quoted(e.to)} не виден на карте. Кинули?`)}</p>` +
   `<div class="pg-row">${btn('yes', 'Да, линк есть', ` data-e="${esc(e.id)}"`)}${btn('no', 'Нет, снять отметку', ` data-e="${esc(e.id)}"`)}</div></div>`;
 
 export const emptyHtml = () => '<div class="plan-empty"><p>В плане пока нет линков.</p><button type="button" class="ui-btn">К рисунку</button></div>';

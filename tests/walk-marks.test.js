@@ -9,6 +9,7 @@ import { heldUp, lostText, throwWords } from '../src/plugins/run-words.js';
 import { createWalk, thrownOf } from '../src/plugins/link-walk.js';
 import { planSteps } from '../src/plugins/plan-steps.js';
 import { coordKey as key, linkKey } from '../src/game/link-rules.js';
+import { rng } from './fixtures/random-plans.js';
 
 const at = (id, lat, lng, faction = 'res', more) => ({ id, name: id, lat: 55.7 + lat / 1000, lng: 37.6 + lng / 1000, faction, level: 8, resoCount: 8, ...more });
 const line = (a, b, dir = 1) => ({ type: 'polyline', latLngs: [a, b].map(({ lat, lng }) => ({ lat, lng })), nitc: { dir: [dir] } });
@@ -109,7 +110,7 @@ test('an old word that a portal is the enemy\'s takes no mark away, however fres
 });
 
 test('what is against a mark is as old as the word of that very thing', () => {
-  const id = linkKey(A, B), T = 1000, late = T + 10, early = T - 10;
+  const id = linkKey(A, B), T = 1000, late = T + 30_010, early = T + 29_990; // the map may be 30 s behind COMM
   // the link told of by COMM at T; then all that is known at once → whether its mark stays
   function stays({ faction = 'res', links = [], seen = 0, heard }) {
     const walk = createWalk({ load: () => [], save: () => {}, team: () => 'res' });
@@ -119,7 +120,7 @@ test('what is against a mark is as old as the word of that very thing', () => {
     walk.know({ portals: [A, B].map((p) => ({ ...p, faction })), corners: [], links, fields: [], seenAt: () => seen }, (k) => heard[k === key(A) ? 0 : 1]);
     return walk.thrown.has(id);
   }
-  // both ends are the enemy's: one word later than the throw is enough, whichever it is
+  // both ends are the enemy's: one word so much later than the throw is enough, whichever it is
   const both = (...heard) => stays({ faction: 'enl', heard });
   assert.deepEqual([both(early, early), both(early, late), both(late, early), both(late, late)], [true, false, false, false]);
   // the enemy's link in its place: when it was seen, not when its portals were heard of
@@ -233,6 +234,126 @@ test('«Взять ключи» marked, a link turned and turned back: still mar
     g.setRoute(null, shapes); g.walk.accept(); g.turn();
     assert.equal(taskOf(g, 'keys').mark, loaded ? 'map' : 'hand');
   }
+});
+
+// ---- the map behind COMM ----
+const own = (g) => g.steps().flatMap((s) => s.tasks).filter((t) => t.kind === 'own').map((t) => `${t.key.slice(4)} ${t.mark ?? 'to do'}`).sort();
+const comm = (g, kind, faction, ...portals) => { g.walk.seeComm([{ kind, faction, portals, time: ++g.clock }]); g.sight.hear([{ kind, faction, portals, time: g.clock }]); g.turn(); };
+// A and B are the enemy's, taken and linked by the player, C stays to be linked with both: the load from before all that
+function taken(byHand = true, over = {}) {
+  const foe = (p) => ({ ...p, faction: 'enl' }), g = game({ portals: [foe(A), foe(B), C], links: [], shapes: [line(A, B), line(A, C), line(B, C)], ...over });
+  g.old = (more) => { const { portals, links, fields } = g.before; return g.load({ portals, links, fields, ...more }); };
+  g.before = g.load();
+  if (byHand) for (const p of [A, B]) press(g, g.steps().flatMap((s) => s.tasks).find((t) => t.key === 'own:' + key(p)));
+  for (const p of [A, B]) Object.assign(g.land.get(key(p)), { faction: 'res' });
+  g.turn(); const e = throwTo(g, A, B);
+  if (byHand) g.press({ e });
+  g.links = [{ ...link(A, B, 'res') }]; g.turn();
+  return g;
+}
+
+test('a throw COMM has confirmed is not taken off by a map from before it, nor are the captures', () => {
+  const id = linkKey(A, B), done = [`${key(A)} map`, `${key(B)} map`].sort();
+  // the enemy's link stood in the way of nothing, and in the very place of the throw
+  for (const links of [[], [link(A, B)]]) for (const byHand of [true, false]) {
+    const g = taken(byHand, { links });
+    if (byHand) { g.turn(g.old()); assert.ok(g.walk.thrown.has(id)); }
+    if (!links.length) { comm(g, 'capture', 'res', A); comm(g, 'capture', 'res', B); }
+    comm(g, 'link_create', 'res', A, B);
+    const holds = (said) => { assert.ok(g.walk.thrown.has(id), said); if (byHand && !links.length) assert.deepEqual(own(g), done, said); else assert.ok(own(g).every((x) => !x.endsWith('to do')), said + ' ' + own(g)); };
+    holds('COMM');
+    for (const more of [{}, { truncated: { links: true } }, { portals: [], corners: g.before.portals.map(({ id, lat, lng, faction }) => ({ id, lat, lng, faction })) }]) { g.clock += 5000; g.turn(g.old(more)); holds(JSON.stringify(more)); }
+    g.clock += 5000; g.turn(g.load()); holds('the map has caught up');
+    assert.equal(g.walk.tasks.has(id), false);
+    // from now on a map without it is a word against it
+    g.turn(g.old()); assert.ok(!g.walk.thrown.has(id));
+  }
+});
+
+test('the time of COMM\'s word is kept: the page reloaded or another tab, the map still from before', () => {
+  const id = linkKey(A, B), g = taken();
+  comm(g, 'link_create', 'res', A, B);
+  g.reopen(); g.turn(g.old()); assert.ok(g.walk.thrown.has(id));
+  g.clock += 31_000; g.turn(g.old()); assert.deepEqual([g.walk.thrown.has(id), g.disk.get('tasks')[id]], [false, undefined]);
+});
+
+test('a portal taken again after the throw: the marks go with the first load after 30 s, or at once by COMM', () => {
+  const id = linkKey(A, B), again = (g) => { Object.assign(g.land.get(key(A)), { faction: 'enl' }); g.links = []; };
+  for (const byHand of [true, false]) {
+    // COMM is silent
+    const g = taken(byHand); comm(g, 'link_create', 'res', A, B); again(g);
+    g.clock += 5000; g.turn(g.load()); assert.ok(g.walk.thrown.has(id));
+    g.clock += 26_000; g.turn(g.load());
+    assert.deepEqual([g.walk.thrown.has(id), own(g).filter((x) => x.startsWith(key(A)))], [false, [`${key(A)} to do`]]);
+    // a load of the one portal, the links left out, is enough
+    const h = taken(byHand); comm(h, 'link_create', 'res', A, B); again(h); h.clock += 31_000;
+    h.turn(h.load({ portals: [h.land.get(key(A))], truncated: { links: true } })); assert.ok(!h.walk.thrown.has(id));
+    // COMM tells
+    for (const [kind, ...at] of [['capture', A], ['neutralize', A], ['link_destroy', A, B]]) {
+      const x = taken(byHand); comm(x, 'link_create', 'res', A, B); again(x);
+      comm(x, kind, 'enl', ...at); assert.ok(!x.walk.thrown.has(id), kind);
+      x.turn(x.load()); assert.ok(!x.walk.thrown.has(id), kind);
+      if (kind !== 'link_destroy') assert.ok(own(x).includes(`${key(A)} to do`), kind);
+    }
+    // the map had borne it out: a later load is believed at once
+    const s = taken(byHand); comm(s, 'link_create', 'res', A, B); s.turn(s.load()); again(s); s.turn(s.load());
+    assert.ok(!s.walk.thrown.has(id));
+  }
+});
+
+// The player takes and links portal after portal, the map answers from up to 25 s before, COMM late too;
+// the enemy takes some back
+test('at random, the map and COMM behind: no mark of a standing link COMM has told of is lost, no fallen one stays', () => {
+  const seen = { throws: 0, stale: 0, retaken: 0, confirmed: 0 };
+  for (let seed = 1; seed <= 300; seed++) {
+    const r = rng(seed), ps = [A, B, C, at('D', 9, 14)].map((p) => ({ ...p, faction: r.chance(0.6) ? 'enl' : 'res' })), pairs = ps.flatMap((a, i) => ps.slice(i + 1).map((b) => [a, b])).filter(([a, b]) => linkKey(a, b) !== linkKey(ps[0], ps[3]));
+    const g = game({ portals: ps, links: [], shapes: pairs.map(([a, b]) => line(a, b)) }), past = [], events = [];
+    let heard = 0, of = 0;
+    const note = () => past.push({ time: g.clock, portals: [...g.land.values()].map((p) => ({ ...p })), links: g.links.map((l) => ({ ...l })) });
+    const tell = (kind, faction, ...portals) => { g.clock++; events.push({ kind, faction, portals, time: g.clock }); };
+    const hear = () => { const news = events.slice(heard); heard = events.length; g.sight.hear(news); g.walk.seeComm(news); g.turn(); };
+    const look = (lag) => { of = Math.max(of, g.clock - lag); const { portals, links } = past.findLast((x) => x.time <= of) ?? past[0]; // it never goes back
+      g.turn(g.load({ portals, links, fields: [] })); };
+    const up = () => new Set(g.links.map((l) => l.id));
+    note();
+    for (let k = 0; k < 30; k++) {
+      g.clock += r.pick([500, 3000, 8000]);
+      const what = r.pick(['play', 'play', 'load', 'load', 'comm', 'comm', 'retake', 'reload']);
+      if (what === 'play') {
+        const s = g.step();
+        if (!s) continue;
+        for (const t of s.tasks.filter((x) => !x.mark && x.kind === 'own')) {
+          const p = g.land.get(key(s.portal));
+          if (p.faction !== 'res') { g.links = g.links.filter((l) => !l.id.includes(key(p))); Object.assign(p, { faction: 'res', resoCount: 8 }); tell('capture', 'res', { ...p }); }
+          if (r.chance(0.6)) g.press({ t });
+        }
+        for (const e of s.todo) {
+          const [a, b] = [e.from, e.to].map((p) => g.land.get(p.key));
+          if (a.faction !== 'res' || b.faction !== 'res' || up().has(e.id)) continue;
+          g.links.push({ ...link(a, b, 'res') }); tell('link_create', 'res', { ...a }, { ...b }); seen.throws++;
+          if (r.chance(0.6) && !g.walk.thrown.has(e.id)) g.press({ e });
+        }
+        note(); g.turn();
+      }
+      if (what === 'retake' && r.chance(0.3)) {
+        const p = r.pick([...g.land.values()]);
+        if (p.faction !== 'res') continue;
+        g.links = g.links.filter((l) => !l.id.includes(key(p))); p.faction = 'enl'; tell('capture', 'enl', { ...p }); note(); seen.retaken++;
+      }
+      if (what === 'reload') { hear(); g.reopen(); g.turn(); }
+      const was = new Set(g.walk.thrown), told = new Set(events.slice(0, heard).filter((e) => e.kind === 'link_create' && e.time > g.clock - 30_000).map((e) => linkKey(...e.portals)));
+      if (what === 'load') { look(r.int(25_000)); seen.stale++; }
+      if (what === 'comm') hear();
+      const now = up();
+      for (const id of was) if (told.has(id) && now.has(id)) { seen.confirmed++; assert.ok(g.walk.thrown.has(id), `seed ${seed}, ${what} ${k}: ${id} lost`); }
+    }
+    // it all calms down: everything is told of and the map is up to date
+    hear(); g.clock += 31_000; note(); look(0); g.clock += 31_000; look(0);
+    const ids = new Set(pairs.map(([a, b]) => linkKey(a, b))), hand = (id) => ['hand', 'sure'].includes(g.walk.tasks.get(id)?.state), now = up();
+    for (const id of ids) if (!hand(id)) assert.equal(g.walk.thrown.has(id), now.has(id), `seed ${seed} in the end: ${id}`);
+    assert.ok(![...g.walk.tasks].some(([key, x]) => !key.includes(':') && x.state === 'map'), `seed ${seed}: a word of COMM kept for ever`);
+  }
+  assert.ok(seen.confirmed > 500 && seen.retaken > 100 && seen.throws > 500, JSON.stringify(seen));
 });
 
 // ---- another faction's link in the place of a throw ----

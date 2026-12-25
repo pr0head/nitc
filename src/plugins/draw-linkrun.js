@@ -252,7 +252,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
     else {
       const next = s[nextOpen(idx + 1)];
       write('<div class="lr-scroll">' + unkeptHtml() +
-        (asked ? askHtml(lp.links.find((e) => e.id === asked)) : '') +
+        (asked ? askHtml(lp.links.find((e) => e.id === asked), walk.foreign(asked)) : '') +
         (edited ? '<p class="lr-note" role="status">План изменён, остаток пересчитан</p>' : '') +
         (finished ? `<div class="lr-fin"><span>Все линки кинуты: ${lp.links.length}, полей:&nbsp;${now.total.fields}</span>${btn('reset', 'Сбросить прогресс')}</div>` : '<div class="lr-check pg-check"></div>') +
         metaHtml(st, cut, count) +
