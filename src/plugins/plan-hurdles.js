@@ -5,7 +5,7 @@ import { distanceM } from '../map/geo.js';
 import { esc } from '../ui/esc.js';
 import { linksText, plural } from './plan-format.js';
 import { priceOf, setRaze, skipLinks } from './plan-edits.js';
-import { razePick, razeText, razeValue, soonerText } from './plan-raze.js';
+import { isAsked, leftAlone, razePick, razeText, razeValue, soonerText } from './plan-raze.js';
 import { cap, changeText, linkName, pathText, planSteps, quoted } from './plan-steps.js';
 import { createEditor } from './plan-undo.js';
 
@@ -54,7 +54,7 @@ export function createPrices({ price, guard }) {
 
 // ---- the choices ----
 // of one hurdle: what it falls with, to see it, to go without the links in its way
-export const actsHtml = (now, h, prices) => (now.faction ? razePick(now, [h]) : '') +
+export const actsHtml = (now, h, prices) => (now.faction ? razePick(now, [h], isAsked([h])) : '') +
   (h.said && h.portal && h.said !== h.portal.key ? line(esc(cap(soonerText(h)))) : '') + row(showBtn([h]), skipBtn(h, prices));
 // each of several, opened for a choice of its own; folds: the open ones, by: see hurdleText(), acts(h): under an open one
 export const partsHtml = (hurdles, { by, folds, acts }) => hurdles.map((h) => {
@@ -64,8 +64,8 @@ export const partsHtml = (hurdles, { by, folds, acts }) => hurdles.map((h) => {
 
 // ---- the edits ----
 // The player's changes of the plan, each made at once with a message of what it came to; at(): {input, now} the panel
-// shows; foresee(change, after): see plan-now.js
-export function createEdits({ plans, dock, foresee, at }) {
+// shows; foresee(change, after): see plan-now.js; keep(): see leftAlone()
+export function createEdits({ plans, dock, foresee, at, keep }) {
   const editor = createEditor({ plans, dock });
   const diff = (after) => after.total.fields - at().now.total.fields;
   const costs = (fields) => (fields == null ? '' : `, ${changeText(fields)}`);
@@ -80,6 +80,7 @@ export function createEdits({ plans, dock, foresee, at }) {
     edit, diff, besides, costs,
     // value: of razePick()
     raze(hurdles, value) {
+      if (!hurdles.length || leftAlone(hurdles, value, keep)) return;
       const p = razeValue(hurdles, value);
       edit(setRaze(at().input, hurdles, p), (after) => razeText(after, hurdles, p) + besides(after));
     },

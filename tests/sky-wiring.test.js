@@ -2,13 +2,14 @@
 // passes, the page is hidden or the plan changes. See fixtures/sky-app.js
 import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { app, close, comm, draw, event, forgetMe, go, hide, html, leave, maps, openPlan, pick, pickPlan, press, reopen, screen, server, sleep, state, tab, tell, text, wait, whoami } from './fixtures/sky-app.js';
+import { app, close, comm, draw, event, forgetMe, go, groundText, hide, html, leave, maps, openPlan, pick, pickPlan, press, reopen, screen, server, sleep, state, tab, tell, text, wait, whoami } from './fixtures/sky-app.js';
 import { linkKey } from '../src/game/link-rules.js';
 
 const MIN = 60_000, at = (x, y) => ({ lat: +(55.75 + y / 111_320).toFixed(6), lng: +(37.6 + x / 62_660).toFixed(6) });
 const portal = (id, x, y, faction = 'res') => ({ id, name: id, ...at(x, y), faction, level: 8, resoCount: 8 });
 const A = portal('A', 0, 0), B = portal('B', 1000, 0), C = portal('C', 500, 900), X = portal('X', 500, -300, 'enl'), Y = portal('Y', 480, 400, 'enl'), Z = portal('Z', 200, 700, 'enl');
 const link = (a, b) => ({ id: a.id + b.id, a, b, faction: 'enl' }), tri = (...ps) => ({ type: 'polygon', color: '#a24ac3', latLngs: ps.map(({ lat, lng }) => ({ lat, lng })) });
+const plans = () => app.plans.active();
 const clock = (t = Date.now()) => new Date(t).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
 // a new plan on the map away from it, the player known
 async function start({ links = [], portals = [], shapes = [tri(A, B, C)], most = {}, me = true } = {}) {
@@ -175,6 +176,29 @@ test('one left standing: the virus advised for another spares it at once; opened
   assert.match(text(), /Линк кинули заново.*Советуем вирус на «T»/s);
   localStorage.setItem('nitc.sky', kept); await tell('storage', { key: 'nitc.sky' }); await wait(1000);
   assert.deepEqual([advised(), app.counts.open], ['P', 1], 'answered in another tab');
+});
+
+test('«Оставить» at «Земля» is the answer of «Небо»: after a virus taken back, and where nothing was picked', async () => {
+  const S = portal('S', 300, 1000), T = portal('T', 320, 200), P = portal('P', 200, -500), mine = (a, b) => ({ ...link(a, b), faction: 'res' }), ts = linkKey(T, S);
+  await start({ links: [mine(T, S)], portals: [S, T, P] });
+  await go('ground'); await wait(2000);
+  assert.match(groundText(), /✓Не выбрано \| Оставить \| .*Нужно JARVIS Virus/);
+  await pick(ts, 'ask', true);
+  assert.deepEqual([app.counts.open, plans().route ?? null], [1, null], 'nothing is picked');
+  await pick(ts, linkKey(T, S).split('|')[0], true); await draw(plans().shapes);
+  assert.deepEqual([app.counts.open, app.counts.lost], [0, null]);
+  await pick(ts, '', true); await draw(plans().shapes);
+  assert.deepEqual([app.counts.open, app.counts.lost?.throws], [0, 1], 'no question again');
+  assert.match(groundText(), /✓Оставить \| /); assert.ok(!/JARVIS|Не выбрано/.test(groundText()));
+  await go('sky');
+  assert.match(text(), /Вопросов нет\. Из-за ваших линков/);
+  // with nothing in the plan to take out
+  await start({ links: [mine(T, S)], portals: [S, T, P] });
+  await go('ground'); await wait(2000);
+  const route = JSON.stringify(plans().route ?? null);
+  await pick(ts, '', true);
+  assert.deepEqual([app.counts.open, app.counts.lost?.throws, JSON.stringify(plans().route ?? null)], [0, 1, route]);
+  assert.match(groundText(), /✓Оставить \| /); assert.ok(!/JARVIS/.test(groundText()));
 });
 
 test('a check in pieces is as old as its end, not as its first piece', async () => {

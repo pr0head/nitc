@@ -101,7 +101,7 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
     items: () => items(), askItems,
     onStep: () => look({ step: true }),
     onCheck: () => look({ hand: true }),
-    recount: () => compute({ here: true }), news: () => compute(), trouble,
+    recount: () => compute({ here: true }), news: () => compute(), keep, trouble,
   });
 
   // the plan's own crossings depend on its edges alone, not on the map: kept
@@ -202,10 +202,11 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
     weighs(steps.now, steps.input);
     answer(plans.active()?.id ?? null, steps.now);
   }
-  // an answer is kept on the device: the steps stay, the advice goes by what is to stay
+  // An answer is kept on the device: the steps on screen stay and know it at once, the advice goes by it, and comes with new ones
   function answered() {
     if (!steps.now) return;
     const id = plans.active()?.id ?? null;
+    for (const h of steps.now.hurdles) if (ask.isKept(h)) h.kept = true; else delete h.kept;
     answer(id, steps.now);
     if (ask.kept(id).join() !== steps.input.kept.join()) compute();
   }
@@ -213,6 +214,11 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
     const fields = now.hurdles.filter((h) => h.field).length;
     counted = { id, links: now.hurdles.length - fields, fields, open: ask.count(now), lost: lostOf(now, ask.isKept), near: new Set(now.steps.filter((s) => !s.done).slice(0, NEAR).flatMap((s) => s.links.map((e) => e.id))) };
     count(true);
+  }
+  // «Оставить» at «Земля» and in the linking. alone: no edit of the plan comes after it
+  function keep(hurdles, alone) {
+    ask.accept(hurdles, Date.now(), { leave: true });
+    if (alone) answered();
   }
   // as of when all the links along these lines (null: all) are known, if that is too long ago or a request for the map has failed since;
   // 0: it isn't, or they are not all known
@@ -370,7 +376,7 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
   const ground = createGround({ map, dock, plans, ov, pane: markerPane, goTo, card, cardBeside,
     onCheck: () => look({ hand: true }),
     onKeys: () => { keys.reload(); showGround(); },
-    onReset: resetDone, price: steps.price, foresee: steps.foresee, trouble,
+    onReset: resetDone, price: steps.price, foresee: steps.foresee, keep, trouble,
   });
   function showGround() {
     if (place !== 'ground') return;

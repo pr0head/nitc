@@ -315,6 +315,8 @@ test('all its throws can\'t be made for a link kept: that is said in place of th
   assert.equal(price(s2, tp), price(tp), 'only what it costs besides');
   const row = labels(p.html()).find((r) => !r.includes('Перекрасить'));
   assert.deepEqual(row, ['Оставить', 'Показать', 'Ещё ▾']);
+  const there = planProblems({ now: p.now, data: input([]).data, level: 8 }).filter((x) => x.code === 'stays').map((x) => x.hurdles.map((h) => h.id));
+  assert.equal(there.length, 3, 'at «Земля» what is kept is apart');
   const words = (kept, ...over) => priceText({ hurdles: kept }, { hurdles: [{ over }] }), k = (field, ...over) => ({ kept: true, portal: null, field, over });
   assert.equal(words([k(false, 'a', 'b', 'c')], 'a', 'b', 'c'), 'Эти 3 линка и так не кинуть: мешает линк, который вы оставили');
   assert.equal(words([k(false, 'a'), k(false, 'b'), k(true, 'x')], 'a', 'b'), 'Эти 2 линка и так не кинуть: мешают линки, которые вы оставили');
@@ -328,6 +330,10 @@ test('one that falls with the virus picked for another is no question', () => {
   p.pick(one.id, coordKey(T)); p.follow();
   assert.equal(p.ask.count(p.now), 0);
   assert.ok(!/Если оставить|data-act="keep"/.test(p.html()));
+  // the list tells what it falls with, not that it stays
+  const other = p.now.hurdles.find((h) => h.id !== st);
+  p.press((d) => d.fold === 'done'); p.press((d) => d.act === 'fold' && d.fold.includes('mine')); p.press((d) => d.act === 'fold' && d.fold === other.id);
+  assert.match(p.html().split(`data-raze="${other.id}"`)[1], /^><option value="">Оставить<\/option>.*?<option value="[^"]*" selected>Вирус на «T»</);
   assert.equal(sumOf(p.now, p.ask.isKept).flip, 1);
 });
 

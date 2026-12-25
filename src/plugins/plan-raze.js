@@ -33,11 +33,20 @@ export const isAdvised = (h, q) => h.advice?.key === q.key;
 // one choice for all these hurdles: the ends they share. now: planSteps(); asked: it is still to be chosen, for
 // those of the player's own faction, that stay when nothing is picked; told: the portal whose tollText() is on screen
 export const UNPICKED = 'ask';
+export const isAsked = (hurdles) => hurdles[0].mine && hurdles.every((h) => h.said === undefined && !h.kept && !h.portal);
+// «Оставить» about one's own: it is kept on the device as at «Небо», not in the plan. keep(hurdles, alone): alone: there is no
+// answer in the plan to be taken out. → whether that is all there is to do
+export function leftAlone(hurdles, value, keep) {
+  if (value !== '' || !hurdles[0].mine) return value === UNPICKED;
+  const alone = hurdles.every((h) => h.said === undefined);
+  keep?.(hurdles, alone);
+  return alone;
+}
 export function razePick(now, hurdles, asked = false, told = null) {
   const [h] = hurdles, own = h.mine, ends = h.ends.filter((q) => hurdles.every((x) => x.ends.some((v) => v.key === q.key)));
-  const advised = hurdles.every((x) => x.said === undefined), value = advised ? '' : hurdles.every((x) => x.said === h.said) ? h.said ?? 'others' : h.portal.key;
+  const advised = hurdles.every((x) => x.said === undefined), value = advised ? (own && hurdles.every((x) => x.portal && x.portal.key === h.portal.key) ? h.portal.key : '') : hurdles.every((x) => x.said === h.said) ? h.said ?? 'others' : h.portal.key;
   const options = own
-    ? [asked && option(UNPICKED, 'Не выбрано', true), option('', 'Оставить', advised && !asked), ...ends.map((q) => option(q.key, `Вирус на ${quoted(q)}${apart(now, q)}${isAdvised(h, q) ? ' · советуем' : ''}${tollMark(goesToo(now, q, hurdles))}`, value === q.key)), option('others', 'Снимут другие', value === 'others')]
+    ? [asked && option(UNPICKED, 'Не выбрано', true), option('', 'Оставить', !value && !asked), ...ends.map((q) => option(q.key, `Вирус на ${quoted(q)}${apart(now, q)}${isAdvised(h, q) ? ' · советуем' : ''}${tollMark(goesToo(now, q, hurdles))}`, value === q.key)), option('others', 'Снимут другие', value === 'others')]
     : [option('', advised ? `${nameOf(h.portal)} · советуем` : 'Как советует приложение', advised),
       ...ends.filter((q) => !advised || q.key !== h.portal.key).map((q) => option(q.key, nameOf(q) + apart(now, q), value === q.key)), option('others', 'Снесут другие', value === 'others')];
   return `<label class="pg-pick"><span>${own ? 'Что сделать' : 'Снести'}</span><select class="ui-select" data-raze="${esc(hurdles.map((x) => x.id).join(' '))}">${options.filter(Boolean).join('')}</select></label>${own ? tollsHtml(now, ends, hurdles, told) : ''}`;

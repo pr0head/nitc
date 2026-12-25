@@ -54,10 +54,10 @@ export function planProblems({ now, data, level = 0, card = () => null, stock = 
 
   // What is in the way, by what is done about it: a portal of theirs to take down, one
   // of the player's own to flip, all that falls with it together; what stays, by the portal
-  // advised for a virus; what others see to, or nobody can say about
+  // advised for a virus, and apart what the player keeps; what others see to, or nobody can say about
   const groups = new Map();
   for (const h of now.hurdles) {
-    const code = !now.faction ? 'blocked' : h.others ? 'others' : !h.portal ? 'stays' : h.mine ? 'flip' : 'raze', key = code + (h.portal?.key ?? '') + (h.others && h.mine ? 'mine' : '') + (code === 'stays' && h.advice ? ' ' + h.advice.key : '');
+    const code = !now.faction ? 'blocked' : h.others ? 'others' : !h.portal ? 'stays' : h.mine ? 'flip' : 'raze', key = code + (h.portal?.key ?? '') + (h.others && h.mine ? 'mine' : '') + (code === 'stays' && h.kept ? ' kept' : code === 'stays' && h.advice ? ' ' + h.advice.key : '');
     if (!groups.has(key)) groups.set(key, { code, key, portal: h.portal ?? null, step: h.step ?? null, hurdles: [] });
     groups.get(key).hurdles.push(h);
   }

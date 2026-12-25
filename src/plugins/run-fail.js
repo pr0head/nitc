@@ -13,7 +13,7 @@ import { setRaze } from './plan-edits.js';
 import { VIRUS, virusName } from './plan-problems.js';
 import { pauseHtml, waitAttr } from './pause-line.js';
 import { btn } from './run-html.js';
-import { isAdvised, razePick, razeText, razeValue, tollsHtml } from './plan-raze.js';
+import { isAdvised, isAsked, leftAlone, razePick, razeText, razeValue, tollsHtml } from './plan-raze.js';
 import { planSteps, cap, changeText, linkName, pathText, quoted } from './plan-steps.js';
 import { linksText } from './plan-format.js';
 import { ROUND_NO, backWords, badOf, badText, flipWords, lateText, offWords, thingName } from './run-words.js';
@@ -29,8 +29,8 @@ const way = (act, { text, price, no }, more = '') => (no ? say(no) :
 // edit(change, text, {keep, left}): the edit of the plan, see draw-linkrun.js; look() →
 // Promise of {data} with the whole area, or {no: why not, a text or the pause {why, until}}, the steps counted anew by then; items():
 // how many of each kind the player has, null: not known; askItems(): asked for;
-// refresh(): the map loaded anew; onChange(): the box is to be drawn again
-export function createFail({ edit, look, items, askItems, refresh, onChange }) {
+// refresh(): the map loaded anew; keep(): see leftAlone(); onChange(): the box is to be drawn again
+export function createFail({ edit, look, items, askItems, refresh, keep, onChange }) {
   let id = null, reason = 'key', nth = 0, all = false; // id: of the throw; nth: of the wrong links, all: of the hurdles
   let zone = null;                        // of «Кинули не туда»: {busy} | {data} | {no}
   let at = null, seen = new Map();        // the steps the ways were counted for, and the ways
@@ -73,7 +73,7 @@ export function createFail({ edit, look, items, askItems, refresh, onChange }) {
     if (!hs.length) return beside('На карте помехи не видно', btn('refresh', 'Обновить')) + off() + out();
     const what = (h) => cap(h.mine ? `${h.field ? 'ваше' : 'ваш'} ${thingName(h)}` : thingName(h));
     return shown.map((h) => (h.mine && !h.field && h.said === undefined ? beside(what(h), btn('wrong', 'Что делать'), 'pg-warn')
-      : say(what(h), 'pg-warn') + (now.faction ? razePick(now, [h]) : ''))).join('') +
+      : say(what(h), 'pg-warn') + (now.faction ? razePick(now, [h], isAsked([h])) : ''))).join('') +
       (hs.length > shown.length ? btn('all', `Ещё ${hs.length - shown.length}`) : '') + off() + out();
   }
   function wrongHtml() {
@@ -158,6 +158,7 @@ export function createFail({ edit, look, items, askItems, refresh, onChange }) {
     raze(ids, value) {
       const of = new Set(ids.split(' ')), hs = ctx?.now.hurdles.filter((h) => of.has(h.id)) ?? [];
       if (!hs.length) return;
+      if (leftAlone(hs, value, keep)) { onChange(); return; }
       const p = razeValue(hs, value), change = setRaze(ctx.input, hs, p), after = planSteps({ ...ctx.input, ...change }), n = after.total.fields - ctx.now.total.fields;
       take({ change }, razeText(after, hs, p) + besides(n));
     },
