@@ -29,7 +29,7 @@ function app({ links = [link(E, F)], tab = createStorage().openTab(), skew = 0, 
     for (const l of it.links) if (!it.since.has(linkKey(l.a, l.b))) it.since.set(linkKey(l.a, l.b), it.time);
     for (const key of [...it.since.keys()]) if (!it.links.some((l) => linkKey(l.a, l.b) === key)) it.since.delete(key);
     const data = { portals: [...it.land.values()], corners: [], links: it.links, fields: it.fields ?? [], names: new Map(), wholes: new Map(), sinces: new Map(it.since) };
-    const input = { shapes: it.shapes, route: it.route, thrown: it.thrown, faction: it.faction, data, advise: true };
+    const input = { shapes: it.shapes, route: it.route, thrown: it.thrown, faction: it.faction, data, kept: it.ask.kept(it.id), advise: true };
     it.input = input;
     return it.now = planSteps(input);
   };
@@ -325,6 +325,8 @@ test('«Оставить» about a link of the player\'s own holds and opens aga
   it.event('link_create', S, T); it.load(); opens(it, 'made');
   it = kept(); it.links = []; it.load(); it.load(11 * MIN); it.links = [l]; it.load(); opens(it, 'back');
   it = kept(); it.shapes = [...it.shapes, { type: 'polyline', color: '#a24ac3', latLngs: [G, H].map(({ lat, lng }) => ({ lat, lng })) }]; it.load(); opens(it, 'throws');
+  // nothing is advised about it any more, and that is no change of the advice
+  it = kept(); it.links = [l, link(E, F)]; it.load(); assert.deepEqual([it.open(), it.of(S, T).advice, it.ask.isKept(it.of(S, T))], [['EF'], undefined, true]);
   // a virus is picked, and it is left after all: the answer comes before the edit
   it = kept(); it.raze(it.of(S, T), it.of(S, T).ends[0]); it.load(); assert.equal(it.ask.isKept(it.of(S, T)), false);
   it.reload(); it.load(); it.ask.accept([it.of(S, T)], it.time, { leave: true }); it.load(); assert.deepEqual(it.open(), []);
@@ -383,12 +385,55 @@ test('what can\'t be read is thrown away, the rest is used', () => {
 test('a mark of before whose the link was is kept with it: it holds, and knows that from then on', () => {
   const tab = createStorage().openTab(), first = app({ tab }), read = () => JSON.parse(tab.storage.getItem(SKY_KEY)).p.marks[linkKey(E, F)];
   first.ask.accept(first.now.hurdles, first.time);
-  assert.equal(read().length, 8);
+  assert.equal(read().length, 9);
   tab.storage.setItem(SKY_KEY, JSON.stringify({ p: { at: 1, marks: { [linkKey(E, F)]: read().slice(0, 7) } } }));
   const it = app({ tab });
   assert.deepEqual([it.open(), read()[7]], [[], 'enl']);
   it.links = [link(E, F, 'res')]; it.load();
   assert.deepEqual([it.open(), it.ask.why(it.of(E, F))], [['EF'], 'side']);
+});
+
+test('why a question is open again is known after a reload, whatever the answer was, till it is answered', () => {
+  const S = portalAt('S', 300, 1000), T = portalAt('T', 320, 200), more = { type: 'polyline', color: '#a24ac3', latLngs: [G, H].map(({ lat, lng }) => ({ lat, lng })) };
+  const does = {
+    side: (it) => { it.links = [link(E, F, 'res')]; it.load(); },
+    made: (it) => { it.event('link_create', E, F); it.load(); },
+    back: (it) => { const { links } = it; it.links = []; it.load(); it.load(11 * MIN); it.links = links; it.load(); },
+    throws: (it) => { it.shapes = [...it.shapes, more]; it.load(); },
+  };
+  for (const [why, change] of Object.entries(does)) for (const answer of ['fine', 'others', 'end']) {
+    if (why === 'throws' && answer !== 'fine') continue; // an answer picked holds for them too
+    const it = app({ portals: [S, T] }), of = () => it.of(E, F), is = (what) => assert.deepEqual([it.open(), it.ask.why(of())], [what === undefined ? [] : ['EF'], what ?? null], `${why}, ${answer}`);
+    it.told('link_create', MIN, E, F); it.load();
+    if (answer === 'fine') it.ask.accept([of()], it.time); else it.raze(of(), answer === 'end' ? of().ends[0] : null);
+    it.load(); is();
+    change(it); is(why);
+    // the first steps after a reload may be counted before the map is there
+    const { links } = it; it.reload(); it.links = []; it.whole = false; it.load(); it.links = links; it.whole = true; it.load(); is(why);
+    it.load(); is(why);
+    it.ask.accept([of()], it.time); is(); it.reload(); it.load(); is();
+  }
+  // picked at last: the answer is a new one
+  const it = app(); it.ask.accept([it.of(E, F)], it.time); does.side(it); it.raze(it.of(E, F), null); it.load();
+  assert.deepEqual([it.open(), it.ask.why(it.of(E, F))], [[], null]);
+});
+
+test('open again, and away from the map: back it is a question as any other; whose it is by what is now', () => {
+  const it = app(), { links } = it, turned = [link(E, F, 'res')], state = () => [it.open(), it.ask.why(it.of(E, F))];
+  it.told('link_create', MIN, E, F); it.load(); it.ask.accept([it.of(E, F)], it.time); it.event('link_create', E, F); it.load();
+  assert.deepEqual(state(), [['EF'], 'made']);
+  it.links = []; it.load(); it.links = links; it.load();
+  assert.deepEqual(state(), [['EF'], null]);
+  it.raze(it.of(E, F), it.of(E, F).ends[0]); it.load(); it.links = turned; it.load();
+  assert.deepEqual(state(), [['EF'], 'side']);
+  it.links = links; it.load();
+  assert.deepEqual(state(), [['EF'], null], 'of the faction it was answered about again');
+  // a mark of before the reason was kept with it
+  const tab = createStorage().openTab(), id = linkKey(E, F);
+  const old = app({ tab, id: 'q' }); old.raze(old.of(E, F), old.of(E, F).ends[0]);
+  tab.storage.setItem(SKY_KEY, JSON.stringify({ p: { at: 1, marks: { [id]: [0, 0, Math.floor(T0 / DAY), null, [], 2, T0, 'res mine'] } } }));
+  old.id = 'p'; old.load();
+  assert.deepEqual([old.open(), old.ask.why(old.of(E, F))], [['EF'], 'side']);
 });
 
 test('the link is of the other faction: no answer goes over to it, whatever it was, with or without COMM, after a reload', () => {

@@ -395,9 +395,13 @@ test('it is of another faction now: the answer to the other question doesn\'t ho
   // one picked for the plan: it is in it still, and that is what is asked about
   p.pick(st, coordKey(S)); p.follow();
   assert.equal(ask.count(p.now), 0);
-  p = sky({ ...ours, route: JSON.parse(p.routes[0])[0] }, { ask });
+  const at = p;
+  p = sky({ ...ours, route: JSON.parse(at.routes[0])[0] }, { ask });
   assert.match(p.html(), /Линк теперь вашей фракции<.*Вирус на «S»: шаг \d</s);
   assert.ok(!/как вы выбрали/.test(p.html()));
+  const later = sky({ ...ours, route: JSON.parse(at.routes[0])[0] }, { ask: createAsk({ store }) });
+  assert.match(later.html(), /Линк теперь вашей фракции<.*Вирус на «S»: шаг \d</s, 'after a reload too');
+  assert.ok(!/как вы выбрали/.test(later.html()));
   p.press(isAct('flip'));
   assert.deepEqual([ask.count(p.now), p.routes.length], [0, 0]);
 });
