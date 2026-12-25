@@ -29,7 +29,7 @@ export function createSight() {
   let zone = null;                         // the last load of all the plan's surroundings: looked through whatever has come since
   let wholes = new Map();                  // portal → the time of the last load with nothing left out around it
   let names = new Map();                   // the portals of the kept links and fields → name
-  let world = null;
+  let world = null, said = '', stale = true; // stale: something has come since; said: worldText() of it
 
   const crossed = (a, b) => {
     const key = linkKey(a, b);
@@ -53,7 +53,7 @@ export function createSight() {
 
   function read(data) {
     const at = data.observedAt ?? 0;
-    world = null;
+    stale = true;
     // an end of a link seen from afar tells whose the portal is, not its resonators
     for (const p of [...(data.corners || []), ...(data.portals || [])]) {
       if (!validPoint(p) || !own.has(coordKey(p))) continue;
@@ -87,12 +87,24 @@ export function createSight() {
 
   const whole = (key) => wholes.get(key) ?? 0;
 
+  // All the steps of a plan are counted from, as text (plan-steps.js, link-world.js). Of the times only what
+  // is asked of them: whether a portal was ever seen with all there is around it, and which links by then.
+  // So each stands here by its place among the times the links were first seen
+  function worldText({ portals, corners, links: up, fields }) {
+    const firsts = [...new Set([...links.values()].map((l) => l.since))].sort((a, b) => a - b);
+    const place = (at) => { let n = 0; while (n < firsts.length && firsts[n] <= at) n++; return n; };
+    const spot = (p) => [coordKey(p), p.id, p.name, p.faction, p.level, p.resoCount];
+    return JSON.stringify([portals.map(spot), corners.map(spot), up.map((l) => [l.faction, coordKey(l.a), coordKey(l.b), l.a.id, l.b.id]),
+      fields.map((f) => [f.faction, ...f.v.flatMap((p) => [coordKey(p), p.id])]), [...names],
+      [...links].map(([id, l]) => [id, place(l.since)]), [...own].map((key) => [key, whole(key) > 0, place(whole(key))])]);
+  }
+
   const sight = {
     get planId() { return planId; },
     // The plan looked after; another drawing of it keeps what is known
     watch(id, shapes) {
       if (id !== planId) {
-        planId = id; drawn = '';
+        planId = id; drawn = ''; world = null;
         portals = new Map(); links = new Map(); fields = new Map(); gone = new Map(); taken = new Map(); loads = []; zone = null; wholes = new Map(); names = new Map();
       }
       const ends = new Map();
@@ -100,7 +112,7 @@ export function createSight() {
       const capture = shapes.flatMap((s) => s.nitc?.capture ?? []).map(coordKey);
       const text = [...ends.keys(), ...capture].join(' ');
       if (text === drawn) return;
-      drawn = text; world = null;
+      drawn = text; stale = true;
       arcs = [...ends.values()].map(([a, b]) => arcOf(a, b));
       own = new Set([...ends.keys()].flatMap((key) => key.split('|')).concat(capture));
       crossings = new Map();
@@ -149,7 +161,7 @@ export function createSight() {
           for (const p of told) portal(p, { faction, resoCount: 8 });
         }
       }
-      if (news) world = null;
+      if (news) stale = true;
       return news;
     },
 
@@ -161,14 +173,19 @@ export function createSight() {
       return showsLink(it, data) || hasLinksOf(it, data) && crossed(it.a, it.b).some(([lat, lng]) => inside({ lat, lng }, box));
     },
 
-    // → what is known, as a load of the map: the same object until it changes. whole(key):
-    // when a load last had all there is around the plan's portal, 0: never; since(id),
-    // seenAt(id): the first and the last load with the link; wholes, sinces: the same two as maps
+    // → what is known, as a load of the map: the same object until something the steps go by changes, however
+    // many loads have come. whole(key): when a load last had all there is around the plan's portal, 0: never;
+    // since(id), seenAt(id): the first and the last load with the link, all three as of now; wholes, sinces:
+    // the first two as maps
     world() {
+      if (world && !stale) return world;
+      stale = false;
       const all = [...portals.values()].map((e) => e.it), full = (p) => p.resoCount != null;
       const up = (kept, ends) => [...kept.values()].filter((e) => !passed(ends(e.it), e)).map((e) => e.it);
-      return world ??= { portals: all.filter(full), corners: all.filter((p) => !full(p)),
-        links: up(links, (l) => [l.a, l.b]), fields: up(fields, (f) => f.v), names, whole, since: (id) => links.get(id)?.since ?? 0, wholes, sinces: new Map([...links].map(([id, l]) => [id, l.since])), seenAt: (id) => links.get(id)?.at ?? 0 };
+      const now = { portals: all.filter(full), corners: all.filter((p) => !full(p)), links: up(links, (l) => [l.a, l.b]), fields: up(fields, (f) => f.v) }, text = worldText(now);
+      if (world && text === said) return world;
+      said = text;
+      return world = { ...now, names, whole, since: (id) => links.get(id)?.since ?? 0, wholes, get sinces() { return new Map([...links].map(([id, l]) => [id, l.since])); }, seenAt: (id) => links.get(id)?.at ?? 0 };
     },
     // when a portal of the plan was last heard of, 0: never
     seenAt: (key) => portals.get(key)?.at ?? 0,
