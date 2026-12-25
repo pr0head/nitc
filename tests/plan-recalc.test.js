@@ -10,14 +10,14 @@ import { planSteps } from '../src/plugins/plan-steps.js';
 import { removeLinks } from '../src/plugins/draw-links.js';
 import { cleanShapes, eachSide } from '../src/plugins/plan-format.js';
 import { coordKey, linkKey } from '../src/game/link-rules.js';
-import { district, KINDS, square } from './fixtures/districts.js';
+import { district, KINDS, portalAt, square } from './fixtures/districts.js';
 import { middle, walk } from './fixtures/calc-run.js';
 import { rng } from './fixtures/random-plans.js';
 
 const D = district({ n: 40, side: 1600, seed: 11, neutral: 0 });
-// a plan of a type, worked out from nothing; what: 'fan', 'wheel', 'nest'
+// a plan of a type, worked out from nothing; what: 'fan', 'wheel', 'nest', 'max'
 function plan(what, said = {}, d = D) {
-  const type = what === 'nest' ? 'nest' : 'star', recipe = emptyRecipe(type, { ring: d.ring, base: type === 'star' ? [middle(d)] : [], ...(type === 'star' && { way: what }), ...said });
+  const type = ['nest', 'max'].includes(what) ? what : 'star', recipe = emptyRecipe(type, { ring: d.ring, base: type === 'star' ? [middle(d)] : [], ...(type === 'star' && { way: what }), ...said });
   const got = recalc({ recipe, plan: { shapes: [], route: null, area: null }, data: d, faction: 'res' });
   if (d === D) assert.ok(got.next, JSON.stringify(got.error));
   return got.next ? { type, ...got.next } : null;
@@ -285,6 +285,75 @@ test('what can\'t be worked out, and why; the plan is not touched', () => {
   const field = { ...D, fields: [{ id: 'f', faction: 'enl', v: [[-9000, -9000], [9000, -9000], [0, 12000]].map(([x, y]) => ({ lat: hub.lat + y / 110574, lng: hub.lng + x / 62000 })) }] };
   assert.equal(code('fan', {}, field).code, 'under');
   assert.equal(code('nest', { base: [D.portals[0], D.portals[1]] }, field).who, 'anchor');
+});
+
+// ---- «Максимум полей» ----
+const small = (seed, more = {}) => district({ kind: KINDS[seed % 4], n: 34, side: 1600, seed, neutral: 0, ...more });
+
+test('М6: «Пересчитать» of «Максимум полей»: a part is thrown, the map and the parameters as they were: no fewer fields, as many marks', () => {
+  for (let seed = 1; seed <= 6; seed++) {
+    const d = small(seed, seed % 2 ? { enemy: 0.15, links: 5 } : {}), p = plan('max', {}, d);
+    assert.equal(handEdits(p), null);
+    for (const share of [0, 0.1, 0.3, 0.6]) {
+      const thrown = order(p).slice(0, Math.round(order(p).length * share)), was = steps(p, thrown, d).total.fields, got = again(p, {}, { thrown, data: d, anew: true });
+      assert.ok(got.stats.fields >= was, `${seed} ${share}: ${was} → ${got.stats.fields}`);
+      if (!share) { assert.equal(got.same, true, `${seed}: nothing better`); assert.deepEqual(got.next.shapes, p.shapes); }
+      if (!got.same) assert.equal(got.lost.marks, 0);
+      const now = steps(got.next, thrown, d);
+      assert.deepEqual([now.total.bad.length, now.standing.size, got.ask], [0, thrown.length, false]);
+    }
+  }
+});
+
+test('П9: a portal of «Максимум полей» left out: most of the links stay as they are, the thrown ones all do', () => {
+  let kept = 0;
+  for (let seed = 1; seed <= 20; seed++) {
+    const d = small(seed), p = plan('max', {}, d), thrown = seed % 2 ? order(p).slice(0, 12) : [], r = rng(seed), left = d.portals.filter((q) => order(p).slice(12).some((id) => id.includes(coordKey(q))));
+    const out = r.pick(left), got = again(p, { out: [out] }, { thrown, data: d }), ids = idsOf(got.next), was = [...idsOf(p)].filter((id) => !id.includes(coordKey(out)));
+    kept += was.filter((id) => ids.has(id)).length / was.length;
+    assert.equal(got.same, false);
+    assert.ok([...ids].every((id) => !id.includes(coordKey(out)) || thrown.includes(id)), `${seed}: a link of the portal left out`);
+    assert.ok(thrown.every((id) => ids.has(id)));
+    assert.deepEqual([got.lost.marks, got.ask, steps(got.next, thrown, d).total.bad.length], [0, false, 0]);
+  }
+  assert.ok(kept / 20 >= 0.8, `${kept / 20} of the links stay`);
+});
+
+test('«Максимум полей» by the keys in hand: no more throws to a portal than there are, and one key fewer is one throw fewer', () => {
+  const d = small(3), r = rng(3), keys = new Map(d.portals.map((p) => [p.id, r.int(4)])), over = (p, have) => {
+    const to = new Map();
+    for (const e of steps(p, [], d).plan.links) to.set(e.to.key, (to.get(e.to.key) ?? 0) + 1);
+    return d.portals.some((q) => (to.get(coordKey(q)) ?? 0) > (have.get(q.id) ?? 0));
+  };
+  const all = plan('max', {}, d), got = again(all, { owned: true }, { data: d, keys });
+  assert.ok(over(all, keys));
+  assert.equal(got.same, false, 'the drawing for any keys is no answer');
+  assert.ok(!over(got.next, keys) && got.stats.fields > 20);
+  const p = { type: 'max', ...got.next }, spent = steps(p, [], d).plan.links[0].to.key, spot = d.portals.find((q) => coordKey(q) === spent);
+  assert.ok(again(p, {}, { data: d, keys, anew: true }).stats.fields >= got.stats.fields);
+  const fewer = new Map(keys).set(spot.id, 0), less = again(p, {}, { data: d, keys: fewer, anew: true });
+  assert.equal(less.same, false);
+  assert.ok(!over(less.next, fewer));
+  assert.deepEqual(again(all, { owned: true }, { data: d }).error, { code: 'stock' });
+  assert.deepEqual(again(all, { owned: true }, { data: d, keys: new Map() }).error, { code: 'keys' });
+});
+
+test('«Максимум полей»: the map has changed: the drawing gives way when it can\'t be thrown any more; what is refused, with the number', () => {
+  const d = small(5), p = plan('max', {}, d), walls = [300, 600, 900, 1200].map((y) => [portalAt('w' + y, 5, y, { faction: 'enl' }), portalAt('v' + y, 1595, y + 40, { faction: 'enl' })]);
+  const data = { ...d, portals: [...d.portals, ...walls.flat()], links: walls.map(([a, b], i) => ({ id: 'w' + i, a, b, faction: 'enl' })) };
+  assert.ok(steps(p, [], data).hurdles.length > 0);
+  assert.equal(again(p, {}, { data: d, anew: true }).stats.blocked, false);
+  const got = again(p, {}, { data, anew: true });
+  assert.equal(got.same, false);
+  assert.deepEqual([steps(got.next, [], data).total.bad.length, steps(got.next, [], data).hurdles], [0, []]);
+  assert.equal(got.stats.blocked, true, 'and it is known that taking them down would close the holes');
+  const refused = (d, said) => recalc({ recipe: emptyRecipe('max', { ring: d.ring, ...said }), plan: { shapes: [], route: null, area: null }, data: d, faction: 'res' }).error;
+  const big = district({ n: 301, side: 3000, seed: 1 });
+  assert.deepEqual(refused(big), { code: 'many', n: 301, max: 300 });
+  const wide = refused(d, { ring: square(0, 0, 5200, 900) });
+  assert.deepEqual([wide.code, wide.max, wide.km > 5], ['size', 5, true]);
+  assert.deepEqual(refused({ ...d, portals: d.portals.slice(0, 2) }), { code: 'few', n: 2 });
+  assert.equal(refused({ ...d, portals: [0, 1, 2, 3].map((i) => portalAt('l' + i, 100, i * 300)) }).code, 'fields');
 });
 
 test('what is told of a plan: the numbers of «Земля», and whether it was made by these parameters', () => {

@@ -109,6 +109,19 @@ test('stopped while it counts: the worker is ended', async () => {
   assert.deepEqual((await broken.start(star(s.d))).error, { code: 'worker' });
 });
 
+test('«Максимум полей»: one request, the keys go over to the worker, «Пересчитать» is told from a changed parameter; too wide a zone asks for nothing', async () => {
+  const d = district({ n: 25, side: 1200, seed: 1 }), s = server(d), log = [], calc = calcOn(s, { worker: () => fakeWorker(log) }), recipe = emptyRecipe('max', { ring: d.ring }), keys = new Map(d.portals.map((p) => [p.id, 2]));
+  const first = await calc.start({ recipe, plan: EMPTY });
+  assert.ok(first.stats.fields > 10);
+  const owned = await calc.start({ recipe: { ...recipe, owned: true }, plan: first.next, keys });
+  assert.ok(owned.stats.fields > 10);
+  assert.equal(s.calls.length, 1);
+  assert.equal((await calc.start({ recipe, plan: first.next, refresh: true })).same, true);
+  assert.deepEqual(log.map((x) => [x.anew, x.keys?.size]), [[false, undefined], [false, 25], [true, undefined]]);
+  assert.equal((await calc.start({ recipe: emptyRecipe('max', { ring: square(0, 0, 6000, 900) }), plan: EMPTY })).error.code, 'size');
+  assert.equal(s.calls.length, 2);
+});
+
 test('З5: anchors far away: a short link of the other faction halfway is found, in four requests', async () => {
   const [a, b] = [portalAt('a', 0, 0), portalAt('b', 14000, 0)], tops = [1, 2, 3, 4].map((i) => portalAt('t' + i, 7000 + i * 9, 300 * i)), ring = square(6500, 200, 7600, 1400);
   // across the way from t1 to a, 200 m long, three kilometres from anything
