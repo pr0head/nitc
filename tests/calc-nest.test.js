@@ -81,16 +81,37 @@ test('Н5: under a field that stays: neither its portals nor an anchor there', (
     const b = build(data, 'nest', { base: [middle(d, 0.8, 0.8)], capture });
     fine(b, data, `${seed}`);
     assert.equal(b.now.hurdles.length, 0);
-    assert.ok(points(b).flat().every((p) => !b.g.under(b.g.index.get(p.key))));
-    const under = d.portals.find((p) => b.g.under(b.g.index.get(coordKey(p)))), none = build(data, 'nest', { base: [under, middle(d, 0.8, 0.8)], capture });
+    assert.ok(points(b).flat().every((p) => !b.g.lost(b.g.index.get(p.key))));
+    const under = d.portals.find((p) => b.g.lost(b.g.index.get(coordKey(p)))), none = build(data, 'nest', { base: [under, middle(d, 0.8, 0.8)], capture });
     if (capture) { // the base crosses a side of that field: planned to be taken down, and the field with it
       fine(none, data, `${seed}`);
-      assert.ok(none.now.hurdles.length > 0 && !none.g.base.some(none.g.under));
+      assert.ok(none.now.hurdles.length > 0 && !none.g.base.some(none.g.lost));
     } else {
       assert.equal(none.made, null);
-      assert.ok(none.g.base.some(none.g.under));
+      assert.ok(none.g.base.some(none.g.lost));
     }
   }
+});
+
+test('under a field of one\'s own: layers the anchors throw to themselves, from the inside out', () => {
+  let more = 0;
+  for (let seed = 1; seed <= 30; seed++) {
+    const d = district({ n: 40, side: 1500, seed, neutral: 0 }), v = [middle(d, 0.1, 0.1), middle(d, 0.9, 0.1), middle(d, 0.5, 0.9)];
+    const data = { ...d, links: v.map((a, i) => ({ id: 'o' + i, a, b: v[(i + 1) % 3], faction: 'res' })), fields: [{ id: 'own', v, faction: 'res' }] };
+    for (const base of [v.slice(0, 2), [v[0]], []]) {
+      const b = build(data, 'nest', { base }), said = `${seed}, ${base.length} anchors`, covered = new Set(b.g.list.filter((_, i) => b.g.shut(i)).map((p) => p.key));
+      fine(b, data, said);
+      const [a, c] = b.g.base.map((i) => b.g.list[i].key), all = [...points(b), ...data.links.map((l) => [{ key: coordKey(l.a) }, { key: coordKey(l.b) }])];
+      const has = (p, q) => all.some((t) => t.some((x) => x.key === p) && t.some((x) => x.key === q));
+      for (const p of new Set(points(b).flat().map((x) => x.key))) if (p !== a && p !== c) assert.ok(has(p, a) && has(p, c), `a vertex without both of its links ${said}`);
+      if (base.length === 2) {
+        const bare = build({ ...data, portals: d.portals.filter((p) => !covered.has(coordKey(p))) }, 'nest', { base, ring: d.ring });
+        assert.ok(b.made.fields.length >= (bare.made?.fields.length ?? 0), said);
+        more += b.made.fields.length - (bare.made?.fields.length ?? 0);
+      }
+    }
+  }
+  assert.ok(more > 30, `${more} fields more`);
 });
 
 test('Н6: thrown links stay, whatever is left out, and nothing new comes to those portals', () => {

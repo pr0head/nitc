@@ -286,6 +286,11 @@ test('what can\'t be worked out, and why; the plan is not touched', () => {
   const field = { ...D, fields: [{ id: 'f', faction: 'enl', v: [[-9000, -9000], [9000, -9000], [0, 12000]].map(([x, y]) => ({ lat: hub.lat + y / 110574, lng: hub.lng + x / 62000 })) }] };
   assert.equal(code('fan', {}, field).code, 'under');
   assert.equal(code('nest', { base: [D.portals[0], D.portals[1]] }, field).who, 'anchor');
+  // one's own, its corners out of the zone: no link gets there, and there is nothing to take down
+  const own = { ...field, fields: [{ ...field.fields[0], faction: 'res' }] };
+  assert.deepEqual([code('fan', {}, own).code, code('fan', {}, own).helps], ['covered', false]);
+  const half = { ...own, fields: [{ ...own.fields[0], v: [[-300, -300], [300, -300], [0, 300]].map(([x, y]) => ({ lat: hub.lat + y / 110574, lng: hub.lng + x / 62000 })) }] };
+  assert.deepEqual([code('fan', {}, half).code, code('fan', {}, half).name], ['under', hub.name]);
 });
 
 // ---- «Максимум полей» ----

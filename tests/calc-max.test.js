@@ -205,9 +205,36 @@ test('М8: a field that stays over a part of the zone: nothing under it is in th
       fine(b, data, `${seed}`);
       assert.ok(b.g.zoned.under > 0);
       assert.equal(b.now.hurdles.length, 0);
-      assert.ok(points(b).flat().every((p) => !b.g.under(b.g.index.get(p.key))));
+      assert.ok(points(b).flat().every((p) => !b.g.lost(b.g.index.get(p.key))));
     }
   }
+});
+
+// a field of one's own over a part of the zone, by portals nearest to these places
+function lidded(d, places) {
+  const v = [];
+  for (const [x, y] of places) v.push(d.portals.filter((p) => p.faction === 'res' && !v.includes(p)).reduce((a, p) => (Math.hypot(p.x - x, p.y - y) < Math.hypot(a.x - x, a.y - y) ? p : a)));
+  return { ...d, links: v.map((a, i) => ({ id: 'o' + i, a, b: v[(i + 1) % 3], faction: 'res' })), fields: [{ id: 'own', v, faction: 'res' }] };
+}
+test('portals under a field of one\'s own are in the plan: thrown to, never from', () => {
+  const S = 1500;
+  let seen = 0;
+  for (let seed = 1; seed <= 14; seed++) {
+    const places = [[[0, 0], [S, 0], [S / 2, S]], [[S * 0.3, S * 0.3], [S * 0.7, S * 0.3], [S * 0.5, S * 0.7]]][seed % 2], d = lidded(district({ kind: KINDS[seed % 4], n: 40, side: S, seed }), places), b = max(d, {}, { effort: 0.2 }), v = d.fields[0].v;
+    fine(b, d, `${seed}`);
+    const covered = d.portals.filter((p) => b.g.shut(b.g.index.get(coordKey(p)))), to = points(b).map(([, p]) => p.key), less = maximum({ ...b.g, use: (i) => b.g.use(i) && !b.g.shut(i) }, { effort: 0.2 });
+    if (!covered.length) continue;
+    seen++;
+    assert.ok(covered.some((p) => to.includes(coordKey(p))), `${seed}: thrown to`);
+    assert.ok(b.made.fields.length > less.fields.length, `${seed}: ${less.fields.length} without them, ${b.made.fields.length} with`);
+    assert.ok(points(b).every(([from, p]) => !covered.some((q) => coordKey(q) === from.key) && (!covered.some((q) => coordKey(q) === p.key) || v.some((q) => coordKey(q) === from.key))), `${seed}: from its corners`);
+    assert.equal(b.g.zoned.under, 0, 'all of them can be reached');
+    // the corners are out of the zone: nobody can throw to what is under it
+    const far = [[-900, -900], [S * 0.95, -600], [-600, S * 0.9]].map(([x, y], i) => portalAt('w' + i, x, y)), out = { ...d, portals: [...d.portals, ...far], links: far.map((a, i) => ({ id: 'w' + i, a, b: far[(i + 1) % 3], faction: 'res' })), fields: [{ id: 'w', v: far, faction: 'res' }] }, q = max(out);
+    fine(q, out, `${seed}, corners out`);
+    assert.equal(q.g.zoned.under, d.portals.filter((p) => q.g.shut(q.g.index.get(coordKey(p)))).length);
+  }
+  assert.ok(seen > 9);
 });
 
 test('М9: thrown links stay in the plan, whatever is left out, and those portals get no new ones', () => {

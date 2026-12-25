@@ -134,14 +134,14 @@ function settle(g, P, mesh, keys, late, step) {
   return { ...best, whole: best.fields >= first.edges.length };
 }
 
-// The share of the ground between the portals that no field covers, 0…1. Fields of a mesh lie one in
+// The share of the ground between the portals that no field covers, 0…1; one's own that stands there does. Fields of a mesh lie one in
 // another or apart, so those in none are summed up
 export function emptyShare(g, fields) {
   const { xy } = g, ps = g.list.map((_, i) => i).filter(g.use).sort((a, b) => xy[a][0] - xy[b][0] || xy[a][1] - xy[b][1]);
   const half = (list) => list.reduce((h, p) => { while (h.length > 1 && side(xy[h.at(-2)], xy[h.at(-1)], xy[p]) <= 0) h.pop(); h.push(p); return h; }, []).slice(0, -1);
   const hull = [...half(ps), ...half([...ps].reverse())], area = ([a, ...rest]) => rest.slice(1).reduce((s, c, k) => s + Math.abs(side(xy[a], xy[rest[k]], xy[c])), 0);
-  const outer = [];
-  for (const v of [...fields].sort((x, y) => area(y) - area(x))) {
+  const outer = [], own = g.data.fields.filter((f) => f.faction === g.faction).map((f) => f.v.map((p) => g.index.get(coordKey(p)) ?? -1)).filter((v) => v.every(g.use));
+  for (const v of [...fields, ...own].sort((x, y) => area(y) - area(x))) {
     const mid = [0, 1].map((k) => (xy[v[0]][k] + xy[v[1]][k] + xy[v[2]][k]) / 3);
     if (!outer.some((w) => new Set(w.map((p, k) => side(xy[p], xy[w[(k + 1) % 3]], mid) > 0)).size === 1)) outer.push(v);
   }

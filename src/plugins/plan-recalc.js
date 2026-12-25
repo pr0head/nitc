@@ -43,7 +43,7 @@ function check(type, recipe, g) {
   g.base.forEach((i, k) => {
     const p = g.list[i], who = type === 'star' ? 'hub' : 'anchor';
     if (p.theirs && !g.raze) refuse('enemy', { who, name: p.name });
-    if (g.shut(i)) refuse('under', { who, k, name: p.name, raze: g.raze && g.data.fields.some((f) => f.faction !== g.faction), thrown: !g.under(i) });
+    if (g.lost(i)) refuse('under', { who, k, name: p.name, raze: g.raze });
   });
   const inside = g.base.filter((i) => g.list[i].zone).length, need = type === 'star' ? 2 : 3 - g.base.length, free = n - inside;
   if (free < need) refuse('few', { n: all });
@@ -62,6 +62,9 @@ function roundOf(shapes, hub) {
   return null;
 }
 
+// Nothing comes of the parameters: an anchor under a field of one's own is the first to be told of
+const without = (g, code, more) => { const k = g.base.findIndex(g.shut); refuse(...(k < 0 ? [code, more] : ['under', { who: g.type === 'star' ? 'hub' : 'anchor', k, name: g.list[g.base[k]].name }])); };
+
 // The drawing the parameters give, on the map of the ground. → {g, made: run() of calc-base.js, recipe:
 // with the anchors picked}. For as many fields as possible: search — as maximum() has it, links: of the drawing there is
 function draw({ recipe, ground, start, was, round, links, search, rebased: moved, progress }) {
@@ -70,7 +73,7 @@ function draw({ recipe, ground, start, was, round, links, search, rebased: moved
   check(type, recipe, g);
   if (type === 'nest' && recipe.base.length < 2) {
     const got = pickAnchors(g, progress);
-    if (!got) refuse('layers');
+    if (!got) without(g, 'layers');
     recipe = { ...recipe, base: got.map((i, k) => recipe.base[k] ?? { ...spotOf(g.list[i]), auto: true }) };
     g = ground(recipe);
   }
@@ -79,7 +82,7 @@ function draw({ recipe, ground, start, was, round, links, search, rebased: moved
     // the vertices of before for as many fields, not for fewer
     const [kept, any] = [new Set(was.map(at)), undefined].map((old) => { const it = nest(g, { tie: recipe.tie, start: from, was: old }); return it && full(g, it); });
     made = any?.fields.length > kept?.fields.length ? any : kept;
-    if (!made) refuse(g.base.length === 2 && !g.up(...g.base) && !g.can(...g.base, false) && !g.can(...[...g.base].reverse(), false) ? 'base' : 'layers');
+    if (!made) without(g, g.base.length === 2 && !g.up(...g.base) && !g.can(...g.base, false) && !g.can(...[...g.base].reverse(), false) ? 'base' : 'layers');
   } else if (type === 'max') {
     const from = links.map((e) => [at(e.a.key), at(e.b.key)]).filter((t) => t.every((i) => i >= 0));
     made = maximum(g, { ...search, from: from.length ? from : null, fresh: search.fresh || !from.length, progress });
@@ -87,14 +90,15 @@ function draw({ recipe, ground, start, was, round, links, search, rebased: moved
     if (!made) refuse(search.stock && maximum(g, { fresh: true, effort: 0.01 }) ? 'keys' : 'fields');
   } else {
     const rays = raysOf(g).length;
-    if (rays < 2) refuse('rays', { n: rays });
+    if (rays < 2) without(g, 'rays', { n: rays });
     const now = recipe.way === 'fan' && round(g.list[g.base[0]].key)?.map(at);
     made = recipe.way === 'fan' ? fan(g, { start: from, now: now && now.every((i) => i >= 0) ? [now[0], turnOf(g, ...now)] : null }) : wheel(g);
-    if (!made?.fields.length) refuse('rays', { n: rays });
+    if (!made?.fields.length) without(g, 'rays', { n: rays });
     made = full(g, made);
   }
   if (g.thrown.length && moved(recipe)) made = fitting(g, made);
-  if (!made.throws.length) refuse(type === 'nest' ? 'layers' : 'rays', { n: raysOf(g).length });
+  // with an anchor under a field what is thrown already may be all there is
+  if (!made.throws.length || (made.throws.length <= g.thrown.length && g.base.some(g.shut))) without(g, type === 'nest' ? 'layers' : 'rays', { n: raysOf(g).length });
   return { g, made, recipe };
 }
 
