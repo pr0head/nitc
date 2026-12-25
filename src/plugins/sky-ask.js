@@ -156,7 +156,7 @@ export function createAsk({ store = skyMarks, clock = () => Date.now() } = {}) {
         const over = throwsOf(h), advice = adviceOf(h);
         if (h.said === undefined) {
           if (over.some((x) => !m[THROWS].includes(x))) { open(h, 'throws'); continue; }
-          if (advice !== m[ADVICE] && byMap) { open(h, 'advice'); continue; }
+          if (advice !== m[ADVICE] && byMap && !h.kept) { open(h, 'advice'); continue; }
         }
         const next = but(m, { [MADE]: Math.max(m[MADE], throwOf(h)), [GONE]: -Math.abs(m[GONE]) || 0, [DAY_OF]: day, [ADVICE]: advice, [THROWS]: h.said === undefined ? m[THROWS] : [...new Set([...m[THROWS], ...over])], [SIDE]: sideOf(h) });
         if (JSON.stringify(next) !== JSON.stringify(m)) set(h.id, next);
@@ -188,6 +188,8 @@ export function createAsk({ store = skyMarks, clock = () => Date.now() } = {}) {
     isOpen, why: (h) => again.get(h.id) ?? null,
     // a link or a field of the player's own faction that is to stay, by the player's word
     isKept: (h) => h.mine && h.said === undefined && !h.portal && !isOpen(h),
+    // The ids of all that is to stay so in the plan, for planSteps(): sorted, whether they are in the way now or not
+    kept: (id) => [...(id === planId ? marks : store.get(id))].filter(([, m]) => m[HOW] === 0 && (m[SIDE] === null || m[SIDE].endsWith(' mine'))).map(([key]) => key).sort(),
     // how many wait for an answer
     count: (now) => now.hurdles.filter(isOpen).length,
   };

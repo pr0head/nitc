@@ -11,7 +11,7 @@ const ROUNDS = 5;  // of marks changed by the steps and steps counted by the mar
 const SMALL = 60;  // links of a plan: here they are counted sooner than they would come from the worker
 
 // ask() → {id, plan: the drawing and its route, marks, rest: all else the steps go by, as text, world: what is known
-// of the map, links: how many, input(): for planSteps()}; settle(steps): the marks against them → whether they have
+// of the map, links: how many, input(): for planSteps()}; settle(steps, input): the marks against them → whether they have
 // changed; shown(): there are steps to show that were waited for; trouble(error): they can't be counted
 export function createNow({ ask, settle, aside, shown, trouble, small = SMALL }) {
   let last = null;   // the last count: {…ask(), input, now}
@@ -40,7 +40,7 @@ export function createNow({ ask, settle, aside, shown, trouble, small = SMALL })
         const input = q.input();
         take(q, input, planSteps(input));
       }
-      if (rounds < ROUNDS && settle(last.now)) { rounds++; continue; }
+      if (rounds < ROUNDS && settle(last.now, last.input)) { rounds++; continue; }
       aside.forget(); waiting = null;
       if (pair !== last) aside.forgetPrices();
       pair = last;

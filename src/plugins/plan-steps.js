@@ -111,7 +111,7 @@ export function coverOf(things, cost) {
 // known, then no tasks; data: the map (plan-sight.js); stock(id): the keys of a portal in
 // hand, null: not known; naming(portal): its name, if neither the plan nor the map has it.
 // tasks: what is marked besides, key → record (link-walk.js). advise: a virus is advised against the links of the
-// player's own faction, for a place to show it; of a hundred of them the search takes as long as the steps, so prices and
+// player's own faction, for a place to show it, kept: the ids of those the player leaves to stand; of a hundred of them the search takes as long as the steps, so prices and
 // new calculations go without.
 // What goes to the worker (plan-aside.js) has no functions in it: keys, portal's id → how many, and
 // names, portal → its name, stand for stock and naming, seen for the portals the app has seen (link-plan.js),
@@ -202,6 +202,7 @@ export function planSteps(input) {
   // ends nothing that was not there then
   for (const h of hurdles) {
     h.others = !!faction && h.said === null;
+    if (h.mine && h.said === undefined && input.kept?.includes(h.id)) h.kept = true;
     h.from = !faction || h.others ? [] : h.ends.map((p) => p.key).filter((k) => (h.mine ? virus.has(k) : leaving.has(k) || razed.has(k) || virus.has(k)));
   }
 
@@ -581,15 +582,22 @@ export function planSteps(input) {
   }, input, { places, reorder });
 }
 // The portal to flip for each hurdle of the player's own faction that nothing is said about yet, the fewest
-// for all of them, in h.advice. It is advice alone: the hurdle stays till the player picks
+// for all of them, in h.advice. It is advice alone: the hurdle stays till the player picks. None for what the player
+// keeps (h.kept), nor for what is only in the way of throws that can't be made for that; a portal the kept would
+// fall with too is advised only if every end is such a one
 function advise(hurdles) {
-  const rest = hurdles.filter((h) => h.mine && h.said === undefined && !h.portal), of = (hs) => hs.map((h) => h.ends.map((p) => p.key));
-  const flips = new Set(coverOf(of(rest.filter((h) => !h.field)), () => 1));
+  const kept = hurdles.filter(isKept), lost = new Set(kept.flatMap((h) => h.over)), count = new Map(), takes = (key) => count.get(key) ?? 0;
+  for (const h of kept) for (const { key } of h.ends) count.set(key, takes(key) + 1);
+  const rest = hurdles.filter((h) => h.mine && h.said === undefined && !h.portal && !h.over.every((id) => lost.has(id)));
+  const good = new Map(rest.map((h) => { const free = h.ends.filter((p) => !takes(p.key)); return [h, free.length ? free : h.ends]; })), of = (hs) => hs.map((h) => good.get(h).map((p) => p.key)), cost = (key) => 1 + takes(key);
+  const flips = new Set(coverOf(of(rest.filter((h) => !h.field)), cost));
   // a field falls with the links more often than not
-  for (const key of coverOf(of(rest.filter((h) => h.field && !h.ends.some((p) => flips.has(p.key)))), () => 1)) flips.add(key);
+  for (const key of coverOf(of(rest.filter((h) => h.field && !good.get(h).some((p) => flips.has(p.key)))), cost)) flips.add(key);
   const falls = (p) => rest.filter((h) => h.ends.some((q) => q.key === p.key)).length;
-  for (const h of rest) h.advice = h.ends.filter((p) => flips.has(p.key)).sort((x, y) => falls(y) - falls(x))[0];
+  for (const h of rest) h.advice = good.get(h).filter((p) => flips.has(p.key)).sort((x, y) => falls(y) - falls(x))[0];
 }
+// left to stand by the player, and nothing picked for another takes it down
+export const isKept = (h) => !!h.kept && !h.portal;
 const sideOf = (p, flipped, faction) => (flipped.has(p.key) ? 'enemy' : holdOf(p, faction));
 
 // The steps as every place has them: what is counted, and the functions that answer from it. data: of

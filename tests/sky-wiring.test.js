@@ -2,7 +2,8 @@
 // passes, the page is hidden or the plan changes. See fixtures/sky-app.js
 import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { app, close, comm, draw, event, forgetMe, go, hide, html, leave, maps, openPlan, pickPlan, press, reopen, screen, server, sleep, state, tab, text, wait, whoami } from './fixtures/sky-app.js';
+import { app, close, comm, draw, event, forgetMe, go, hide, html, leave, maps, openPlan, pick, pickPlan, press, reopen, screen, server, sleep, state, tab, tell, text, wait, whoami } from './fixtures/sky-app.js';
+import { linkKey } from '../src/game/link-rules.js';
 
 const MIN = 60_000, at = (x, y) => ({ lat: +(55.75 + y / 111_320).toFixed(6), lng: +(37.6 + x / 62_660).toFixed(6) });
 const portal = (id, x, y, faction = 'res') => ({ id, name: id, ...at(x, y), faction, level: 8, resoCount: 8 });
@@ -155,6 +156,25 @@ test('the plan changes under the open place: what is new in it is looked at at o
   // a line taken away brings nothing to look at
   await draw([tri(A, B, C)]); await wait(1000);
   assert.equal(maps(), 2);
+});
+
+test('one left standing: the virus advised for another spares it at once; opened again, here or in another tab, it is counted anew', async () => {
+  const S = portal('S', 300, 1000), T = portal('T', 320, 200), P = portal('P', 200, -500), mine = (a, b) => ({ ...link(a, b), faction: 'res' }), ts = linkKey(T, S), advised = () => /Советуем вирус на «(.)»/.exec(text())?.[1];
+  await start({ links: [mine(T, S), mine(T, P)], portals: [S, T, P] });
+  await go('sky'); await wait(2000);
+  assert.deepEqual([advised(), app.counts.open], ['T', 2]);
+  await pick(ts, '');
+  assert.deepEqual([advised(), app.counts.open, app.counts.lost?.throws], ['P', 1, 1]);
+  await leave(); await go('sky'); await wait(1000);
+  assert.equal(advised(), 'P', 'the place opened anew');
+  const kept = localStorage.getItem('nitc.sky');
+  // made anew, as COMM tells: a question again, and it is spared no more
+  await comm(event('link_create', 'res', Date.now() - 1000, T, S)); await wait(1000);
+  await comm(event('link_create', 'res', Date.now(), T, S)); await wait(1000);
+  assert.deepEqual([app.counts.open, app.counts.lost], [2, null]);
+  assert.match(text(), /Линк кинули заново.*Советуем вирус на «T»/s);
+  localStorage.setItem('nitc.sky', kept); await tell('storage', { key: 'nitc.sky' }); await wait(1000);
+  assert.deepEqual([advised(), app.counts.open], ['P', 1], 'answered in another tab');
 });
 
 test('a check in pieces is as old as its end, not as its first piece', async () => {
