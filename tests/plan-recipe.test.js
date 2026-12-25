@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanRecipe, emptyRecipe, LIMITS, linksHash, moveBase, moveStart, nameOf, OUT_MAX, recipeHash, recipeOf, sameRecipe, tooWide, ZONES_MAX, zonePoints } from '../src/plugins/plan-recipe.js';
+import { cleanRecipe, emptyRecipe, LIMITS, linksHash, moveBase, moveStart, nameOf, outgrown, OUT_MAX, recipeHash, recipeOf, sameRecipe, tooWide, ZONES_MAX, zonePoints } from '../src/plugins/plan-recipe.js';
 import { readPlan, revOf, writePlan } from '../src/plugins/plan-format.js';
 import { compareVersions, diffLines, planDiff, stitch } from '../src/plugins/plan-merge.js';
 import { openRoute } from '../src/plugins/plan-route.js';
@@ -153,6 +153,19 @@ test('names, sizes and the place of a plan', () => {
   assert.equal(zonePoints(full.nest).length, 14);
   assert.equal(tooWide('max', [ring]), null);
   assert.ok(tooWide('max', [ring, zone(0).map((p, i) => (i ? p : { ...p, lng: p.lng - 1 }))]) > LIMITS.max.km);
+});
+
+test('a zone of old larger than there may be now: a point may make it smaller, not larger', () => {
+  const at = (x, y) => ({ lat: 55 + y / 111, lng: 37 + x / 63.8 }), was = [at(0, 0), at(9, 0), at(9, 1), at(0, 1)];
+  assert.ok(tooWide('max', [was]) > 8);
+  const with1 = (p) => was.map((q, i) => (i === 1 ? p : q));
+  const smaller = [at(8, 0), at(8, 0.9), at(7, 0.9), at(0, 0.9)];
+  assert.equal(outgrown('max', smaller, was), false, 'still too large, and yet smaller');
+  assert.equal(outgrown('max', was, was), false);
+  assert.equal(outgrown('max', with1(at(11, 0)), was), true);
+  const fits = [at(0, 0), at(3, 0), at(3, 1), at(0, 1)];
+  assert.equal(outgrown('max', was, fits), true, 'one that fitted may not outgrow the limit');
+  assert.equal(outgrown('max', [at(0, 0), at(4, 0), at(4, 1), at(0, 1)], fits), false);
 });
 
 test('an anchor carried to another portal', () => {

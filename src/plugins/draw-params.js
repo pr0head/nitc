@@ -7,7 +7,7 @@ import { coordKey, possibleLinkRangeM } from '../game/link-rules.js';
 import { isCompleteAreaSnapshot } from './area-snapshot.js';
 import { createParamWork } from './param-work.js';
 import { calcWorker, createPlanCalc } from './plan-calc.js';
-import { LIMITS, recipeReader, tooWide, zonesOf } from './plan-recipe.js';
+import { LIMITS, outgrown, recipeReader, zonesOf } from './plan-recipe.js';
 import { inRing } from './ring.js';
 
 const SAY_MS = 8000;
@@ -67,7 +67,7 @@ export function createParamsHost({ map, engine, dock, plans, book, crosses, snap
   function build({ createParams, createSteps }) {
     if (panel) return;
     panel = createParams({ map, dock, ov, pane, nameAt: (p) => names.at(p)?.name, plan: plans.active, recipe, work, numbers: () => crosses.numbers, known: inZones, portalAt, undo, flash, pale,
-      tooBig: (ring) => (tooWide(recipe().type, [ring]) ? sizeText(recipe().type) : null),
+      tooBig: (ring, was) => (outgrown(recipe().type, ring, was) ? sizeText(recipe().type) : null),
       pick: (what, k) => go({ type: 'make', plan: recipe().type, change: { what, k } }),
       goTo: (place) => go({ type: 'place', place, tap: true }) });
     steps = createSteps({ map, ov, pane, portalAt, enemy, reach, flash, go, hint, tooBig: sizeText,

@@ -167,6 +167,9 @@ export function tooWide(type, zones) {
   const km = Math.max(0, ...zones.map(ringSize)) / 1000;
   return km > LIMITS[type].km ? km : null;
 }
+// A zone changed by a point: too large, unless it was so and is no larger now, for one of old to be made
+// smaller point by point
+export const outgrown = (type, ring, was) => !!tooWide(type, [ring]) && ringSize(ring) > ringSize(was);
 export const zoneIssue = (type, ring) => ringIssue(ring, LIMITS[type].km);
 
 // The portal at `key` has gone to `to`: the anchor with it. The same recipe if it isn't one
