@@ -46,7 +46,7 @@ function host(input) {
 }
 // presses in the panel's own text
 const presses = (box) => ({
-  html: () => all(box),
+  html: () => all(box).replace(/<span>([^<]*)<\/span>(»)/g, '$1$2'), // the name in the advice, cut on a phone on its side
   press(what, n = 0) {
     const tag = [...all(box).matchAll(/<button[^>]*data-act[^>]*>/g)].map(([t]) => t).filter((t) => what(attrs(t)))[n];
     assert.ok(tag, 'there is such a button');
@@ -286,7 +286,7 @@ test('a virus that takes down what the player keeps: told before it is picked, a
   if (!p.html().includes('data-raze')) more();
   const at = of(tp).advice.id, text = p.html();
   assert.match(text, new RegExp(`Вирус на «${at === 'T' ? 'P1' : 'T'}»\\. С ним`), 'the other end at the choice');
-  assert.match(text, new RegExp(`Советуем вирус на «${at}»</p><p class="pg-warn">С ним уйдёт линк, который вы оставили: `));
+  assert.match(text, new RegExp(`Советуем вирус на «${at}»</p><p class="pg-warn sky-toll" title="[^"]*">С ним уйдёт линк, который вы оставили: `));
   assert.ok(!new RegExp(`Вирус на «${at}»\\. С ним`).test(text), 'once');
   // «Земля» with the same steps
   const g = ground(given, p.ask.kept('p'));
@@ -322,6 +322,14 @@ test('all its throws can\'t be made for a link kept: that is said in place of th
   assert.equal(words([k(false, 'a'), k(false, 'b'), k(true, 'x')], 'a', 'b'), 'Эти 2 линка и так не кинуть: мешают линки, которые вы оставили');
   assert.equal(words([k(true, 'a')], 'a'), 'Этот линк и так не кинуть: мешает поле, которое вы оставили');
   assert.equal(words([{ ...k(false, 'a'), portal: {} }], 'a'), 'Если оставить, не кинуть 1 линк', 'one that falls is in the way of nothing');
+});
+
+test('the advice on a phone on its side: the name can be cut, what comes after it can\'t', () => {
+  const ask = createAsk({ store: createSkyMarks({ storage: createStorage().openTab().storage, bus: createBus() }) }), long = '«Старая» мельница & «Новая»', S1 = { ...S, name: long }, given = input([[S1, T, 'res']]);
+  given.data.portals = given.data.portals.map((p) => (p === S ? S1 : p)); given.data.names.set(coordKey(S), long);
+  const p = sky(given, { ask }); p.pick(st, coordKey(S)); p.follow();
+  for (const time of [5, 9]) { ask.hear([{ kind: 'link_create', time, portals: [S, T] }]); p.follow(); }
+  assert.match(all(p.it.el), /<p class="sky-advice" title="[^"]*шаг \d, как вы выбрали"><span>Вирус на ««Старая» мельница &amp; «Новая»<\/span>»: шаг \d, как вы выбрали<\/p>/);
 });
 
 test('one that falls with the virus picked for another is no question', () => {

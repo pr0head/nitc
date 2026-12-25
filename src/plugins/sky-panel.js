@@ -119,10 +119,15 @@ export function createSky({ dock, plans, ov, marks, ask, goTo, bringIn, cardBesi
     if (hurdles.length === 1) return line(esc(overText(now, hurdles[0]))) + pick(hurdles) + row(skipBtn(hurdles[0], prices));
     return pick(hurdles) + partsHtml(hurdles, { by: portal, folds, acts: (h) => line(esc(overText(now, h))) + pick([h]) + row(...(open ? answers([h]) : []), btn('trace', 'Показать', idsAttr([h])), skipBtn(h, prices)) });
   }
+  // The end of the line, with the step, is to be seen whole on a phone on its side: the name gives way (sky.css)
+  function adviceHtml(text) {
+    const end = text.lastIndexOf('»');
+    return `<p class="sky-advice" title="${esc(text)}">${end < 0 || end === text.length - 1 ? esc(text) : `<span>${esc(text.slice(0, end))}</span>${esc(text.slice(end))}`}</p>`;
+  }
   function groupHtml(g, open) {
     const { now } = it, { hurdles, portal } = g, on = isOn(hurdles), more = folds.has(g.key), advice = adviceText(now, g, { kept: !open && hurdles.every(ask.isKept), turned: open && hurdles.some((h) => ask.why(h) === 'side') }), mine = open && now.faction && hurdles[0].mine, again = open && againText(g, ask.why), toll = mine && portal ? tollText(now, portal, hurdles) : '';
     return `<div class="pg-item sky-q${on ? ' on' : ''}"><button type="button" class="sky-title" data-act="trace"${idsAttr(hurdles)}>${esc(titleText(now, g))}</button>` +
-      (again ? line(esc(again), 'pg-warn') : '') + (advice ? `<p${mine ? ` class="sky-advice" title="${esc(advice)}"` : ''}>${esc(advice)}</p>` : '') + (toll ? line(esc(toll), 'pg-warn') : '') + (mine ? line(esc(priceText(now, g))) : '') +
+      (again ? line(esc(again), 'pg-warn') : '') + (advice ? (mine ? adviceHtml(advice) : line(esc(advice))) : '') + (toll ? `<p class="pg-warn sky-toll" title="${esc(toll)}">${esc(toll)}</p>` : '') + (mine ? line(esc(priceText(now, g))) : '') +
       row(...(open && now.faction ? answers(hurdles) : []), btn('trace', 'Показать', `${idsAttr(hurdles)} aria-pressed="${on}"`),
         now.faction && btn('fold', `Ещё ${more ? '▴' : '▾'}`, ` data-fold="${esc(g.key)}" aria-expanded="${more}"`)) +
       (more ? `<div class="pg-part">${moreHtml(g, open)}</div>` : '') + '</div>';
