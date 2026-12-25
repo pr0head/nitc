@@ -286,6 +286,11 @@ test('what can\'t be worked out, and why; the plan is not touched', () => {
   const field = { ...D, fields: [{ id: 'f', faction: 'enl', v: [[-9000, -9000], [9000, -9000], [0, 12000]].map(([x, y]) => ({ lat: hub.lat + y / 110574, lng: hub.lng + x / 62000 })) }] };
   assert.equal(code('fan', {}, field).code, 'under');
   assert.equal(code('nest', { base: [D.portals[0], D.portals[1]] }, field).who, 'anchor');
+  // one's own, its corners out of the zone: no link gets there, and there is nothing to take down
+  const own = { ...field, fields: [{ ...field.fields[0], faction: 'res' }] };
+  assert.deepEqual([code('fan', {}, own).code, code('fan', {}, own).helps], ['covered', false]);
+  const half = { ...own, fields: [{ ...own.fields[0], v: [[-300, -300], [300, -300], [0, 300]].map(([x, y]) => ({ lat: hub.lat + y / 110574, lng: hub.lng + x / 62000 })) }] };
+  assert.deepEqual([code('fan', {}, half).code, code('fan', {}, half).name], ['under', hub.name]);
 });
 
 // ---- «Максимум полей» ----
@@ -366,6 +371,42 @@ test('«Максимум полей»: the map has changed: the drawing gives wa
   assert.deepEqual([wide.code, wide.max, wide.km > 5], ['size', 5, true]);
   assert.deepEqual(refused({ ...d, portals: d.portals.slice(0, 2) }), { code: 'few', n: 2 });
   assert.equal(refused({ ...d, portals: [0, 1, 2, 3].map((i) => portalAt('l' + i, 100, i * 300)) }).code, 'fields');
+});
+
+test('a field of one\'s own with its corners out of the zone, and the other faction in it: the plan is worked out', () => {
+  const d = small(5), v = [portalAt('f1', -500, -400), portalAt('f2', 700, -400), portalAt('f3', -500, 700)], foe = portalAt('foe', 1500, 60, { faction: 'enl' });
+  const data = { ...d, portals: [...d.portals, ...v, foe], links: v.map((a, i) => ({ id: 'o' + i, a, b: v[(i + 1) % 3], faction: 'res' })), fields: [{ id: 'o', v, faction: 'res' }] };
+  const got = recalc({ recipe: emptyRecipe('max', { ring: d.ring }), plan: { shapes: [], route: null, area: null }, data, faction: 'res' });
+  assert.ok(got.stats.fields > 40 && got.stats.zone.theirs === 1);
+});
+
+test('«Максимум полей» with nothing left to add: the plan stays, it is no refusal', () => {
+  const d = { ...D, portals: [portalAt('a', 100, 100), portalAt('b', 900, 100), portalAt('c', 500, 800)] }, p = plan('max', {}, d), all = steps(p, [], d).throws.map((e) => e.id);
+  assert.equal(all.length, 3);
+  const got = again(p, {}, { data: d, thrown: all, anew: true });
+  assert.deepEqual([got.error, got.same], [undefined, true]);
+  // thrown or not, a drawing that can't be thrown any more is refused
+  const wall = [portalAt('w', 5, 400, { faction: 'enl' }), portalAt('v', 1590, 420, { faction: 'enl' })], data = { ...d, portals: [...d.portals, ...wall], links: [{ id: 'w', a: wall[0], b: wall[1], faction: 'enl' }] };
+  assert.equal(again(p, {}, { data, anew: true }).error.code, 'fields');
+});
+
+test('a parameter changed and changed back: the way is about as long as that of a new plan', () => {
+  for (const seed of [1, 22, 52, 53]) {
+    const d = district({ kind: KINDS[seed % 4], n: 80, side: 1400, seed, enemy: 0.12, neutral: 0.05, links: 8 });
+    const first = recalc({ recipe: emptyRecipe('max', { ring: d.ring }), plan: { shapes: [], route: null, area: null }, data: d, faction: 'res' });
+    const over = again({ type: 'max', ...first.next }, { capture: true }, { data: d }), back = again({ type: 'max', ...over.next }, { capture: false }, { data: d });
+    const share = back.stats.path / first.stats.path;
+    assert.ok(share < 1.35 && share > 1 / 1.35, `seed ${seed}: ${Math.round(first.stats.path)} m new, ${Math.round(back.stats.path)} m after`);
+    assert.ok(Math.abs(back.stats.fields - first.stats.fields) <= first.stats.fields * 0.03);
+  }
+});
+
+test('«Планировать снос» by the keys in hand gives no fewer fields than going round', () => {
+  for (const seed of [13, 19, 20, 23, 45, 70, 103, 143, 182, 271]) {
+    const r = rng(seed), d = district({ kind: KINDS[seed % 4], n: 30, side: 900, seed, enemy: 0.04, links: 2 }), keys = new Map(d.portals.map((p) => [p.id, r.int(4)]));
+    const [round, taken] = [false, true].map((capture) => recalc({ recipe: emptyRecipe('max', { ring: d.ring, capture, owned: true }), plan: { shapes: [], route: null, area: null }, data: d, faction: 'res', keys }).stats?.fields ?? 0);
+    assert.ok(taken >= round, `seed ${seed}: ${round} round, ${taken} taken down`);
+  }
 });
 
 test('a link that stood before the plan has fallen and is left out, then stands again: it is still left out', () => {

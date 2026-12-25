@@ -26,6 +26,16 @@ test('a plan of a later version or a broken one is neither shown nor touched', (
   assert.deepEqual(disk.json('nitc.plan.pextra00001').steps, [1]);
 });
 
+test('the zone 1.8.0 kept till it was drawn to the end is removed, and nothing is written where there is none', () => {
+  const disk = createStorage(), tab = disk.openTab(), store = createPlanStore({ storage: tab.storage });
+  disk.data.set('nitc.area.draft', '{"ring":[]}'); disk.data.set('nitc.draw', '[]');
+  store.load();
+  assert.deepEqual([...disk.data.keys()], ['nitc.draw']);
+  tab.crashAfter = 0;
+  store.load();
+  assert.equal(tab.dead, false);
+});
+
 const FORK = ' (из другой вкладки)';
 const SPLIT = 'План изменён в другой вкладке. Ваш вариант сохранён отдельно';
 const count = (world, id) => world.plan(id)?.shapes.length;

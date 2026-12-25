@@ -95,13 +95,32 @@ test('С4: a field that stays over a part of the zone: nothing under it is in th
       fine(b, data, `${what} ${seed}`);
       assert.ok(b.g.zoned.under > 0);
       assert.equal(b.now.hurdles.length, 0);
-      assert.ok(points(b).flat().every((p) => !b.g.under(b.g.index.get(p.key))));
-      const under = d.portals.find((p) => b.g.under(b.g.index.get(coordKey(p))));
+      assert.ok(points(b).flat().every((p) => !b.g.lost(b.g.index.get(p.key))));
+      const under = d.portals.find((p) => b.g.lost(b.g.index.get(coordKey(p))));
       const none = build(data, what, { base: [under], capture });
       assert.equal(none.made, null);
-      assert.ok(none.g.under(none.g.base[0]), 'and it is known why');
+      assert.ok(none.g.lost(none.g.base[0]), 'and it is known why');
     }
   }
+});
+
+test('under a field of one\'s own: portals the anchor or another corner throws to, and an anchor three corners throw to', () => {
+  let more = 0;
+  for (let seed = 1; seed <= 20; seed++) for (const what of WAYS) {
+    const d = district({ n: 30, side: 1500, seed, neutral: 0 }), v = [middle(d, 0.1, 0.1), middle(d, 0.9, 0.1), middle(d, 0.5, 0.9)];
+    const data = { ...d, links: v.map((a, i) => ({ id: 'o' + i, a, b: v[(i + 1) % 3], faction: 'res' })), fields: [{ id: 'own', v, faction: 'res' }] };
+    const b = build(data, what, { base: [v[0]] }), hub = coordKey(v[0]), covered = new Set(b.g.list.filter((_, i) => b.g.shut(i)).map((p) => p.key));
+    fine(b, data, `${what} ${seed}`);
+    const bare = build({ ...data, portals: d.portals.filter((p) => !covered.has(coordKey(p))) }, what, { base: [v[0]], ring: d.ring });
+    more += b.made.fields.length - (bare.made?.fields.length ?? 0);
+    assert.ok(b.made.fields.length >= (bare.made?.fields.length ?? 0), `${what} ${seed}`);
+    assert.ok(points(b).every(([p]) => !covered.has(p.key)));
+    const rays = new Set(points(b).filter((t) => t.some((p) => p.key === hub)).flat().map((p) => p.key)), stands = new Set(v.map(coordKey));
+    assert.ok(points(b).flat().every((p) => rays.has(p.key) || stands.has(p.key)), `each has its link to the anchor ${what} ${seed}`);
+    const inner = build(data, what, { base: [d.portals.find((p) => covered.has(coordKey(p)))] });
+    if (inner.made) { fine(inner, data, `anchor under it, ${what} ${seed}`); assert.ok(inner.made.fields.length <= 3); }
+  }
+  assert.ok(more > 100, `${more} fields more`);
 });
 
 test('С5: thrown links stay in the plan, whatever is left out, and those portals get no new ones', () => {

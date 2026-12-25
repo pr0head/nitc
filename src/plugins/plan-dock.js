@@ -19,6 +19,7 @@ const low = matchMedia('(max-height: 500px) and (min-width: 561px)'); // a phone
 const touch = matchMedia('(pointer: coarse)');
 const TINY = 340; // less than this over the keyboard: only the field and the list, over the top row
 const EDGE = 10, GAP = 8, WIDE = 360, LOW = 330;
+const MOST = 0.8; // of a plan in sight: enough not to zoom out for the rest
 const FOLD = 'nitc.lp.fold'; // the linking stays folded between visits
 
 export function createPlanDock({ container, map }) {
@@ -197,16 +198,26 @@ export function createPlanDock({ container, map }) {
     const shift = f.r - f.l < 80 || f.b - f.t < 80 ? null : at([(f.l + f.r) / 2, (f.t + f.b) / 2]).subtract(at(mid));
     map.setView(shift ? map.unproject(map.project([lat, lng], zoom).subtract(shift), zoom) : [lat, lng], zoom);
   }
+  // the share of the points in the free part f, were the point `middle` in the middle of it at that zoom
+  function shareSeen(points, middle, zoom, f) {
+    const now = map.getZoom(), at = (x, y) => map.project(map.containerPointToLatLng([x, y]), now), o = at(0, 0), [u, v] = [at(100, 0).subtract(o), at(0, 100).subtract(o)]; // the map may be turned
+    const mid = map.project(middle, zoom), seen = points.filter((p) => {
+      const d = map.project(p, zoom).subtract(mid);
+      return Math.abs(d.x * u.x + d.y * u.y) / 100 <= (f.r - f.l) / 2 && Math.abs(d.x * v.x + d.y * v.y) / 100 <= (f.b - f.t) / 2;
+    });
+    return seen.length / points.length;
+  }
   // points into the free part, or into all of the map when next to nothing is free. minZoom: no farther out than
-  // that, then the point `middle` is in the middle of it and the rest where it comes
-  function fit(points, { maxZoom = 17, pad = 0, minZoom = 0, middle = points[0], ...options } = {}) {
+  // that if most of `spots` are in sight then, `middle` in the middle and the rest where it comes
+  function fit(points, { maxZoom = 17, pad = 0, minZoom = 0, spots = points, middle = spots[0], ...options } = {}) {
     if (!points.length) return;
     // a zoom under way would end where it was going, whatever is asked meanwhile
-    if (map._animatingZoom) { map.once('moveend', () => fit(points, { maxZoom, pad, minZoom, middle, ...options })); return; }
+    if (map._animatingZoom) { map.once('moveend', () => fit(points, { maxZoom, pad, minZoom, spots, middle, ...options })); return; }
     const size = map.getSize(), now = free();
     const f = now.r - now.l < 40 || now.b - now.t < 40 ? { l: 16, t: 70, r: size.x - 16, b: size.y - 16 } : now;
     const all = points.map((p) => (Array.isArray(p) ? p : [p.lat, p.lng]));
-    if (minZoom && map.getBoundsZoom(L.latLngBounds(all), false, L.point(size.x - f.r + f.l + 2 * pad, size.y - f.b + f.t + 2 * pad)) < minZoom) { center(middle, minZoom); return; }
+    if (minZoom && map.getBoundsZoom(L.latLngBounds(all), false, L.point(size.x - f.r + f.l + 2 * pad, size.y - f.b + f.t + 2 * pad)) < minZoom
+      && shareSeen(spots, middle, minZoom, f) >= MOST) { center(middle, minZoom); return; }
     map.fitBounds(all, {
       paddingTopLeft: [f.l + pad, f.t + pad], paddingBottomRight: [size.x - f.r + pad, size.y - f.b + pad], maxZoom, ...options,
     });

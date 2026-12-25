@@ -4,7 +4,8 @@
 //   nitc.plans.old    {at, seen: {<entry id>: [our id, stamp, our stamp]}}: what was
 //                     taken from the store of NITC 1.7.7 (plugins/plan-legacy.js)
 // and that store itself, 'nitc.plans', which is only read here but for keepOld()
-// and expire().
+// and expire(). The zone NITC 1.8.0 kept till it was drawn to the end, 'nitc.area.draft',
+// is read by nobody now and removed.
 //
 // A key per plan: an edit writes only its own plan, two tabs on different plans
 // don't meet, and one that does not fit leaves the others intact. Each plan's
@@ -18,6 +19,7 @@ import { cleanRoute } from '../plugins/plan-route.js';
 export const PLAN = 'nitc.plan.';
 const OPEN = 'nitc.plans.open', SEEN = 'nitc.plans.old';
 export const OLD = 'nitc.plans';
+const DRAFT = 'nitc.area.draft';
 const KEEP_MS = 60 * 86400000; // how long the old store stays after the last change taken from it
 
 // localStorage, asked anew each time: where it is forbidden, only the call throws
@@ -63,6 +65,7 @@ export function createPlanStore({ storage = browserStorage } = {}) {
   const store = {
     load() {
       plans.clear(); texts.clear(); unsaved.clear();
+      if (read(DRAFT) !== null) drop(DRAFT);
       let ids = [];
       try {
         for (let i = 0; i < storage.length; i++) { const k = storage.key(i); if (k?.startsWith(PLAN)) ids.push(k.slice(PLAN.length)); }

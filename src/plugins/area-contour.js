@@ -11,7 +11,7 @@ const grab = () => (coarse.matches ? 36 : 26);
 const at = ({ lat, lng }) => ({ lat, lng });
 const CROSS = 'Контур не должен пересекать сам себя', SHORT = 'Без этой точки контур пересечёт сам себя', FEW = 'В контуре должно остаться хотя бы три точки';
 
-// change(zones, what): 'move', 'add' or 'drop'; tooBig(ring): the text if a zone is too large, or null;
+// change(zones, what): 'move', 'add' or 'drop'; tooBig(ring, was): the text if a zone is too large, or null; was: the ring it was;
 // flash(text); dragging(on): a point is under the finger; close(): the first point of a contour
 // being drawn is pressed; tapped(latlng): a press that is not for a point
 export function createContour({ map, ov, pane, change, tooBig = () => null, flash, dragging = () => {}, close, tapped = () => {} }) {
@@ -51,7 +51,7 @@ export function createContour({ map, ov, pane, change, tooBig = () => null, flas
   }
   const applied = (what, fn) => Object.assign(fn, { what });
   function apply(zone, next, what) {
-    const issue = ringIssue(next), big = !issue && tooBig(next);
+    const issue = ringIssue(next), big = !issue && tooBig(next, it.zones[zone]);
     if (issue || big) { flash(big || (issue === 'points' ? 'Точек не больше 40' : issue === 'cross' ? what === 'drop' ? SHORT : CROSS : 'Зона слишком большая')); show(it); return; }
     change(it.zones.map((z, i) => (i === zone ? next : z)), what);
   }
