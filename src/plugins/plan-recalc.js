@@ -237,9 +237,9 @@ function work({ recipe, plan, data, faction, thrown = [], hold, tasks = new Map(
   const was = present && { ...told(plan, present, () => count(whole(plan))), barred: had.bars.size, can: had.fields };
   const now = same ? was : told(next, counted(next, best.value), () => count(whole(next)));
   // would there be more with the links in the way taken down
-  const more = !max && !raze && zone.theirs + zone.links > 0 && inPlan < zone.portals ? razed(recipe) : null;
-  // most of what is left empty of a zone of as many fields as possible is so for them
-  const empty = max && !raze && zone.theirs + zone.links > 0 && emptyShare(g, fresh.made.fields) > 0.1;
+  const more = !raze && zone.theirs + zone.links > 0 && (max ? owned : inPlan < zone.portals) ? razed(recipe) : null;
+  // most of what is left empty of a zone of as many fields as possible is so for them, unless there are too few keys
+  const empty = max && !owned && !raze && zone.theirs + zone.links > 0 && emptyShare(g, fresh.made.fields) > 0.1;
   const stats = { ...now, zone: { ...zone, used: inPlan }, stopped: !!fresh.made.stopped, empty, barred: same ? had.bars.size : best.value.bars.size,
     more: !!more && more.made.fields.length > now.fields };
   if (same) return { same, better, next: { shapes, route, area: area(shapes) }, stats, was, lost: null, ask: false };

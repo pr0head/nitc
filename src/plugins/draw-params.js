@@ -79,7 +79,7 @@ export function createParamsHost({ map, engine, dock, plans, book, crosses, snap
           return;
         }
         go({ type: 'cancel' });
-        const { what, k } = change, star = next.type === 'star', added = what === 'zone' && k > 0 && k >= zonesOf(recipe()).length;
+        const { what, k } = change, star = next.type === 'star', added = what === 'zone' && k >= zonesOf(recipe()).length;
         if (what === 'zone') work.change('Зона возвращена', next, added ? 'Зона добавлена' : 'Зона изменена');
         else work.change(star ? 'Опора прежняя' : 'Основание прежнее', next, star ? 'Опора изменена' : 'Основание изменено');
       } });

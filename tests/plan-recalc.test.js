@@ -356,6 +356,9 @@ test('«Максимум полей»: the map has changed: the drawing gives wa
   assert.equal(got.same, false);
   assert.deepEqual([steps(got.next, [], data).total.bad.length, steps(got.next, [], data).hurdles], [0, []]);
   assert.equal(got.stats.empty, true, 'and it is known that taking them down would close the holes');
+  // with few keys it is they that leave holes: only what is known to be better is told
+  const keysOf = (n) => new Map(d.portals.map((x) => [x.id, n])), owned = (n) => { const { stats } = again(p, { owned: true }, { data, keys: keysOf(n) }); return [stats.empty, stats.more]; };
+  assert.deepEqual([owned(1), owned(8)], [[false, false], [false, true]]);
   const refused = (d, said) => recalc({ recipe: emptyRecipe('max', { ring: d.ring, ...said }), plan: { shapes: [], route: null, area: null }, data: d, faction: 'res' }).error;
   const big = district({ n: 301, side: 3000, seed: 1 });
   assert.deepEqual(refused(big), { code: 'many', n: 301, max: 300 });
