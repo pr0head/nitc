@@ -11,7 +11,7 @@ import { rng } from './random-plans.js';
 
 export const SEC = 1000, MIN = 60_000, T0 = Date.UTC(2026, 11, 25, 10);
 const KY = 1 / 111.32, KX = KY / Math.cos(55.75 * Math.PI / 180);
-export const at = (x, y, id = `p${x},${y}`) => ({ id, name: 'П ' + id, lat: +(55.75 + y * KY).toFixed(7), lng: +(37.6 + x * KX).toFixed(7), faction: 'res' });
+export const at = (x, y, id = `p${x},${y}`) => ({ id, name: 'П ' + id, lat: +(55.75 + y * KY).toFixed(7), lng: +(37.6 + x * KX).toFixed(7), faction: 'res', level: 8, resoCount: 8 });
 const arc = (l) => greatArc([l.a.lat, l.a.lng], [l.b.lat, l.b.lng]), flush = async () => { for (let i = 0; i < 6; i++) await new Promise((ok) => setImmediate(ok)); };
 
 // a plan of w × h km: portals strewn evenly, each linked with the next ones to the right and up
@@ -50,7 +50,7 @@ export function createRig({ portals, lines, near = portals.slice(0, 3), world = 
     return data;
   };
   // any load of the map
-  r.show = (data) => { parts.seen(data); for (const l of data.links) seenLinks.add(linkKey(l.a, l.b)); r.last = data; r.onLoad?.(data); r.watch.seen(data); };
+  r.show = (data) => { parts.seen(data); for (const l of data.links) seenLinks.add(linkKey(l.a, l.b)); r.last = data; r.onLoad?.(data); r.watch.seen(data); r.after?.(data); };
   r.screen = (box, zoom = 15) => { budget.note(); r.show(createFakeMap(past(), { most, now }).answer(box, zoom)); };
   const inBox = (e, b) => e.portals[0].lat >= b.s && e.portals[0].lat <= b.n && e.portals[0].lng >= b.w && e.portals[0].lng <= b.e;
   const activity = async (box, after, signal) => {
@@ -61,15 +61,15 @@ export function createRig({ portals, lines, near = portals.slice(0, 3), world = 
     const from = after ? all.findIndex((e) => e.n > parseInt(after, 10)) : Math.max(0, all.length - 50), page = from < 0 ? [] : all.slice(from, from + 50), last = page.at(-1)?.n ?? (after ? parseInt(after, 10) : 0);
     return { events: page.map((e) => ({ ...e })), after: last || after ? last + JSON.stringify(box) : '', more: !!after && from >= 0 && from + 50 < all.length };
   };
-  r.event = (kind, ps, { faction = 'enl', actorId = 'foe', time = clock.t } = {}) => { const e = { id: 'e' + feed.length, n: feed.length + 1, kind, time, faction, actorId, nick: 'Кто-то', portals: ps }; feed.push(e); return e; };
+  r.event = (kind, ps, { faction = 'enl', actorId = 'foe', time = clock.t + 500 } = {}) => { const e = { id: 'e' + feed.length, n: feed.length + 1, kind, time, faction, actorId, nick: 'Кто-то', portals: ps }; feed.push(e); return e; };
   // a link thrown, with its event or without
   r.throw = (a, b, { faction = 'enl', silent = false } = {}) => { const l = { id: linkKey(a, b), a, b, faction }; r.change((w) => w.links.push(l)); if (!silent) r.event('link_create', [a, b], { faction }); return l.id; };
   r.drop = (key, { silent = false } = {}) => { const l = world.links.find((x) => linkKey(x.a, x.b) === key); r.change((w) => w.links.splice(w.links.indexOf(l), 1)); if (!silent) r.event('link_destroy', [l.a, l.b]); };
   r.watch = createSkyWatch({ parts, plan: () => r.plan, activity, load: r.load, pause, limited: () => cooldown.why() === 'limit', away: () => r.away, checking: () => r.checking,
     crossed: (a, b) => { const x = greatArc([a.lat, a.lng], [b.lat, b.lng]); return arcs.map((y) => arcsCross(x, y)).filter(Boolean); }, owns: (key) => own.has(key),
-    covered: (v) => portals.filter(fieldTest(v)), onMap: (key) => seenLinks.has(key), lock, now, born,
-    onEvents: (events, how) => told.push(...events.map((e) => ({ what: 'event', how, id: e.id, t: clock.t }))), onNamed: (it, what) => told.push({ what, id: it.id, t: clock.t }), onGone: (key, since) => told.push({ what: 'gone', id: key, since, t: clock.t }),
-    onBack: (b) => told.push({ what: 'back', ...b }), onStop: (why) => r.stops.push(why) });
+    covered: (v) => portals.filter(fieldTest(v)), onMap: (key) => (r.onMap ?? ((k) => seenLinks.has(k)))(key), lock, now, born,
+    onEvents(events, how) { told.push(...events.map((e) => ({ what: 'event', how, id: e.id, t: clock.t }))); r.onEvents?.(events, how); }, onNamed(it, what) { told.push({ what, id: it.id, t: clock.t }); r.onNamed?.(it, what); },
+    onGone(key, since) { told.push({ what: 'gone', id: key, since, t: clock.t }); r.onGone?.(key, since); }, onBack(b) { told.push({ what: 'back', ...b }); r.onBack?.(b); }, onStop: (why) => r.stops.push(why) });
   r.count = (from = 0, to = Infinity, kind = null) => log.filter((x) => x.t >= from && x.t < to && (!kind || x.kind === kind)).length;
   r.most = (from = 0) => { const ts = log.filter((x) => x.t >= from).map((x) => x.t); return Math.max(0, ...ts.map((t) => ts.filter((u) => u >= t && u < t + MIN).length)); };
   r.said = (what) => told.filter((x) => x.what === what);

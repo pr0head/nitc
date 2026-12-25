@@ -82,7 +82,7 @@ export function createSkyWatch({ parts, plan, activity, load, pause, limited = (
   lock = tabLock(null), onEvents, onNamed = () => {}, onGone = () => {}, onBack = () => {}, onStop = () => {}, onChange = () => {}, now = () => Date.now(), born = now() }) {
   let on = null;      // {id, since, from, beat, worked, ask, rest, locked, takes, ctrl}, see start()
   let stopped = null; // {at, why, id}
-  let comm = null;    // {box, margin, after, begun, newest, readAt, at, busy, back, short, least, ids}
+  let comm = null;    // {box, margin, after, begun, newest, readAt, at, busy, back, short, least, moved, ids}
   let round = null;   // {due, turn, step, busy}
   let hurry = null;   // after a long break: since when all is to be seen anew
   let items = new Map(), extraAt = 0, extraBusy = false; // what COMM has named and the map doesn't show, and what is gone from it
@@ -91,7 +91,7 @@ export function createSkyWatch({ parts, plan, activity, load, pause, limited = (
   let lines = new Map(), wides = []; // a line of the plan → when all of it had been seen since on.from; the loads of its whole place, {at, min}
 
   const slow = () => (now() < slowTill ? 2 : 1);
-  const newComm = () => ({ box: null, margin: 0, after: '', begun: false, newest: 0, readAt: 0, at: -Infinity, busy: false, back: false, short: 0, least: 0, ids: new Set() });
+  const newComm = () => ({ box: null, margin: 0, after: '', begun: false, newest: 0, readAt: 0, at: -Infinity, busy: false, back: false, short: 0, least: 0, moved: false, ids: new Set() });
   const every = (t) => (t - stirredAt < CALM_MS ? BUSY_MS : COMM_MS) * slow();
 
   // ---- whether to ask ----
@@ -122,7 +122,7 @@ export function createSkyWatch({ parts, plan, activity, load, pause, limited = (
     if (!area) return null;
     const need = grown(area, MARGINS[c.margin]), size = (b) => { const { x, y } = kmOf(b); return Math.max(x, y); };
     if (c.box && within(need, c.box) && size(c.box) <= 2 * size(need) + 1) return c.box;
-    if (c.box) c.after = '';
+    if (c.box) { c.after = ''; c.moved = true; }
     return c.box = gridded(need);
   }
   async function read() {
@@ -140,13 +140,13 @@ export function createSkyWatch({ parts, plan, activity, load, pause, limited = (
         const got = await activity(box, c.after, ctrl.signal);
         if (ctrl.signal.aborted) return;
         fine();
-        const fresh = got.events.filter((e) => !c.ids.has(e.id)).sort((a, b) => a.time - b.time), last = c.newest || c.readAt, known = first && c.begun;
+        const fresh = got.events.filter((e) => !c.ids.has(e.id)).sort((a, b) => a.time - b.time), known = first && c.begun, last = known && !c.newest && !c.moved ? -Infinity : c.newest || c.readAt; // it was empty: all of it is news
         // begun anew, the first page has what was read already
         const old = known ? fresh.filter((e) => e.time <= last) : [], news = known ? fresh.filter((e) => e.time > last) : fresh;
         for (const e of fresh) { c.ids.add(e.id); c.newest = Math.max(c.newest, e.time); }
         while (c.ids.size > IDS) c.ids.delete(c.ids.values().next().value);
         const how = first && !c.begun ? 'first' : back ? 'back' : 'news';
-        c.begun = true; c.readAt = now();
+        c.begun = true; c.moved = false; c.readAt = now();
         if (got.after) c.after = got.after;
         more = !first && !!got.more;
         if (old.length) tell(old, 'first');
@@ -170,7 +170,8 @@ export function createSkyWatch({ parts, plan, activity, load, pause, limited = (
     if (now() - c.least >= FLOOD_MS) { flood = true; c.after = ''; c.least = 0; }
   }
   function tell(events, how) {
-    onEvents(events, how);
+    // what goes wrong with them is no failure of the request
+    try { onEvents(events, how); } catch (error) { console.error(error); }
     if (how !== 'first') named(events); else fell(events);
   }
 
@@ -387,14 +388,17 @@ export function createSkyWatch({ parts, plan, activity, load, pause, limited = (
     // a link of the plan is gone from the map, and COMM is silent: another look is taken
     doubt(id, ends, at) { if (on && !items.has(id)) items.set(id, { id, ends, point: ends[0], kind: 'gone', at, from: at + LOOK_MS, born: now() + LOOK_MS, due: now() + LOOK_MS, tries: 0 }); },
     certain(id) { if (items.get(id)?.kind === 'gone') items.delete(id); },
-    // something goes on: COMM is read oftener for a while
+    // something goes on: COMM is read oftener for a while; at once, if it wasn't just now
     stir() { stirredAt = now(); },
+    readNow() { if (comm && now() - comm.at > BLINK_MS) comm.at = -Infinity; },
+    get readAt() { return comm?.readAt ?? 0; },
     // «↻», or the connection is back: after an error it doesn't wait any longer
     retry() { if (!on || !isHeld() || held.why === 'limit') return; fails = retryAt = 0; forced = true; held = null; if (comm) comm.at = -Infinity; if (round) round.due = now(); },
     // whether the place of it had been looked at before it came, since the watching began or went on: h: a hurdle, since: the first load with it
     knew(h, since) {
       return h.over.some((id) => lines.get(id) < since) || (!h.field && wides.some((w) => w.at < since && distanceM(latLng(h.ends[0]), latLng(h.ends[1])) > w.min));
     },
+    looked: (id) => lines.has(id),
     rename(from, to) { if (on?.id === from) on.id = to; if (stopped?.id === from) stopped.id = to; },
     forgetStop() { stopped = null; },
     // what is needed to go on after the page is loaded anew

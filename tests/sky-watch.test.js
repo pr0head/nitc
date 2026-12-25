@@ -75,7 +75,7 @@ test('Л2: one that fell, or lost an end, while it was waited for is told of so'
   }
   // both words at once: nothing is told
   const r = await started(small());
-  r.event('link_create', [X, Y]); r.event('link_destroy', [X, Y], { time: r.clock.t + 1 });
+  r.event('link_create', [X, Y]); r.event('link_destroy', [X, Y], { time: r.clock.t + 501 });
   await run(r, 61 * SEC);
   assert.deepEqual(whats(r), []);
 });

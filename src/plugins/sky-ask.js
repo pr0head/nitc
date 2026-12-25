@@ -17,6 +17,7 @@ import { browserStorage } from '../state/plan-store.js';
 import { coordKey, linkKey, pointSetKey, validPoint } from '../game/link-rules.js';
 import { holdOf } from './link-plan.js';
 import { hashOf } from './plan-format.js';
+import { cleanStood } from './sky-news.js';
 
 const KEY = 'nitc.sky', DAY = 86_400_000;
 const PLANS = 20, MARKS = 300; // kept, the old ones go
@@ -25,7 +26,7 @@ const AWAY_MS = 600_000;       // so long away from the map, it is another one
 const EVENTS = 4000;           // the last things made COMM has told of
 
 // ---- what is kept ----
-// plan id → {at: when it was last written, marks: {id → [made, gone, day, advice, throws, how, at, side]}}. made: when it was thrown,
+// plan id → {at: when it was last written, stood: what stood when the plan was last watched, see sky-news.js, marks: {id → [made, gone, day, advice, throws, how, at, side]}}. made: when it was thrown,
 // as COMM told, 0: it hasn't; gone: the load since which it is away, less than 0: it was away and is back, with nothing heard of
 // it, 0: neither; day: the last one it was on the map; advice: the portal; throws: those it was in the way of, as
 // short hashes; how: 0 «Понятно», 1 an answer is in the plan, 2 the same, but the question is open again; at: the answer;
@@ -47,6 +48,10 @@ export function createSkyMarks({ storage = browserStorage, bus = appBus, now = (
     const kept = Object.entries(plans).filter(([, p]) => isRecord(p)).sort(([, a], [, b]) => (b.at || 0) - (a.at || 0)).slice(0, PLANS);
     try { storage.setItem(KEY, JSON.stringify(Object.fromEntries(kept))); return true; } catch { return false; }
   }
+  const stoodOf = (plans, id) => cleanStood(Object.hasOwn(plans, id) && isRecord(plans[id]) ? plans[id].stood : null);
+  // both of a plan, or nothing of it
+  const write1 = (plans, id, marks, stood) => { if (marks.size || stood) plans[id] = { at: now(), marks: Object.fromEntries([...marks].slice(-MARKS)), ...(stood && { stood }) }; else delete plans[id]; };
+  const inMind = new Map();  // what stood, as this page knows it: there may be no room for it
   const unsaved = new Map(); // plan id → the changes there was no room for, id → mark or null
   const put = (marks, changes = []) => { for (const [key, m] of changes) { marks.delete(key); if (m) marks.set(key, m); } return marks; };
   const api = {
@@ -59,14 +64,16 @@ export function createSkyMarks({ storage = browserStorage, bus = appBus, now = (
       const plans = all();
       for (const [plan, waits] of unsaved) {
         const marks = put(pick(plans, plan), waits);
-        if (marks.size) plans[plan] = { at: now(), marks: Object.fromEntries([...marks].slice(-MARKS)) }; else delete plans[plan];
+        write1(plans, plan, marks, stoodOf(plans, plan));
       }
       if (write(plans)) unsaved.clear();
     },
-    forget(id) { unsaved.delete(id); const plans = all(); if (Object.hasOwn(plans, id)) { delete plans[id]; write(plans); } },
+    stood(id) { return inMind.get(id) ?? stoodOf(all(), id); },
+    setStood(id, stood) { inMind.set(id, stood); const plans = all(); write1(plans, id, pick(plans, id), stood); write(plans); },
+    forget(id) { unsaved.delete(id); inMind.delete(id); const plans = all(); if (Object.hasOwn(plans, id)) { delete plans[id]; write(plans); } },
   };
   // a plan that goes on under another id, or a copy of it, takes them along
-  bus.on('planForked', ({ from, to }) => api.save(to, api.get(from)));
+  bus.on('planForked', ({ from, to }) => { api.save(to, api.get(from)); const stood = api.stood(from); if (stood) api.setStood(to, stood); });
   return api;
 }
 export const skyMarks = createSkyMarks();
