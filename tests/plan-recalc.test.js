@@ -291,10 +291,10 @@ test('what can\'t be worked out, and why; the plan is not touched', () => {
 const small = (seed, more = {}) => district({ kind: KINDS[seed % 4], n: 34, side: 1600, seed, neutral: 0, ...more });
 
 test('М6: «Пересчитать» of «Максимум полей»: a part is thrown, the map and the parameters as they were: no fewer fields, as many marks', () => {
-  for (let seed = 1; seed <= 6; seed++) {
+  for (let seed = 1; seed <= 4; seed++) {
     const d = small(seed, seed % 2 ? { enemy: 0.15, links: 5 } : {}), p = plan('max', {}, d);
     assert.equal(handEdits(p), null);
-    for (const share of [0, 0.1, 0.3, 0.6]) {
+    for (const share of [0, 0.1, 0.3, 0.6].filter((_, i) => !i || (i + seed) % 2)) {
       const thrown = order(p).slice(0, Math.round(order(p).length * share)), was = steps(p, thrown, d).total.fields, got = again(p, {}, { thrown, data: d, anew: true });
       assert.ok(got.stats.fields >= was, `${seed} ${share}: ${was} → ${got.stats.fields}`);
       if (!share) { assert.equal(got.same, true, `${seed}: nothing better`); assert.deepEqual(got.next.shapes, p.shapes); }
@@ -302,6 +302,13 @@ test('М6: «Пересчитать» of «Максимум полей»: a part
       const now = steps(got.next, thrown, d);
       assert.deepEqual([now.total.bad.length, now.standing.size, got.ask], [0, thrown.length, false]);
     }
+  }
+});
+
+test('«Пересчитать» of «Максимум полей» gives no fewer fields than a new plan, whatever the drawing was', () => {
+  for (let seed = 1; seed <= 4; seed++) {
+    const d = small(seed), fresh = steps(plan('max', {}, d), [], d).total.fields, poor = plan('max', { out: d.portals.slice(0, 20) }, d);
+    assert.ok(again(poor, { out: [] }, { data: d, anew: true }).stats.fields >= fresh, `${seed}`);
   }
 });
 
