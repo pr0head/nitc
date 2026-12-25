@@ -373,6 +373,13 @@ test('«Максимум полей»: the map has changed: the drawing gives wa
   assert.equal(refused({ ...d, portals: [0, 1, 2, 3].map((i) => portalAt('l' + i, 100, i * 300)) }).code, 'fields');
 });
 
+test('a field of one\'s own with a corner out of the zone, and the other faction in it: the plan is worked out', () => {
+  const d = small(5), far = portalAt('far', -500, 800), v = [far, d.portals[3], d.portals[20]], foe = portalAt('foe', 1500, 60, { faction: 'enl' });
+  const data = { ...d, portals: [...d.portals, far, foe], links: v.map((a, i) => ({ id: 'o' + i, a, b: v[(i + 1) % 3], faction: 'res' })), fields: [{ id: 'o', v, faction: 'res' }] };
+  const got = recalc({ recipe: emptyRecipe('max', { ring: d.ring }), plan: { shapes: [], route: null, area: null }, data, faction: 'res' });
+  assert.ok(got.stats.fields > 40 && got.stats.zone.theirs === 1);
+});
+
 test('«Максимум полей» with nothing left to add: the plan stays, it is no refusal', () => {
   const d = { ...D, portals: [portalAt('a', 100, 100), portalAt('b', 900, 100), portalAt('c', 500, 800)] }, p = plan('max', {}, d), all = steps(p, [], d).throws.map((e) => e.id);
   assert.equal(all.length, 3);

@@ -236,7 +236,7 @@ export function calcGround({ type, recipe, data, faction = null, roles = new Map
   }
   const start = run([]), based = base.map((k) => index.get(k));
   const can = (i, j, turned) => !start.shut[i] && room[i] > 0 && len(i, j) <= list[i].cap && wanted(i, j, turned) && joins(i, j);
-  const use = (i) => i < n && list[i].zone && !bound.has(list[i].key) && !lost[i];
+  const use = (i) => i >= 0 && i < n && list[i].zone && !bound.has(list[i].key) && !lost[i];
   for (const [i, v] of lid) if (list[i].zone && (lost[i] || !v.some((c) => c >= 0 && (use(c) || based.includes(c)) && can(c, i)))) zoned.under++;
 
   return {
