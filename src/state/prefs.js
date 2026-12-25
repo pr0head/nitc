@@ -3,6 +3,8 @@
 import { cleanPlace } from '../plugins/plan-state.js';
 
 const KEY = 'nitc.prefs';
+// the place of the planning by itself: older versions write the rest anew without it
+const PLACE = 'nitc.lp.place';
 
 // Overlay filters: a portal level range (0 = unclaimed) and a type × faction
 // matrix — each of portals/links/fields/agents (tracker) shown per faction on its own.
@@ -56,7 +58,7 @@ function load() {
     if (s.comm) Object.assign(d.comm, s.comm);
     if (typeof s.rotationLocked === 'boolean') d.rotationLocked = s.rotationLocked;
     if (typeof s.draw === 'boolean') d.draw = s.draw;
-    d.planPlace = cleanPlace(s.planPlace);
+    d.planPlace = cleanPlace(localStorage.getItem(PLACE) ?? s.planPlace);
     if (typeof s.drawLengths === 'boolean') d.drawLengths = s.drawLengths;
     if (typeof s.newYear === 'boolean') d.newYear = s.newYear;
   } catch { /* defaults */ }
@@ -116,6 +118,6 @@ export const prefs = {
     this.save();
   },
   save() {
-    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { /* ignore */ }
+    try { localStorage.setItem(KEY, JSON.stringify(state)); localStorage.setItem(PLACE, state.planPlace); } catch { /* ignore */ }
   },
 };
