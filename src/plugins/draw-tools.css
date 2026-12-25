@@ -263,7 +263,7 @@ button.pg-far:hover { color: var(--accent); text-decoration: underline; }
 .lr-body, .lr-nav { position: relative; }
 /* over the end of the list: the rows must not move under the finger */
 .lr-slow { position: absolute; left: 0; right: 0; bottom: 100%; margin: 0; padding: 6px 11px; background: var(--panel); border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; pointer-events: none; }
-.lr-body > .lr-slow { bottom: 0; }
+.lr-body > .lr-slow { bottom: 0; border-radius: 0 0 9px 9px; }
 .lr-nav { flex: none; display: flex; gap: 6px; padding: 6px; border-top: 1px solid var(--line); }
 .lr-nav .ui-btn { min-width: 48px; min-height: 38px; font-size: 13px; }
 .lr-nav .ui-btn:not(.lr-reload) { font-size: 18px; }
