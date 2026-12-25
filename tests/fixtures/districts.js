@@ -1,7 +1,7 @@
 // Invented districts for the calculations: portals evenly, in clusters, along streets or on
 // both banks of a river; the other faction's links and fields, one's own, grey portals.
 import { arcsCross, greatArc } from '../../src/map/geo.js';
-import { coordKey, linkKey } from '../../src/game/link-rules.js';
+import { linkKey } from '../../src/game/link-rules.js';
 import { rng } from './random-plans.js';
 
 const LAT = 55.75, LNG = 37.6, KX = 1 / (111320 * Math.cos(LAT * Math.PI / 180)), KY = 1 / 110574;
@@ -49,10 +49,4 @@ export function district({ kind = 'even', n = 60, side = 2000, seed = 1, enemy =
     }
   }
   return { portals, links: have.map(({ arc: _, ...l }) => l), fields, corners: [], truncated: {}, observedAt: 1, ring: square(-30, -30, side + 30, side + 30), side };
-}
-
-// the map once these throws are made: [[from, to]]; their fields too, by the number of them on each bank
-export function afterThrows(data, throws, closed) {
-  const links = throws.map(([a, b], i) => ({ id: 't' + i, a, b, faction: 'res' })), keys = new Set(throws.flat().map(coordKey));
-  return { ...data, portals: data.portals.map((p) => (keys.has(coordKey(p)) ? { ...p, faction: 'res', level: 8, resoCount: 8 } : p)), links: [...data.links, ...links], fields: [...data.fields, ...closed.map((v, i) => ({ id: 'tf' + i, v, faction: 'res' }))] };
 }
