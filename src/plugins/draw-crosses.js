@@ -680,7 +680,7 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
 
   return {
     // the plan on screen, with its crosses, and off it
-    show() { on = true; layer.addTo(map); dragged.addTo(map); signs.addTo(map); rings.addTo(map); compute(); },
+    show() { on = true; aside.wake(); layer.addTo(map); dragged.addTo(map); signs.addTo(map); rings.addTo(map); compute(); },
     hide() {
       on = false; leave(); check.stop(); clearTimeout(warming); steps.drop(); aside.stop();
       layer.clearLayers(); dragged.clearLayers(); still = crossesDrawn = null; map.removeLayer(layer); map.removeLayer(dragged); map.removeLayer(rings); map.removeLayer(signs);

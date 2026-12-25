@@ -21,12 +21,13 @@ export function createNow({ ask, settle, aside, shown, trouble, small = SMALL })
   const same = (a, b) => !!a && a.plan === b.plan && a.marks === b.marks && a.rest === b.rest && a.world === b.world;
   const take = (q, input, now) => (last = { ...q, input, now });
 
-  function send(q) {
-    if (same(waiting, q)) return;
-    waiting = q;
+  // early: nobody waits for them yet, so they are not worth a stop of the page
+  function send(q, early = false) {
+    if (same(waiting, q)) { waiting.early &&= early; return; }
+    waiting = { ...q, early };
     // of a question that is of no use any more plan-aside.js tells nothing
     const input = q.input(), told = (then) => (now) => { waiting = null; try { if (then(now)) shown(); } catch (error) { trouble(error); } };
-    aside.steps(input, { done: told((now) => { take(q, input, now); return go(false); }), here: told(() => go(true)) });
+    aside.steps(input, { done: told((now) => { take(q, input, now); return go(false); }), here() { if (waiting?.early) waiting = null; else told(() => go(true))(); } });
   }
   // → whether the steps on screen are those of now
   function go(here) {
@@ -51,7 +52,7 @@ export function createNow({ ask, settle, aside, shown, trouble, small = SMALL })
     // here: the player waits for it. → whether the steps are those of now, else shown() will tell
     recount({ here = false } = {}) { rounds = 0; return go(here); },
     // counted beforehand, nobody looks at them yet
-    warm() { const q = ask(); if (!same(last, q) && aside.works && q.links > small) { rounds = ROUNDS; send(q); } },
+    warm() { const q = ask(); if (!same(last, q) && aside.works && q.links > small) { rounds = ROUNDS; send(q, true); } },
     // what is on screen is of no use: another place opens, or none
     clear() { pair = null; aside.forgetPrices(); },
     // and nothing of the last count is

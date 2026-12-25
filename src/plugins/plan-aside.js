@@ -7,6 +7,7 @@ import { fieldsOf, knowFields, planSteps, wrapSteps } from './plan-steps.js';
 import { priceFor } from './plan-prices.js';
 
 const PATIENCE_MS = 8_000;  // no answer for so long: there will be none
+const FIRST_MS = 1_000;     // its first word, with its file on the way
 const FAILS = 2;            // workers lost one after another: there are to be none
 
 // ---- what goes there and comes back ----
@@ -21,7 +22,8 @@ export function bareSteps(now) {
 // The worker's part: what is told of one message
 export function createCounting() {
   let held = null; // the steps asked for last: {input, now}
-  return ({ price, input }) => {
+  return ({ hello, price, input }) => {
+    if (hello) return { hello };
     try {
       if (input) held = { input, now: null };
       const now = held.now ??= planSteps(held.input);
@@ -36,39 +38,53 @@ export function createCounting() {
 }
 
 // ---- the page's part ----
-// worker(): a new one
-export function createAside({ worker, patience = PATIENCE_MS }) {
+// worker(): a new one. It is spoken to once and asked nothing till it answers: its file may be long on its
+// way. first: how long a question waits for that; in vain, and all is counted here till the worker is heard
+export function createAside({ worker, patience = PATIENCE_MS, first = FIRST_MS }) {
   let w = null, busy = null, next = null, prices = [], timer = null, lost = 0; // busy: {message, done, here}
   let held = null; // the input the worker has
+  let heard = false, waits = false, spent = false; // waits: busy, for the first word of it; spent: that was in vain
 
-  function lose() { w?.terminate(); w = held = null; lost++; }
-  function start() {
-    const it = worker();
-    it.onmessage = ({ data }) => { if (it === w) over(data); };
-    it.onerror = (event) => { event?.preventDefault?.(); if (it === w) over(); };
-    it.onmessageerror = () => { if (it === w) over(); };
-    return it;
+  function lose() { w?.terminate(); w = held = null; heard = waits = spent = false; lost++; }
+  function wake() {
+    if (w || lost >= FAILS) return;
+    try {
+      const it = worker();
+      it.onmessage = ({ data }) => { if (it === w) got(data); };
+      it.onerror = (event) => { event?.preventDefault?.(); if (it === w) { lose(); here(); } };
+      it.onmessageerror = () => { if (it === w) { lose(); here(); } };
+      w = it;
+      it.postMessage({ aside: { hello: true } });
+    } catch (error) { console.error(error); lose(); }
   }
+  const later = (does, ms) => { clearTimeout(timer); timer = setTimeout(does, ms); return timer; };
   function send(job) {
     busy = job;
-    if (lost >= FAILS) { over(); return; }
+    wake();
+    if (!w || spent) here();
+    else if (heard) post();
+    else { waits = true; later(() => { spent = true; here(); }, first).unref?.(); }
+  }
+  function post() {
+    const { input, price } = busy;
     try {
-      w ??= start();
-      const { input, price } = job;
       w.postMessage({ aside: { price, ...((input !== held || !price) && { input }) } });
       held = input;
-      timer = setTimeout(() => { console.error(new Error('the worker is silent')); over(); }, patience);
-      timer.unref?.();
-    } catch (error) { console.error(error); over(); }
+      // the next worker is not waited for either
+      later(() => { console.error(new Error('the worker is silent')); lose(); wake(); spent = true; here(); }, patience).unref?.();
+    } catch (error) { console.error(error); lose(); here(); }
   }
-  // got: its answer, none: it is lost. What is counted here goes by itself, each in a turn of its own
-  function over(got) {
-    clearTimeout(timer);
-    if (got) lost = 0; else lose();
+  function got(answer) {
+    if (answer.hello) { heard = true; spent = false; if (waits) { waits = false; post(); } return; }
+    clearTimeout(timer); lost = 0;
     const job = busy;
-    if (!job) return;
-    if (got && !got.failed) end(() => job.done(got));
-    else timer = setTimeout(() => end(job.here), job.price ? 30 : 0);
+    if (answer.failed) here(); else if (job) end(() => job.done(answer));
+  }
+  // What is counted here goes by itself, each in a turn of its own
+  function here() {
+    waits = false;
+    const job = busy;
+    if (job) later(() => end(job.here), job.price ? 30 : 0);
   }
   function end(tell) {
     const { gone } = busy;
@@ -83,8 +99,10 @@ export function createAside({ worker, patience = PATIENCE_MS }) {
   }
 
   return {
+    // the worker is on its way before it is asked
+    wake,
     // whether there is somebody to count aside
-    get works() { return lost < FAILS; },
+    get works() { return lost < FAILS && !spent; },
     // The steps of this input → done(steps, as planSteps() has them) or here(): not worked out there
     steps(input, { done, here }) {
       if (busy && !busy.price) busy.gone = true;
@@ -104,6 +122,6 @@ export function createAside({ worker, patience = PATIENCE_MS }) {
       go();
     },
     forgetPrices() { prices = []; if (busy?.price) busy.gone = true; },
-    stop() { clearTimeout(timer); w?.terminate(); w = held = busy = next = null; prices = []; },
+    stop() { clearTimeout(timer); w?.terminate(); w = held = busy = next = null; heard = waits = spent = false; prices = []; },
   };
 }
