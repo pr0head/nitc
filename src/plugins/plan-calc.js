@@ -16,7 +16,7 @@ import { inRing, ringSize } from './ring.js';
 
 export const MOST = 12, FRESH_MS = 60_000;
 const NEAR_KM = 5;                       // all of a plan this wide is one load
-const MARGIN = { star: 0.2, nest: 0.25 }; // of the zone on each side; a second anchor is looked for that far out
+const MARGIN = { star: 0.2, max: 0.2, nest: 0.25 }; // of the zone on each side; a second anchor is looked for that far out
 const AROUND = 0.002;                    // °, a portal by itself
 
 const around = (p) => [-1, 1].map((k) => ({ lat: p.lat + k * AROUND, lng: p.lng + k * AROUND }));
@@ -111,7 +111,7 @@ export function createPlanCalc({ load, links, agent, who = async () => {}, pause
             my.state = { ...my.state, phase: 'count' };
             onChange();
             const { portals, links: lines, fields, corners = [], observedAt } = data;
-            result = await count(my, { ...input, faction: agent().faction, data: { portals, links: lines, fields, corners, shown: partial ? 0 : observedAt ?? now() } });
+            result = await count(my, { ...input, anew: refresh, faction: agent().faction, data: { portals, links: lines, fields, corners, shown: partial ? 0 : observedAt ?? now() } });
             if (result && !result.error) result.partial = partial;
           }
         }
