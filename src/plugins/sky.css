@@ -1,7 +1,7 @@
 /* «Небо» (sky-panel.js): what is in it is dressed as «Земля», see .pg-* in draw-tools.css */
 .sky { display: flex; flex-direction: column; min-height: 0; }
 .sky[hidden], .sky-body > [hidden] { display: none; }
-/* one line, whatever it has to say: the buttons of the first question are to be in sight */
+/* one height, whatever it has to say: the buttons of the first question are to be in sight */
 .sky-state { flex: none; display: flex; align-items: center; gap: 8px; padding: 0 5px 0 11px; border-bottom: 1px solid var(--line); color: var(--muted); }
 /* a long state goes on to more lines: three of them are no higher than the buttons beside */
 .sky-say { flex: 1; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; font-size: 12px; line-height: 1.2; }
