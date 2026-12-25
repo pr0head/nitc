@@ -47,7 +47,7 @@ function panel(plan, more = {}) {
   const work = { busy: null, ask: null, error: null, last: null, edits: null, changed: false, close() {}, ...more }, fits = [];
   let box = null;
   const recipe = () => ({ ...recipeOf(plan), ...more.recipe });
-  const it = createParams({ map, dock: { add: (_, o) => { box = o.el; }, fit: (p) => fits.push(p), setFold() {} }, ov: {}, pane: 'p', nameAt: () => '', plan: () => plan, recipe, work,
+  const it = createParams({ map, dock: { add: (_, o) => { box = o.el; }, fit: (p, how) => fits.push([p, how]), setFold() {} }, ov: {}, pane: 'p', nameAt: () => '', plan: () => plan, recipe, work,
     numbers: () => ({ fresh: more.fresh ?? true, now: numbersOf(stepsOf(plan), recipe()) }), known: () => 30, portalAt: () => ({}), pick() {}, undo() {}, goTo() {}, flash() {}, tooBig: () => null, pale() {} });
   it.show();
   const [state, sum, body] = box.firstChild.kids, foot = box.kids.find((k) => k.className === 'pp-foot');
@@ -131,11 +131,13 @@ test('a plan just made is fitted to the screen once, unless the map was moved me
   const { createParamsHost } = await import('../src/plugins/draw-params.js'), { me } = await import('../src/state/me.js');
   me.agent ??= { faction: 'res' };
   globalThis.Worker = class { terminate() { this.dead = true; } postMessage(input) { setTimeout(() => { if (!this.dead) this.onmessage({ data: { result: recalc({ ...input, data: { ...input.data, whole: () => 1, since: () => 1 } }) } }); }); } };
-  for (const moved of [false, true]) {
-    let plan = { id: 'p' + moved, type: 'star', shapes: [], route: null, area: cleanRecipe(emptyRecipe('star', { ring: D.ring, base: [hub] })) };
+  const { narrow } = await import('../src/ui/phone.js');
+  for (const [moved, upright] of [[false, false], [false, true], [true, false]]) {
+    narrow.matches = upright;
+    let plan = { id: 'p' + moved + upright, type: 'star', shapes: [], route: null, area: cleanRecipe(emptyRecipe('star', { ring: D.ring, base: [hub] })) };
     const fits = [], work = (next) => { plan = { ...plan, ...next }; }, plans = { active: () => plan };
     map.view = 'here';
-    const host = createParamsHost({ map, engine: { getData: () => D }, plans, dock: { add() {}, fit: (points) => fits.push(points), say() {}, retract() {}, setFold() {} }, ov: {}, pane: 'p',
+    const host = createParamsHost({ map, engine: { getData: () => D }, plans, dock: { add() {}, fit: (points, how) => fits.push([points, how]), say() {}, retract() {}, setFold() {} }, ov: {}, pane: 'p',
       book: { shapes: [], change: (_, area) => { plan = { ...plan, area: cleanRecipe(area) }; }, work },
       crosses: { zone: async () => { if (moved) map.view = 'there'; return { status: 'ready', data: { ...D, observedAt: Date.now() } }; }, facts: () => ({ thrown: [], tasks: new Map(), keys: null }), numbers: null, update() {} },
       snap: { nearest: () => ({}), targets: () => [] }, names: { at: () => null }, color: () => '#a24ac3', go() {}, undo() {}, redraw() {}, pale() {}, flash() {}, hint() {} });
@@ -144,7 +146,14 @@ test('a plan just made is fitted to the screen once, unless the map was moved me
     await settled(() => plan.shapes.length);
     assert.ok(plan.shapes.length, 'it is worked out');
     assert.equal(fits.length, moved ? 0 : 1);
-    if (!moved) assert.ok(fits[0].length > D.ring.length, 'the zone and the portals');
+    if (!moved) {
+      const [points, how] = fits[0], ends = new Set(plan.shapes.flatMap((s) => s.latLngs.map(coordKey)));
+      assert.ok(points.length > D.ring.length, 'the zone and the portals');
+      // on an upright phone not so far out that no portal is seen, and one of the plan is there
+      assert.equal(how.minZoom, upright ? 15 : undefined);
+      assert.equal(!!how.middle && ends.has(coordKey(how.middle)), upright);
+    }
     host.hide();
+    narrow.matches = false;
   }
 });

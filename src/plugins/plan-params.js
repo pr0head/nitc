@@ -8,6 +8,7 @@
 // before stays, pale.
 import L from 'leaflet';
 import './plan-params.css';
+import { MAP } from '../config.js';
 import { coordKey, fieldBank } from '../game/link-rules.js';
 import { geodesicPath } from '../map/geo.js';
 import { esc } from '../ui/esc.js';
@@ -22,6 +23,12 @@ import { inRing } from './ring.js';
 
 export { createSteps } from './plan-create.js';
 
+// of the points the one nearest to the middle of them all
+function middleOf(points) {
+  const mid = (k) => points.reduce((sum, p) => sum + p[k], 0) / points.length, [lat, lng] = [mid('lat'), mid('lng')];
+  const far = (p) => (p.lat - lat) ** 2 + ((p.lng - lng) * Math.cos(lat * Math.PI / 180)) ** 2;
+  return points.reduce((a, b) => (far(b) < far(a) ? b : a));
+}
 const GONE = '#ff6b6b', COMES = '#ffe14a'; // .pp-gone, .pp-new
 const QUIET_MS = 300; // a calculation as fast as that says nothing
 const btn = (act, text, more = '') => `<button type="button" class="ui-btn" data-act="${act}"${more}>${text}</button>`;
@@ -222,7 +229,11 @@ export function createParams({ map, dock, ov, pane, nameAt, plan, recipe, work, 
     if (!r.out.some((p) => coordKey(p) === key) && !zonesOf(r).some((z) => inRing(z)(got.p))) { flash('Этот портал не в зоне плана'); return; }
     toggle(got.p);
   }
-  function fit() { const r = recipe(), points = [...zonePoints(r), ...plan().shapes.flatMap((s) => s.latLngs)]; if (points.length) dock.fit(points, { pad: 24 }); }
+  // close: on an upright phone not so far out that the map shows no portals, one of the plan is in the middle then
+  function fit({ close = false } = {}) {
+    const r = recipe(), ends = plan().shapes.flatMap((s) => s.latLngs), points = [...zonePoints(r), ...ends];
+    if (points.length) dock.fit(points, { pad: 24, ...(close && narrow.matches && ends.length && { minZoom: MAP.minPortalZoom, middle: middleOf(ends) }) });
+  }
 
   setInterval(() => { if (on && pause) tickPauses(blocks.state.el); }, 1000);
   dock.add('params', { el, title: 'Параметры' });

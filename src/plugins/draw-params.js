@@ -92,7 +92,7 @@ export function createParamsHost({ map, engine, dock, plans, book, crosses, snap
   async function first() {
     const id = plans.active()?.id, where = () => map.getCenter().toString() + map.getZoom(), was = where();
     await work.run({ refresh: false, what: 'План построен' });
-    if (plans.active()?.id === id && plans.active().shapes.length && make === null && where() === was) panel.fit();
+    if (plans.active()?.id === id && plans.active().shapes.length && make === null && where() === was) panel.fit({ close: true });
   }
 
   const old = () => recipe()?.type === 'max';
