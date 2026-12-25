@@ -13,14 +13,15 @@ const TIE = 0.01;   // of as many triangles the shorter links
 const IDLE = 500;   // moves in a row that have made nothing better: enough
 
 // P: pairsOf() of calc-mesh.js; keys: of each portal; from: pairs to begin with, as many of them as there are
-// keys for; ban: pairs that may not be in it; tick(share): from time to time, true: enough. → {pairs: the fixed ones too, count: of triangles}
-export function groupsOf(P, keys, { from = [], ban = new Set(), moves = 4000, seed = 1, tick = () => false } = {}) {
+// keys for. → build({moves, ban: pairs that may not be in it from now on, tick(share): from time to time, true:
+// enough}) → {pairs: the fixed ones too, count: of triangles}. Called again it goes on from what it has built
+export function groupsOf(P, keys, { from = [], seed = 1 } = {}) {
   const { N, X, Y, way, fixed, all, len, longest } = P, r = dice(seed);
   // ---- the links there may be ----
   const seen = new Int32Array(N), stands = new Set(fixed), said = new Set(from), pairs = [...fixed];
   for (const p of all) {
     const i = Math.floor(p / N), j = p % N;
-    if (stands.has(p) || ban.has(p) || !(said.has(p) || seen[i] < NEAR || seen[j] < NEAR)) continue;
+    if (stands.has(p) || !(said.has(p) || seen[i] < NEAR || seen[j] < NEAR)) continue;
     seen[i]++; seen[j]++;
     pairs.push(p);
   }
@@ -49,7 +50,7 @@ export function groupsOf(P, keys, { from = [], ban = new Set(), moves = 4000, se
   }
 
   // ---- what is built ----
-  const has = new Uint8Array(E), bar = new Int32Array(E), got = new Uint8Array(T.length), two = new Int32Array(E), holder = new Int32Array(E).fill(-1), spare = Int32Array.from(keys);
+  const has = new Uint8Array(E), out = new Uint8Array(E), bar = new Int32Array(E), got = new Uint8Array(T.length), two = new Int32Array(E), holder = new Int32Array(E).fill(-1), spare = Int32Array.from(keys);
   let count = 0, length = 0, mark = 0, rest = keys.reduce((s, x) => s + x, 0); // rest: keys kept for no link
   const asked = new Int32Array(N), dry = new Uint8Array(N), takes = (e, p) => way[(U[e] === p ? V[e] : U[e]) * N + p] > 0;
   // a key of p, one of the links it is kept for thrown to its other end instead if need be
@@ -125,20 +126,22 @@ export function groupsOf(P, keys, { from = [], ban = new Set(), moves = 4000, se
   for (let e = 0; e < F; e++) put(e);
   for (const p of from) { const e = at.get(p); if (e >= F && !has[e] && !bar[e]) put(e); }
   const ends = Array.from({ length: N }, (_, i) => i).filter((i) => by[i].length);
-  if (!ends.length) return { pairs: [...fixed], count: 0 };
   for (let e = F; e < E; e++) if (has[e] && idle(e)) drop(e);
-  build(ends, 0);
   const next = ends.map((i) => ends.filter((j) => j !== i).sort((a, b) => len[i * N + a] - len[i * N + b] || a - b).slice(0, AROUND - 1));
-  for (let m = 0, top = score(), since = 0; m < moves && m - since < IDLE; m++) {
-    if (!(m & 63) && tick(m / moves)) break;
-    if (score() > top + 1e-9) { top = score(); since = m; }
-    const k = Math.floor(r() * ends.length), ps = [ends[k], ...next[k].slice(0, Math.floor(r() * AROUND))], was = score(), old = [];
-    for (const p of ps) for (const e of beside[p]) if (e >= F && has[e]) { old.push(e); drop(e); }
-    const now = build(ps, 1.5);
-    if (score() >= was) continue;
-    now.forEach(drop);
-    for (const e of old) put(e);
-  }
-  for (let e = F; e < E; e++) if (has[e] && idle(e)) drop(e);
-  return { pairs: pairs.filter((_, e) => has[e]), count };
+  return ({ moves = 4000, ban = new Set(), tick = () => false } = {}) => {
+    for (const p of ban) { const e = at.get(p); if (e === undefined || out[e]) continue; if (has[e]) drop(e); out[e] = 1; bar[e]++; }
+    if (ends.length) build(ends, 0);
+    for (let m = 0, top = score(), since = 0; ends.length && m < moves && m - since < IDLE; m++) {
+      if (!(m & 63) && tick(m / moves)) break;
+      if (score() > top + 1e-9) { top = score(); since = m; }
+      const k = Math.floor(r() * ends.length), ps = [ends[k], ...next[k].slice(0, Math.floor(r() * AROUND))], was = score(), old = [];
+      for (const p of ps) for (const e of beside[p]) if (e >= F && has[e]) { old.push(e); drop(e); }
+      const now = build(ps, 1.5);
+      if (score() >= was) continue;
+      now.forEach(drop);
+      for (const e of old) put(e);
+    }
+    for (let e = F; e < E; e++) if (has[e] && idle(e)) drop(e);
+    return { pairs: pairs.filter((_, e) => has[e]), count };
+  };
 }

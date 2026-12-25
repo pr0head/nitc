@@ -42,14 +42,14 @@ export function mapLinks(data) {
   if (out) return out;
   const seen = new Set();
   out = [];
-  const add = (a, b, faction) => {
+  const add = (a, b, faction, sent = false) => { // sent: from a, a side of a field doesn't tell
     if (!validPoint(a) || !validPoint(b)) return;
     const key = linkKey(a, b);
     if (seen.has(key) || coordKey(a) === coordKey(b)) return;
     seen.add(key);
-    out.push({ key, a, b, faction, arc: arcOf(a, b) });
+    out.push({ key, a, b, faction, sent, arc: arcOf(a, b) });
   };
-  for (const l of data.links) add(l.a, l.b, l.faction);
+  for (const l of data.links) add(l.a, l.b, l.faction, true);
   for (const f of data.fields) if (f.v.length === 3) f.v.forEach((v, i) => add(v, f.v[(i + 1) % 3], f.faction));
   linksOf.set(data, out);
   return out;
@@ -131,7 +131,9 @@ export function planSteps(input) {
   const alien = (id) => !!faction && at.has(id) && at.get(id).faction !== faction && !byHand(id);
   const marked = [...thrown].filter((id) => !alien(id)), marks = new Set(marked);
   const isUp = (id) => marks.has(id) || (at.has(id) && !alien(id) && !touches(id, turned));
-  const plan = planLinks(shapes, data, { faction, hold, route, stands: isUp });
+  // on the map it goes the way it was thrown, whatever the plan says
+  const sent = (id) => { const q = at.get(id); return q?.sent && isUp(id) && (!faction || q.faction === faction) ? coordKey(q.a) : null; };
+  const plan = planLinks(shapes, data, { faction, hold, route, stands: isUp, sent });
   const wanting = new Map(); // portal → how many keys to it are missing
   const portals = new Map(plan.portals.map((p) => [p.key, p])), ids = new Set(plan.links.map((e) => e.id));
   const nameAt = (key, p) => portals.get(key)?.name || data.names?.get(key) || open.points.get(key)?.name || naming(p) || '';

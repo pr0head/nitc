@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { figures, handEdits, outdated } from '../src/plugins/plan-figures.js';
+import { errorText } from '../src/plugins/param-words.js';
 import { recalc } from '../src/plugins/plan-recalc.js';
 import { cleanRecipe, emptyRecipe, recipeOf } from '../src/plugins/plan-recipe.js';
 import { calcOf, changeRoute, copyOrder, openRoute, pinOrder } from '../src/plugins/plan-route.js';
@@ -407,6 +408,48 @@ test('«Планировать снос» by the keys in hand gives no fewer fie
     const [round, taken] = [false, true].map((capture) => recalc({ recipe: emptyRecipe('max', { ring: d.ring, capture, owned: true }), plan: { shapes: [], route: null, area: null }, data: d, faction: 'res', keys }).stats?.fields ?? 0);
     assert.ok(taken >= round, `seed ${seed}: ${round} round, ${taken} taken down`);
   }
+});
+
+test('by the keys in hand with «Планировать снос»: not much longer than for any keys, and the progress goes on all the while', () => {
+  const d = district({ kind: 'clusters', n: 100, seed: 4, enemy: 0.1, links: 8 }), keys = new Map(d.portals.map((p, i) => [p.id, i % 6]));
+  const go = (owned, progress) => recalc({ recipe: emptyRecipe('max', { ring: d.ring, capture: true, owned }), plan: { shapes: [], route: null, area: null }, data: d, faction: 'res', keys }, progress);
+  const time = (owned) => { const t = performance.now(); go(owned); return performance.now() - t; }, runs = Array.from({ length: 5 }, () => [time(false), time(true)]);
+  const [any, mine] = [0, 1].map((k) => Math.min(...runs.map((r) => r[k])));
+  assert.ok(mine < any * 2.8, `${Math.round(mine)} ms, for any keys ${Math.round(any)}`);
+  // on a few portals both ways are worked out: the second one tells how far it is as well
+  const few = small(7, { n: 28, enemy: 0.1, links: 3 }), stock = new Map(few.portals.map((p, i) => [p.id, i % 4]));
+  for (const capture of [true, false]) {
+    const said = [];
+    recalc({ recipe: emptyRecipe('max', { ring: few.ring, capture, owned: true }), plan: { shapes: [], route: null, area: null }, data: few, faction: 'res', keys: stock }, (x) => said.push(x));
+    assert.ok(said.every((x, i) => x <= 1 && (!i || x >= said[i - 1] - 1e-9)), `never back, снос ${capture}`);
+    if (capture) assert.ok(said.filter((x) => x > 0.6 && x < 0.8).length > 20, 'and in the second half of the drawing');
+  }
+});
+
+test('a link of the plan stands on the map the other way round: its outgoing one counts where it goes from', () => {
+  let seen = 0;
+  for (let seed = 1; seed <= 12; seed++) {
+    const d = small(seed), p = plan('max', {}, d), now = steps(p, [], d), full = now.plan.portals.find((q) => q.out === 8 && q.inc > 0);
+    if (!full) continue;
+    const e = now.plan.links.find((x) => x.to === full), at = (k) => d.portals.find((q) => coordKey(q) === k), data = { ...d, links: [{ id: 'other', a: at(full.key), b: at(e.from.key), faction: 'res' }] };
+    seen++;
+    for (const it of [p, { type: 'max', ...again(p, {}, { data, anew: true }).next }]) {
+      const then = steps(it, [], data), out = then.plan.links.filter((x) => x.from.key === full.key).length, link = then.plan.links.find((x) => x.id === e.id);
+      if (link) assert.equal(link.from.key, full.key, `seed ${seed}: as it was thrown`);
+      assert.ok(out <= 8, `seed ${seed}: ${out} from it`);
+      if (it !== p) assert.deepEqual(then.total.bad, [], `seed ${seed}`);
+    }
+  }
+  assert.ok(seen > 3, `${seen}`);
+});
+
+test('a part of the zone is under a field and the other faction holds another: both are named', () => {
+  const ps = [[100, 100], [300, 100], [200, 300], [900, 900]].map(([x, y], i) => portalAt('z' + i, x, y, { faction: i ? 'res' : 'enl' })), v = [portalAt('l1', 700, 700), portalAt('l2', 1200, 750), portalAt('l3', 900, 1300)];
+  const data = { ...D, portals: [...ps, ...v], links: [], fields: [{ id: 'l', v, faction: 'enl' }] }, go = (capture) => recalc({ recipe: emptyRecipe('max', { ring: square(0, 0, 1000, 1000), out: [v[0]], capture }), plan: { shapes: [], route: null, area: null }, data, faction: 'res' });
+  const { error } = go(false);
+  assert.deepEqual([error.code, error.under, error.theirs, error.n], ['covered', 1, 1, 5]);
+  assert.match(errorText(error, 'max').text, /^В зоне 5 порталов: у противника 1, под полями 1\. /);
+  assert.match(errorText({ code: 'covered', n: 4, under: 3 }, 'max').text, /^В зоне 4 портала, и 3 из них под полями\. /);
 });
 
 test('a link that stood before the plan has fallen and is left out, then stands again: it is still left out', () => {
