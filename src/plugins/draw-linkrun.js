@@ -412,7 +412,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
       if (!x) return;
       if (throws) fail.close();
       presses.add({ key, throws, on: !shownMark(throws ? { e: x } : { t: x }), when: Date.now() });
-      tick();
+      if (presses.size) tick(); // else it is made, and shown
     },
     fail(d) {
       const e = steps()[idx].todo.find((x) => x.id === d.e);
