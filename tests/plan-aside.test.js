@@ -9,6 +9,9 @@ import { randomWar, rng } from './fixtures/random-plans.js';
 import { stepsText } from './fixtures/same-steps.js';
 import { movingMap } from './fixtures/moving-map.js';
 import { createApp, createWorkers } from './fixtures/aside-app.js';
+import { emptyRecipe } from '../src/plugins/plan-recipe.js';
+import { recalc } from '../src/plugins/plan-recalc.js';
+import { district, KINDS } from './fixtures/districts.js';
 import { priceFor } from '../src/plugins/plan-prices.js';
 import { keepOrder, returnLinks, setEdge, setRaze, setRole, skipLinks, turnLink } from '../src/plugins/plan-edits.js';
 
@@ -44,16 +47,48 @@ const wait = (ms) => new Promise((done) => { setTimeout(done, ms); });
 const text = (now) => stepsText(now);
 const marks = ({ walk }) => JSON.stringify([[...walk.thrown], [...walk.tasks], [...walk.hold]]);
 
+// a plan made by the calculation, of every type: with one's own fields around, the other faction's and few keys
+const MADE = [['max'], ['star', 'fan'], ['star', 'wheel'], ['nest']];
+function madeWar(r, seed) {
+  const [type, way] = MADE[seed % MADE.length], d = district({ kind: r.pick(KINDS), n: 14 + r.int(16), side: 900 + r.int(900), seed, enemy: r.pick([0, 0.15]), neutral: 0.15, links: r.int(8), own: 4 + r.int(14), low: 0.2 });
+  const keys = new Map(d.portals.map((p) => [p.id, r.int(4)])), near = [...d.portals].filter((p) => p.faction !== 'enl').sort((a, b) => Math.hypot(a.x - d.side / 2, a.y - d.side / 2) - Math.hypot(b.x - d.side / 2, b.y - d.side / 2));
+  const base = type === 'max' ? [] : type === 'star' ? [near[0]] : [near.at(-1), near.at(-2)];
+  const recipe = emptyRecipe(type, { ring: d.ring, base: base.map(({ id, name, lat, lng }) => ({ id, name, lat, lng })), capture: r.chance(0.5), ...(way && { way }) });
+  const got = recalc({ recipe, plan: { shapes: [], route: null, area: null }, data: d, faction: 'res', ...(r.chance(0.5) && { keys }) });
+  if (!got.next) return null;
+  const { shapes, route = null } = got.next, links = planSteps({ shapes, route, faction: 'res', data: d }).plan.links.map((e) => [e.a, e.b]);
+  return { type: way ?? type, portals: d.portals, camp: [], links, keys, own: d.fields.filter((f) => f.faction === 'res').length,
+    input: { shapes, route, thrown: [], faction: 'res', data: { ...d, names: new Map(d.portals.map((p) => [coordKey(p), p.name])) } } };
+}
+// one or the other
+const anyWar = (r, seed) => (seed % 3 ? null : madeWar(r, seed / 3)) ?? randomWar(r);
+
+test('calculated plans of every type, with fields of one\'s own and few keys: the worker counts what the page does, and the prices', () => {
+  const met = new Map();
+  let own = 0;
+  for (let seed = 1; seed <= 160; seed++) {
+    const r = rng(seed + 300), war = madeWar(r, seed);
+    if (!war) continue;
+    met.set(war.type, (met.get(war.type) ?? 0) + 1); own += war.own > 0;
+    const input = { ...war.input, keys: war.keys, names: new Map(), seen: seenOf(war.input.shapes, war.input.data), data: packed({ ...war.input.data, wholes: new Map(), sinces: new Map() }) };
+    const count = createCounting(), now = planSteps(input), sent = structuredClone(count(structuredClone({ input })));
+    assert.equal(stepsText(wrapSteps(sent.steps, input), { moves: true }), stepsText(now, { moves: true }), `seed ${seed}, ${war.type}`);
+    for (const price of [{ edge: 'start', portal: r.pick(now.plan.portals) }, { edge: 'end', portal: r.pick(now.plan.portals) }, { skip: [r.pick(now.plan.links).id] }])
+      assert.deepEqual(structuredClone(count(structuredClone({ price }))).price, priceFor(input, now, price), `seed ${seed}, ${war.type}`);
+  }
+  assert.ok(met.size === 4 && [...met.values()].every((n) => n > 12) && own > 60, JSON.stringify([...met, own]));
+});
+
 test('news one by one, each answered before the next: the steps, the marks and the step on screen are those of a count made at once', () => {
   let turns = 0;
   for (let seed = 1; seed <= 150; seed++) {
-    const r = rng(seed), war = randomWar(r), moving = movingMap(r, war), worker = createWorkers(), one = createApp({ war, worker }), two = createApp({ war });
+    const r = rng(seed), war = anyWar(r, seed), moving = movingMap(r, war), worker = createWorkers(), one = createApp({ war, worker }), two = createApp({ war });
     for (let k = 0; k < 14; k++) {
       const both = (does) => { does(one); while (worker.deliver()); does(two); };
       const what = k && r.chance(0.5) ? whim(r, two.now, two.i) : null;
       if (what?.press) {
         const { t, e } = what.press, at = r.chance(0.3) ? r.int(two.now.now.steps.length) : null;
-        both((app) => { const s = app.now.now.steps[app.i]; app.press(t ? { t: s.tasks.find((x) => x.key === t.key) } : { e: s.links.find((x) => x.id === e.id) }); if (at != null && at < app.now.now.steps.length) app.go(at); });
+        both((app) => { const s = app.now.now.steps[app.i]; app.press(t ? { t: s.tasks.find((x) => x.key === t.key) } : { e: s.links.find((x) => x.id === e.id) }); while (worker.deliver()); if (at != null && at < app.now.now.steps.length) app.go(at); });
       } else if (what) both((app) => app.edit(what.edit));
       else if (r.chance(0.15)) { const keys = r.chance(0.2) ? null : new Map(war.portals.map((p) => [p.id, r.int(4)])); both((app) => { app.keys = keys; app.recount(false); }); }
       else { const news = moving.next(); both((app) => app.news(news)); }
@@ -67,12 +102,81 @@ test('news one by one, each answered before the next: the steps, the marks and t
   assert.equal(turns, 2100);
 });
 
+test('marks one upon another, the steps not counted yet: each is shown at once, none is lost, and all comes to what they come to one by one', () => {
+  let marked = 0, waited = 0;
+  for (let seed = 1; seed <= 250; seed++) {
+    const r = rng(seed + 700), war = anyWar(r, seed), moving = movingMap(r, war), worker = createWorkers(), one = createApp({ war, worker }), two = createApp({ war });
+    for (let k = 0; k < 8; k++) {
+      const news = moving.next();
+      for (const app of [one, two]) { app.news(news); while (worker.deliver()); }
+      const s = one.now.now.steps[one.i], all = [...(s?.tasks ?? []).map((t) => ({ t })), ...(s?.links ?? []).map((e) => ({ e }))], said = `seed ${seed}, ${k}`;
+      if (!all.length) continue;
+      for (let n = 1 + r.int(5); n; n--) {
+        const what = r.pick(all), was = one.shown(what), on = one.press(what);
+        assert.equal(on, !was);
+        if (one.presses.size) { waited++; assert.equal(one.shown(what), on, said); }
+        two.press(what, on);
+        if (r.chance(0.2)) worker.deliver();
+        marked++;
+      }
+      while (worker.deliver());
+      assert.equal(one.presses.size, 0, said);
+      assert.equal(text(one.now.now), text(two.now.now), said);
+      assert.deepEqual([marks(one), one.i], [marks(two), two.i], said);
+    }
+    assert.deepEqual(one.errors, []);
+  }
+  assert.ok(marked > 3000 && waited > 1200, `${marked}, ${waited}`);
+});
+
+test('a mark that waits and comes to what was pressed by itself is not pressed over', () => {
+  let met = 0;
+  for (let seed = 1; seed <= 60; seed++) {
+    const worker = createWorkers(), war = randomWar(rng(seed + 2500)), app = createApp({ war, worker }), settled = () => { while (worker.deliver()); };
+    app.recount(false); settled();
+    const i = app.now.now.steps.findIndex((s) => s.todo.length);
+    if (i < 0) continue;
+    app.go(i);
+    const e = app.now.now.steps[i].todo[0], comm = (kind) => app.news({ events: [{ kind, time: app.time + 1, faction: 'res', portals: [e.a, e.b] }] });
+    app.press({ e }); settled();
+    comm('link_create');                 // the steps are being counted
+    if (!app.now.waits) continue;
+    app.walk.tasks.set(e.id, { at: app.time, state: 'hand' }); // and the player takes it back
+    assert.equal(app.press({ e }), false);
+    comm('link_destroy'); settled();     // it has fallen meanwhile
+    assert.deepEqual([app.presses.size, app.shown({ e }), app.walk.thrown.has(e.id)], [0, false, false], 'seed ' + seed);
+    met++;
+  }
+  assert.ok(met > 20, String(met));
+});
+
+test('what the steps on screen were counted from stays as it was when a load bears a mark out: they are of one count till the answer', () => {
+  let met = 0;
+  for (let seed = 1; seed <= 120; seed++) {
+    const r = rng(seed + 1500), war = randomWar(r), { data } = war.input, worker = createWorkers(), app = createApp({ war, worker });
+    const load = (at, off) => ({ observedAt: at, bbox: { w: 37, s: 55, e: 39, n: 57 }, lod: { has_portals: true, min_link_length_m: 0 }, truncated: {}, portals: data.portals, corners: [],
+      links: data.links.filter((l) => ![l.a, l.b].some((p) => coordKey(p) === off)), fields: data.fields.filter((f) => !f.v.some((p) => coordKey(p) === off)) });
+    const settled = () => { while (worker.deliver()); };
+    app.news({ data: load(2000) }); settled();
+    const { steps } = app.now.now, i = steps.findIndex((s) => s.tasks.some((t) => t.kind === 'raze' && !t.mark));
+    if (i < 0) continue;
+    const t = steps[i].tasks.find((x) => x.kind === 'raze' && !x.mark);
+    app.go(i); app.press({ t }); settled();
+    if (app.walk.tasks.get(t.key)?.state !== 'hand') continue;
+    app.news({ data: load(3000, t.key.slice(t.key.indexOf(':') + 1)) });
+    assert.deepEqual([app.walk.tasks.get(t.key)?.state, app.now.waits], ['map', true], 'seed ' + seed);
+    assert.equal(text(planSteps(app.now.input)), text(app.now.now), 'seed ' + seed);
+    met++;
+  }
+  assert.ok(met > 20, String(met));
+});
+
 test('news, edits, presses, other plans at any time, a worker late, fallen, silent or none: always the steps of one count and of the plan as it is, and in the end those of now', async () => {
   const quiet = console.error, stat = { late: 0, shown: 0, here: 0, fell: 0, none: 0, prices: 0 };
   console.error = () => {};
   try {
     for (let seed = 1; seed <= 200; seed++) {
-      const r = rng(seed + 9000), war = randomWar(r), moving = movingMap(r, war), worker = createWorkers(), app = createApp({ war, worker, patience: seed % 7 ? 1e9 : 3 });
+      const r = rng(seed + 9000), war = anyWar(r, seed), moving = movingMap(r, war), worker = createWorkers(), app = createApp({ war, worker, patience: seed % 7 ? 1e9 : 3 });
       if (seed % 5 === 0) worker.fail = () => r.chance(0.5);
       const other = randomWar(rng(seed + 1e6)).input.shapes, prices = [];
       for (let k = 0; k < 30; k++) {

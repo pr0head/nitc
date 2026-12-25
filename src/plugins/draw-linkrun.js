@@ -48,6 +48,7 @@ import { ROUND_MOST, goRound } from './plan-ways.js';
 import { createWalk, readTasks, thrownOf } from './link-walk.js';
 import { createKeeper } from './walk-keeper.js';
 import { createActs } from './run-acts.js';
+import { createPresses, findPressed, markOf } from './run-presses.js';
 import { askHtml, brokenHtml, btn, emptyHtml, waitHtml } from './run-html.js';
 import { mapPins } from './map-pins.js';
 import { createFail } from './run-fail.js';
@@ -93,6 +94,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
   let strayId = null, strayIn = '';          // the wrong link shown on the map, and the part of it that was free then
   dock.add('run', { el, title: 'Линковка', head, onFold: () => fail.close() });
 
+  const guard = (fn) => (e) => { try { fn(e); } catch (error) { trouble(error); } };
   const steps = () => now?.steps ?? [];
   const nextOpen = (from) => {
     const s = steps();
@@ -101,7 +103,14 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
   };
 
   // ---- the marks, whatever place is open ----
-  const acts = createActs({ walk, plans, dock, keys, recount });
+  // A mark is shown at once, what comes of it once it is counted, after the page has shown the mark
+  function after(does) {
+    behind = true;
+    tick();
+    const count = () => { does?.(); if (shown) news(); };
+    if (document.hidden) setTimeout(count); else requestAnimationFrame(() => setTimeout(count));
+  }
+  const acts = createActs({ walk, plans, dock, keys, recount, after });
   function took({ got }) {
     acts.count();
     if (got) early = false;
@@ -114,8 +123,8 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
   addEventListener('storage', (e) => { if (e.key == null || MARK_KEYS.includes(e.key)) keeper.soon(true); });
   // away, the page may have missed them
   addEventListener('pageshow', () => keeper.soon());
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) keeper.soon(); });
-  addEventListener('pagehide', () => keeper.flush());
+  document.addEventListener('visibilitychange', () => { if (document.hidden) presses.flush(mark); else keeper.soon(); });
+  addEventListener('pagehide', () => { presses.flush(mark); keeper.flush(); });
   // there may be room now
   for (const freed of ['plansChanged', 'gpsTracksChanged']) bus.on(freed, () => { if (walk.full) keeper.soon(); });
   const redrawn = (shapes) => walk.edit(shapes, plans.active()?.route);
@@ -131,17 +140,22 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
   // progress reset (here or from the steps list): back to the first step
   bus.on('linkRunReset', () => {
     if (!walk.on) return;
-    fail.close();
+    presses.clear(); fail.close();
     walk.reset(); idx = 0;
     if (shown) { recount(); go(0); }
   });
   bus.on('keysChanged', () => { if (shown && lp) paint(); });
 
   // ---- by the player's hand ----
-  // what: {t} or {e} of the step on screen
-  function press(what) {
+  // What waits for the steps of now (run-presses.js): the marks and all that is counted by the steps
+  const presses = createPresses({ ready: () => !behind, act: guard((x) => { if (x.key != null) mark(x); else if (now) x.act(); }) });
+  // x: a task or a throw, {key, throws, on, when it was pressed}
+  function mark(x) {
+    const got = now && findPressed(steps(), walk, x);
+    if (!got) { tick(); return; }
     early = false;
-    acts.press(what, steps()[idx], now);
+    const { s, ...what } = got;
+    if (!acts.press(what, s, now, x.when)) tick();
   }
   function answer(id, yes) {
     acts.answer(id, yes);
@@ -216,8 +230,8 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
     late = false;
     idx = Math.min(idx, s.length - 1);
     if (!behind) walk.show(s, idx);
-    const st = s[idx], p = st.portal, done = walk.thrown;
-    const nDone = lp.links.filter((e) => done.has(e.id)).length, count = `${nDone} из ${lp.links.length}`;
+    const st = s[idx], p = st.portal;
+    const count = thrownText();
     const finished = !now.throws.length && s.every((x) => x.done);
     const stuck = st.todo.find((e) => e.id === fail.id), asked = walk.question(), warn = finished ? [] : warnings(st);
 
@@ -237,7 +251,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
         (finished ? `<div class="lr-fin"><span>Все линки кинуты: ${lp.links.length}, полей:&nbsp;${now.total.fields}</span>${btn('reset', 'Сбросить прогресс')}</div>` : '<div class="lr-check pg-check"></div>') +
         metaHtml(st, cut, count) +
         (warn.length ? `<ul class="lr-warn">${warn.map((w) => `<li>${w}</li>`).join('')}</ul>` : '') + restHtml(st, finished) +
-        `<div class="lr-tasks">${st.tasks.map((t) => rowHtml(st, null, t)).join('')}${st.links.map((e) => rowHtml(st, e)).join('')}</div>` +
+        `<div class="lr-tasks">${rowsHtml(st)}</div>` +
         (next && next !== st ? `<p class="lr-note">Дальше: ${esc(nameOf(next.portal))}, ${pathText(distanceM([p.lat, p.lng], [next.portal.lat, next.portal.lng]))}</p>` : '') + '</div>' +
         `<div class="lr-nav"><button type="button" class="ui-btn" data-act="prev" title="Предыдущий шаг" aria-label="Предыдущий шаг"${idx ? '' : ' disabled'}>‹</button>` +
         `<button type="button" class="ui-btn lr-reload" data-act="refresh" title="Загрузить карту и COMM сейчас"${reloading ? ' disabled' : ''}>${reloading ? 'Обновляется…' : '↻ Обновить'}</button>` +
@@ -265,11 +279,28 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
     return `<div class="lr-meta"><span>${facts.join('<i> · </i>')}</span>` +
       `<a href="https://yandex.ru/maps/?rtext=~${p.lat.toFixed(6)},${p.lng.toFixed(6)}&rtt=${foot ? 'pd' : 'auto'}" target="_blank" rel="noopener">маршрут</a></div>`;
   }
+  // with those that wait for the steps
+  function shownMark({ t, e }) {
+    const want = presses.want(t ? t.key : e.id);
+    return want === undefined ? markOf(walk, { t, e }) : want ? 'hand' : null;
+  }
+  const thrownText = () => `${lp.links.filter((e) => shownMark({ e })).length} из ${lp.links.length}`;
+  const rowsHtml = (st) => st.tasks.map((t) => rowHtml(st, null, t)).join('') + st.links.map((e) => rowHtml(st, e)).join('');
+  // the marks of the step on screen alone, as they are now
+  function tick() {
+    const box = shown && lp && el.querySelector('.lr-tasks');
+    if (!box) return;
+    keepFocus(() => { box.innerHTML = rowsHtml(steps()[idx]); });
+    written = '';
+    const count = thrownText(), got = el.querySelector('.lr-got');
+    head.querySelector('.lr-count').textContent = count;
+    if (got) got.textContent = `готово ${count}`;
+  }
   // a task, or throw e; the first one not done stands out
   function rowHtml(st, e, t = null) {
-    const thrown = !!e && walk.thrown.has(e.id), mark = t ? t.mark : thrown ? walk.tasks.get(e.id)?.state ?? 'map' : null;
-    const { text, sub, bad } = t ? jobWords(t, now, virusName(now.faction), walk.refused(t.key)) : throwWords(e, now, thrown, mark);
-    const cur = !mark && (st.tasks.find((x) => !x.mark) ?? st.links.find((x) => !walk.thrown.has(x.id))) === (t ?? e);
+    const mark = shownMark({ t, e }), thrown = !!e && !!mark;
+    const { text, sub, bad } = t ? jobWords({ ...t, mark }, now, virusName(now.faction), walk.refused(t.key)) : throwWords(e, now, thrown, mark);
+    const cur = !mark && (st.tasks.find((x) => !shownMark({ t: x })) ?? st.links.find((x) => !shownMark({ e: x }))) === (t ?? e);
     return `<div class="lr-task"><button type="button" class="lr-do${cur ? ' cur' : ''}${mark ? (mark === 'map' ? ' ok' : ' hand') : ''}" data-act="press" ${t ? `data-t="${esc(t.key)}"` : `data-e="${esc(e.id)}"`} aria-pressed="${!!mark}">` +
       `<span class="lr-tick">${mark ? '✓' : ''}</span><span class="lr-what"><span>${esc(text)}</span>${sub ? `<small${bad ? ' class="bad"' : ''}>${esc(sub)}</small>` : ''}</span></button>` +
       (e && !thrown ? btn('fail', fail.id === e.id ? 'Скрыть' : 'Не получается', ` data-e="${esc(e.id)}" aria-expanded="${fail.id === e.id}"`) : '') + '</div>';
@@ -336,10 +367,13 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
     if (here !== at) tops = {}; else tops[open] = now;
     at = here; open = box;
     if (box) tops = { '': tops[''], [box]: tops[box] };
-    const top = tops[box] ?? 0, was = el.contains(document.activeElement) ? document.activeElement.dataset : null;
-    el.innerHTML = written = html;
-    if (top) el.querySelector('.lr-scroll').scrollTop = top;
-    // the button just pressed keeps the focus
+    const top = tops[box] ?? 0;
+    keepFocus(() => { el.innerHTML = written = html; if (top) el.querySelector('.lr-scroll').scrollTop = top; });
+  }
+  // the button just pressed keeps the focus
+  function keepFocus(rewrite) {
+    const was = el.contains(document.activeElement) ? document.activeElement.dataset : null;
+    rewrite();
     if (was?.act) [...el.querySelectorAll(`[data-act="${was.act}"]`)].find((b) => ['e', 't', 'v', 'p'].every((k) => b.dataset[k] === was[k]))?.focus({ preventScroll: true });
   }
   function bare(html) {
@@ -374,8 +408,11 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
 
   const ACTS = {
     press(d) {
-      const st = steps()[idx], e = d.e && st.links.find((x) => x.id === d.e), t = d.t && st.tasks.find((x) => x.key === d.t);
-      if (e || t) { if (e) fail.close(); press(e ? { e } : { t }); }
+      const key = d.e ?? d.t, throws = d.e != null, st = steps()[idx], x = (throws ? st.links : st.tasks).find((q) => (throws ? q.id : q.key) === key);
+      if (!x) return;
+      if (throws) fail.close();
+      presses.add({ key, throws, on: !shownMark(throws ? { e: x } : { t: x }), when: Date.now() });
+      tick();
     },
     fail(d) {
       const e = steps()[idx].todo.find((x) => x.id === d.e);
@@ -386,25 +423,27 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
     prev: () => go(Math.max(0, idx - 1)), next: () => go(Math.min(steps().length - 1, idx + 1)),
     round: recalculate, refresh, check: onCheck, reset: resetDone,
   };
-  const guard = (fn) => (e) => { try { fn(e); } catch (error) { trouble(error); } };
+  const AT_ONCE = new Set(['to', 'prev', 'next', 'refresh', 'check', 'reset']);
   el.addEventListener('click', guard((e) => {
     if (e.target.closest('[data-broken="again"]')) { recount(); return; }
     if (e.target.closest('.plan-empty button')) { goTo('draw'); return; }
     const b = e.target.closest('[data-act]');
-    // what is pressed is of the steps of now, but a number is of the list it stands in
-    if (b && behind && b.dataset.act !== 'to') recount();
-    if (b && now && !fail.press(b.dataset.act, b.dataset)) ACTS[b.dataset.act]?.(b.dataset);
+    if (!b || !now) return;
+    const { act } = b.dataset, d = { ...b.dataset }, does = () => { if (!fail.press(act, d)) ACTS[act]?.(d); };
+    // the way about is by the list on screen, a mark waits by itself (press)
+    if (act === 'press' || (AT_ONCE.has(act) && !presses.size)) does(); else presses.add({ act: does });
   }));
   el.addEventListener('change', guard((e) => {
     const s = e.target, { value } = s;
     s.blur();
-    if (behind) recount();
-    if (s.dataset.raze != null) fail.raze(s.dataset.raze, value);
+    const { raze } = s.dataset;
+    if (raze != null) presses.add({ act: () => fail.raze(raze, value) });
   }));
   el.addEventListener('focusout', () => setTimeout(() => { if (late && shown && lp) paint(); }));
 
   function stop() {
-    strayId = null;
+    presses.flush(mark);
+    strayId = null; behind = false;
     settleDown(); fail.close(); request?.abort();
     walk.stop(); now = input = lp = null; idx = 0; entered = null; report = '';
   }
@@ -440,6 +479,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
     // another place, or the plan hidden: marks only
     park() {
       if (!shown) return;
+      presses.flush((x) => { if (behind) recount(); mark(x); });
       strayId = null; // the map stays where it is
       fail.close();
       shown = false; edited = behind = false; reloading = false; working = false; report = ''; left = null;
@@ -459,6 +499,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
     // The steps couldn't be worked out: nothing is lost, and the step on screen is found again
     // with the next recount that can
     broken() {
+      presses.flush(mark);
       behind = false;
       settleDown(); now = input = lp = strayId = null; idx = 0; reloading = working = false; report = '';
       fail.close();
@@ -467,7 +508,8 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
     // The steps are being counted. known: those of before are on screen, only the marks on them are of now
     wait(known) {
       behind = known;
-      if (known) { if (lp) paint(); return; }
+      if (known) { tick(); return; }
+      presses.flush(mark); behind = false;
       settleDown(); fail.close(); now = input = lp = null; idx = 0;
       bare(waitHtml());
     },
@@ -477,7 +519,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
       if (walk.changed() && (walk.thrown.size || walk.tasks.size)) edited = true; // not begun yet, there is no rest of it
       behind = false;
       now = next; input = from; lp = next?.plan ?? null; checked = status; left = null;
-      if (!lp) { settleDown(); fail.close(); idx = 0; empty(); return; }
+      if (!lp) { settleDown(); presses.clear(); fail.close(); idx = 0; empty(); return; }
       const known = (p) => p.resos != null, s = steps();
       if (me.agent?.faction) walk.holdOn(lp.links, (e) => known(e.a) && known(e.b));
       const to = walk.choose(s, early, off), stay = walk.where(s);
@@ -485,13 +527,15 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
       if (stay != null && stay !== to && s[stay].done && !entering && !early && off == null) {
         idx = stay;
         if (s.every((x) => x.done)) settleDown();
-        else later ??= setTimeout(() => { later = null; if (shown && now) go(walk.choose(steps())); }, SEEN_MS);
+        else later ??= setTimeout(() => { later = null; if (shown && now && !behind && !presses.size) go(walk.choose(steps())); }, SEEN_MS);
       } else { settleDown(); idx = to; }
       if (fail.isOpen && !s[idx].todo.some((e) => e.id === fail.id)) fail.close();
       const at = s[idx]?.portal.key;
       paint();
       if (!entering && was && at !== was && (tapped || !early)) toStep();
       if (!['none', 'busy'].includes(status.state)) early = false;
+      // once all who wait for the steps have them
+      if (presses.size) setTimeout(presses.next);
     },
   };
 }
