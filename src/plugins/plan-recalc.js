@@ -14,7 +14,7 @@ import { calcShapes } from './calc-shapes.js';
 import { fan, raysOf, wheel } from './calc-star.js';
 import { pinArrows } from './plan-edits.js';
 import { figures, handEdits } from './plan-figures.js';
-import { DEF_COLOR, eachSide } from './plan-format.js';
+import { cleanShapes, DEF_COLOR, eachSide } from './plan-format.js';
 import { cleanRecipe, LIMITS, linksHash, PICK_BOTH, recipeHash, tooWide, zonesOf } from './plan-recipe.js';
 import { calcOf, changeRoute, copyOrder, openRoute, routeOf } from './plan-route.js';
 import { planSteps } from './plan-steps.js';
@@ -102,6 +102,7 @@ function work({ recipe, plan, data, faction, thrown = [], hold, tasks = new Map(
     if (!made?.fields.length) refuse('rays', { n: rays });
   }
   if (!based) made = fitting(g, made);
+  if (!made.throws.length) refuse(type === 'nest' ? 'layers' : 'rays', { n: raysOf(g).length });
   progress?.(0.8);
 
   // ---- the plan of it ----
@@ -123,6 +124,13 @@ function work({ recipe, plan, data, faction, thrown = [], hold, tasks = new Map(
   });
   const free = changeRoute(kept, (o) => { o.steps = null; o.auto = false; o.late.clear(); });
   let next = { shapes: drawing, route: free }, now = count(next, true), order = null, late = 0;
+  // where to begin and to finish is the player's word too, but not where it leaves throws that can't be made
+  const edges = [];
+  for (const k of ['end', 'start']) {
+    if (!now.total.bad.length || !openRoute(next.route)[k]) continue;
+    const it = { ...next, route: changeRoute(next.route, (o) => { o[k] = null; }) }, got = count(it, true);
+    if (got.total.bad.length < now.total.bad.length) { next = it; now = got; edges.push(k); }
+  }
   if (open.steps && !open.auto) {
     const own = count({ shapes: drawing, route: kept }, true);
     if (openRoute(kept).steps && keepOwn(own.total, now.total)) { next = { ...next, route: kept }; now = own; order = { kept: true }; } else order = { kept: false, fields: Math.max(0, now.total.fields - own.total.fields), bad: own.total.bad.length };
@@ -133,7 +141,7 @@ function work({ recipe, plan, data, faction, thrown = [], hold, tasks = new Map(
     if (got.why) late++; else { next = got.change; now = null; }
     progress?.(0.9);
   }
-  next.shapes = copyOrder(next.shapes, next.route);
+  next.shapes = cleanShapes(copyOrder(next.shapes, next.route)); // as the storage will have it
   now ??= count(next, true);
 
   // ---- against the one there is ----
@@ -153,7 +161,7 @@ function work({ recipe, plan, data, faction, thrown = [], hold, tasks = new Map(
   if (same) return { same, next: { shapes, route, area: area(shapes) }, stats, was, lost: null, ask: false };
   const had = new Set(links.keys()), marks = up.filter(([a, b]) => !ids.has(linkKey(a, b))).length;
   const lost = {
-    edits, marks, order: order?.kept === false ? order : null, late,
+    edits, marks, order: order?.kept === false ? order : null, late, edges,
     arrows: [...arrows.keys()].filter((id) => !pins.has(id)).length,
     gone: [...had].filter((id) => !ids.has(id)).length, added: [...ids].filter((id) => !had.has(id)).length,
   };
@@ -173,12 +181,12 @@ function mostOf(shapes) {
   return [...n].reduce((a, b) => (b[1] > (a?.[1] ?? 0) ? b : a), null)?.[0];
 }
 // The anchor or the base is another one now: of the thrown links those stay that join portals of the
-// new drawing, the rest are the map's
+// new drawing or are a side of its fields, the rest are the map's
 function fitting(g, made) {
   const own = new Set(g.base), key = (i, j) => (i < j ? i + '|' + j : j + '|' + i), old = new Set(g.thrown.map((t) => key(...t)));
   for (const [i, j] of made.throws) if (!old.has(key(i, j))) { own.add(i); own.add(j); }
-  const out = new Set(g.thrown.filter(([i, j]) => !own.has(i) || !own.has(j)).map((t) => key(...t)));
-  const sides = ([a, b, c]) => [key(a, b), key(b, c), key(c, a)];
+  const sides = ([a, b, c]) => [key(a, b), key(b, c), key(c, a)], needed = new Set(made.fields.slice(made.early).flatMap(sides));
+  const out = new Set(g.thrown.filter(([i, j]) => !(own.has(i) && own.has(j)) && !needed.has(key(i, j))).map((t) => key(...t)));
   // a field that closed before with one of those isn't the plan's
   return { ...made, throws: made.throws.filter((t) => !out.has(key(...t))), fields: made.fields.filter((v, k) => k >= made.early || !sides(v).some((id) => out.has(id))) };
 }
