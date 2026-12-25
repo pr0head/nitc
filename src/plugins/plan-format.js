@@ -143,11 +143,12 @@ export function eachSide(shapes, fn) {
   }
 }
 
-export function sideCount(shapes) {
+export function sideIds(shapes) {
   const ids = new Set();
   eachSide(shapes, (id) => ids.add(id));
-  return ids.size;
+  return ids;
 }
+export const sideCount = (shapes) => sideIds(shapes).size;
 
 // past what a receiving NITC takes
 export const tooBig = (shapes) => !!overLimit(shapes);
@@ -194,7 +195,8 @@ const round = (k, v) => ((k === 'lat' || k === 'lng') && typeof v === 'number' ?
 export function sentParts(plan) {
   const { shapes, area, note, type, route } = JSON.parse(JSON.stringify({ ...plan, area: plan.area ?? null }, round));
   const sent = { type: cleanType(type), note: cleanText(note, NOTE_MAX, true), area: cleanRecipe(area), shapes: cleanShapes(shapes).filter(Boolean) };
-  const steps = route ? routeOf(route, planParts(sent.shapes)) : null;
+  // what stood before the plan may fall, and what is said of it holds again
+  const steps = route ? routeOf(route, sideIds(sent.shapes)) : null;
   return steps ? { ...sent, route: steps } : sent;
 }
 

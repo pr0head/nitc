@@ -19,7 +19,7 @@ import { calcShapes } from './calc-shapes.js';
 import { fan, raysOf, wheel } from './calc-star.js';
 import { pinArrows } from './plan-edits.js';
 import { figures, handEdits } from './plan-figures.js';
-import { cleanShapes, DEF_COLOR, eachSide } from './plan-format.js';
+import { cleanShapes, DEF_COLOR, eachSide, sideIds } from './plan-format.js';
 import { cleanRecipe, LIMITS, linksHash, PICK_BOTH, rebased, recipeHash, recipeHashes, tooWide, workedOut, zonesOf } from './plan-recipe.js';
 import { calcOf, changeRoute, copyOrder, openRoute, routeOf } from './plan-route.js';
 import { planSteps } from './plan-steps.js';
@@ -163,9 +163,10 @@ function work({ recipe, plan, data, faction, thrown = [], hold, tasks = new Map(
       if (arrows.has(id) || against) pins.set(id, from);
     }
     drawing = pinArrows(drawing, pins);
-    // what is said of a portal or a link goes with it
-    const lost = { roles: 0, away: [], skips: [...open.skip].filter((id) => !ids.has(id)).length, late: 0, edges: [], order: null };
-    const kept = changeRoute(routeOf(route, ids), (o) => {
+    // what is said of a portal or a link goes with it, of a side that stood before the plan too: it may fall
+    const sides = sideIds(drawing);
+    const lost = { roles: 0, away: [], skips: [...open.skip].filter((id) => !sides.has(id)).length, late: 0, edges: [], order: null };
+    const kept = changeRoute(routeOf(route, sides), (o) => {
       for (const p of [...o.roles.keys()]) if (!portals.has(p)) { o.roles.delete(p); lost.roles++; }
       for (const k of ['start', 'end']) if (o[k] && !portals.has(o[k])) { o[k] = null; lost.away.push(k); }
     });

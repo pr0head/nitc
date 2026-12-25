@@ -10,6 +10,9 @@ import { linkPlan } from './fixtures/link-plan.js';
 import { orderSteps } from './fixtures/order-before.js';
 import { createWorld } from './fixtures/tabs.js';
 import { A, B, C, D, E, NOW, OLD, shapes } from './fixtures/old-plans.js';
+import { randomWar, rng } from './fixtures/random-plans.js';
+import { keepOrder, skipLinks } from '../src/plugins/plan-edits.js';
+import { planSteps } from '../src/plugins/plan-steps.js';
 
 const { line, tri } = shapes;
 const far = { lat: 55.9, lng: 37.9 };
@@ -58,9 +61,32 @@ test('links that are not in the plan are not sent', () => {
   assert.deepEqual(open.steps, [{ p: six(A), to: [six(B)] }, { p: six(D), to: [] }]);
   assert.equal(open.skip.size, 1);
   assert.ok(!text(sent.at).includes('55.76')); // nothing mentions E
-  // a side that stood before the plan is no link of it
-  const live = [tri(A, B, C, { nitc: { live: [true, null, null] } })];
-  assert.equal(sentParts(plan({ shapes: live, route: { at: at(A, B), skip: [[0, 1]] } })).route, undefined);
+  // a side that stood before the plan may fall: what is said of it goes along
+  const live = [tri(A, B, C, { nitc: { live: [true, null, null] } })], told = { at: at(A, B), steps: [{ p: 0, to: [1] }], skip: [[0, 1]] };
+  const kept = openRoute(sentParts(plan({ shapes: live, route: told })).route);
+  assert.deepEqual([kept.steps, [...kept.skip]], [[{ p: six(A), to: [six(B)] }], [[six(A), six(B)].sort().join('|')]]);
+});
+
+// The steps are worked out by the sender and by the one who reads the plan: links that stood before it,
+// up or fallen since, some of them left out or given a place in the order
+test('a plan sent has the same steps where it is read, whatever stood before it', () => {
+  let fallen = 0;
+  for (let seed = 1; seed <= 400; seed++) {
+    const r = rng(seed), war = randomWar(r), old = new Set(war.links.filter(() => r.chance(0.4)).map(([a, b]) => linkKey(a, b)));
+    const list = war.input.shapes.map((s) => {
+      const live = s.latLngs.slice(s.type === 'polygon' ? 0 : 1).map((_, i) => old.has(linkKey(s.latLngs[i], s.latLngs[(i + 1) % s.latLngs.length])) || null);
+      return live.some(Boolean) ? { ...s, nitc: { ...s.nitc, live } } : s;
+    });
+    const { data } = war.input, down = r.chance(0.6), input = { ...war.input, shapes: list, thrown: [], data: { ...data, fields: [], links: data.links.filter((l) => !down || l.faction !== 'res') } };
+    const now = planSteps(input), out = r.shuffle(now.plan.links).slice(0, 1 + r.int(3)).map((e) => e.id);
+    let next = skipLinks(input, now, out);
+    if (r.chance(0.4)) next = keepOrder({ ...input, ...next }, planSteps({ ...input, ...next }).steps);
+    const p = plan(next), got = read(p).plan, steps = (it) => { const x = planSteps({ ...input, shapes: it.shapes, route: it.route ?? null }); return [x.total.fields, x.plan.skipped.length, x.steps.map((s) => [s.portal.key, s.links.map((e) => e.id)])]; };
+    fallen += out.some((id) => old.has(id));
+    assert.deepEqual(steps(got), steps(p), 'seed ' + seed);
+    assert.equal(revOf(got), revOf(p));
+  }
+  assert.ok(fallen > 100);
 });
 
 test('a broken route: what is wrong in it goes, the plan is taken', () => {
