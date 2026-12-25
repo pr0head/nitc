@@ -44,9 +44,10 @@ export function cardsWanted(now, data) {
 
 // now: planSteps(); data: the map (plan-sight.js); level: the agent's, 0: not known;
 // card(id) → `planning` of a fresh card and `at`, its time, or null; stock: the keys (state/keys.js) or
-// null; items: Map kind → how many, or null; self: how many times the plan crosses itself
+// null; items: Map kind → how many, or null; self: how many times the plan crosses itself; near: the keys of
+// the portals the check has seen to, null: all of the plan; what isn't known of others isn't told here
 // → [{code, …}] in the order they are shown; ok: nothing is wrong, only worth knowing
-export function planProblems({ now, data, level = 0, card = () => null, stock = null, items = null, self = 0 }) {
+export function planProblems({ now, data, level = 0, card = () => null, stock = null, items = null, self = 0, near = null }) {
   const out = [], { throws, plan } = now;
   const have = (kind) => (items ? items.get(kind) || 0 : null), whole = (key) => data.whole?.(key) ?? 0;
   if (self) out.push({ code: 'self', n: self });
@@ -121,7 +122,8 @@ export function planProblems({ now, data, level = 0, card = () => null, stock = 
     const dark = [...ends.values()].filter((p) => p.onPortal && (now.side(p) == null || (now.side(p) === 'mine' && p.resos == null)));
     const told = new Set([...data.portals, ...(data.corners || [])].filter((p) => p.faction).map(coordKey));
     for (const c of plan.capture) if (!told.has(coordKey(c)) && !ends.has(coordKey(c))) dark.push({ ...c, key: coordKey(c) });
-    if (dark.length) out.push({ code: 'unseen', portals: dark });
+    const unseen = near ? dark.filter((p) => near.includes(p.key)) : dark;
+    if (unseen.length) out.push({ code: 'unseen', portals: unseen });
   }
   if (!now.faction && throws.length) out.unshift({ code: 'agent' });
   const loose = plan.portals.filter((p) => !p.onPortal && whole(p.key)); // elsewhere there may be one

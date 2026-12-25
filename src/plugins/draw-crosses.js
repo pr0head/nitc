@@ -63,6 +63,7 @@ import { numbersOf } from './plan-figures.js';
 import { createSight } from './plan-sight.js';
 import { createGround } from './plan-ground.js';
 import { createPlanCheck, KEYS_MS, STOCK_MS } from './plan-check.js';
+import { createSkyZone } from './sky-zone.js';
 import { VIRUS, cardsWanted, virusName, planProblems, wantsItems } from './plan-problems.js';
 import { openRoute } from './plan-route.js';
 import { createEndNames } from './end-names.js';
@@ -134,18 +135,15 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
   let landing = null;           // what is to be done once the place that has opened has its steps
   let loadedAt = 0, reloading = false, refused = null; // refused: why the load asked for has failed, {why, until} or true
 
-  const sight = createSight();
+  const sight = createSight(), parts = createSkyZone(); // parts: what of the plan's place has been seen
   let planData = null, whole = ''; // whole: the drawing one load has shown in full
   // the area around the plan, read whole; each answer is of use, even when the rest fails
-  const snapshots = createAreaSnapshotLoader({
-    readViewport: () => engine.getSnapshot(),
-    async fetchDetail(bbox, zoom, signal) {
-      const data = await engine.loadDetail(bbox, zoom, signal);
-      if (data) { sight.take(data); run.see(data); check.seen(data); }
-      return data;
-    },
-    cooldown: planPause,
-  });
+  async function fetchDetail(bbox, zoom, signal) {
+    const data = await engine.loadDetail(bbox, zoom, signal);
+    if (data) { sight.take(data); run.see(data); check.seen(data); }
+    return data;
+  }
+  const snapshots = createAreaSnapshotLoader({ readViewport: () => engine.getSnapshot(), fetchDetail, cooldown: planPause });
   // what a calculation of the plan has loaded is of use to the check for as long
   async function zone(points, options) {
     const got = await snapshots.load(points, { maxAge: FRESH_MS, ...options });
@@ -218,6 +216,11 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
       }
       blocking = [...hit];
     }
+    if (key !== crossed?.key || model !== crossed.model || id !== parts.id) {
+      const capture = model.flatMap((s) => s.nitc?.capture ?? []);
+      parts.plan(id, plan.map((p) => [p.a, p.b, p.spot]), [...plan.flatMap((p) => [p.a, p.b]), ...capture]);
+    }
+    parts.seen(observed);
     planData = data; crossed = { model, drawn, key };
 
     if (key !== selfKey) {
@@ -319,11 +322,22 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
 
   // ---- the check ----
   // where the plan stands: its portals and those to take before
+  // now, and the check is of: {now, plan}
+  let of = { now: null, plan: null };
   function checked() {
     if (!now) return null;
+    if (of.now !== now) of = { now, plan: checkedOf(now) };
+    const { open } = run.walk.on ? run.walk.place : {};
+    return { ...of.plan, here: place === 'run' && open ? { portals: [open.key], links: new Set(open.ids) } : null };
+  }
+  const NEAR = 3; // steps
+  function checkedOf(now) {
     const own = now.plan.portals, has = new Set(own.map((p) => p.key));
     const capture = now.plan.capture.map((p) => ({ ...p, key: coordKey(p) })).filter((p) => !has.has(p.key));
-    return { id: plans.active()?.id, ring: zonePoints(planRecipe()), portals: [...own, ...capture] };
+    // a portal taken down on the way is told of by its links
+    const steps = now.steps.filter((s) => !s.done), of = new Set([...has, ...capture.map((p) => p.key)]), todo = new Set(steps.flatMap((s) => [s.portal.key, ...s.todo.map((e) => e.to.key)]));
+    parts.order(new Map(steps.flatMap((s, i) => s.links.map((e) => [e.id, i]))));
+    return { id: plans.active()?.id, ring: zonePoints(planRecipe()), portals: [...own, ...capture], todo: [...todo].filter((key) => of.has(key)), near: [...new Set(steps.slice(0, NEAR).map((s) => s.portal.key))].filter((key) => of.has(key)) };
   }
   let due = false; // a place that needs the check has opened
   function cardOf(id) {
@@ -332,9 +346,9 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
   }
   const cards = createCards({ cached: cachedPortal, get: (id, signal) => getPortal(id, signal, { probe: false }), cooldown: planPause });
   const items = () => (inv && Date.now() - invAt < ITEMS_MS ? inv : null);
-  const problems = () => planProblems({ now, data: planData, level: me.agent?.level, card: cardOf, stock: keys.stock(STOCK_MS), items: inv, self: selfPts.length });
+  const problems = () => planProblems({ now, data: planData, level: me.agent?.level, card: cardOf, stock: keys.stock(STOCK_MS), items: inv, self: selfPts.length, near: check.status(checked()).near });
   const check = createPlanCheck({
-    zone,
+    zone, parts, load: fetchDetail,
     recount: () => { if (needsCheck()) compute(); },
     wants: () => (now ? { keys: now.throws.length > 0, cards: cardsWanted(now, planData), items: !items() && wantsItems(problems()) } : { cards: [] }),
     keys,
@@ -351,7 +365,8 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
   });
   function askNames() {
     if (!place || place === 'params' || !now || document.hidden) { ends.want([]); return; }
-    if (needsCheck() && check.status(checked()).state === 'busy') return;
+    const { state, ready } = check.status(checked());
+    if (needsCheck() && state === 'busy' && !ready) return;
     ends.want([...now.hurdles.flatMap((h) => (h.mine && !h.portal ? h.ends : [h.portal])), ...told.offer].filter((p) => p && !p.name));
   }
   const needsCheck = () => place === 'ground' || place === 'run';

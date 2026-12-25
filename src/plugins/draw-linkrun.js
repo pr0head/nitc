@@ -549,7 +549,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
       const at = s[idx]?.portal.key;
       paint();
       if (!entering && was && at !== was && (tapped || !early)) toStep();
-      if (!['none', 'busy'].includes(status.state)) early = false;
+      if (!['none', 'busy'].includes(status.state) || status.ready) early = false;
       // once all who wait for the steps have them
       if (presses.size) setTimeout(presses.next);
     },
