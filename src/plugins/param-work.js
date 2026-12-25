@@ -1,0 +1,88 @@
+// The parameters at work: a changed one taken at once and the plan worked out by it, the
+// result put in the plan or, where the player's work would go, held for the answer. Decided
+// here and drawn in plan-params.js. No DOM and no map here.
+//
+// Changes close to one another are worked out together. A plan the player has edited by hand is
+// not worked out unasked: «Пересчитать» does it. A result comes to the very plan it was
+// asked for: of one changed since it is dropped.
+import { changeOf, doneText } from './param-words.js';
+import { handEdits, outdated } from './plan-figures.js';
+
+const TOGETHER_MS = 400;
+const nothing = () => ({ error: null, ask: null, note: null, stale: false });
+
+// plan(): the open one; recipe(): its parameters (plan-recipe.js); book: draw-book.js, its
+// change() and work(); calc: plan-calc.js; facts(): {thrown, hold, tasks, color}; say(text, {undo}):
+// what was done; onChange(): something to be drawn anew
+export function createParamWork({ plan, recipe, book, calc, facts, say, onChange, later = setTimeout, never = clearTimeout }) {
+  let state = nothing(), timer = null, own = false; // own: the calculation is of «Пересчитать», not of a change
+  const last = new Map(); // plan → {made, result}: what its last calculation left to be said
+
+  const print = () => { const p = plan(); return JSON.stringify([p?.id, p?.shapes, p?.route ?? null, p?.area ?? null, [...facts().thrown]]); };
+  function halt() { never(timer); timer = null; calc.stop(); }
+
+  // what: the message for when it is done; options: how to repeat it
+  async function count(options) {
+    const { refresh = false, asked = false, what } = options, p = plan(), of = recipe();
+    halt();
+    state = { ...nothing(), again: options };
+    own = asked;
+    if (!p || !of) return;
+    const before = print(), { thrown, hold, tasks, color } = facts();
+    const got = calc.start({ recipe: of, plan: { shapes: p.shapes, route: p.route ?? null, area: p.area }, thrown, hold, tasks, color, refresh });
+    onChange();
+    const result = await got;
+    if (!result) return;
+    if (print() !== before) state.error = { code: 'changed' };
+    else if (result.error) state.error = result.error;
+    else if (result.ask) state.ask = { result, what };
+    else take(result, what);
+    onChange();
+  }
+  function take(result, what) {
+    const { next, same } = result;
+    if (!same) book.work(next, own ? 'План возвращён' : undefined);
+    last.set(plan().id, { made: JSON.stringify(plan().area?.made), result });
+    if (!same) say(doneText(what, result), { undo: !!result.was });
+    else if (own) say('Лучшего плана не нашлось, рисунок прежний');
+    else say(`${what}. ${changeOf(result.was.fields, result.was.fields)}`, { undo: true });
+  }
+
+  const work = {
+    // why nothing came of it, what waits for the answer, and what the last calculation of this plan had to say
+    get error() { return state.error; },
+    get ask() { return state.ask; },
+    get busy() { return calc.state || (timer ? { phase: 'load', since: null, progress: 0 } : null); },
+    get last() { const it = last.get(plan()?.id); return it && it.made === JSON.stringify(plan().area?.made) && !outdated(plan(), recipe()) ? it.result : null; },
+    get edits() { const p = plan(); return p ? handEdits(p) : null; },
+    get changed() { const p = plan(); return !!p && outdated(p, recipe()); },
+
+    // a parameter: message — of the undo, next — the parameters, what — what was done, for the message
+    change(message, next, what) {
+      const join = !!timer;
+      halt();
+      state = nothing();
+      book.change(message, next, { join });
+      own = false;
+      if (handEdits(plan())) say(what, { undo: true });
+      else timer = later(() => { timer = null; count({ what }); }, TOGETHER_MS);
+      onChange();
+    },
+    // «Пересчитать», and the first calculation of a plan
+    run({ refresh = true, what = 'План пересчитан' } = {}) { return count({ refresh, what, asked: !!plan()?.shapes.length }); },
+    again() { return state.again && count({ ...state.again, refresh: true }); },
+    apply() { const { ask } = state; if (!ask) return; state = nothing(); take(ask.result, ask.what); onChange(); },
+    keep() { state = nothing(); onChange(); },
+    // «Отменить»: a calculation of «Пересчитать», running or waiting for the answer, only stops: true; of a parameter
+    // it stops too, and the parameter is the undo's
+    undo() {
+      const stops = own && !!(calc.state || state.ask);
+      halt(); state = nothing(); own = false;
+      onChange();
+      return stops;
+    },
+    // the panel is closed, another plan is open
+    close() { halt(); state = nothing(); own = false; },
+  };
+  return work;
+}
