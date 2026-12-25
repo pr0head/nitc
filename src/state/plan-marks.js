@@ -38,8 +38,9 @@ export function createPlanMarks({ storage = browserStorage, bus = appBus } = {})
     tasks: (id) => pick(all(TASKS), id, isTasks) ?? {},
     count: (id) => api.get(id).length + Object.keys(api.tasks(id)).filter((k) => k.includes(':')).length,
     save(id, links, tasks = null) {
-      const done = put(KEY, id, links.length ? links : null);
+      // the records first: another tab reading in between takes a record for a thrown link
       const rest = tasks == null || put(TASKS, id, Object.keys(tasks).length ? tasks : null);
+      const done = put(KEY, id, links.length ? links : null);
       api.failed = !done || !rest;
       if (api.failed) bus.emit('planSaveFailed', { id });
     },

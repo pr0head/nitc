@@ -36,7 +36,7 @@ import { inside, showsLink } from './plan-sight.js';
 const LATE_MS = 30_000; // the map may be that much behind COMM, and behind the player
 
 // A record: [when, state, its place: a link of the next step of throws and the number it
-// had, the links and fields that fell with the portal, a link of the step it was a part of
+// had, all the links and fields the map had of the portal, they fell with it, a link of the step it was a part of
 // or, of a stop, its tasks, what the task was]. Tasks by their keys, own:, raze: or keys:
 // and the portal's; throws by the link's id.
 // state: 'hand', marked by the player; 'sure', and said so when asked; 'map', seen done
@@ -93,6 +93,16 @@ export function createWalk({ load, loadTasks = () => ({}), save, loadHold = () =
   const flips = new Map();      // portal flipped by the player's word → the marks there were before
   const refused = new Set();    // keys said to be taken that the inventory loaded after that hasn't
   let near = new Set(), judged = ''; // records whose hurdles the map still had at the last settling; the plan then
+  // The plans walked before in this session: when each mark was seen or heard of, and the
+  // rest a load is held against. Come back to, a plan has the load from before on screen
+  const BOOKS = { since, told, dropped, misses, flips }, SETS = { lacked, refused }, past = new Map();
+  const shelve = () => { if (planId != null) past.set(planId, { books: Object.entries(BOOKS).map(([k, m]) => [k, [...m]]), sets: Object.entries(SETS).map(([k, s]) => [k, [...s]]) }); };
+  function unshelve(id) {
+    for (const x of [...Object.values(BOOKS), ...Object.values(SETS)]) x.clear();
+    const { books = [], sets = [] } = past.get(id) ?? {};
+    for (const [k, rows] of books) for (const [key, v] of rows) BOOKS[k].set(key, v);
+    for (const [k, keys] of sets) for (const key of keys) SETS[k].add(key);
+  }
 
   const ours = (faction) => !team || (team() != null && faction === team());
   const theirs = (faction) => !!team?.() && !!faction && faction !== team();
@@ -103,6 +113,15 @@ export function createWalk({ load, loadTasks = () => ({}), save, loadHold = () =
   function takeHold() {
     const kept = readHold(loadHold(planId), links);
     return kept && (begun() || kept.of === hashOf(drawn)) ? kept.hold : null;
+  }
+  // What is kept of the plan. An older version open beside writes its own list of the thrown over
+  // ours and knows nothing of the marks by hand: a mark goes with its record, so where there
+  // is a record the link is thrown
+  function read(at = 0) {
+    thrown = new Set(load(planId)); tasks = readTasks(loadTasks(planId));
+    const torn = [...tasks].filter(([id, r]) => !id.includes(':') && r.state !== 'map' && !thrown.has(id));
+    for (const [id, r] of torn) { thrown.add(id); since.set(id, Math.max(at, r.at)); }
+    if (torn.length) keep();
   }
   const isDone = (st) => st.links.every((e) => thrown.has(e.id)) && (st.tasks ?? []).every((t) => t.mark);
   const byHand = (id) => tasks.has(id) && tasks.get(id).state !== 'map';
@@ -171,11 +190,17 @@ export function createWalk({ load, loadTasks = () => ({}), save, loadHold = () =
 
   // what the data says against a mark: another faction's link in its place, or a portal
   // at its end that is not ours, and our link isn't there. own: standing(data). Of the marks
-  // by hand only the link counts: the map is behind with the portals
+  // by hand only the link counts: the map is behind with the portals. → id → what is against
+  // it: 'link', or the portals that aren't ours; null: nothing
   function against(data, own) {
     const alien = standing(data, null, theirs);
     const lost = new Set([...(data.corners || []), ...(data.portals || [])].filter((p) => validPoint(p) && theirs(p.faction)).map(coordKey));
-    return (id) => !own.has(id) && (alien.has(id) || (!byHand(id) && touches(id, lost)));
+    return (id) => {
+      if (own.has(id)) return null;
+      if (alien.has(id)) return 'link';
+      const gone = byHand(id) ? [] : id.split('|').filter((k) => lost.has(k));
+      return gone.length ? gone : null;
+    };
   }
 
   const portalsOf = (news) => news.flatMap(([, l]) => l.ends);
@@ -196,20 +221,20 @@ export function createWalk({ load, loadTasks = () => ({}), save, loadHold = () =
     // the directions it goes by; none for another drawing, if nothing is marked
     get hold() { return begun() || drawn === heldFor ? hold : new Map(); },
     start(id, shapes, at, route) {
-      planId = id; startedAt = at;
+      shelve();
+      planId = id; startedAt = at; unshelve(id);
       links = linksOf(shapes); print = shown = printOf(links, route); drawn = heldFor = drawingOf(links);
-      thrown = new Set(load(id)); tasks = readTasks(loadTasks(id));
+      read();
       seen = null; seenAt = 0; fallen = new Set(); list = []; open = null;
       hold = takeHold() ?? new Map(); heard = new Map();
-      since.clear(); dropped.clear(); told.clear(); lacked.clear();
-      misses.clear(); flips.clear(); refused.clear(); near = new Set(); judged = '';
-      for (const [key, r] of tasks) if (thrown.has(key)) since.set(key, r.at);
+      near = new Set(); judged = '';
+      for (const [key, r] of tasks) if (thrown.has(key)) since.set(key, Math.max(r.at, since.get(key) ?? 0));
     },
     // another tab has marked something of this plan, or taken it back
     sync(at) {
       if (planId == null) return;
       const was = thrown, marked = begun();
-      thrown = new Set(load(planId)); tasks = readTasks(loadTasks(planId));
+      read(at);
       for (const id of was) if (!thrown.has(id)) dropped.set(id, at);
       for (const id of thrown) if (!was.has(id)) since.set(id, at);
       for (const id of [...misses.keys()]) if (tasks.get(id)?.state !== 'hand') misses.delete(id);
@@ -217,7 +242,7 @@ export function createWalk({ load, loadTasks = () => ({}), save, loadHold = () =
       hold = takeHold() ?? (marked && !begun() ? new Map() : hold);
       heard = new Map(hold);
     },
-    stop() { planId = null; links = new Map(); list = []; open = null; hold = new Map(); },
+    stop() { shelve(); planId = null; links = new Map(); list = []; open = null; hold = new Map(); },
     // the plan goes on under another id; its marks may be only here
     rename(id) { planId = id; keep(); keepHold(); },
     // Another drawing of the same plan. A link that is new in it may stand on the map
@@ -272,13 +297,18 @@ export function createWalk({ load, loadTasks = () => ({}), save, loadHold = () =
       return { got: less || news.length > 0, portals: portalsOf(news) };
     },
     // All that is known of the plan's portals and links (plan-sight.js), COMM from before
-    // the walk with it; heardAt(portal): when it was heard. → whether the marks have changed
+    // the walk with it; heardAt(portal): when it was heard. What is against a mark is as old as
+    // the word of that very thing: a fresh one of the link's other end says nothing. → whether
+    // the marks have changed
     know(world, heardAt) {
       if (planId == null || !team?.()) return false;
       const own = current(world), wrong = against(world, standing(world));
       let less = confirm(own);
       if (less) keep();
-      for (const id of [...thrown]) if (!byHand(id) && wrong(id)) less = drop((x) => x === id, Math.max(...id.split('|').map(heardAt))) || less;
+      for (const id of [...thrown]) {
+        const by = byHand(id) ? null : wrong(id);
+        if (by) less = drop((x) => x === id, by === 'link' ? world.seenAt?.(id) || Math.max(...id.split('|').map(heardAt)) : Math.max(...by.map(heardAt))) || less;
+      }
       return mark(own, seenAt).length > 0 || less;
     },
     // Only events since the start count: a new area brings COMM's history, and an
@@ -349,8 +379,8 @@ export function createWalk({ load, loadTasks = () => ({}), save, loadHold = () =
         keep();
         return { on: false };
       }
-      const { kind, enemy } = t, info = infoOf(t, s);
-      tasks.set(t.key, { at, state: 'hand', spot: spotOf(now.steps, s), ends: kind === 'keys' || (kind === 'own' && !enemy) ? null : now.thingsOf(p), step: placeOf(s), info });
+      const { kind } = t, info = infoOf(t, s);
+      tasks.set(t.key, { at, state: 'hand', spot: spotOf(now.steps, s), ends: kind === 'keys' || (kind === 'own' && !t.capture) ? null : now.thingsOf(p), step: placeOf(s), info });
       if (kind === 'virus') {
         flips.set(t.key, [...thrown]);
         for (const id of [...thrown]) if (touches(id, new Set([p]))) { thrown.delete(id); dropped.set(id, at); forget(id); }
@@ -417,6 +447,10 @@ export function createWalk({ load, loadTasks = () => ({}), save, loadHold = () =
       for (const e of edges) if (!e.pin && !e.role && !e.held && known(e) && hold.get(e.id) !== e.from.key) { news ||= !heard.has(e.id) || heard.get(e.id) !== hold.get(e.id); hold.set(e.id, e.from.key); }
       if (news && planId != null) keepHold();
     },
+
+    // where the player is, to come back to when an edit is taken back
+    get place() { return { open, list }; },
+    reopen(was) { if (was.open) ({ open, list } = was); },
 
     // step i is on screen; opened: the player came to it now
     show(steps, i, opened = false) {
