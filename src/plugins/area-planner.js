@@ -1,9 +1,10 @@
 // Подбор вложенных слоёв или полей внутри нарисованной области. Источники: контур,
 // снимок порталов, линков и полей, запас ключей и общие правила бросков Netgress.
 import { AREA_DEADLINE, denseFields, deepFields, starFields } from './area-fields.js';
-import { arcsCross, distanceM, geodesicPath, greatArc } from '../map/geo.js';
+import { arcsCross, distanceM, greatArc } from '../map/geo.js';
 import { BASE_LINK_RANGE_M, BASE_OUTGOING_LIMIT, coordKey as key, linkKey as pair } from '../game/link-rules.js';
 import { reusableAreaEdges } from './area-rules.js';
+import { crossesSelf, edgeInside, insideFlat as inside, mercator, turn } from './ring.js';
 
 const EPS = 1e-10;
 const MAX_PORTALS = 60;
@@ -15,53 +16,9 @@ const ll = ({ lat, lng }) => [lat, lng];
 const finite = (p) => p && Number.isFinite(p.lat) && Number.isFinite(p.lng)
   && Math.abs(p.lat) < 80 && Math.abs(p.lng) <= 180;
 const dist = (a, b) => distanceM(ll(a), ll(b));
-const mercator = ({ lat, lng }) => [lng, Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360)) * 180 / Math.PI];
-const turn = (a, b, p) => (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
-const between = (p, a, b) => Math.abs(turn(a, b, p)) <= EPS
-  && p.every((v, i) => v >= Math.min(a[i], b[i]) - EPS && v <= Math.max(a[i], b[i]) + EPS);
-function inside(p, ring) {
-  let yes = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const a = ring[j], b = ring[i];
-    if (between(p, a, b)) return true;
-    if ((a[1] > p[1]) !== (b[1] > p[1])
-      && p[0] < a[0] + (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1])) yes = !yes;
-  }
-  return yes;
-}
-const proper = (a, b, c, d) => {
-  const otherSides = (x, y) => (x > EPS && y < -EPS) || (y > EPS && x < -EPS);
-  return otherSides(turn(a, b, c), turn(a, b, d)) && otherSides(turn(c, d, a), turn(c, d, b));
-};
-function segmentInside(a, b, ring) {
-  const dx = b[0] - a[0], dy = b[1] - a[1], cuts = [0, 1];
-  for (let i = 0; i < ring.length; i++) {
-    const c = ring[i], d = ring[(i + 1) % ring.length];
-    const ex = d[0] - c[0], ey = d[1] - c[1], det = dx * ey - dy * ex;
-    const cx = c[0] - a[0], cy = c[1] - a[1];
-    if (Math.abs(det) > EPS) {
-      const t = (cx * ey - cy * ex) / det, u = (cx * dy - cy * dx) / det;
-      if (t > EPS && t < 1 - EPS && u >= -EPS && u <= 1 + EPS) cuts.push(t);
-    } else {
-      for (const p of [c, d]) if (between(p, a, b)) {
-        const t = (Math.abs(dx) >= Math.abs(dy) ? (p[0] - a[0]) / dx : (p[1] - a[1]) / dy);
-        if (t > EPS && t < 1 - EPS) cuts.push(t);
-      }
-    }
-  }
-  cuts.sort((x, y) => x - y);
-  return cuts.slice(1).every((t, i) => {
-    const m = (t + cuts[i]) / 2;
-    return inside([a[0] + dx * m, a[1] + dy * m], ring);
-  });
-}
 const angleAt = (a, b, p) => {
   const x = [b[0] - a[0], b[1] - a[1]], y = [p[0] - a[0], p[1] - a[1]];
   return Math.atan2(Math.abs(x[0] * y[1] - x[1] * y[0]), x[0] * y[0] + x[1] * y[1]);
-};
-const edgeInside = (a, b, region) => {
-  const path = geodesicPath([ll(a), ll(b)]).map(([lat, lng]) => mercator({ lat, lng }));
-  return path.slice(1).every((p, i) => segmentInside(path[i], p, region));
 };
 function spread(points, max, check) {
   if (points.length <= max) return points;
@@ -108,16 +65,7 @@ export function areaScenario(ring, data, faction, capture) {
 export function validateAreaRing(ring) {
   if (ring.length < 3 || !ring.every(finite)) return 'vertices';
   if (ring.some((p) => dist(ring[0], p) > MAX_RANGE_M || Math.abs(p.lng - ring[0].lng) > 180)) return 'extent';
-  const r = ring.map(mercator);
-  if (new Set(ring.map(key)).size !== ring.length) return 'ring';
-  const sides = r.map((a, i) => [a, r[(i + 1) % r.length]]);
-  for (let i = 0; i < sides.length; i++) for (let j = i + 2; j < sides.length; j++) {
-    if (i === 0 && j === sides.length - 1) continue;
-    const [a, b] = sides[i], [c, d] = sides[j];
-    if (proper(a, b, c, d) || between(a, c, d) || between(b, c, d) || between(c, a, b) || between(d, a, b)) return 'ring';
-  }
-  if (Math.abs(sides.reduce((s, [a, b]) => s + turn(r[0], a, b), 0)) <= EPS) return 'ring';
-  return null;
+  return crossesSelf(ring) ? 'ring' : null;
 }
 
 // Сначала проверяем замкнутый контур, затем строим кандидатов внутри него. Границу

@@ -26,10 +26,9 @@ import { createPlanStore, OLD, PLAN } from '../state/plan-store.js';
 import { autoName, newId, revOf, tooBig, uniqueName, validId, VERSION } from './plan-format.js';
 import { convertOld, readOld, stampOf, stepOld } from './plan-legacy.js';
 import { mergePast, stitch } from './plan-merge.js';
-import { normalizeArea } from './area-session.js';
+import { cleanRecipe, TYPE_OF } from './plan-recipe.js';
 
 const FIELDS = new Set(['v', 'id', 'type', 'name', 'auto', 'note', 'created', 'updated', 'view', 'shapes', 'area', 'past', 'route']);
-const TYPE_OF = { star: 'star', fields: 'max', layers: 'nest' };
 const FORKED = ' (из другой вкладки)';
 // the drawing without the numbers of the steps: those follow the route
 const lines = (p) => JSON.stringify([p.shapes.map(({ nitc, ...s }) => { const { step, seq, ...rest } = nitc || {}; return [s, rest]; }), p.area]);
@@ -267,7 +266,7 @@ export function createPlans({ store = createPlanStore(), bus = appBus, now = () 
       if (p.auto && file.auto && file.name && file.name !== p.name) {
         p.name = uniqueName(file.name, store.all().filter((q) => q !== p && q.type === p.type).map((q) => q.name));
       }
-      const { note, area, updated } = file, { shapes, route } = stitch(file, p);
+      const { note, updated } = file, { shapes, route, area } = stitch(file, p);
       Object.assign(p, { note, area, updated, shapes, past: mergePast(p.past, file.past, [revOf(file)]) });
       if (route) p.route = route; else delete p.route;
       if (id === active) show();
@@ -275,7 +274,7 @@ export function createPlans({ store = createPlanStore(), bus = appBus, now = () 
     },
     // a plan worked out over an area; anchor: the star's anchor portal, by name
     addCalculated(shapes, contour, anchor = '') {
-      const area = normalizeArea(contour), type = area ? TYPE_OF[area.mode] : 'own';
+      const area = cleanRecipe(contour), type = area ? TYPE_OF[area.mode] : 'own';
       openNew(make({ type, name: uniqueName(autoName({ now: now(), anchor }), names(type)), shapes, area }));
     },
     // The player's changes to the steps of the open plan; shapes: the drawing, if

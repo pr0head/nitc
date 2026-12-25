@@ -8,11 +8,10 @@
 // entry (`seen`): [our plan's id, the entry's stamp, our plan's stamp]. An entry
 // that has not changed is skipped; a changed one updates our plan only while ours
 // is as the last transfer left it, else it comes in as a plan of its own.
-import { cleanArea, cleanShapes, cleanText, dayText, hashOf, NAME_MAX, timeText, typeByLines, validId, validShape, VERSION } from './plan-format.js';
-import { normalizeArea } from './area-session.js';
+import { cleanShapes, cleanText, dayText, hashOf, NAME_MAX, timeText, typeByLines, validId, validShape, VERSION } from './plan-format.js';
+import { cleanRecipe, plainRecipe, TYPE_OF } from './plan-recipe.js';
 
 const AUTO_NAME = /^(Черновик|План|Импорт|Звезда|Поля|Накрытие) (\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d)( \(\d+\))?$/;
-const TYPE_OF = { star: 'star', fields: 'max', layers: 'nest' };
 const COPY = ' (из прежней версии)';
 
 // A plan's or an entry's content as it is stored. What goes in must never
@@ -47,7 +46,7 @@ function nameOf(name, now) {
 
 // strict: the entry comes from a file, not from this browser
 export function convertOld(record, { now = Date.now(), strict = false } = {}) {
-  const area = strict ? cleanArea(record.area) : normalizeArea(record.area);
+  const area = cleanRecipe(record.area);
   const time = (t, or) => (Number.isFinite(t) && t > 0 ? (strict ? Math.min(t, now) : t) : or);
   const updated = time(record.updated, now), v = record.view;
   const name = typeof record.name === 'string' ? record.name : '';
@@ -62,7 +61,8 @@ export function convertOld(record, { now = Date.now(), strict = false } = {}) {
   };
 }
 
-const linesOf = (plan) => JSON.stringify([cleanShapes(plan.shapes), normalizeArea(plan.area)]);
+// what that version knows of a plan: the rest of ours is no difference
+const linesOf = (plan) => JSON.stringify([cleanShapes(plan.shapes), plainRecipe(plan.area)]);
 // but for the type: no edit changes it, and without an area it is only told by the lines
 const sameWhole = (a, b) => a.auto === b.auto && stampOf(a) === stampOf(b);
 
