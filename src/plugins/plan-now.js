@@ -1,7 +1,7 @@
 // The steps of the plan on screen with what they were counted from, always the two of one count. A press or an
 // edit is answered at once, so then they are counted here; news of the map, of COMM or of the keys
 // waits for the worker (plan-aside.js), and so does a place that opens. Till the answer the steps of
-// before stay, if they are of the plan as it is; an answer is taken only if nothing has changed since it
+// before stay, if they are of the plan as it is; an answer goes on screen only if nothing has changed since it
 // was asked for. No DOM here.
 import { planSteps } from './plan-steps.js';
 import { priceFor } from './plan-prices.js';
@@ -24,14 +24,9 @@ export function createNow({ ask, settle, aside, shown, trouble, small = SMALL })
   function send(q) {
     if (same(waiting, q)) return;
     waiting = q;
-    const input = q.input(), mine = (then) => (...got) => { if (waiting === q) { waiting = null; try { then(...got); } catch (error) { trouble(error); } } };
-    aside.steps(input, {
-      done: mine((now) => {
-        if (same(q, ask())) take(q, input, now);
-        if (go(false)) shown();
-      }),
-      here: mine(() => { if (go(true)) shown(); }),
-    });
+    // of a question that is of no use any more plan-aside.js tells nothing
+    const input = q.input(), told = (then) => (now) => { waiting = null; try { if (then(now)) shown(); } catch (error) { trouble(error); } };
+    aside.steps(input, { done: told((now) => { take(q, input, now); return go(false); }), here: told(() => go(true)) });
   }
   // → whether the steps on screen are those of now
   function go(here) {
