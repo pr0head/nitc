@@ -14,8 +14,8 @@ import { moveRoute } from './plan-route.js';
 
 // save(shapes): the edit goes to the storage with the shapes; settled(shapes): the same for free
 // vertices that took their portals; portals(): those of the map; at(point): the portal there, or
-// undefined
-export function createDrawBook({ plans, save, settled, portals = () => [], at = () => undefined, limit }) {
+// undefined; walk: {place(), back(place)}: where the linking is, to be there again after an undo
+export function createDrawBook({ plans, save, settled, portals = () => [], at = () => undefined, walk = null, limit }) {
   const loose = new Set(); // free vertices (keys) put this session, waiting for the portals
   const history = createDrawHistory(coordKey, limit);
   let model = [], asked = null; // the entry of a parameter whose drawing is not there yet
@@ -75,9 +75,9 @@ export function createDrawBook({ plans, save, settled, portals = () => [], at = 
     work(next, message) {
       const was = state();
       put(next, next.area);
-      const done = state(), entry = !message && asked === history.last ? asked : null;
-      if (entry) Object.assign(entry, { after: structuredClone(done.shapes), route: { ...entry.route, now: done.route }, area: { ...entry.area, now: done.area }, name: { ...entry.name, now: done.name }, worked: true });
-      else record(message || (was.shapes.length ? 'План возвращён' : 'Рисунок убран'), was, done, undefined, { worked: true });
+      const place = walk?.place() ?? null, done = state(), entry = !message && asked === history.last ? asked : null;
+      if (entry) Object.assign(entry, { after: structuredClone(done.shapes), route: { ...entry.route, now: done.route }, area: { ...entry.area, now: done.area }, name: { ...entry.name, now: done.name }, worked: true, place });
+      else record(message || (was.shapes.length ? 'План возвращён' : 'Рисунок убран'), was, done, undefined, { worked: true, place });
       asked = null;
       save(model);
     },
@@ -90,6 +90,7 @@ export function createDrawBook({ plans, save, settled, portals = () => [], at = 
       history.release(entry, loose, held);
       asked = null;
       save(model);
+      if (entry.place) walk.back(entry.place);
       return entry.message;
     },
 

@@ -40,6 +40,15 @@ const go = (p) => `<button type="button" class="pg-to" data-act="portal" data-p=
 const stepId = (s) => (s.stop ? 'stop ' : '') + s.portal.key + ' ' + (s.links[0]?.id ?? '');
 const sideText = { mine: 'наш', neu: 'серый', enemy: 'под противником' };
 
+// Whether a new calculation would build the plan from the portal: a fan goes from any, a nest from its
+// anchors, and this one doesn't yet, or not without a loss. after: the steps with it said, diff: the
+// fields that has cost, below zero
+export function worthAnew(plan, key, after, diff) {
+  if (after.steps.find((s) => s.todo.length)?.portal.key === key && !after.total.bad.length && diff >= 0) return false;
+  const recipe = plan && calcOf(plan.shapes) && recipeOf(plan), base = recipe?.base.some((p) => coordKey(p) === key);
+  return !!recipe && (recipe.type === 'nest' ? base : recipe.way === 'fan' && !base);
+}
+
 // plans; dock; goTo(place); card(portal), cardBeside(portal): its card; onKeys(): the inventory asked
 // again; onCheck(): the check asked for; onReset(): the marks taken off;
 // trouble(error): something couldn't be worked out; ov, pane: where it draws
@@ -88,16 +97,11 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
     if (!now.own) {
       const p = key ? portalOf(key) : null, change = setEdge(input(), which, p), kept = edgesOf(change.route);
       edit(change, (after) => rebuilt(after) + (key && kept[which] !== key ? '. Начало и конец на одном портале: конец выбирает приложение' : '') +
-        (which === 'start' && key && builtFrom(key) ? '. Чтобы построить план от этого портала, нажмите «Пересчитать» в «Параметрах»' : ''));
+        (which === 'start' && key && worthAnew(plans.active(), key, after, diff(after)) ? '. Чтобы построить план от этого портала, нажмите «Пересчитать» в «Параметрах»' : ''));
       return;
     }
     const to = endPlace(which, key);
     if (to) move(to.step, to.at);
-  }
-  // a new calculation could go from the portal: a fan from any, a nest from its anchors
-  function builtFrom(key) {
-    const plan = plans.active(), recipe = plan && calcOf(plan.shapes) && recipeOf(plan), base = recipe?.base.some((p) => coordKey(p) === key);
-    return !!recipe && (recipe.type === 'nest' ? base : recipe.way === 'fan' && !base);
   }
   // in a list of the player's: the first or the last place its step can go to
   function endPlace(which, key) {

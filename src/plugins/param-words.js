@@ -21,48 +21,60 @@ const EDGE = { start: 'Начать с', end: 'Закончить на' };
 // what of the player's hasn't come through: said after the plan is replaced
 export function lostText(lost) {
   if (!lost) return '';
-  return [lost.late > 0 && `Отложенных бросков вернулось в общий порядок: ${num(lost.late)}`, lost.arrows > 0 && `Стрелок снято: ${num(lost.arrows)}`,
+  return [...lost.away.map((k) => `«${EDGE[k]}» сброшено: этого портала в плане нет`), lost.roles > 0 && `Ролей снято: ${num(lost.roles)}`, lost.skips > 0 && `Пропусков снято: ${num(lost.skips)}`,
+    lost.late > 0 && `Отложенных бросков вернулось в общий порядок: ${num(lost.late)}`, lost.arrows > 0 && `Стрелок снято: ${num(lost.arrows)}`,
     ...lost.edges.map((k) => `«${EDGE[k]}» сброшено: иначе часть линков не кинуть`)].filter(Boolean).join('. ');
 }
-// what: «Зона изменена»; result: of recalc()
-export function doneText(what, { was, stats, lost }) {
-  return [what, changeOf(was?.fields, stats.fields), stats.bad > 0 && `Не кинуть линков: ${num(stats.bad)}, посмотрите «Землю»`, lostText(lost)].filter(Boolean).join('. ');
+// what: «Зона изменена»; result: of recalc(); asked: by «Пересчитать», then what stood in the way is told
+export function doneText(what, { was, stats, lost }, { asked = false, raze = false } = {}) {
+  return [what, asked && was?.barred > 0 && `Раньше ${raze ? '' : 'без сноса '}было не кинуть линков: ${num(was.barred)}`, changeOf(was?.fields, stats.fields), stats.bad > 0 && `Не кинуть линков: ${num(stats.bad)}, посмотрите «Землю»`, lostText(lost)].filter(Boolean).join('. ');
 }
 
-// the comparison: {title, lines}
-export function compareText({ was, stats, lost }) {
+// «Пересчитать» has found nothing better
+export const sameText = ({ stats }) => ['План не изменился: по свежей карте лучше не выходит', stats.barred > 0 && `Не кинуть линков: ${num(stats.barred)}, посмотрите «Землю»`].filter(Boolean).join('. ');
+
+// the comparison: {title, lines, gone, added: how many links}; raze: links in the way are to be taken down
+export function compareText({ better, was, stats, lost }, { raze = false } = {}) {
   const { edits, order, marks } = lost, ways = [was.path, stats.path].map(pathText), unit = (t) => t.split(/\s/).at(-1);
   const from = unit(ways[0]) === unit(ways[1]) ? ways[0].slice(0, -unit(ways[0]).length).trim() : ways[0]; // one «км» for both
   return {
-    title: stats.fields > was.fields || (stats.fields === was.fields && stats.path < was.path) ? 'Пересчитать план?' : 'Расчёт не лучше вашего плана',
+    title: better ? 'Пересчитать план?' : 'Расчёт не лучше вашего плана',
     lines: [
       `Полей: ${num(was.fields)} → ${num(stats.fields)}. Линков: ${num(was.links)} → ${num(stats.links)}. Путь: ${from} → ${ways[1]}`,
-      edits === 'links' && ['Ваши правки рисунка пропадут', lost.gone > 0 && `Линков исчезнет: ${num(lost.gone)}`, lost.added > 0 && `Линков появится: ${num(lost.added)}`].filter(Boolean).join('. '),
+      was.barred > 0 && `Сейчас ${raze ? '' : 'без сноса '}не кинуть линков: ${num(was.barred)}, полей выйдет ${num(was.can)}`,
+      edits === 'links' && 'Ваши правки рисунка пропадут',
       edits === 'old' && 'План из прежней версии. Если вы правили его руками, правки пропадут',
       order && (order.bad > 0 && !order.fields ? `Порядок шагов будет новым: с вашим не кинуть линков: ${num(order.bad)}` : `Порядок шагов будет новым: с вашим план потерял бы ${plural(order.fields, 'поле', 'поля', 'полей')}`),
       marks > 0 && `Отметок пропадёт: ${num(marks)}`,
       lostText(lost),
     ].filter(Boolean),
+    gone: lost.gone, added: lost.added,
   };
 }
 
-// → {text, retry: the same may be tried again, pause: {why, wait}}; type: of the plan
+// → {text, retry: the same may be tried again, pause: {why, wait}, raze: «Планировать снос» would do}; type: of the plan
 export function errorText(error, type) {
-  const { code, n } = error, star = type === 'star', wide = 'Уменьшите зону';
+  const said = refusal(error, type);
+  return error.helps ? { ...said, raze: true } : said;
+}
+function refusal(error, type) {
+  const { code, n, helps } = error, star = type === 'star', wide = 'Уменьшите зону';
+  // taking down is advised only where it does help
+  const or = (rest) => (helps ? `Включите «Планировать снос» или ${rest}` : rest[0].toUpperCase() + rest.slice(1));
   switch (code) {
     case 'zone': return { text: 'Зона не задана. Обведите её на карте, чтобы пересчитать план' };
     case 'size': return { text: `Зона ${km(error.km)} км, а посчитать можно до ${error.max}. ${wide}` };
     case 'many': return { text: `В зоне ${portals(n)}, а посчитать можно до ${num(error.max)}. ${wide}` };
     case 'pick': return { text: `Подобрать оба опорника можно, пока в зоне до ${error.max} порталов, сейчас ${num(n)}. Выберите один сами` };
     case 'few': return { text: `В зоне мало порталов: ${num(n)}. Сделайте её больше` };
-    case 'taken': return { text: `В зоне ${portals(n)}, и ${num(error.theirs)} из них у противника. Включите «Планировать снос» или обведите другую зону` };
-    case 'covered': return { text: `В зоне ${portals(n)}, и ${num(error.under)} из них под полями. Обведите другую зону` };
-    case 'enemy': return { text: `${star ? 'Опору' : 'Опорник'}${quoted(error.name)} держит противник. Включите «Планировать снос» или выберите ${star ? 'другую' : 'другой'}` };
-    case 'under': return { text: `${star ? 'Опора' : 'Опорник'}${quoted(error.name)} ${star ? 'накрыта' : 'накрыт'} полем, ${star ? 'линк к ней не кинуть. Выберите другую' : 'линк с него не кинуть. Выберите другой'}` +
+    case 'taken': return { text: `В зоне ${portals(n)}, и ${num(error.theirs)} из них у противника. ${or('обведите другую зону')}` };
+    case 'covered': return { text: `В зоне ${portals(n)}, и ${num(error.under)} из них под полями. ${or('обведите другую зону')}` };
+    case 'enemy': return { text: `${star ? 'Опору' : 'Опорник'}${quoted(error.name)} держит противник. ${or(`выберите ${star ? 'другую' : 'другой'}`)}` };
+    case 'under': return { text: `${star ? 'Опора' : 'Опорник'}${quoted(error.name)} ${star ? 'накрыта' : 'накрыт'} полем, ${star ? 'линк к ней не кинуть' : 'линк с него не кинуть'}. ${or(`выберите ${star ? 'другую' : 'другой'}`)}` +
       (error.raze ? '. Или обведите зону так, чтобы в неё попал угол этого поля' : '') };
-    case 'base': return { text: 'Между опорниками не провести линк: мешают чужие линки или не хватает дальности. Выберите другие' };
-    case 'layers': return { text: 'Ни один портал зоны не достаёт до обоих опорников без помех. Измените зону или основание' };
-    case 'rays': return { text: `До опоры достают порталов: ${num(n)}. Нужно хотя бы два` };
+    case 'base': return { text: `Между опорниками не провести линк: ${helps ? 'мешают чужие линки' : 'мешают линки или не хватает дальности'}. ${or('выберите другие')}` };
+    case 'layers': return { text: `Ни один портал зоны не достаёт до обоих опорников без помех. ${or('измените зону или основание')}` };
+    case 'rays': return { text: `До опоры ${helps ? 'без сноса ' : ''}достают порталов: ${num(n)}. Нужно хотя бы два${helps ? '. Включите «Планировать снос» или измените зону' : ''}` };
     case 'faction': return { text: 'Не удалось узнать вашу фракцию. Повторите, когда загрузится профиль', retry: true };
     case 'cut': return { text: `Карта зоны загружена не полностью. ${wide}`, retry: true };
     case 'load': return error.wait > 0 ? { pause: { why: error.why, wait: error.wait }, retry: true } : { text: 'Не удалось загрузить карту зоны. Проверьте сеть и повторите', retry: true };
@@ -76,7 +88,7 @@ export function notesText({ partial, stats }) {
   return [
     partial && 'Проверено не всё: линки между зоной и опорниками видны не полностью',
     stats?.stopped && 'Расчёт остановлен по времени: план может быть не лучшим',
-    stats?.blocked && 'Часть зоны пуста: мешают чужие линки. С «Планировать снос» полей может быть больше',
+    stats?.more && 'С «Планировать снос» полей выйдет больше',
   ].filter(Boolean);
 }
 // under «Обходить»: what the plan goes round. zone: of the calculation

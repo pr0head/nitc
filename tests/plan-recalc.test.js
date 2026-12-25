@@ -272,7 +272,7 @@ test('what can\'t be worked out, and why; the plan is not touched', () => {
   assert.deepEqual(code('nest', {}, big), { code: 'pick', n: 320, max: 150 });
   assert.equal(code('nest', { base: [middle(big)] }, big).code, undefined);
   const theirs = { ...D, portals: D.portals.map((p, i) => (i < 38 ? { ...p, faction: 'enl' } : p)) };
-  assert.deepEqual(code('fan', { base: [D.portals[39]] }, theirs), { code: 'taken', n: 40, theirs: 38 });
+  assert.deepEqual(code('fan', { base: [D.portals[39]] }, theirs), { code: 'taken', n: 40, theirs: 38, helps: true });
   assert.equal(code('fan', { base: [D.portals[39]], capture: true }, theirs).code, undefined);
   assert.equal(code('fan', { base: [theirs.portals[0]] }, theirs).code, 'enemy');
   const low = { ...D, portals: D.portals.map((p) => ({ ...p, level: 1 })) }; // 2560 m: all of them reach

@@ -19,7 +19,7 @@ const km = (m) => (m / 1000 < 10 ? (m / 1000).toFixed(1).replace('.', ',') : Str
 // enemy(portal): held by the other faction; reach(portal): as far as it can throw, metres; tooBig(type): the text; flash(text, {err}), null: hush; go(event): of the
 // screen; done(recipe, change): all is said; hint(): the strip says something else now
 export function createSteps({ map, ov, pane, portalAt, seesPortals, enemy, reach, tooBig, flash, go, done, hint }) {
-  let make = null, draft = null; // draft: {recipe, points}
+  let make = null, draft = null; // draft: {recipe, points, raze: the parameter as it was, held: the portals picked that the other faction has}
   const contour = createContour({ map, ov, pane, flash, close, tapped: (latlng) => addPoint(latlng) });
   const step = () => make && stepsOf(make)[make.path.at(-1)];
   const next = () => go({ type: 'step', step: make.path.at(-1) + 1 });
@@ -43,17 +43,24 @@ export function createSteps({ map, ov, pane, portalAt, seesPortals, enemy, reach
       const far = distanceM(latLng(other), latLng(p)), most = Math.max(reach(other), reach(p));
       if (far > most) { flash(`Опорники слишком далеко друг от друга: ${km(far)} км, порталы достают до ${km(most)}`); return; }
     }
+    let told = null;
     const base = [...recipe.base];
     base[k] = { lat: p.lat, lng: p.lng, id: p.id, name: p.name };
-    const capture = recipe.capture || enemy(p);
+    if (enemy(p)) draft.held.add(coordKey(p));
     flash(null); // why the press before did nothing is over
-    draft.recipe = { ...recipe, base, capture };
-    if (capture && !recipe.capture) flash('Портал держит противник, поэтому включено «Планировать снос»', { err: false });
+    if (picked(base) && !recipe.capture) told = 'Портал держит противник, поэтому включено «Планировать снос»';
     if (make.change) finish(); else next();
+    if (told && make) flash(told, { err: false });
+  }
+  // the anchors are these: links are to be taken down if one of them has to be. → whether they are
+  function picked(base) {
+    const capture = draft.raze || base.some((p) => p && draft.held.has(coordKey(p)));
+    draft.recipe = { ...draft.recipe, base, capture };
+    return capture;
   }
   // the app is to find it once the zone is known
   function letPick(k) {
-    draft.recipe = { ...draft.recipe, base: make.change ? draft.recipe.base.filter((_, i) => i !== k) : draft.recipe.base.slice(0, k) };
+    picked(make.change ? draft.recipe.base.filter((_, i) => i !== k) : draft.recipe.base.slice(0, k));
     if (make.change) finish(); else go({ type: 'step', step: stepsOf(make).length - 1 });
   }
 
@@ -81,9 +88,13 @@ export function createSteps({ map, ov, pane, portalAt, seesPortals, enemy, reach
     // the state of the screen; of(): the parameters a change is of
     at(now, of) {
       const begins = now && (!make || now.id !== make.id);
+      if (make && now?.path.at(-1) !== make.path.at(-1)) flash(null); // of the step before
       make = now;
       if (!now) { draft = null; contour.hide(); return; }
-      if (begins) draft = { recipe: now.change ? of() : emptyRecipe(now.type), points: [] };
+      if (begins) {
+        const recipe = now.change ? of() : emptyRecipe(now.type);
+        draft = { recipe, points: [], raze: recipe.capture, held: new Set() };
+      }
       show();
     },
     tap(latlng) {

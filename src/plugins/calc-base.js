@@ -186,9 +186,10 @@ export function calcGround({ type, recipe, data, faction = null, roles = new Map
   // a field by then or without a link left, goes from its other end if it can, else is left
   // out: what comes back can be built. → {throws: [[from, to]], those thrown first, fields: [[a, b, c]] as
   // they close, early: how many of them by the links thrown already, gone: the throws left out, turned:
-  // how many go from the other end, path}
-  function run(throws, { arrows: turned = true } = {}) {
-    const has = new Uint8Array(N * N), near = Array.from({ length: N }, () => []), shut = Uint8Array.from(under), free = [...room];
+  // how many go from the other end, path}. sure: they are throws of the drawing there is, looked at by planSteps(): neither the map nor the
+  // player's word is in their way
+  function run(throws, { arrows: turned = true, sure = false } = {}) {
+    const has = new Uint8Array(N * N), near = Array.from({ length: N }, () => []), shut = sure ? new Uint8Array(N) : Uint8Array.from(under), free = [...room];
     const made = [], fields = [], gone = [];
     let back = 0, path = 0, last = -1;
     const put = (i, j) => { has[i * N + j] = has[j * N + i] = 1; near[i].push(j); near[j].push(i); };
@@ -211,7 +212,7 @@ export function calcGround({ type, recipe, data, faction = null, roles = new Map
     for (const t of throws) {
       let [i, j] = t;
       if (has[i * N + j]) continue;
-      const able = (a, b) => !shut[a] && free[a] > 0 && len(a, b) <= list[a].cap && wanted(a, b, turned);
+      const able = (a, b) => !shut[a] && free[a] > 0 && len(a, b) <= list[a].cap && (sure || wanted(a, b, turned));
       const barred = made.some(([a, b], k) => k >= first && a !== i && b !== i && a !== j && b !== j && crosses(xy[i], xy[j], xy[a], xy[b]));
       if (barred || (!able(i, j) && !able(j, i))) { gone.push(t); continue; }
       if (!able(i, j)) { [i, j] = [j, i]; back++; }

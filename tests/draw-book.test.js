@@ -102,7 +102,7 @@ test('П5: the player\'s own order goes with a new calculation and is back after
   u.set(keepOrder(u.input(), [...now.steps].reverse()));
   const first = u.all();
   const got = u.count('План возвращён');
-  assert.equal(got.lost.order.kept, false);
+  assert.ok(got.lost.order.fields > 0 || got.lost.order.bad > 0, 'what it would cost is told');
   assert.equal(openRoute(u.plan.route).steps, null);
   u.set(turnLink(u.input(), u.steps().plan.links[4]));
   u.book.undo();
@@ -197,4 +197,21 @@ test('the anchor carried to another portal: the drawing goes with it, the parame
   u.book.undo();
   assert.equal(rebased(u.plan.area, u.recipe), false);
   assert.equal(rebased(u.plan.area, { ...u.recipe, base: [to] }), true);
+});
+
+test('worked out anew in the middle of the linking, then undone: the linking is where it was', () => {
+  const u = open(), at = { id: u.plan.id, at: { open: { key: 'x' } } }, back = [];
+  let now = at;
+  const book = createDrawBook({ plans: u.plans, portals: () => D.portals, save() {}, settled() {}, walk: { place: () => now, back: (p) => back.push(p) } });
+  book.load(u.plan.shapes);
+  const got = recalc({ recipe: { ...u.recipe, way: 'wheel' }, plan: u.plan, data: D, faction: 'res' });
+  book.work(got.next, 'План возвращён');
+  now = { id: u.plan.id, at: null }; // the plan is another, the linking has begun anew
+  book.undo();
+  assert.deepEqual(back, [at]);
+  // by a parameter too, and with no linking there is nothing to go back to
+  now = at; book.change('Способ прежний', { ...u.recipe, way: 'wheel' }); book.work(got.next); book.undo();
+  assert.deepEqual(back, [at, at]);
+  now = null; book.work(got.next, 'План возвращён'); book.undo();
+  assert.equal(back.length, 2);
 });
