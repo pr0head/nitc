@@ -10,7 +10,7 @@ import { closedBy } from './random-plans.js';
 
 const arc = (a, b) => greatArc([a.lat, a.lng], [b.lat, b.lng]);
 
-export function createGame({ portals, links = [], fields = [], keys = null, shapes, route = null, marks = [], tasks = {}, clock = 1_000_000 }) {
+export function createGame({ portals, links = [], fields = [], keys = null, shapes, route = null, marks = [], tasks = {}, clock = 1_000_000, store = null, owing }) {
   const land = new Map(portals.map((p) => [coordKey(p), { ...p }])), disk = new Map([['done', marks], ['tasks', tasks], ['hold', null]]);
   const g = { clock, land, links: links.map((l) => ({ ...l, id: linkKey(l.a, l.b) })), fields: [...fields], keys: keys && new Map(keys), shapes, route, disk, saves: 0 };
   let inventory = null, spent = [];
@@ -48,9 +48,11 @@ export function createGame({ portals, links = [], fields = [], keys = null, shap
   // ---- the app ----
   function open() {
     g.sight = createSight();
-    g.walk = createWalk({ load: () => disk.get('done'), loadTasks: () => JSON.parse(JSON.stringify(disk.get('tasks'))), team: () => 'res',
+    g.walk = createWalk({ load: () => disk.get('done'), loadTasks: () => JSON.parse(JSON.stringify(disk.get('tasks'))), team: () => 'res', owing,
       save: (_, ids, records) => { g.saves++; disk.set('done', ids); disk.set('tasks', JSON.parse(JSON.stringify(records))); },
-      loadHold: () => JSON.parse(disk.get('hold')), saveHold: (_, record) => disk.set('hold', JSON.stringify(record)) });
+      loadHold: () => JSON.parse(disk.get('hold')), saveHold: (_, record) => disk.set('hold', JSON.stringify(record)),
+      // or the marks as the app keeps them (state/plan-marks.js)
+      ...(store && { load: store.get, loadTasks: store.tasks, save: store.save, loadHold: store.hold, saveHold: store.saveHold }) });
     g.sight.watch('a', g.shapes);
     g.walk.start('a', g.shapes, ++g.clock, g.route);
   }

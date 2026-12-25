@@ -233,9 +233,12 @@ export function createPlanDock({ container, map }) {
       const shift = f.r - f.l < 80 || f.b - f.t < 80 ? null : at([(f.l + f.r) / 2, (f.t + f.b) / 2]).subtract(at(mid));
       map.setView(shift ? map.unproject(map.project([lat, lng], zoom).subtract(shift), zoom) : [lat, lng], zoom);
     },
-    sees({ lat, lng }) {
+    // whether the point is in the free part, or no more than `over` pixels out of it
+    sees({ lat, lng }, over = 16) {
       const p = map.latLngToContainerPoint([lat, lng]), f = free();
-      return p.x >= f.l - 16 && p.x <= f.r + 16 && p.y >= f.t - 16 && p.y <= f.b + 16;
+      return p.x >= f.l - over && p.x <= f.r + over && p.y >= f.t - over && p.y <= f.b + over;
     },
+    // the map is on its way: where a point is now says nothing
+    get moving() { return !!(map._animatingZoom || map._panAnim?._inProgress); },
   };
 }

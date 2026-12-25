@@ -105,21 +105,24 @@ export async function sendPlan(id) {
 
 // ---- no room in the browser ----
 // Said once: again only after everything has been kept in between
-let told = false, waitingTold = false;
+let told = false, waitingTold = false, takeBack = null; // takeBack(): closes «Не сохранено»
 
 function saveFailed({ id }) {
   if (told) return;
   told = true;
-  if (plans.hasOld) makeRoom(plans.get(id)); else notSaved(id);
+  if (plans.hasOld) makeRoom(plans.unsaved.find((p) => p.id === id)); else notSaved(id);
 }
 async function notSaved(id) {
-  const plan = plans.get(id);
+  // the plan itself may be kept, and only the marks of its linking not
+  const plan = plans.get(id), marks = plan && !plans.unsaved.includes(plan);
   const answer = await choiceBox({
     title: 'Не сохранено',
-    text: 'В браузере нет места, или он не разрешает хранить данные. План останется на экране, пока открыта страница. ' +
-      'Сохраните его в файл или удалите ненужные планы и треки.',
-    buttons: [...(plan?.shapes.length ? [{ label: 'Сохранить в файл', value: 'file', primary: true }] : []), { label: 'Закрыть', value: null }],
+    text: 'В браузере нет места, или он не разрешает хранить данные. ' + (marks ? 'Отметки линковки останутся, пока открыта страница. Удалите ненужные планы и треки.'
+      : 'План останется на экране, пока открыта страница. Сохраните его в файл или удалите ненужные планы и треки.'),
+    build: (body, done) => { takeBack = () => done(null); },
+    buttons: [...(!marks && plan?.shapes.length ? [{ label: 'Сохранить в файл', value: 'file', primary: true }] : []), { label: 'Закрыть', value: null }],
   });
+  takeBack = null;
   if (answer) sendPlan(id);
 }
 
@@ -147,6 +150,7 @@ async function makeRoom(unsaved) {
 const onLeave = (e) => { e.preventDefault(); e.returnValue = ''; };
 function watchStorage() {
   bus.on('planSaveFailed', saveFailed);
+  bus.on('planMarksKept', () => { if (!plans.unsaved.length) { told = false; takeBack?.(); } });
   bus.on('plansChanged', () => {
     const unsaved = plans.unsaved.length > 0;
     if (!unsaved && !planMarks.failed) told = false;

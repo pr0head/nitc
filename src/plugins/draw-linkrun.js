@@ -45,7 +45,8 @@ import { plural } from './plan-format.js';
 import { virusName } from './plan-problems.js';
 import { checkText, STOCK_MS } from './plan-check.js';
 import { ROUND_MOST, goRound } from './plan-ways.js';
-import { createWalk, readTasks } from './link-walk.js';
+import { createWalk, readTasks, thrownOf } from './link-walk.js';
+import { createKeeper } from './walk-keeper.js';
 import { createActs } from './run-acts.js';
 import { askHtml, brokenHtml, btn, emptyHtml } from './run-html.js';
 import { createFail } from './run-fail.js';
@@ -58,8 +59,8 @@ const WALK_M = 2000; // closer than this the route is on foot
 const SEEN_MS = 500; // a step is seen done that long
 
 // the done links of the plan on screen (for the steps list), and their reset
-export const doneLinks = () => new Set(planMarks.get(plans.active()?.id));
 export const doneTasks = () => readTasks(planMarks.tasks(plans.active()?.id));
+export const doneLinks = () => thrownOf(planMarks.get(plans.active()?.id), doneTasks());
 export function resetDone() {
   planMarks.forget(plans.active()?.id);
   bus.emit('linkRunReset');
@@ -75,7 +76,8 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
   const el = document.createElement('div'), head = document.createElement('div');
   el.className = 'lr-body'; head.className = 'lr-head';
   const walk = createWalk({ load: (id) => planMarks.get(id), loadTasks: (id) => planMarks.tasks(id), save: planMarks.save, loadHold: planMarks.hold, saveHold: planMarks.saveHold,
-    team: () => me.agent?.faction ?? null });
+    team: () => me.agent?.faction ?? null, owing: () => keeper.owing() });
+  const keeper = createKeeper({ walk, onNews: () => { if (shown && lp) paint(); bus.emit('linkRunProgress'); } });
   // now: the steps of the plan with their tasks (plan-steps.js), input: what they are
   // counted from, lp: its links
   let shown = false, now = null, input = null, lp = null, idx = 0, checked = null;
@@ -86,7 +88,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
   let later = null, left = null;             // the next step on its way; the throw put off or left out just now
   // the look at the area; the rest being counted anew; what came of it or of «Обновить», a text or a pause
   let request = null, working = false, report = '', mapless = false, patience = null; // mapless: it is of a load that failed
-  let strayId = null;                        // the wrong link shown on the map
+  let strayId = null, strayIn = '';          // the wrong link shown on the map, and the part of it that was free then
   dock.add('run', { el, title: 'Линковка', head, onFold: () => fail.close() });
 
   const steps = () => now?.steps ?? [];
@@ -106,11 +108,14 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
   const see = (data) => walk.on && !!data && took(walk.seeMap(data));
   bus.on('mapData', (data) => { reloading = false; if (mapless) { mapless = false; report = ''; } if (!shown && see(data)) bus.emit('linkRunProgress'); });
   bus.on('commEvents', (events) => { if (walk.on && took(walk.seeComm(events))) bus.emit('linkRunProgress'); });
-  addEventListener('storage', (e) => {
-    if (!walk.on || (e.key != null && !MARK_KEYS.includes(e.key))) return;
-    walk.sync(Date.now());
-    bus.emit('linkRunProgress');
-  });
+  // another tab writes several keys, each with an event of its own: they are read together
+  addEventListener('storage', (e) => { if (e.key == null || MARK_KEYS.includes(e.key)) keeper.soon(true); });
+  // away, the page may have missed them
+  addEventListener('pageshow', () => keeper.soon());
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) keeper.soon(); });
+  addEventListener('pagehide', () => keeper.flush());
+  // there may be room now
+  for (const freed of ['plansChanged', 'gpsTracksChanged']) bus.on(freed, () => { if (walk.full) keeper.soon(); });
   const redrawn = (shapes) => walk.edit(shapes, plans.active()?.route);
   bus.on('drawChanged', redrawn);
   bus.on('drawSettled', redrawn);
@@ -215,16 +220,16 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
     const stuck = st.todo.find((e) => e.id === fail.id), asked = walk.question(), warn = finished ? [] : warnings(st);
 
     head.innerHTML = `<b class="pg-n lr-n${st.done ? ' ok' : ''}">${finished ? '✓' : `${st.n}/${s.length}`}</b><b class="ui-title">${finished ? 'План построен' : esc(nameOf(p))}</b>` +
-      (warn.length || asked ? '<b class="lr-dot" title="Есть предупреждения"></b>' : '') + `<span class="lr-count" title="Брошено линков">${count}</span>`;
+      (warn.length || asked || walk.full ? '<b class="lr-dot" title="Есть предупреждения"></b>' : '') + `<span class="lr-count" title="Брошено линков">${count}</span>`;
     const title = head.querySelector('.ui-title');
     if (!finished) title.title = nameOf(p);
     const cut = finished || title.scrollWidth > title.clientWidth;
 
     const sight = dock.sees(p), here = `${acts.edits} ${p.key} ${st.links[0]?.id ?? ''}`;
-    if (stuck) write(`<div class="lr-scroll">${rowHtml(st, stuck)}${fail.html({ input, now, s: st, e: stuck })}${fail.looks ? '' : reportHtml()}</div>`, here, stuck.id);
+    if (stuck) write(`<div class="lr-scroll">${unkeptHtml()}${rowHtml(st, stuck)}${fail.html({ input, now, s: st, e: stuck })}${fail.looks ? '' : reportHtml()}</div>`, here, stuck.id);
     else {
       const next = s[nextOpen(idx + 1)];
-      write('<div class="lr-scroll">' +
+      write('<div class="lr-scroll">' + unkeptHtml() +
         (asked ? askHtml(lp.links.find((e) => e.id === asked)) : '') +
         (edited ? '<p class="lr-note" role="status">План изменён, остаток пересчитан</p>' : '') +
         (finished ? `<div class="lr-fin"><span>Все линки кинуты: ${lp.links.length}, полей:&nbsp;${now.total.fields}</span>${btn('reset', 'Сбросить прогресс')}</div>` : '<div class="lr-check pg-check"></div>') +
@@ -238,17 +243,18 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
     }
     paintCheck();
     paintMap(st);
-    // the panel has grown over the portal
-    if (sight && !entering && !dock.sees(p)) dock.center(p);
+    // the panel has grown over the portal; over the wrong link, see showStray()
+    if (sight && !entering && !fail.stray && !dock.sees(p)) dock.center(p);
     showStray(p);
   }
-  // the link thrown to the wrong portal: all of it on the map, with the step's portal; back to the step after it
+  // The link thrown to the wrong portal: all of it on the map, with the step's portal, and again when
+  // the panel takes another part of the map, as it does with the answer; back to the step after it
   function showStray(p) {
-    const h = fail.stray, id = h?.id ?? null;
-    if (id === strayId || entering) return;
+    const h = fail.stray, id = h?.id ?? null, room = h ? Object.values(dock.free()).map(Math.round).join() : '';
+    if (entering || (id === strayId && room === strayIn)) return;
     const back = strayId != null && !h;
-    strayId = id;
-    if (h && ![...h.ends, p].every((q) => dock.sees(q))) move(() => dock.fit([...h.ends, p], { maxZoom: map.getZoom() }));
+    strayId = id; strayIn = room;
+    if (h && (dock.moving || ![...h.ends, p].every((q) => dock.sees(q, 0)))) move(() => dock.fit([...h.ends, p], { maxZoom: map.getZoom() }));
     if (back && (!dock.sees(p) || map.getZoom() < MAP.minPortalZoom)) toStep();
   }
   function metaHtml({ portal: p, fields, todo }, cut, count) {
@@ -287,6 +293,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
     return (helps || working ? `<div class="pg-row lr-rest"><button type="button" class="ui-btn" data-act="round"${working ? ' disabled' : ''}>${working ? 'Обновляю карту…' : 'Пересчитать остаток'}</button></div>` : '') +
       reportHtml();
   }
+  const unkeptHtml = () => (walk.full ? '<p class="pg-warn" role="alert">Отметки не сохранены: в браузере нет места. Не закрывайте страницу</p>' : '');
   const reportHtml = () => (report ? `<p class="${mapless ? 'pg-warn' : 'lr-note'}" role="status">${report.until ? pauseHtml(report) : esc(report)}</p>` : '');
 
   // the check of the plan: nothing to say while a whole one is fresh

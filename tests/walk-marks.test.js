@@ -4,9 +4,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createGame } from './fixtures/walk-game.js';
 import { setRaze } from '../src/plugins/plan-edits.js';
-import { throwBack } from '../src/plugins/plan-ways.js';
+import { flip, strays, throwBack } from '../src/plugins/plan-ways.js';
 import { heldUp, lostText, throwWords } from '../src/plugins/run-words.js';
-import { createWalk } from '../src/plugins/link-walk.js';
+import { createWalk, thrownOf } from '../src/plugins/link-walk.js';
 import { planSteps } from '../src/plugins/plan-steps.js';
 import { coordKey as key, linkKey } from '../src/game/link-rules.js';
 
@@ -30,6 +30,17 @@ test('a portal marked as taken down has a new link in the way: it is to be taken
   assert.ok(press(g, taskOf(g, 'raze')).on);
   g.turn(g.load());
   assert.equal(taskOf(g, 'raze').mark, 'hand');
+});
+
+test('a portal marked as taken down, the same link thrown on it again before any load: COMM tells, and it is in the way again', () => {
+  const g = game(), told = (time, faction = 'enl') => { g.walk.seeComm([{ kind: 'link_create', time, faction, portals: [X, Y] }]); g.turn(); return taskOf(g, 'raze')?.mark; };
+  const before = g.clock;
+  press(g, taskOf(g, 'raze')); g.turn();
+  assert.equal(told(before), 'hand'); // that very one, told of late
+  assert.equal(told(++g.clock), undefined);
+  assert.ok(press(g, taskOf(g, 'raze')).on);
+  g.turn(g.load());
+  assert.equal(taskOf(g, 'raze').mark, 'hand'); // the map is behind, nothing new is told
 });
 
 test('what the portal had on the map when it was marked goes with it, in the way or not', () => {
@@ -97,11 +108,37 @@ test('an old word that a portal is the enemy\'s takes no mark away, however fres
   assert.ok(!g.walk.thrown.has(e.id));
 });
 
+test('what is against a mark is as old as the word of that very thing', () => {
+  const id = linkKey(A, B), T = 1000, late = T + 10, early = T - 10;
+  // the link told of by COMM at T; then all that is known at once → whether its mark stays
+  function stays({ faction = 'res', links = [], seen = 0, heard }) {
+    const walk = createWalk({ load: () => [], save: () => {}, team: () => 'res' });
+    walk.start('a', [line(A, B)], 1);
+    walk.seeComm([{ kind: 'link_create', time: T, faction: 'res', portals: [A, B] }]);
+    assert.ok(walk.thrown.has(id));
+    walk.know({ portals: [A, B].map((p) => ({ ...p, faction })), corners: [], links, fields: [], seenAt: () => seen }, (k) => heard[k === key(A) ? 0 : 1]);
+    return walk.thrown.has(id);
+  }
+  // both ends are the enemy's: one word later than the throw is enough, whichever it is
+  const both = (...heard) => stays({ faction: 'enl', heard });
+  assert.deepEqual([both(early, early), both(early, late), both(late, early), both(late, late)], [true, false, false, false]);
+  // the enemy's link in its place: when it was seen, not when its portals were heard of
+  const alien = (seen, ...heard) => stays({ links: [link(A, B)], seen, heard });
+  assert.deepEqual([alien(early, late, late), alien(late, early, early), alien(late, late, late)], [true, false, false]);
+  // known by a field on it alone: by its portals
+  assert.deepEqual([alien(0, early, early), alien(0, early, late), alien(0, late, early)], [true, false, false]);
+});
+
 test('a list written over by an older version gets back what the player has marked, and nothing else', () => {
-  const g = game({ links: [] }), [e, f] = [throwTo(g, A, B), throwTo(g, C, B)];
+  const g = game({ links: [], shapes: [line(A, B), line(C, B), line(A, C)] }), [e, f] = [throwTo(g, A, B), throwTo(g, C, B)];
   g.press({ e }); g.turn();
   g.disk.set('done', [f.id]); g.walk.sync(++g.clock); g.turn(); // it has seen the other on the map
-  assert.deepEqual([[...g.walk.thrown].sort(), [...g.disk.get('done')].sort()], [[e.id, f.id].sort(), [e.id, f.id].sort()]);
+  assert.deepEqual([[...g.walk.thrown].sort(), g.disk.get('done')], [[e.id, f.id].sort(), [f.id]]); // reading writes nothing
+  assert.deepEqual([...thrownOf(g.disk.get('done'), g.walk.tasks)].sort(), [e.id, f.id].sort());
+  const h = throwTo(g, A, C);
+  g.press({ e: h }); // the next mark does, over what the other has written
+  assert.deepEqual([...g.disk.get('done')].sort(), [e.id, f.id, h.id].sort());
+  g.press({ e: h });
   // reset there: what the player said is said still, what the map has shown goes until it shows it again
   g.disk.set('done', []); g.walk.sync(++g.clock);
   assert.deepEqual([...g.walk.thrown], [e.id]);
@@ -135,6 +172,26 @@ test('to another plan and back: the load from before takes no mark of a later th
   assert.ok(walk.thrown.has(linkKey(A, B)));
   for (const [id, list] of [['b', other], ['a', shapes]]) { walk.stop(); walk.start(id, list, 300); walk.seeMap(old); }
   assert.ok(walk.thrown.has(linkKey(A, B)));
+});
+
+test('«Взять ключи» done, a virus put in and taken back: still done, but not after a reset', () => {
+  for (const reset of [false, true]) {
+    const Q = at('Q', 8, 12), shapes = [line(A, B), line(C, B)];
+    const g = createGame({ portals: [A, B, C, Q], links: [link(A, Q, 'res')], shapes, keys: new Map([['A', 1], ['B', 0], ['C', 1]]) });
+    g.stock(); g.turn(g.load());
+    const t = taskOf(g, 'keys'), s = g.steps().find((x) => x.tasks.includes(t)), e = throwTo(g, A, B);
+    assert.equal(t.count, 2);
+    g.act(s, t); press(g, t); g.stock(); g.turn();
+    assert.equal(taskOf(g, 'keys').mark, 'map');
+    g.throw(e); g.press({ e }); g.turn(g.load()); g.stock(); g.turn();
+    assert.equal(taskOf(g, 'keys').mark, 'map');
+    const way = flip(g.input, g.now, g.load(), strays(g.now, g.step())[0], g.now.plan.portals.find((p) => p.key === key(A))), place = g.walk.place;
+    g.setRoute(way.change.route, way.change.shapes); g.walk.accept(); g.turn();
+    assert.equal(taskOf(g, 'keys').mark, undefined); // the link that falls with A is thrown again
+    if (reset) g.walk.reset();
+    g.setRoute(null, shapes); g.walk.accept(); g.walk.reopen(place); g.turn();
+    assert.equal(g.steps().flatMap((x) => x.tasks).find((x) => x.kind === 'keys')?.mark, reset ? undefined : 'map');
+  }
 });
 
 test('one link thrown twice takes two keys, one told of twice only one', () => {
