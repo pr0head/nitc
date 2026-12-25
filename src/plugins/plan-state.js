@@ -13,7 +13,7 @@ export const cleanPlace = (p) => (PLACES.includes(p) ? p : 'draw');
 
 export const EMPTY = { shown: false, place: 'draw', tool: null, planId: null, back: null, make: null };
 
-// back: the place the area editor («Параметры») was opened from
+// back: the place «Параметры» was opened from
 const to = (state, place, tool = null) => ({ ...state, place, tool, back: null, make: null });
 // the steps given up, or done: all as it was before them
 function leave(state) {
@@ -52,8 +52,6 @@ export function next(state, ev) {
     case 'step': return only(state.make ? { ...state, make: { ...state.make, path: [...state.make.path, ev.step] } } : state);
     case 'cancel': return only(leave(state));
     case 'typed': return only({ ...to(state, 'draw', 'params'), shown: true, planId: ev.id });
-    // worked out by the area editor
-    case 'made': return only({ ...to(state, cleanPlace(ev.place)), shown: true });
     case 'place': return only(state.shown ? to(state, cleanPlace(ev.place)) : state);
     case 'tool': return only(state.shown ? to(state, 'draw', state.tool === ev.tool ? null : ev.tool) : state);
     case 'params': return only(state.shown ? { ...to(state, 'draw', 'params'), back: state.place === 'draw' ? null : state.place } : state);

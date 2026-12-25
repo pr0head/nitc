@@ -11,7 +11,7 @@
 // takes it away only if it should have shown it (canShow).
 import { arcsCross, distanceM, greatArc } from '../map/geo.js';
 import { coordKey, fieldTest, latLng, linkKey, pointSetKey, validPoint } from '../game/link-rules.js';
-import { areaCovered } from './area-session.js';
+import { areaCovered } from './area-snapshot.js';
 import { eachSide } from './plan-format.js';
 
 const LOADS = 8; // recent loads, looked through again when the plan gets new links

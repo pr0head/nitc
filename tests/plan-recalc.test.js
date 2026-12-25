@@ -3,16 +3,17 @@ import assert from 'node:assert/strict';
 import { figures, handEdits, outdated } from '../src/plugins/plan-figures.js';
 import { recalc } from '../src/plugins/plan-recalc.js';
 import { cleanRecipe, emptyRecipe, recipeOf } from '../src/plugins/plan-recipe.js';
-import { calcOf, changeRoute, openRoute, pinOrder } from '../src/plugins/plan-route.js';
+import { calcOf, changeRoute, copyOrder, openRoute, pinOrder } from '../src/plugins/plan-route.js';
 import { dropOrder, keepOrder, setEdge, setRaze, setRole, skipLinks, turnLink } from '../src/plugins/plan-edits.js';
 import { putOff } from '../src/plugins/plan-ways.js';
 import { planSteps } from '../src/plugins/plan-steps.js';
 import { removeLinks } from '../src/plugins/draw-links.js';
-import { cleanShapes, eachSide } from '../src/plugins/plan-format.js';
+import { cleanShapes, eachSide, revOf } from '../src/plugins/plan-format.js';
 import { coordKey, linkKey } from '../src/game/link-rules.js';
 import { district, KINDS, portalAt, square } from './fixtures/districts.js';
-import { middle, walk } from './fixtures/calc-run.js';
+import { build, middle, walk } from './fixtures/calc-run.js';
 import { rng } from './fixtures/random-plans.js';
+import * as before from './fixtures/steps-242fe5a.js';
 
 const D = district({ n: 40, side: 1600, seed: 11, neutral: 0 });
 // a plan of a type, worked out from nothing; what: 'fan', 'wheel', 'nest', 'max'
@@ -383,4 +384,26 @@ test('Ф9: a star of old on 400 portals and 20 km: its steps are as they were, o
   assert.equal(steps(p, [], d).plan.links.length, 399);
   assert.deepEqual(again(p, {}, { data: d }).error, { code: 'many', n: 400, max: 300 });
   assert.equal(again(p, { capture: true }, { data: d }).error.code, 'many');
+});
+
+test('Ф9: a «Максимум» of old, more than 300 portals or wider than 5 km: the same steps and revision, it is built as it was, only a new calculation is refused, with the number', () => {
+  for (const [n, side, code] of [[320, 3000, 'many'], [60, 8000, 'size']]) {
+    const d = district({ n, side, seed: 3, neutral: 0 }), b = build(d, 'max', {}, { effort: 0.02 });
+    // as the version before had them: arrows and numbers, and nothing of the calculation
+    const shapes = copyOrder(b.shapes, null).map(({ nitc: { calc, pin, ...nitc }, ...s }) => ({ ...s, nitc })), area = { ring: d.ring, mode: 'fields', capture: false, start: '' };
+    const p = { type: 'max', shapes, route: null, area }, file = { v: 2, id: 'pmbabcd1234', name: 'Поля', auto: false, note: '', created: 1, updated: 1, view: null, past: [], ...p }, input = { shapes, route: null, thrown: [], faction: 'res', data: d };
+    const print = (x) => JSON.stringify([x.total.fields, x.total.path, x.total.bad.length, x.steps.map((s) => [s.portal.key, s.links.map((e) => [e.id, e.from.key])])]);
+    assert.equal(print(planSteps(input)), print(before.planSteps(input)));
+    assert.deepEqual([planSteps(input).total.fields, planSteps(input).total.bad.length], [b.made.fields.length, 0]);
+    assert.equal(revOf(file), before.revOf(file));
+    assert.equal(outdated(p, recipeOf(p)), false);
+    assert.equal(handEdits(p), 'old');
+    const { error } = again(p, {}, { data: d });
+    assert.equal(error.code, code);
+    assert.ok(code === 'many' ? error.n === n && error.max === 300 : error.km > 8 && error.max === 5, JSON.stringify(error));
+    assert.deepEqual(cleanRecipe(recipeOf(p)), cleanRecipe(emptyRecipe('max', { ring: d.ring })), 'its parameters are there');
+    // a part of it thrown, the same
+    const thrown = planSteps(input).steps.flatMap((s) => s.todo).slice(0, 40).map((e) => e.id);
+    assert.equal(print(planSteps({ ...input, thrown })), print(before.planSteps({ ...input, thrown })));
+  }
 });

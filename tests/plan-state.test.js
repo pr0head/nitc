@@ -47,7 +47,7 @@ test('the page reloaded: the same place, or nothing without a plan', () => {
   for (const bad of ['tools', undefined, null, 3, 'constructor']) assert.equal(cleanPlace(bad), 'draw');
 });
 
-test('a tool pressed again goes; the area editor returns where it was opened from', () => {
+test('a tool pressed again goes; «Параметры» return where it was opened from', () => {
   assert.deepEqual(go(at('draw', { tool: 'line' }), 'tool', { tool: 'line' }).state, at('draw'));
   assert.deepEqual(go(at('draw', { tool: 'line' }), 'tool', { tool: 'tri' }).state, at('draw', { tool: 'tri' }));
   const params = go(at('ground'), 'params').state;
@@ -55,7 +55,6 @@ test('a tool pressed again goes; the area editor returns where it was opened fro
   assert.deepEqual(go(params, 'home').state, at('ground'));
   assert.deepEqual(go(go(at('draw'), 'params').state, 'home').state, at('draw'));
   assert.deepEqual(go(params, 'tool', { tool: 'line' }).state, at('draw', { tool: 'line' }));
-  assert.deepEqual(go(params, 'made', { place: 'run' }).state, at('run'));
 });
 
 test('Escape closes one layer at a time and never hides the plan', () => {

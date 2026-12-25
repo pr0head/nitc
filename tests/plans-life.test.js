@@ -8,7 +8,7 @@ const key = (p) => p.lat + '/' + p.lng;
 // a tab with a calculated star open
 function star() {
   const world = createWorld(), t = world.openNew();
-  t.plans.addCalculated(structuredClone(OLD.star.shapes), OLD.star.area, 'Кафе');
+  t.calculated(structuredClone(OLD.star.shapes), OLD.star.area, 'Кафе');
   const id = t.plans.active().id;
   t.plans.setText(id, { name: 'База', note: 'через мост' });
   return { world, t, id };
@@ -75,10 +75,10 @@ test('a deleted plan leaves nothing behind', () => {
 
 test('names: the day for a drawing, the anchor for a star, a number within the type', () => {
   const { world, t } = star();
-  t.plans.addCalculated([lineNo(1)], OLD.fields.area);
+  t.calculated([lineNo(1)], OLD.fields.area);
   t.plans.start(); t.plans.start();
-  t.plans.addCalculated([lineNo(1)], OLD.star.area, 'Кафе');
-  t.plans.addCalculated([lineNo(1)], OLD.star.area, 'Кафе');
+  t.calculated([lineNo(1)], OLD.star.area, 'Кафе');
+  t.calculated([lineNo(1)], OLD.star.area, 'Кафе');
   assert.deepEqual(world.stored().map((p) => [p.type, p.name, p.auto]).sort(), [
     ['max', '24 дек.', true], ['own', '24 дек.', true], ['own', '24 дек. (2)', true],
     ['star', 'База', false], ['star', 'Кафе', true], ['star', 'Кафе (2)', true]].sort());

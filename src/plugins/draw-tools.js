@@ -204,15 +204,15 @@ export function mountDrawTools(container, engine, menu) {
   // ---- the plan shown and hidden ----
   const screen = createPlanScreen({
     container, menu, dock, undo, clear: clearAll, getColor: () => color,
-    onState(state, was, { type, tap, data, options }) {
+    onState(state, was, { type, tap, options }) {
       if (!state.shown || state.place !== was.place || type === 'loaded') dock.retract();
       const { make } = state, there = state.shown && !(make && !make.change); // of a plan about to be made nothing is there yet
       if (there !== active) (there ? attach : detach)();
-      const place = state.tool === 'params' ? params.key : state.place;
+      const place = state.tool === 'params' ? 'params' : state.place;
       dock.open(!state.shown ? null : make ? 'make' : place);
       if (make || was.make) params.make(make);
       if (state.tool !== tool || options) setTool(state.tool, options);
-      crosses.open(there && !make && place !== 'draw' && place !== 'area' ? place : null, { tap, data });
+      crosses.open(there && !make && place !== 'draw' ? place : null, { tap });
       map.getContainer().style.cursor = make || DRAW.includes(tool) || tool === 'params' ? 'crosshair' : '';
       hint();
     },

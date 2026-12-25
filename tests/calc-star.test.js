@@ -1,13 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { planArea } from '../src/plugins/area-planner.js';
 import { calcGround } from '../src/plugins/calc-base.js';
 import { fan, wheel } from '../src/plugins/calc-star.js';
 import { emptyRecipe } from '../src/plugins/plan-recipe.js';
 import { fieldsOf, planSteps } from '../src/plugins/plan-steps.js';
 import { calcOf } from '../src/plugins/plan-route.js';
+import { hashOf } from '../src/plugins/plan-text.js';
 import { linkInRing } from '../src/plugins/ring.js';
-import { GAME } from '../src/config.js';
 import { coordKey, linkKey } from '../src/game/link-rules.js';
 import { arcsCross, greatArc } from '../src/map/geo.js';
 import { at, district, KINDS, portalAt, square } from './fixtures/districts.js';
@@ -74,14 +73,16 @@ test('the way round the plan has stays until another one gives more fields', () 
   }
 });
 
-test('С3: the wheel is the one that starFields() finds', () => {
-  for (let seed = 1; seed <= 24; seed++) {
-    const d = district({ kind: KINDS[seed % 4], n: [12, 40, 90, 200][seed % 4], side: 2000, seed, neutral: 0, links: seed % 2 ? 6 : 0, enemy: seed % 2 ? 0.2 : 0 }), hub = middle(d);
-    const mine = d.portals.filter((p) => p.faction !== 'enl');
-    const was = planArea(d.ring, { ...d, portals: mine }, { mode: 'star', anchor: hub, rules: { ...GAME, faction: 'res' } }).candidates[0] ?? [], b = build(d, 'wheel', { base: [hub] });
-    const key = (v) => v.map(coordKey).sort().join('|');
-    assert.deepEqual((b.made?.fields ?? []).map((v) => key(v.map((i) => b.g.list[i]))).sort(), was.map((f) => key(f.points)).sort(), `seed ${seed}`);
-  }
+// the fields of the wheel before its search came here, of seeds 1 to 24: how many, and a hash of them all
+const WHEELS = [[23, '149syx1uoaw'], [89, '2gca5q20yaa'], [101, '1syutfqwipy'], [11, '22tazr3wnm6'], [26, '2dp56exyvjo'], [89, '7n50wpotob'], [107, '1j42txqufl4'], [11, '2d4p29omro1'],
+  [11, 'g5kzxe9ysc'], [89, '1572bj9ieb0'], [115, '1vrb1fexhsn'], [11, '1xpf7m6gp8w'], [12, '2fopxeanru'], [89, '26xcu5kf60b'], [136, 'xjkybc5378'], [11, '1uvw8i0isqn'],
+  [14, 'pi2nyle6m8'], [89, '1fu9691s6r'], [121, '7mdkcshaia'], [11, '1t081j35m5t'], [25, 'b4bucbd37h'], [89, '1sew8tj8h8r'], [116, '1cinhqvu488'], [11, '1wr6g55bxkq']];
+test('С3: the wheel is as it always was', () => {
+  WHEELS.forEach((was, i) => {
+    const seed = i + 1, d = district({ kind: KINDS[seed % 4], n: [12, 40, 90, 200][seed % 4], side: 2000, seed, neutral: 0, links: seed % 2 ? 6 : 0, enemy: seed % 2 ? 0.2 : 0 }), b = build(d, 'wheel', { base: [middle(d)] });
+    const fields = (b.made?.fields ?? []).map((v) => v.map((k) => b.g.list[k].key).sort().join('|')).sort();
+    assert.deepEqual([fields.length, hashOf(fields.join())], was, `seed ${seed}`);
+  });
 });
 
 test('С4: a field that stays over a part of the zone: nothing under it is in the plan, nothing is to be taken down', () => {

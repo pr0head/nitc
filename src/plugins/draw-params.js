@@ -1,12 +1,10 @@
 // «Параметры» and the steps of a new plan as «Рисунок» opens them: the panel (plan-params.js)
-// and the steps (plan-create.js) come as a part of their own when first asked for, and so does
-// the area editor (draw-area.js), which «Максимум полей» still has. What the plan is worked out
-// by and what comes of it goes through the drawing's book (draw-book.js).
+// and the steps (plan-create.js) come as a part of their own when first asked for. What the plan
+// is worked out by and what comes of it goes through the drawing's book (draw-book.js).
 import { planPause } from '../api/budget.js';
 import { me } from '../state/me.js';
 import { coordKey, possibleLinkRangeM } from '../game/link-rules.js';
 import { isCompleteAreaSnapshot } from './area-snapshot.js';
-import { normalizeArea } from './area-session.js';
 import { createParamWork } from './param-work.js';
 import { calcWorker, createPlanCalc } from './plan-calc.js';
 import { LIMITS, recipeReader, tooWide, zonesOf } from './plan-recipe.js';
@@ -21,7 +19,7 @@ const coarse = matchMedia('(pointer: coarse)');
 export function createParamsHost({ map, engine, dock, plans, book, crosses, snap, names, ov, pane, color, go, undo, redraw, pale, flash, hint }) {
   const known = () => engine.getData()?.portals ?? [];
   const recipe = recipeReader(plans.active, known);
-  const calc = createPlanCalc({ load: crosses.zone, links: crosses.links, agent: () => me.agent, who: me.load, pause: planPause, worker: calcWorker, onChange: () => soon() });
+  const calc = createPlanCalc({ load: crosses.zone, links: crosses.links, hand: crosses.hand, agent: () => me.agent, who: me.load, pause: planPause, worker: calcWorker, onChange: () => soon() });
   const work = createParamWork({ plan: plans.active, recipe, calc,
     facts: () => ({ ...crosses.facts(), color: color() }),
     book: {
@@ -53,14 +51,13 @@ export function createParamsHost({ map, engine, dock, plans, book, crosses, snap
     return data.portals.filter((p) => !out.has(coordKey(p)) && has.some((fn) => fn(p))).length;
   }
 
-  let panel = null, steps = null, area = null, make = null, asked = null, taps = [];
-  const loads = {};
-  // what: a part of the page, loaded once; if the player has gone on meanwhile, nothing opens
-  function bring(what, load, then) {
+  let panel = null, steps = null, make = null, asked = null, taps = [], loads = null;
+  // the panel and the steps, loaded once; if the player has gone on meanwhile, nothing opens
+  function bring(then) {
     const my = asked = {};
     taps = [];
-    loads[what] ||= load().catch((error) => { loads[what] = null; throw error; });
-    loads[what].then((part) => { if (asked === my) { asked = null; then(part); hint(); } }, () => {
+    loads ||= import('./plan-params.js').catch((error) => { loads = null; throw error; });
+    loads.then((part) => { if (asked === my) { asked = null; build(part); then(); hint(); } }, () => {
       if (asked !== my) return;
       asked = null;
       go({ type: make ? 'cancel' : 'home' });
@@ -87,7 +84,6 @@ export function createParamsHost({ map, engine, dock, plans, book, crosses, snap
         else work.change(star ? 'Опора прежняя' : 'Основание прежнее', next, star ? 'Опора изменена' : 'Основание изменено');
       } });
   }
-  const load = () => import('./plan-params.js');
   // The plan just made is worked out and shown whole beside the panel, once; the map moved meanwhile stays
   async function first() {
     const id = plans.active()?.id, where = () => map.getCenter().toString() + map.getZoom(), was = where();
@@ -95,42 +91,20 @@ export function createParamsHost({ map, engine, dock, plans, book, crosses, snap
     if (plans.active()?.id === id && plans.active().shapes.length && make === null && where() === was) panel.fit({ close: true });
   }
 
-  const old = () => recipe()?.type === 'max';
   return {
     recipe,
-    // the key of the dock
-    get key() { return old() ? 'area' : 'params'; },
     // fresh: the plan has just been made, and is to be worked out
-    open({ fresh, ...options } = {}) {
-      if (old()) {
-        bring('area', () => import('./draw-area.js'), ({ createAreaTool }) => {
-          area ||= createAreaTool({ map, engine, dock, ov, markerPane: pane, getColor: color,
-            apply(shapes, anchor, contour, replacement, snapshot) {
-              plans.addCalculated(shapes, contour, anchor);
-              go({ type: 'made', place: replacement ? 'run' : 'ground', data: snapshot, tap: true });
-            } });
-          const first = taps, fitted = area.show({ area: normalizeArea(plans.active()?.area), savedPlan: true, recalculate: !!fresh, ...options });
-          // Taps made while loading belong to the old viewport.
-          if (!fitted) for (const at of first) area.tap(at);
-        });
-        return;
-      }
-      bring('params', load, (part) => {
-        build(part);
-        panel.show();
-        if (fresh) first();
-      });
-    },
-    hide() { asked = null; area?.hide(); panel?.hide(); },
+    open({ fresh } = {}) { bring(() => { panel.show(); if (fresh) first(); }); },
+    hide() { asked = null; panel?.hide(); },
     // the steps of the screen; null: none
     make(now) {
       if (now && !make) flash(null); // said of the plan that is put aside, with its «Отменить»
       make = now;
       if (!now) { if (steps) steps.at(null); return; }
-      if (steps) { steps.at(now, recipe); hint(); } else bring('params', load, (part) => { build(part); steps.at(make, recipe); for (const at of taps) steps.tap(at); });
+      if (steps) { steps.at(now, recipe); hint(); } else bring(() => { steps.at(make, recipe); for (const at of taps) steps.tap(at); });
     },
     tap(latlng) {
-      if (asked) taps.push(latlng); else if (make) steps.tap(latlng); else if (old()) area.tap(latlng); else panel.tap(latlng);
+      if (asked) taps.push(latlng); else if (make) steps.tap(latlng); else panel.tap(latlng);
     },
     say: () => (steps && make ? steps.say() : { title: 'Новый план', text: 'Открываю…' }),
     // true: there was a calculation to stop, and that is all of it

@@ -57,7 +57,7 @@ import { createPlanCounter, packed } from './plan-count.js';
 import { numbersOf } from './plan-figures.js';
 import { createSight } from './plan-sight.js';
 import { createGround } from './plan-ground.js';
-import { createPlanCheck, STOCK_MS } from './plan-check.js';
+import { createPlanCheck, KEYS_MS, STOCK_MS } from './plan-check.js';
 import { VIRUS, cardsWanted, virusName, planProblems, wantsItems } from './plan-problems.js';
 import { openRoute } from './plan-route.js';
 import { createEndNames } from './end-names.js';
@@ -150,7 +150,7 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
     items: () => items(), askItems,
     onStep: () => look({ step: true }),
     onCheck: () => look({ hand: true }),
-    recount: () => compute(), trouble,
+    recount: compute, trouble,
   });
 
   // the plan's own crossings depend on its edges alone, not on the map: kept
@@ -172,9 +172,9 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
 
   // An error in it is never silent: the open place says so and offers a way on, the plan and
   // the marks are as they were, the next recount tries again
-  function compute(observed) {
+  function compute() {
     broken = false;
-    try { recount(observed); } catch (error) { trouble(error); }
+    try { recount(); } catch (error) { trouble(error); }
   }
   function trouble(error) {
     console.error(error);
@@ -183,8 +183,8 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
     else if (place === 'params') onParams();
     else if (place) { paintRings(); paint(); }
   }
-  function recount(observed = engine.getData()) {
-    const id = plans.active()?.id ?? null;
+  function recount() {
+    const observed = engine.getData(), id = plans.active()?.id ?? null;
     if (id !== sight.planId && needsCheck()) due = true;
     sight.watch(id, model);
     sight.take(observed);
@@ -257,7 +257,13 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
   // the marks, what is known of the map or of the keys has changed
   let input = null, asked = null;
   // portal → how many of its keys are in hand, null: not known
-  function inHand() { const stock = keys.stock(STOCK_MS); return stock && new Map(keys.list().map((k) => [k.id, stock.left(k.id)])); }
+  function inHand(maxAge = STOCK_MS) { const stock = keys.stock(maxAge); return stock && new Map(keys.list().map((k) => [k.id, stock.left(k.id)])); }
+  // the same, loaded now if they are not of the last two minutes, for a plan to be made of them alone → {keys} or {why, wait}
+  async function hand() {
+    if (!keys.stock(KEYS_MS)) await keys.reload();
+    const got = inHand(KEYS_MS), wait = keys.wait();
+    return got ? { keys: got } : { wait, why: wait > planPause.remaining() ? 'limit' : planPause.why() };
+  }
   // what is done of the plan, for its steps and for a new calculation of it
   function facts() {
     const { walk } = run, on = walked();
@@ -650,15 +656,15 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
       layer.clearLayers(); dragged.clearLayers(); map.removeLayer(layer); map.removeLayer(dragged); map.removeLayer(rings);
     },
     // A place opens (null: none of ours). tap: by the player's hand, only then may
-    // the map move; data: the area's own snapshot
-    open(next, { tap = false, data } = {}) {
-      if (next === place && !data) return;
+    // the map move
+    open(next, { tap = false } = {}) {
+      if (next === place) return;
       leave();
       place = next;
       if (needsCheck()) due = true; else check.stop();
       if (!place) return;
       const entered = place === 'run' ? run.enter(model, tap) : null;
-      compute(data);
+      compute();
       entered?.();
       body.scrollTop = 0; ground.top();
       if (empty || !panelOpen()) return;
@@ -672,7 +678,7 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
     get now() { return now; },
     // the numbers of «Параметры», {fresh, now: numbersOf()}, null: none yet
     get numbers() { return numbers?.id === plans.active()?.id ? numbers : null; },
-    facts, zone, links: snapshots.links,
+    facts, hand, zone, links: snapshots.links,
     update, carry,
     // where the linking of the plan is, and back there
     walk: { place: () => (walked() ? { id: run.walk.planId, at: run.walk.place } : null), back: ({ id, at }) => { if (walked() && run.walk.planId === id) run.walk.reopen(at); } },

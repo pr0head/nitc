@@ -26,7 +26,7 @@ import { createPlanStore, OLD, PLAN } from '../state/plan-store.js';
 import { autoName, cleanText, NAME_MAX, newId, revOf, tooBig, uniqueName, validId, VERSION } from './plan-format.js';
 import { convertOld, readOld, stampOf, stepOld } from './plan-legacy.js';
 import { mergePast, stitch } from './plan-merge.js';
-import { cleanRecipe, nameOf, TYPE_OF } from './plan-recipe.js';
+import { cleanRecipe, nameOf } from './plan-recipe.js';
 
 const FIELDS = new Set(['v', 'id', 'type', 'name', 'auto', 'note', 'created', 'updated', 'view', 'shapes', 'area', 'past', 'route']);
 const FORKED = ' (из другой вкладки)';
@@ -275,11 +275,6 @@ export function createPlans({ store = createPlanStore(), bus = appBus, now = () 
       if (route) p.route = route; else delete p.route;
       if (id === active) show();
       save(p);
-    },
-    // a plan worked out over an area; anchor: the star's anchor portal, by name
-    addCalculated(shapes, contour, anchor = '') {
-      const area = cleanRecipe(contour), type = area ? TYPE_OF[area.mode] : 'own';
-      openNew(make({ type, name: uniqueName(autoName({ now: now(), anchor }), names(type)), shapes, area }));
     },
     // The player's changes to the steps of the open plan; shapes: the drawing, if
     // the change is in it too. One write and 'routeChanged'. save: false — part of

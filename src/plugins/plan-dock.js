@@ -39,11 +39,11 @@ export function createPlanDock({ container, map }) {
   const head = dock.querySelector('.ui-head'), title = dock.querySelector('.ui-title'), body = dock.querySelector('.plan-dock-body');
   const fold = dock.querySelector('.ui-fold');
 
-  // key → {el, title, head, onFold}: the tools and «Параметры», which come later, at least by name;
-  // 'area' is the area editor's. 'make', the steps of a new plan, has the strip alone
+  // key → {el, title, head, onFold}: the tools and «Параметры», which come later, at least by name.
+  // 'make', the steps of a new plan, has the strip alone
   const bare = document.createElement('div');
-  const contents = new Map([['draw', { el: bare, title: 'Рисунок' }], ['params', { el: bare, title: 'Параметры' }], ['area', { el: bare, title: 'Параметры' }]]);
-  const beside = () => key === 'params' || key === 'area'; // it stands by the tools
+  const contents = new Map([['draw', { el: bare, title: 'Рисунок' }], ['params', { el: bare, title: 'Параметры' }]]);
+  const beside = () => key === 'params'; // it stands by the tools
   let key = null, filled = false, shut = () => {};
   const folded = new Set();
   try { if (localStorage.getItem(FOLD) === '1') folded.add('run'); } catch {}
@@ -223,7 +223,7 @@ export function createPlanDock({ container, map }) {
     },
     // what is open: a key, 'draw' for the tools, 'make', null with the plan hidden
     open(name) {
-      if (name !== key && (name === 'params' || name === 'area')) folded.delete(name);
+      if (name !== key && name === 'params') folded.delete(name);
       key = name; paint(); place();
     },
     // the places in the head of the sheet

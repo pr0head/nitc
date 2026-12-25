@@ -1,9 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCooldown } from '../src/api/retry-after.js';
-import { planArea } from '../src/plugins/area-planner.js';
-import { createAreaSnapshotLoader, isCompleteAreaSnapshot } from '../src/plugins/area-snapshot.js';
+import { areaCovered, createAreaSnapshotLoader, isCompleteAreaSnapshot } from '../src/plugins/area-snapshot.js';
+import { maximum } from '../src/plugins/calc-max.js';
+import { groundOf } from './fixtures/max-run.js';
 
+// how many fields there can be on it
+const fieldsOf = (data) => maximum(groundOf({ ...data, ring }))?.fields.length ?? 0;
 const bbox = { w: 37.55, s: 55.74, e: 37.653, n: 55.76 };
 const ring = [{ lng: bbox.w, lat: bbox.s }, { lng: bbox.e, lat: bbox.s },
   { lng: bbox.e, lat: bbox.n }, { lng: bbox.w, lat: bbox.n }];
@@ -43,7 +46,7 @@ test('6.5 km contour makes one detailed request independent of visible map bound
   const result = await x.load(ring);
   assert.equal(result.status, 'ready');
   assert.deepEqual(x.calls, [{ bbox, zoom: 15, signal: undefined }]);
-  assert.ok(planArea(ring, result.data, { mode: 'fields' }).candidates.length > 0);
+  assert.equal(fieldsOf(result.data), 1);
   assert.equal((await x.load(ring)).data, result.data);
   assert.equal(x.calls.length, 1);
 });
@@ -64,7 +67,7 @@ test('full response retains blockers with both endpoints outside the contour', a
   const result = await x.load(ring);
   assert.equal(result.status, 'ready');
   assert.deepEqual(result.data.links, [crossing]);
-  assert.equal(planArea(ring, result.data, { mode: 'fields' }).candidates.length, 0);
+  assert.equal(fieldsOf(result.data), 0);
 });
 
 test('incomplete detail is never usable and invalidates older complete data', async () => {
@@ -81,6 +84,18 @@ test('incomplete detail is never usable and invalidates older complete data', as
     assert.equal((await x.load(ring, { refresh: true })).status, 'incomplete');
     assert.equal(x.peek(ring), null);
   }
+});
+
+test('an incomplete or cut load covers nothing, even where its bounds do', () => {
+  const full = { bbox };
+  assert.equal(areaCovered(ring, full), true);
+  assert.equal(areaCovered(ring, {}), false);
+  assert.equal(areaCovered(ring, null), false);
+  assert.equal(areaCovered(ring, { bbox: { ...bbox, n: 55.759 } }), false);
+  for (const type of ['portals', 'links', 'fields']) assert.equal(areaCovered(ring, { bbox, truncated: { [type]: true } }), false);
+  assert.equal(areaCovered(ring, { bbox, portalsOmitted: true }), false);
+  assert.equal(areaCovered(ring, { bbox, lod: { has_portals: false } }), false);
+  assert.equal(areaCovered(ring, { bbox, lod: { min_link_length_m: 10 } }), false);
 });
 
 test('retry-after blocks repeat requests but never retries on its own', async () => {
@@ -119,20 +134,6 @@ test('route coverage rejects a viewport refresh that hides short links or clips 
   assert.equal(isCompleteAreaSnapshot(ring, { ...full, truncated: { fields: true } }), false);
 });
 
-test('calculated result outlives the freshness window until a newer complete snapshot', async () => {
-  const x = fixture();
-  const data = { ...detail, bbox, observedAt: 99 };
-  x.setViewport({ data, at: 99 });
-  assert.equal((await x.load(ring)).data, data);
-  x.setTime(30_000);
-  x.setViewport({ at: 29_999, data: { ...data, lod: { has_portals: false } } });
-  assert.equal(x.latest(ring, data), data);
-  assert.equal(x.peek(ring), null);
-  const refreshed = await x.load(ring);
-  assert.equal(x.calls.length, 1);
-  assert.equal(x.latest(ring, data), refreshed.data);
-});
-
 test('missing map payload is a load failure, not incomplete geographic coverage', async () => {
   const x = fixture(null);
   assert.equal((await x.load(ring)).status, 'failed');
@@ -167,8 +168,8 @@ test('truncated detail loads two cells and plans once across their boundary', as
   assert.deepEqual(result.data.links, [crossing]);
   assert.deepEqual(result.data.fields, [field]);
   assert.deepEqual(result.data.corners, [exterior1]);
-  assert.equal(planArea(ring, result.data, { mode: 'fields' }).candidates.length, 0);
-  assert.ok(planArea(ring, { ...result.data, links: [], fields: [] }, { mode: 'fields' }).candidates.length > 0);
+  assert.equal(fieldsOf(result.data), 0);
+  assert.equal(fieldsOf({ ...result.data, links: [], fields: [] }), 1);
   assert.equal((await x.load(ring)).data, result.data);
   assert.equal(x.calls.length, 3);
 });

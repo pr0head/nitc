@@ -178,7 +178,7 @@ test('two versions: a recipe worked out anew is no news, other parameters are', 
 
 test('the recipe in the catalogue: a copy, an update, two tabs', () => {
   const world = createWorld(), t = world.openNew();
-  t.plans.addCalculated([tri(A, B, C), tri(A, B, D)], full.nest, 'Вокзал');
+  t.calculated([tri(A, B, C), tri(A, B, D)], full.nest, 'Вокзал');
   const { id, area } = t.plans.active();
   assert.deepEqual(area, cleanRecipe(full.nest));
   t.plans.duplicate(id);

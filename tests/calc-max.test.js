@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { calcGround } from '../src/plugins/calc-base.js';
 import { calcShapes } from '../src/plugins/calc-shapes.js';
 import { purseOf } from '../src/plugins/calc-keys.js';
 import { allowed, emptyShare, maximum } from '../src/plugins/calc-max.js';
 import { meshOf, pairsOf } from '../src/plugins/calc-mesh.js';
+import { emptyRecipe } from '../src/plugins/plan-recipe.js';
 import { calcOf } from '../src/plugins/plan-route.js';
 import { linkInRing } from '../src/plugins/ring.js';
 import { coordKey, linkKey } from '../src/game/link-rules.js';
@@ -34,6 +36,52 @@ test('М1: what is worked out is what «Земля» comes to, and can be built 
     fine(b, d, `seed ${seed}`);
   }
   assert.ok(none < 6);
+});
+
+// a few portals by hand: a base, three over it one above the other
+const BASE = [portalAt('a', 0, 0), portalAt('b', 1000, 0)], OVER = [200, 400, 600].map((y, i) => portalAt('o' + i, 500, y));
+const hand = (portals, more = {}) => ({ portals, links: [], fields: [], corners: [], truncated: {}, observedAt: 1, ring: square(-50, -50, 1050, 1050), side: 1000, ...more });
+const line = (a, b) => ({ id: a.id + b.id, a, b, faction: 'res' });
+test('a few portals: every field there can be; a side of one\'s own that stands is not thrown again, a field that stands is no field of the plan', () => {
+  const [a, b] = BASE, c = OVER[2], one = max(hand([a, b, c]));
+  assert.deepEqual([one.made.fields.length, one.made.throws.length], [1, 3]);
+  const all = max(hand([a, b, ...OVER]));
+  assert.deepEqual([all.made.fields.length, all.made.throws.length], [7, 9]);
+  fine(all, hand([a, b, ...OVER]), 'five');
+  const ready = hand([a, b, c], { links: [line(a, b)] }), got = max(ready);
+  fine(got, ready, 'a ready side');
+  assert.deepEqual([got.made.fields.length, got.made.throws.length], [1, 2]);
+  assert.equal(got.now.plan.links.length, 2);
+  assert.equal(max(hand([a, b, c], { links: [line(a, b)], fields: [{ id: 'f', v: [a, b, c], faction: 'res' }] })).made, null);
+  // five in a ring whose sides all stand: only the links across it are thrown, and a field is a triangle
+  const five = [[0, 0], [600, -200], [1000, 400], [500, 900], [-20, 600]].map(([x, y], i) => portalAt('r' + i, x, y)), ring = { ring: square(-300, -300, 1300, 1300), links: five.map((p, i) => line(p, five[(i + 1) % 5])) };
+  const round = max(hand(five, ring));
+  fine(round, hand(five, ring), 'a ring');
+  assert.deepEqual([round.made.fields.length, round.made.throws.length], [3, 2]);
+});
+
+test('eighteen portals that forty fields can stand on', () => {
+  const portals = [[2646, 7578], [2572, 7450], [2190, 7417], [2150, 8055], [1870, 7120], [1802, 6889], [1918, 8089], [1650, 8410], [1536, 8708], [1893, 9082], [1796, 9439], [1222, 8759], [1561, 7668], [1560, 7350], [1530, 7100], [1400, 7600], [1164, 7325], [1140, 7040]]
+    .map(([lat, lng]) => [38.03 + lat / 1e6, -78.47 - lng / 1e6]).map(([lat, lng], i) => ({ id: 'p' + i, name: '', lat, lng, faction: 'res', level: 8, resoCount: 8 }));
+  const d = hand(portals, { ring: [[38.03, -78.481], [38.03, -78.475], [38.034, -78.475], [38.034, -78.481]].map(([lat, lng]) => ({ lat, lng })) }), b = build(d, 'max');
+  assert.deepEqual(b.now.total.bad, []);
+  assert.ok(b.now.total.fields >= 40, `${b.now.total.fields}`);
+});
+
+test('links in the way: one\'s own is never taken down; another\'s goes by where its end is, not by whose portal it is', () => {
+  const [a, b] = BASE, c = OVER[2], x = portalAt('x', 500, 3000, { faction: 'enl' }), y = portalAt('y', 500, -3000, { faction: 'enl' }), near = { ...c, lat: c.lat + 2e-7 };
+  const over = (faction, from = portalAt('z', 480, 100, { faction: 'enl' })) => hand([a, b, c, x, y], { links: [{ id: 'l', a: from, b: y, faction }] });
+  const made = (d, capture) => max(d, { capture }).made?.fields.length ?? 0;
+  // it lies across the base
+  assert.equal(made(over('res'), true), 0);
+  assert.deepEqual([made(over('enl'), false), made(over('enl'), true)], [0, 1]);
+  assert.equal(made(hand([a, b, c, x, y], { links: [{ id: 'l', a: x, b: y, faction: 'enl' }] }), true), 0, 'it passes through');
+  // the end of a link a little off its portal
+  const theirs = hand([a, b, { ...c, faction: 'enl' }, y], { links: [{ id: 'l', a: near, b: y, faction: 'enl' }] });
+  assert.deepEqual([made(theirs, false), made(theirs, true)], [0, 1]);
+  // nobody knows whose the player is: nothing is taken down
+  const g = calcGround({ type: 'max', recipe: { ...theirs, ...emptyRecipe('max', { ring: theirs.ring, capture: true }) }, data: theirs, faction: null });
+  assert.equal(maximum(g), null);
 });
 
 test('М2: on 40 districts no fewer fields than before, and by 40 % more in all', () => {

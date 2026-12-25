@@ -1,4 +1,4 @@
-// «Параметры» of a star and of a nest: what the plan is worked out from, in one panel, and the
+// «Параметры» of a plan of any type but one's own drawing: what it is worked out from, in one panel, and the
 // zones on the map to be moved with the finger. On top what the calculation says (param-work.js),
 // then the numbers, those of «Земля», and the parameters; «Пересчитать» at the bottom. A
 // press of a portal leaves it out or takes it back. A portal or a contour is picked by the
@@ -34,6 +34,7 @@ const QUIET_MS = 300; // a calculation as fast as that says nothing
 const btn = (act, text, more = '') => `<button type="button" class="ui-btn" data-act="${act}"${more}>${text}</button>`;
 const seg = (act, now, list) => list.map(([value, text]) => `<button type="button" data-act="${act}" data-v="${value}" class="${value === now ? 'on' : ''}" aria-pressed="${value === now}">${text}</button>`).join('');
 const WAYS = [['fan', '<b>Веер</b><span>больше полей</span>'], ['wheel', '<b>Колесо</b><span>меньше бросков</span>']];
+const check = (act, on, text) => `<label class="pp-check"><input type="checkbox" data-act="${act}"${on ? ' checked' : ''}><span>${text}</span></label>`;
 const RAZE = [['', 'Обходить'], ['1', 'Планировать снос']];
 
 // recipe(): the parameters of the open plan; work: param-work.js; numbers(): {now, fresh} of the plan (plan-figures.js) or null;
@@ -83,7 +84,7 @@ export function createParams({ map, dock, ov, pane, nameAt, plan, recipe, work, 
     if (busy) {
       const { phase, progress } = busy;
       if (quiet !== true) return '';
-      return `<div class="pp-line"><span>${phase === 'load' ? 'Загружаю карту зоны…' : `Считаю план${progress > 0 ? `: ${Math.round(progress * 100)} %` : '…'}`}</span>${btn('stop', 'Отмена')}</div>`;
+      return `<div class="pp-line"><span>${phase === 'load' ? 'Загружаю карту зоны…' : phase === 'keys' ? 'Загружаю ключи…' : `Считаю план${progress > 0 ? `: ${Math.round(progress * 100)} %` : '…'}`}</span>${btn('stop', 'Отмена')}</div>`;
     }
     if (ask) {
       const { title, lines, gone, added } = compareText(ask.result, { raze: r.capture });
@@ -94,7 +95,7 @@ export function createParams({ map, dock, ov, pane, nameAt, plan, recipe, work, 
     if (error) {
       const { text, retry, raze, pause: wait } = errorText(error, r.type);
       if (wait && pauseOf !== error) { pauseOf = error; pause = pauseUntil(wait); }
-      return `<div class="pp-line pp-bad"><span>${wait ? pauseHtml(pause) : esc(text)}</span>${retry ? btn('again', 'Повторить', wait ? waitAttr(pause) : '') : raze ? btn('raze', 'Планировать снос', ' data-v="1"') : ''}</div>`;
+      return `<div class="pp-line pp-bad"><span>${[text && esc(text), wait && pauseHtml(pause)].filter(Boolean).join('. ')}</span>${retry ? btn('again', 'Повторить', wait ? waitAttr(pause) : '') : raze ? btn('raze', 'Планировать снос', ' data-v="1"') : ''}</div>`;
     }
     const stale = staleText(work.edits, work.changed);
     return stale ? `<p class="pp-warn">${stale}</p>` : '';
@@ -121,17 +122,17 @@ export function createParams({ map, dock, ov, pane, nameAt, plan, recipe, work, 
   }
   const row = (p, more, acts) => `<div class="pp-row"><span class="pp-name"><b title="${esc(nameOf(p))}">${esc(nameOf(p))}</b>${more ? `<small>${more}</small>` : ''}</span>${acts}</div>`;
   function bodyHtml(r) {
-    const star = r.type === 'star', zones = zonesOf(r), side = star ? null : sideOf(r), auto = r.base.some((p) => p.auto), out = [];
-    out.push(`<h4>${star ? 'Опора' : 'Основание'}</h4>`);
-    for (let k = 0; k < (star ? 1 : 2); k++) {
+    const star = r.type === 'star', nest = r.type === 'nest', zones = zonesOf(r), side = nest ? sideOf(r) : null, auto = r.base.some((p) => p.auto), out = [];
+    if (star || nest) out.push(`<h4>${star ? 'Опора' : 'Основание'}</h4>`);
+    for (let k = 0; k < (star ? 1 : nest ? 2 : 0); k++) {
       const p = r.base[k], label = star ? 'опору' : `${k ? 'второй' : 'первый'} опорник`;
       out.push(p ? row(p, p.auto && 'подобран', btn('base', 'Изменить', ` data-v="${k}" aria-label="Изменить ${label}"`))
         : `<div class="pp-row"><span class="pp-name">Не ${star ? 'задана' : 'задан'}</span>${btn('base', 'Выбрать', ` data-v="${k}" aria-label="Выбрать ${label}"`)}</div>`);
     }
     if (auto) out.push(`<div class="pg-row">${btn('anew', 'Подобрать заново')}</div>`);
     if (r.base.length === 2 && r.base.every((p) => p.auto)) out.push('<p class="pp-hint">Оба опорника приложение ищет внутри зоны</p>');
-    const both = !star && crosses(r);
-    out.push(`<h4>${star ? 'Зона' : zones.length > 1 ? 'Зоны вершин' : 'Зона вершин'}</h4>`);
+    const both = nest && crosses(r);
+    out.push(`<h4>${!nest ? 'Зона' : zones.length > 1 ? 'Зоны вершин' : 'Зона вершин'}</h4>`);
     if (!zones.length) out.push(`<div class="pp-row"><span class="pp-name">Не задана</span>${btn('zone', 'Обвести на карте', ' data-v="0"')}</div>`);
     else {
       if (zones.length === 1) out.push(`<div class="pg-row">${btn('zone', 'Обвести заново', ' data-v="0"')}${btn('fit', 'Показать план')}</div>`);
@@ -142,13 +143,13 @@ export function createParams({ map, dock, ov, pane, nameAt, plan, recipe, work, 
       }
       out.push('<p class="pp-hint">Точки на карте можно двигать. Кружок на стороне добавит точку, нажатие на точку предложит её удалить</p>');
       if (both) out.push('<p class="pp-hint">Зона пересекает основание: слои строятся с обеих сторон</p>');
-      if (!star && zones.length < ZONES_MAX) {
+      if (nest && zones.length < ZONES_MAX) {
         out.push(`<div class="pg-row">${btn('zone', 'Добавить зону', ` data-v="${zones.length}"`)}</div>`);
         if (side) out.push('<p class="pp-hint">Зона по другую сторону основания достроит матрёшку туда</p>');
       }
     }
     if (star) out.push(`<h4>Что построить</h4><div class="seg pp-ways" role="group" aria-label="Что построить">${seg('way', r.way, WAYS)}</div>`);
-    else out.push(`<label class="pp-check"><input type="checkbox" data-act="tie"${r.tie ? ' checked' : ''}><span>Связать вершины: ещё два поля на слой</span></label>`);
+    else out.push(nest ? check('tie', r.tie, 'Связать вершины: ещё два поля на слой') : check('owned', r.owned, 'Только с имеющимися ключами'));
     const round = !r.capture && roundText(work.last?.stats.zone);
     out.push(`<h4>Мешающие линки</h4><div class="seg pp-raze" role="group" aria-label="Мешающие линки">${seg('raze', r.capture ? '1' : '', RAZE)}</div>`);
     if (r.capture) out.push('<p class="pp-hint">Что и когда снести, показывает <button type="button" class="pp-to" data-act="ground">«Земля»</button></p>');
@@ -211,7 +212,11 @@ export function createParams({ map, dock, ov, pane, nameAt, plan, recipe, work, 
     const b = e.target.closest('button[data-act]');
     if (b) ACTS[b.dataset.act]?.(b.dataset.v);
   });
-  el.addEventListener('change', (e) => { if (e.target.dataset.act === 'tie') change('Вершины как были', { tie: e.target.checked }, e.target.checked ? 'Вершины связаны' : 'Вершины не связаны'); });
+  const CHECKS = {
+    tie: (now) => change('Вершины как были', { tie: now }, now ? 'Вершины связаны' : 'Вершины не связаны'),
+    owned: (now) => change('Ключи: как было', { owned: now }, now ? 'Только с имеющимися ключами' : 'Ключи не ограничивают'),
+  };
+  el.addEventListener('change', (e) => CHECKS[e.target.dataset.act]?.(e.target.checked));
 
   // a portal left out or taken back
   function toggle(p) {

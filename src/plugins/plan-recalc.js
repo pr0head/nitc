@@ -83,7 +83,8 @@ function draw({ recipe, ground, start, was, round, links, search, rebased: moved
   } else if (type === 'max') {
     const from = links.map((e) => [at(e.a.key), at(e.b.key)]).filter((t) => t.every((i) => i >= 0));
     made = maximum(g, { ...search, from: from.length ? from : null, fresh: search.fresh || !from.length, progress });
-    if (!made) refuse(search.stock ? 'keys' : 'fields');
+    // is it the keys
+    if (!made) refuse(search.stock && maximum(g, { fresh: true, effort: 0.01 }) ? 'keys' : 'fields');
   } else {
     const rays = raysOf(g).length;
     if (rays < 2) refuse('rays', { n: rays });

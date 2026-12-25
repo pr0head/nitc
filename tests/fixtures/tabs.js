@@ -2,6 +2,7 @@
 // drawing that, like the draw tools, works on the very array 'drawLoad' gives it;
 // and NITC 1.7.7 (nitc-1.7.7.js).
 import { createPlans } from '../../src/plugins/plans.js';
+import { TYPE_OF } from '../../src/plugins/plan-recipe.js';
 import { createPlanStore } from '../../src/state/plan-store.js';
 import { createPlanMarks } from '../../src/state/plan-marks.js';
 import { createStorage } from './storage.js';
@@ -50,6 +51,12 @@ export function createWorld({ limit, random = Math.random } = {}) {
         close() { fresh.delete(t); tab.close(); },
         deliver(n = Infinity) { while (tab.events.length && n-- > 0) plans.heard(tab.events.shift()); },
         draw(change) { change(t.model); bus.emit('drawChanged', t.model); },
+        // a plan worked out by a recipe; anchor: the name of a star's
+        calculated(drawing, recipe, anchor) {
+          plans.startTyped(TYPE_OF[recipe.mode], anchor ? { ...recipe, base: [{ ...spot(0), name: anchor }] } : recipe);
+          plans.setRecipe(recipe, { save: false });
+          t.draw((m) => m.push(...drawing));
+        },
         settle(change) { change(t.model); bus.emit('drawSettled', t.model); },
       };
       bus.on('drawLoad', (arr) => { t.model = arr; t.loads++; });
