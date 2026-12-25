@@ -326,7 +326,7 @@ test('«Оставить» about a link of the player\'s own holds and opens aga
   it = kept(); it.links = []; it.load(); it.load(11 * MIN); it.links = [l]; it.load(); opens(it, 'back');
   it = kept(); it.shapes = [...it.shapes, { type: 'polyline', color: '#a24ac3', latLngs: [G, H].map(({ lat, lng }) => ({ lat, lng })) }]; it.load(); opens(it, 'throws');
   // nothing is advised about it any more, and that is no change of the advice
-  it = kept(); it.links = [l, link(E, F)]; it.load(); assert.deepEqual([it.open(), it.of(S, T).advice, it.ask.isKept(it.of(S, T))], [['EF'], undefined, true]);
+  it = app({ links: [l], portals: [S, T] }); it.ask.accept([it.of(S, T)], it.time); it.links = [l, link(E, F)]; it.load(); assert.deepEqual([it.open(), it.of(S, T).advice, it.ask.isKept(it.of(S, T))], [['EF'], undefined, true]);
   // a virus is picked, and it is left after all: the answer comes before the edit
   it = kept(); it.raze(it.of(S, T), it.of(S, T).ends[0]); it.load(); assert.equal(it.ask.isKept(it.of(S, T)), false);
   it.reload(); it.load(); it.ask.accept([it.of(S, T)], it.time, { leave: true }); it.load(); assert.deepEqual(it.open(), []);
