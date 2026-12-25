@@ -213,7 +213,9 @@ test('Р4: the number of fields of a plan of 300 portals takes no longer than it
   const d = district({ n: 300, side: 3000, seed: 4 }), { shapes } = build(d, 'fan', { base: [middle(d)] }), time = (fn) => { const t = performance.now(), got = fn(); return [got, performance.now() - t]; };
   const steps = () => planSteps({ shapes, faction: 'res', data: d }).total.fields;
   steps();
-  const [n, one] = time(steps), [m, of] = time(() => fieldsOf(shapes));
+  // the best of three: the machine may be busy with something else
+  const best = (fn) => [1, 2, 3].map(() => time(fn)).reduce((a, b) => (b[1] < a[1] ? b : a));
+  const [n, one] = best(steps), [m, of] = best(() => fieldsOf(shapes));
   assert.equal(m, n);
   assert.ok(of < one * 1.5 + 60, `${Math.round(of)} ms against ${Math.round(one)}`);
 });
