@@ -368,6 +368,16 @@ test('«Максимум полей»: the map has changed: the drawing gives wa
   assert.equal(refused({ ...d, portals: [0, 1, 2, 3].map((i) => portalAt('l' + i, 100, i * 300)) }).code, 'fields');
 });
 
+test('a link that stood before the plan has fallen and is left out, then stands again: it is still left out', () => {
+  const d = small(3, { own: 5 }), p = plan('max', {}, d), live = (list) => { const out = new Set(); eachSide(list, (id, s, i) => { if (s.nitc?.live?.[i]) out.add(id); }); return out; };
+  const down = { ...d, links: d.links.filter((l) => l.faction !== 'res'), fields: d.fields.filter((f) => f.faction !== 'res') }, input = { shapes: p.shapes, route: p.route, thrown: [], faction: 'res', data: down };
+  const id = [...live(p.shapes)][0], it = { ...p, ...skipLinks(input, planSteps(input), [id]) }, far = d.portals.find((x) => !id.includes(coordKey(x)));
+  assert.equal(openRoute(it.route).skip.size, 1);
+  const got = again(it, { out: [far] }, { data: d });
+  assert.ok(live(got.next.shapes).has(id));
+  assert.deepEqual([[...openRoute(got.next.route).skip], got.lost.skips], [[id], 0]);
+});
+
 test('what is told of a plan: the numbers of «Земля», and whether it was made by these parameters', () => {
   const p = plan('fan'), f = figures(steps(p), recipeOf(p));
   assert.equal(f.keys, steps(p).plan.links.filter((e) => e.to.key === coordKey(p.area.base[0])).length);
