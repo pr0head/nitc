@@ -453,7 +453,7 @@ body:has(.lm.trk-lm:not([hidden])) .toolbar { right: calc(10px + min(350px, 100v
 .seg button.on { background: var(--accent-bg); color: var(--accent); }
 .seg button:disabled { opacity: 0.45; cursor: default; }
 .seg button:disabled:not(.on):hover { color: var(--muted); }
-@media (pointer: coarse) { .seg button { padding: 9px 8px; } }
+@media (pointer: coarse) { .seg button { min-height: 36px; padding: 9px 8px; } }
 
 /* ---- shared panel parts and controls (docs/ui.md) -------------------------
    A floating panel's head: the title, then icon buttons (fold, close). */

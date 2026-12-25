@@ -1,5 +1,7 @@
 // Карточки порталов для проверки плана (plan-check.js).
 // Сначала используем свежий кэш, новые запросы ограничиваем бюджетом и паузой API.
+import { isLimit } from '../api/retry-after.js';
+
 export const PORTAL_MAX_AGE = 150000;
 export const DETAIL_LIMIT = 10;
 const PARALLEL = 2;
@@ -40,7 +42,8 @@ export async function collectPortalDetails(ids, { peek, read, cooldown, signal }
         const entry = await read(id, signal);
         if (!signal.aborted && entry) details.set(id, entry);
       } catch (error) {
-        if (!signal.aborted) cooldown.note(error);
+        // одна карточка с ошибкой сервера не останавливает остальные
+        if (!signal.aborted && isLimit(error)) cooldown.note(error);
       }
     }
   }));

@@ -28,6 +28,7 @@ const noticed = new Map(); // link → {ids: the portals a key may be gone of, a
 let progressRefresh = false;
 let progressTimer = null;
 let progressAt = -Infinity;
+let asked = false, askTimer = null; // see ask()
 
 // Coalesce one batch of progress, a load in two minutes at most. Never join a walk
 // that already started: its first pages may predate the change, even if it
@@ -80,14 +81,14 @@ export const keys = {
   get state() { return state; },
   get ready() { return state === 'ready'; },
   get loadedAt() { return loadedAt; },
-  // The last whole load, if it is not older: {at, n: its number, free(id), caps(id),
-  // left(id): both without the keys the links noticed since may have taken}
+  // The last whole load, if it is not older: {at, from: when it began, n: its number, sure: no link has been
+  // noticed since, free(id), caps(id), left(id): both without the keys such links may have taken}
   stock(maxAge) {
     if (!full || Date.now() - full.at >= maxAge) return null;
-    const { at, n, index } = full, spent = new Map();
+    const { at, from, n, index } = full, spent = new Map();
     for (const { ids } of noticed.values()) for (const id of ids) spent.set(id, (spent.get(id) || 0) + 1);
     const free = (id) => index.get(id)?.free ?? 0, caps = (id) => index.get(id)?.inCaps ?? 0;
-    return { at, n, free, caps, left: (id) => Math.max(0, free(id) + caps(id) - (spent.get(id) || 0)) };
+    return { at, from, n, sure: !noticed.size, free, caps, left: (id) => Math.max(0, free(id) + caps(id) - (spent.get(id) || 0)) };
   },
   // how long until a load may start
   wait: () => planPause.remaining(pages),
@@ -100,6 +101,17 @@ export const keys = {
     progressRefresh = true;
     queueProgressRefresh();
   },
+  // they were not thrown after all
+  unnotice(ids) { for (const id of ids) noticed.delete(id); },
+  // The player says there are new ones: a load begun after this word, as soon as there is
+  // room for it among the requests
+  ask() {
+    asked = true;
+    clearTimeout(askTimer);
+    if (running) return;
+    const wait = planPause.remaining(pages);
+    if (wait > 0) askTimer = setTimeout(keys.ask, wait); else keys.reload();
+  },
   get(id) { return byId.get(id) || null; },
   qty(id) { return byId.get(id)?.qty || 0; },
   get size() { return byId.size; },
@@ -109,8 +121,8 @@ export const keys = {
     if (loadedAt && Date.now() - loadedAt < maxAge) return Promise.resolve();
     if (running) return running;
     if (!planPause.canStart(pages)) return Promise.resolve();
-    const startedRevision = revision;
-    progressRefresh = false;
+    const startedRevision = revision, from = Date.now();
+    progressRefresh = asked = false;
     if (progressTimer != null) clearTimeout(progressTimer);
     progressTimer = null;
     if (!loadedAt) state = 'loading';
@@ -118,7 +130,7 @@ export const keys = {
       if (!result) { if (!loadedAt) state = 'idle'; return; }
       byId = result.index; state = result.complete ? 'ready' : 'partial'; loadedAt = Date.now();
       if (result.complete) {
-        full = { at: loadedAt, n: (full?.n ?? 0) + 1, index: byId };
+        full = { at: loadedAt, from, n: (full?.n ?? 0) + 1, index: byId };
         for (const [id, { at }] of noticed) if (at <= startedRevision) noticed.delete(id);
       }
     }).catch((error) => {
@@ -126,7 +138,7 @@ export const keys = {
       if (!loadedAt) state = 'error';
     }).finally(() => {
       running = null;
-      queueProgressRefresh();
+      if (asked) keys.ask(); else queueProgressRefresh();
       bus.emit('keysChanged');
     });
     bus.emit('keysChanged');

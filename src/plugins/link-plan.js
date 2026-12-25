@@ -21,7 +21,8 @@
 // Out of it: per portal the keys needed (one per incoming link), the outgoing
 // count against the limit, the longest outgoing link and what it takes — the
 // mean resonator level, how many level-8 agents make it, or a link-range boost
-// past what P8 gives. Plus portals, links, fields and the AP for building them.
+// past what P8 gives. fieldList are the triangles as drawn; how many fields the plan
+// comes to is another matter, counted by the order of the throws: plan-steps.js.
 //
 // Levels come from the loaded map: the portal level is the floor of the mean,
 // so a link up to P(level) range is sure, one up to P(level+1) may be, and the
@@ -174,7 +175,7 @@ export function planLinks(model, data, { faction = null, hold, route = null, sta
   }
   const links = [...edges.values()].filter((e) => !skip.has(e.id));
   const skipped = [...edges.values()].filter((e) => skip.has(e.id));
-  directLinks(links, [...portals.values()], { hold, roles, ours: (p) => holdOf(p, faction) === 'mine', reach, limit: GAME.outLinks });
+  directLinks(links, [...portals.values()], { hold, stands, roles, ours: (p) => holdOf(p, faction) === 'mine', reach, limit: GAME.outLinks });
   for (const e of links) e.from.longest = Math.max(e.from.longest, e.len);
 
   const list = [...portals.values()].sort((x, y) => y.inc - x.inc || y.out - x.out || y.longest - x.longest);
@@ -193,9 +194,7 @@ export function planLinks(model, data, { faction = null, hold, route = null, sta
     capture: (model.find((s) => Array.isArray(s.nitc?.capture))?.nitc.capture || [])
       .filter((p) => p && typeof p.name === 'string'),
     fieldList,
-    fields: fields.size,
     keys: links.length,
-    ap: links.length * GAME.apMake.link + fieldList.length * GAME.apMake.field,
     pinned: links.filter((e) => e.pin).length,
     overLimit: list.filter((p) => p.out > GAME.outLinks).length,
     short: list.filter((p) => p.reach === false).length,

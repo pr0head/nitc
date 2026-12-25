@@ -57,6 +57,12 @@ test('Retry-After stops queued reads without discarding available details', asyn
   assert.deepEqual(calls,[1,2,4,5]);
 });
 
+test('one card the server fails on does not stop the others', async () => {
+  const cooldown=createCooldown(), signal=new AbortController().signal;
+  const got=await collectPortalDetails([1,2,3,4],{ peek:()=>null, cooldown, signal, read:async(id)=>{ if(id===1) throw { status:500 }; return {id}; } });
+  assert.deepEqual([[...got.keys()],cooldown.why()],[[2,3,4],null]);
+});
+
 test('aborted detail completion is not reused as a current result', async () => {
   const controller=new AbortController();
   const calls=[];

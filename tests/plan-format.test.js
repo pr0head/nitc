@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { autoName, dayText, DEF_COLOR, fullName, LINKS_MAX, NOTE_MAX, planCounts, readPlan, revOf, SHAPES_MAX, sideCount, TEXT_MAX,
+import { autoName, dayText, DEF_COLOR, fullName, LINKS_MAX, linkCount, NOTE_MAX, readPlan, revOf, SHAPES_MAX, sideCount, TEXT_MAX,
   overLimit, tooBig, typeByLines, uniqueName, VERTICES_MAX, writePlan } from '../src/plugins/plan-format.js';
 import { importJson } from './fixtures/nitc-1.7.7.js';
 import { A, B, C, D, NOW, OLD, shapes } from './fixtures/old-plans.js';
@@ -17,11 +17,11 @@ const REVS = ['fi8u7ss47l', '19bzwt0osd6', '4le83253he', 'kx183omsx4', '1hl6ruk5
 const edited = (p, fn) => { const arr = JSON.parse(writePlan(p)); fn(arr); return JSON.stringify(arr); };
 
 test('counts a shared side once and leaves out the links that stood before', () => {
-  assert.deepEqual(planCounts([tri(A, B, C), tri(A, B, D)]), { links: 5, fields: 2 });
-  assert.deepEqual(planCounts([tri(A, B, C), tri(C, A, B)]), { links: 3, fields: 1 });
-  assert.deepEqual(planCounts([tri(A, B, C, { nitc: { live: [true, null, null] } }), line(A, D)]), { links: 3, fields: 1 });
-  assert.deepEqual(planCounts([{ type: 'polyline', latLngs: [A, B, B, C] }]), { links: 2, fields: 0 });
-  assert.deepEqual(planCounts([]), { links: 0, fields: 0 });
+  assert.equal(linkCount([tri(A, B, C), tri(A, B, D)]), 5);
+  assert.equal(linkCount([tri(A, B, C), tri(C, A, B)]), 3);
+  assert.equal(linkCount([tri(A, B, C, { nitc: { live: [true, null, null] } }), line(A, D)]), 3);
+  assert.equal(linkCount([{ type: 'polyline', latLngs: [A, B, B, C] }]), 2);
+  assert.equal(linkCount([]), 0);
 });
 
 test('the revision survives sending and reading, for every kind of plan', () => {

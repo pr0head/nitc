@@ -16,7 +16,7 @@ import { eachSide } from './plan-format.js';
 
 const LOADS = 8; // recent loads, looked through again when the plan gets new links
 const arcOf = (a, b) => greatArc(latLng(a), latLng(b));
-const inside = (p, b) => p.lat >= b.s && p.lat <= b.n && p.lng >= b.w && p.lng <= b.e;
+export const inside = (p, b) => p.lat >= b.s && p.lat <= b.n && p.lng >= b.w && p.lng <= b.e;
 // whether the load has all the links as long as {a, b}, and those with an end in it
 const hasLinksOf = ({ a, b }, data) => !!data.bbox && !data.truncated?.links && distanceM(latLng(a), latLng(b)) > (data.lod?.min_link_length_m || 0);
 export const showsLink = (e, data) => hasLinksOf(e, data) && [e.a, e.b].some((p) => inside(p, data.bbox));
@@ -43,6 +43,8 @@ export function createSight() {
   const over = (v) => points().filter(fieldTest(v));
   // whose ends COMM saw taken down, or itself destroyed, after the time
   const ended = (key, ps, at) => (gone.get(key) ?? 0) > at || ps.some((p) => (taken.get(coordKey(p)) ?? 0) > at);
+  // a portal at its end is another's by a later word: a cut load may have the portal and not the link
+  const passed = (ps, { it, at }) => !!it.faction && ps.some((p) => { const now = portals.get(coordKey(p)); return !!now?.it.faction && now.at > at && now.it.faction !== it.faction; });
   // the link is no more: neither are the fields on it
   function dropLink(key, at) {
     links.delete(key);
@@ -67,7 +69,7 @@ export function createSight() {
       const key = linkKey(l.a, l.b);
       shown.add(key);
       if (at < (links.get(key)?.at ?? 0) || ended(key, [l.a, l.b], at) || !near(l.a, l.b)) continue;
-      links.set(key, { it: l, at });
+      links.set(key, { it: l, at, since: links.get(key)?.since ?? at });
     }
     for (const f of data.fields || []) {
       if (f.v?.length !== 3 || !f.v.every(validPoint)) continue;
@@ -160,11 +162,13 @@ export function createSight() {
     },
 
     // → what is known, as a load of the map: the same object until it changes. whole(key):
-    // when a load last had all there is around the plan's portal, 0: never
+    // when a load last had all there is around the plan's portal, 0: never; since(id),
+    // seenAt(id): the first and the last load with the link
     world() {
       const all = [...portals.values()].map((e) => e.it), full = (p) => p.resoCount != null;
+      const up = (kept, ends) => [...kept.values()].filter((e) => !passed(ends(e.it), e)).map((e) => e.it);
       return world ??= { portals: all.filter(full), corners: all.filter((p) => !full(p)),
-        links: [...links.values()].map((e) => e.it), fields: [...fields.values()].map((e) => e.it), names, whole };
+        links: up(links, (l) => [l.a, l.b]), fields: up(fields, (f) => f.v), names, whole, since: (id) => links.get(id)?.since ?? 0, seenAt: (id) => links.get(id)?.at ?? 0 };
     },
     // when a portal of the plan was last heard of, 0: never
     seenAt: (key) => portals.get(key)?.at ?? 0,

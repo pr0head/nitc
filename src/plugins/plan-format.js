@@ -14,7 +14,7 @@
 // that no text locks the app up or reaches the page as anything but text.
 import { normalizeArea } from './area-session.js';
 import { cleanRoute, routeOf } from './plan-route.js';
-import { coordKey, fieldSize, fieldTest, pairKey, pointSetKey, validPoint } from '../game/link-rules.js';
+import { coordKey, fieldSize, fieldTest, pairKey, validPoint } from '../game/link-rules.js';
 
 export const VERSION = 2;
 export const TYPES = { own: 'Свой рисунок', star: 'Звезда', nest: 'Матрёшка', max: 'Максимум полей' };
@@ -22,7 +22,7 @@ export const DEF_COLOR = '#a24ac3'; // as IITC DrawTools: shapes without a colou
 
 export const NAME_MAX = 80, NOTE_MAX = 1000, PAST_MAX = 20;
 export const TEXT_MAX = 5 * 1024 * 1024; // more than a browser stores
-// the throw order of 600 links takes a second to work out, of 1300 eleven
+// the steps of 1000 links take a third of a second to work out, a phone several times that
 export const SHAPES_MAX = 1000, LINKS_MAX = 1000;
 // all vertices, repeats counted: a side drawn twice is one link, but is drawn twice
 export const VERTICES_MAX = 4000;
@@ -165,11 +165,12 @@ export function overLimit(shapes) {
   return sides > LINKS_MAX ? [linksText(sides), LINKS_MAX] : null;
 }
 
-// links to throw and fields, as the link plan counts them (link-plan.js):
-// a side marked live stood before the plan and is not a link of it.
-// → links: id → what is pinned on it, by the first shape that says; fields: ids
+// links to throw, as the link plan counts them (link-plan.js): a side marked live
+// stood before the plan and is not a link of it. How many fields there will be:
+// fieldsOf() in plan-steps.js.
+// → id → what is pinned on it, by the first shape that says
 export function planParts(shapes) {
-  const links = new Map(), fields = new Set();
+  const links = new Map();
   eachSide(shapes, (id, s, i) => {
     if (s.nitc?.live?.[i]) return;
     if (!links.has(id)) links.set(id, { from: null, step: null, seq: null });
@@ -178,15 +179,9 @@ export function planParts(shapes) {
     e.step ??= s.nitc?.step?.[i] ?? null;
     e.seq ??= s.nitc?.seq?.[i] ?? null;
   });
-  for (const s of shapes) {
-    if (s.type === 'polygon' && s.latLngs.length === 3 && new Set(s.latLngs.map(coordKey)).size === 3) fields.add(pointSetKey(s.latLngs));
-  }
-  return { links, fields };
+  return links;
 }
-export function planCounts(shapes) {
-  const { links, fields } = planParts(shapes);
-  return { links: links.size, fields: fields.size };
-}
+export const linkCount = (shapes) => planParts(shapes).size;
 
 export const plural = (n, one, few, many) => {
   const d = n % 10, h = n % 100;
@@ -215,7 +210,7 @@ const round = (k, v) => ((k === 'lat' || k === 'lng') && typeof v === 'number' ?
 export function sentParts(plan) {
   const { shapes, area, note, type, route } = JSON.parse(JSON.stringify({ ...plan, area: plan.area ?? null }, round));
   const sent = { type: cleanType(type), note: cleanText(note, NOTE_MAX, true), area: cleanArea(area), shapes: cleanShapes(shapes).filter(Boolean) };
-  const steps = route ? routeOf(route, planParts(sent.shapes).links) : null;
+  const steps = route ? routeOf(route, planParts(sent.shapes)) : null;
   return steps ? { ...sent, route: steps } : sent;
 }
 

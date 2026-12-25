@@ -8,9 +8,10 @@ import { plans } from './plans.js';
 import { exportPlanBox } from './draw-share.js';
 import { receivePlan, showPlan } from './plan-receive.js';
 import {
-  cleanText, dayText, fullName, linksText, NAME_MAX, NOTE_MAX, overLimit, planCounts, plural, timeText,
+  cleanText, dayText, fullName, linkCount, linksText, NAME_MAX, NOTE_MAX, overLimit, timeText,
   TYPES, writePlan,
 } from './plan-format.js';
+import { fieldsOf, fieldsText } from './plan-steps.js';
 import { alertBox, choiceBox, createListModal, confirmBox } from '../ui/dialog.js';
 import { esc } from '../ui/esc.js';
 import { TRASH } from '../ui/icons.js';
@@ -101,21 +102,24 @@ export async function sendPlan(id) {
 
 // ---- no room in the browser ----
 // Said once: again only after everything has been kept in between
-let told = false, waitingTold = false;
+let told = false, waitingTold = false, takeBack = null; // takeBack(): closes «Не сохранено»
 
 function saveFailed({ id }) {
   if (told) return;
   told = true;
-  if (plans.hasOld) makeRoom(plans.get(id)); else notSaved(id);
+  if (plans.hasOld) makeRoom(plans.unsaved.find((p) => p.id === id)); else notSaved(id);
 }
 async function notSaved(id) {
-  const plan = plans.get(id);
+  // the plan itself may be kept, and only the marks of its linking not
+  const plan = plans.get(id), marks = plan && !plans.unsaved.includes(plan);
   const answer = await choiceBox({
     title: 'Не сохранено',
-    text: 'В браузере нет места, или он не разрешает хранить данные. План останется на экране, пока открыта страница. ' +
-      'Сохраните его в файл или удалите ненужные планы и треки.',
-    buttons: [...(plan?.shapes.length ? [{ label: 'Сохранить в файл', value: 'file', primary: true }] : []), { label: 'Закрыть', value: null }],
+    text: 'В браузере нет места, или он не разрешает хранить данные. ' + (marks ? 'Отметки линковки останутся, пока открыта страница. Удалите ненужные планы и треки.'
+      : 'План останется на экране, пока открыта страница. Сохраните его в файл или удалите ненужные планы и треки.'),
+    build: (body, done) => { takeBack = () => done(null); },
+    buttons: [...(!marks && plan?.shapes.length ? [{ label: 'Сохранить в файл', value: 'file', primary: true }] : []), { label: 'Закрыть', value: null }],
   });
+  takeBack = null;
   if (answer) sendPlan(id);
 }
 
@@ -143,6 +147,7 @@ async function makeRoom(unsaved) {
 const onLeave = (e) => { e.preventDefault(); e.returnValue = ''; };
 function watchStorage() {
   bus.on('planSaveFailed', saveFailed);
+  bus.on('planMarksKept', () => { if (!plans.unsaved.length) { told = false; takeBack?.(); } });
   bus.on('plansChanged', () => {
     const unsaved = plans.unsaved.length > 0;
     if (!unsaved && !planMarks.failed) told = false;
@@ -163,10 +168,26 @@ function whenText(ts) {
   const now = Date.now();
   return dayText(ts, now) === dayText(now, now) ? `сегодня, ${timeText(ts)}` : dayText(ts, now);
 }
-function metaHtml(p, unsaved) {
-  const { links, fields } = planCounts(p.shapes);
-  return esc([p.shapes.length ? `${plural(fields, 'поле', 'поля', 'полей')}, ${linksText(links)}` : 'пусто', whenText(p.updated),
+// fields: null while they aren't counted, NaN: they can't be
+function metaHtml(p, unsaved, fields) {
+  return esc([p.shapes.length ? (fields == null ? '' : (Number.isNaN(fields) ? 'поля не посчитались' : fieldsText(fields)) + ', ') + linksText(linkCount(p.shapes)) : 'пусто', whenText(p.updated),
     p.note && 'есть заметка'].filter(Boolean).join(', ')) + (unsaved ? ', <b class="plan-bad">не сохранён</b>' : '');
+}
+// The fields of a plan come of the whole order of its throws, a part of a second for a big
+// one on a phone: the list opens at once, and what isn't counted yet comes row by row
+const COUNT_MS = 40;
+function countFields(p) { try { return fieldsOf(p.shapes, p.route); } catch (error) { console.error(error); return NaN; } }
+let counting = null;
+function countRest(rows) {
+  clearTimeout(counting);
+  if (rows.length) counting = setTimeout(() => {
+    const from = performance.now();
+    while (rows.length && modal.isOpen && performance.now() - from < COUNT_MS) {
+      const p = rows.shift(), el = [...modal.list.children].find((x) => x.dataset.id === p.id)?.querySelector('.lm-meta');
+      if (el) el.innerHTML = metaHtml(p, plans.unsaved.includes(p), countFields(p));
+    }
+    if (modal.isOpen) countRest(rows);
+  }, 30);
 }
 function renderList() {
   const items = plans.list(), unsaved = plans.unsaved, open = plans.active()?.id;
@@ -176,17 +197,19 @@ function renderList() {
     modal.list.innerHTML = '<div class="lm-empty">Планов пока нет. Нажмите «Новый план» или «Импорт», чтобы добавить присланный.</div>';
     return;
   }
+  const later = [], fields = (p) => fieldsOf(p.shapes, p.route, { known: true }) ?? (p.shapes.length && later.push(p), null);
   modal.list.innerHTML = items.map((p) => `<div class="lm-item${p.id === open ? ' on' : ''}" data-id="${esc(p.id)}">` +
     `<button type="button" class="lm-row"><span class="plan-name">${TYPES[p.type]} · <b>${esc(p.name)}</b></span>` +
-    `<span class="lm-meta">${metaHtml(p, unsaved.includes(p))}</span></button>` +
+    `<span class="lm-meta">${metaHtml(p, unsaved.includes(p), fields(p))}</span></button>` +
     `<button type="button" class="ui-btn plan-send"${p.shapes.length ? '' : ' disabled'}>Отправить</button>` +
     `<button type="button" class="lm-del" aria-label="Удалить «${esc(fullName(p))}»" title="Удалить">${TRASH}</button></div>`).join('');
+  countRest(later);
 }
 
 async function deletePlan(id) {
   const p = plans.get(id);
   if (!p) { renderList(); return; }
-  const { links } = planCounts(p.shapes);
+  const links = linkCount(p.shapes);
   const msg = [`Удалить план «${fullName(p)}»?`, links && `В нём ${linksText(links)}.`,
     planMarks.count(id) && 'Вместе с ним пропадут отметки линковки.', 'Вернуть его будет нельзя.'].filter(Boolean).join(' ');
   if (!await confirmBox(msg, 'Удалить')) return;

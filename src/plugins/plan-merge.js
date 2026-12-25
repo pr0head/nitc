@@ -2,6 +2,7 @@
 // Which is newer is told by the revisions already exchanged (`past`), never by
 // the clocks of two phones. No DOM and no map here.
 import { PAST_MAX, planParts, revOf, round6, sentParts } from './plan-format.js';
+import { fieldsOf } from './plan-steps.js';
 import { mapRoute } from './plan-route.js';
 
 // the revisions exchanged, the latest last, each once
@@ -23,7 +24,11 @@ const spot = (p) => `${round6(p.lat)},${round6(p.lng)}`;
 const points = (shapes) => new Map(shapes.flatMap((s) => s.latLngs).map((p) => [spot(p), p]));
 const missing = (a, b) => [...a.keys()].filter((k) => !b.has(k));
 
+function fieldsDiff(a, b) {
+  try { return { from: fieldsOf(a.shapes, a.route), to: fieldsOf(b.shapes, b.route) }; } catch (error) { console.error(error); return null; }
+}
 // what changes if the file takes the place of ours
+// fields: null, if they can't be counted
 export function planDiff(ours, file) {
   const a = sentParts(ours), b = sentParts(file);
   const pa = points(a.shapes), pb = points(b.shapes);
@@ -34,9 +39,9 @@ export function planDiff(ours, file) {
   const route = !same(a.route, b.route), what = (e) => (route ? e.from : e);
   return {
     portals: { added: missing(pb, pa).map((k) => pb.get(k)), removed: missing(pa, pb).map((k) => pa.get(k)) },
-    links: { from: from.links.size, to: to.links.size, added: missing(to.links, from.links).length, removed: missing(from.links, to.links).length },
-    fields: { from: from.fields.size, to: to.fields.size },
-    order: [...to.links].some(([id, e]) => from.links.has(id) && !same(what(e), what(from.links.get(id)))),
+    links: { from: from.size, to: to.size, added: missing(to, from).length, removed: missing(from, to).length },
+    fields: fieldsDiff(a, b),
+    order: [...to].some(([id, e]) => from.has(id) && !same(what(e), what(from.get(id)))),
     route,
     area: !same(a.area, b.area),
     note: a.note !== b.note,
@@ -61,7 +66,8 @@ export function diffLines(diff, nameOf) {
   if (links.added || links.removed) {
     out.push(`Линков: ${change(links)} (${[links.added && `добавлено ${links.added}`, links.removed && `убрано ${links.removed}`].filter(Boolean).join(', ')})`);
   }
-  if (fields.from !== fields.to) out.push(`Полей: ${change(fields)}`);
+  if (!fields) out.push('Сколько полей, посчитать не получилось');
+  else if (fields.from !== fields.to) out.push(`Полей: ${change(fields)}`);
   if (diff.order) out.push('Изменены направления или порядок бросков');
   if (diff.route) out.push('Изменены шаги: порядок, остановки или пропуски');
   if (diff.area) out.push('Изменены область или параметры');

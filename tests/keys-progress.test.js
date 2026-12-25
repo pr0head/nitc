@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 import { preflightCooldown } from '../src/api/retry-after.js';
+import { api } from '../src/api/client.js';
 import { keys } from '../src/state/keys.js';
 import { budget } from '../src/api/budget.js';
 
@@ -59,6 +60,11 @@ test('cooldown delays a progress refresh; a partial load takes nothing back', as
   assert.equal(calls.length, 2);
   assert.equal(keys.stock(10 * 60_000).left('X'), 0); // of the last whole load, one less
   await keys.reload();
+  assert.equal(calls.length, 2); // the server has failed: not at once
+  assert.equal(preflightCooldown.why(), 'server');
+  await api.get('/v1/x'); // it answers again, to anybody
+  assert.equal(preflightCooldown.why(), null);
+  await keys.reload();
   assert.equal(left('X'), 3);
 });
 
@@ -94,4 +100,23 @@ test('a load of many pages waits until all of them fit into the minute', async (
   later(t, 22 * 60_000);
   await keys.reload();
   assert.equal(calls, 60);
+});
+
+test('the player says there are new keys: a load begun after the word, when there is room for it; a throw taken back takes no key', async (t) => {
+  let calls = 0;
+  const waiting = [];
+  t.mock.method(globalThis, 'fetch', () => { calls++; return new Promise((done) => waiting.push(() => done(page([item('X', calls)])))); });
+  later(t, 40 * 60_000);
+  const first = keys.reload();
+  keys.ask(); keys.ask(); // under way already: what it has read may be from before
+  waiting.shift()();
+  await first;
+  await until(() => waiting.length === 1);
+  waiting.shift()();
+  await until(() => left('X') === 2);
+  assert.equal(calls, 2);
+  keys.notice([['z', ['X']]]);
+  assert.deepEqual([left('X'), keys.stock(60_000).sure], [1, false]);
+  keys.unnotice(['z']);
+  assert.deepEqual([left('X'), keys.stock(60_000).sure], [2, true]);
 });

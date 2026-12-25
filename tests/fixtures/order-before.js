@@ -82,7 +82,7 @@ export function orderSteps(r, data, thrown = []) {
   const done = new Set([...initial,...steps.flatMap((s) => s.links.map((e) => e.id))]);
   const closed = (f) => f.edges.every((id) => done.has(id));
   const open = (e) => fields.filter((f) => f.edges.includes(e.id) && !closed(f)).length;
-  let rest = [...loose.values()];
+  let rest = [...loose.values()].sort((x, y) => (x.portal.key < y.portal.key ? -1 : 1)); // since then: of two alike the same one, however the plan is drawn
   for (const s of rest) s.links.sort(sortLinks);
   const latest = (s) => Math.max(...s.links.map((e) => mark.get(e.id) ?? -1));
   const gone = rest.filter((s) => s.links.every((e) => mark.has(e.id))).sort((x, y) => latest(x) - latest(y));

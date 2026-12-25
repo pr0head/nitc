@@ -21,6 +21,7 @@ export function linkPlan(shapes, { hold, turned = new Set() } = {}) {
     const [da, db] = [deg.get(e.a.key), deg.get(e.b.key)];
     const auto = (da !== db ? da < db : e.a.key < e.b.key) !== turned.has(e.id) ? e.a : e.b;
     const from = e.pin ?? hold?.get(e.id) ?? auto.key;
+    e.held = !e.pin && !!hold?.has(e.id);
     [e.from, e.to] = from === e.a.key ? [e.a, e.b] : [e.b, e.a];
   }
   const fieldList = shapes.filter((s) => s.type === 'polygon' && s.latLngs.length === 3).map((s) => {

@@ -47,7 +47,8 @@ export function createPlanCheck({ zone, recount, wants, keys, cards, items, paus
     my.blind = !agent()?.faction;
     my.zone = got.status;
     if (got.data) { mark(my, got.data); recount(got.data); }
-    if (got.status !== 'rate') {
+    my.why = got.why ?? null;
+    if (got.status !== 'rate' && !got.wait) {
       const first = wants();
       const part = async (name, need, load) => {
         if (!need) return;
@@ -89,7 +90,8 @@ export function createPlanCheck({ zone, recount, wants, keys, cards, items, paus
     stop() {
       if (last?.busy) { last.controller.abort(); last = null; }
     },
-    // → {state: 'none' | 'busy' | 'full' | 'part' | 'failed' | 'rate', at, fresh, seen, of, missing: [names], wait: ms, shownAt}
+    // → {state: 'none' | 'busy' | 'full' | 'part' | 'failed' | 'wait', at, fresh, seen, of, missing: [names],
+    // wait: ms, why: what for, or what has failed (api/budget.js), shownAt}
     status(plan) {
       const missing = new Set(last?.missing), player = agent();
       if (!player?.faction || last?.blind) missing.add('faction'); else if (!player.level) missing.add('level');
@@ -98,9 +100,10 @@ export function createPlanCheck({ zone, recount, wants, keys, cards, items, paus
       if (!last || last.id !== plan?.id) return { state: 'none', at: 0, fresh: false, seen: 0, of: plan?.portals.length ?? 0, missing: [], wait: 0 };
       const seen = plan.portals.filter((p) => last.seen.has(p.key)).length, of = plan.portals.length;
       const whole = seen === of && !missing.size;
-      const wait = last.busy ? 0 : Math.max(pause.remaining(), missing.has('keys') ? keys.wait() : 0);
-      const state = last.busy ? 'busy' : whole ? 'full' : wait ? 'rate' : last.zone === 'failed' && seen < of ? 'failed' : 'part';
-      return { state, at: last.at, fresh: now() - last.at < FRESH_MS, seen, of, missing: [...missing], wait, shownAt: shownAt() };
+      const pages = missing.has('keys') ? keys.wait() : 0; // a long inventory needs more room in the minute
+      const wait = last.busy ? 0 : Math.max(pause.remaining(), pages), why = !wait ? last.why : pages > pause.remaining() ? 'limit' : pause.why();
+      const state = last.busy ? 'busy' : whole ? 'full' : wait ? 'wait' : ['failed', 'rate'].includes(last.zone) && seen < of ? 'failed' : 'part';
+      return { state, at: last.at, fresh: now() - last.at < FRESH_MS, seen, of, missing: [...missing], wait, why, shownAt: shownAt() };
     },
   };
 }
@@ -108,14 +111,17 @@ export function createPlanCheck({ zone, recount, wants, keys, cards, items, paus
 // ---- in words ----------------------------------------------------------------
 const clock = (at) => new Date(at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
 const LACK = { keys: 'об инвентаре', items: 'об инвентаре', cards: 'о порталах', faction: 'о вашей фракции', level: 'о вашем уровне' };
+const WHY = { limit: 'Лимит запросов', server: 'Ошибка сервера', network: 'Нет связи с сервером' };
 const waitText = (ms) => 'Повторить можно через ' + (ms > 90_000 ? `${Math.ceil(ms / 60_000)} мин` : `${Math.ceil(ms / 1000)} с`);
+// a request that can't be made now
+export const pauseText = ({ why, wait }) => `${WHY[why ?? 'limit']}. ${waitText(wait)}`;
 export function checkText(s) {
   switch (s.state) {
     case 'none': return 'План ещё не проверен';
     case 'busy': return 'Проверяю план…';
-    case 'full': return `Проверено в ${clock(s.at)}` + (s.wait ? `. ${waitText(s.wait)}` : '');
-    case 'failed': return 'Проверить не удалось.' + (s.shownAt ? ` Показаны данные на ${clock(s.shownAt)}` : '');
-    case 'rate': return `Лимит запросов. ${waitText(s.wait)}`;
+    case 'full': return `Проверено в ${clock(s.at)}` + (s.wait ? `. ${pauseText(s)}` : '');
+    case 'failed': return `${WHY[s.why] ?? 'Проверить не удалось'}.` + (s.shownAt ? ` Показаны данные на ${clock(s.shownAt)}` : '');
+    case 'wait': return pauseText(s);
     default: {
       const lack = [...new Set(s.missing.map((m) => LACK[m]))], no = lack.length ? `нет данных ${lack.join(', ')}` : '';
       if (s.seen === s.of) return `Проверено не всё: ${no}`;

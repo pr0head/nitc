@@ -39,7 +39,7 @@ import { createPlanDock } from './plan-dock.js';
 import { createPlanScreen } from './plan-screen.js';
 import { createCrossCheck } from './draw-crosses.js';
 import { createDrawColor } from './draw-color.js';
-import { DEF_COLOR, fullName, planCounts } from './plan-format.js';
+import { DEF_COLOR, fullName, linkCount } from './plan-format.js';
 import { createLengths } from './draw-lengths.js';
 import { createSnap, keyOf } from './draw-snap.js';
 import { loadAreaDraft, normalizeArea } from './area-session.js';
@@ -267,6 +267,7 @@ export function mountDrawTools(container, engine, menu) {
       favorites: { open: () => pen.list.isOpen, close: () => pen.list.close() },
       half: { open: () => pen.half, close: () => { pen.cancel(); hint(); } },
       selection: { open: () => select.any, close: () => select.clear() },
+      fail: { open: () => crosses.fail.isOpen, close: () => crosses.fail.close() },
     },
   });
   function attach() {
@@ -350,7 +351,7 @@ export function mountDrawTools(container, engine, menu) {
   async function clearAll() {
     const p = plans.active();
     if (!p || !model.length) return;
-    const msg = `Очистить рисунок? Из плана «${fullName(p)}» исчезнут все линки: ${planCounts(model).links}. ` +
+    const msg = `Очистить рисунок? Из плана «${fullName(p)}» исчезнут все линки: ${linkCount(model)}. ` +
       'Сам план, его параметры и заметка останутся.';
     if (!(await confirmBox(msg, 'Очистить')) || !active || plans.active()?.id !== p.id || !model.length) return;
     pen.cancel();

@@ -50,7 +50,7 @@ const said = (t) => {
 // the numbers in the shapes say what the list does, for every link of the plan
 function same(t) {
   const list = orderOf([], t.route).links;
-  for (const [id, e] of planParts(t.shapes).links) assert.deepEqual([e.step, e.seq], [list.get(id)?.step ?? null, list.get(id)?.seq ?? null], id);
+  for (const [id, e] of planParts(t.shapes)) assert.deepEqual([e.step, e.seq], [list.get(id)?.step ?? null, list.get(id)?.seq ?? null], id);
 }
 
 test('a portal carried to a free place: the steps follow, the map does not', () => {
@@ -192,7 +192,7 @@ test('layers added over a picked vertex: the steps of the player stay, the new l
       t.order([a, b], ...[...TOPS].reverse().map((p) => [p, a, b]));
       t.change((r, note) => { r.roles.set(note(a), 'in'); r.start = note(a); r.skip.add([note(TOPS[4]), note(b)].sort().join('|')); });
     }
-    const before = structuredClone({ shapes: t.shapes, route: t.route }), was = said(t), ids = new Set(planParts(t.shapes).links.keys());
+    const before = structuredClone({ shapes: t.shapes, route: t.route }), was = said(t), ids = new Set(planParts(t.shapes).keys());
     const inOrder = () => order(t).steps.flatMap((s) => s.links.map((e) => e.id)), thrown = inOrder();
     let top = OUTER;
     for (const [i, want] of over.entries()) {
@@ -212,7 +212,7 @@ test('layers added over a picked vertex: the steps of the player stay, the new l
     t.order([a, b], [top, b, a], [TOPS[0], a, b]);
     t.undo();
     assert.deepEqual(said(t).steps.map((s) => s.p), [key(a), key(top), key(TOPS[0])]);
-    assert.ok(!planParts(t.shapes).links.has(linkKey(top, a)));
+    assert.ok(!planParts(t.shapes).has(linkKey(top, a)));
     same(t);
   }
 });

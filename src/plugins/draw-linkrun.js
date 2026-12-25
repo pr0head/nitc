@@ -1,18 +1,20 @@
-// Link run: the plan's steps (draw-linkorder.js) walked on the ground, the
-// «Линковка» place. It shows one step: its portal, the links to throw from it
-// (each ticked once thrown), the fields it closes, how far it is and the
-// route there, and what stands in its way. The map rings the step's portal,
-// marks its links still to throw, the next portal, and every link done.
+// Link run: the plan's steps (plan-steps.js) walked on the ground, the «Линковка»
+// place. It shows one step: its portal, what to do there as a list of tasks — flip it,
+// take it, take it down, take keys, throw — how far it is and the route there, what has
+// to be done before. The map rings the step's portal, marks its links still to throw,
+// the next portal, and every link done.
 //
-// Progress comes by itself: a plan link seen on the map (either way round:
-// it stands, whoever threw it) or in COMM since the run started (link_create)
-// is done; a link destroyed in COMM is undone. Never by hand: "Обновить"
-// loads the map and COMM now instead of at the next tick; progress can be
-// reset whole.
-// Each step brings the map to its portal, at a zoom showing every portal.
-// When the step's links are all done the panel moves on to the next step
-// not done. Since it is all read from the map, the sky with the same plan
-// sees the same progress, no talk needed.
+// Progress comes by itself: a link of the player's side seen on the map or in COMM
+// since the run started (link_create) is done, a task the map asks for no more too; a
+// link destroyed is undone. The player may be ahead of the map and mark a task by a
+// press, the same press takes it back; a throw the map goes on not to show is asked
+// about (link-walk.js). "Обновить" loads the map, COMM and the keys now.
+// Each step brings the map to its portal, at a zoom showing every portal. A step done
+// stays half a second to be seen so, then the next one not done opens. Since the
+// throws are read from the map, everybody with the same plan sees the same progress.
+//
+// A throw that can't be made has its way out under it: run-fail.js. What is chosen
+// there is an edit of the plan, as at «Земля», and the linking goes on by it.
 //
 // The marks are kept from the first place of the plan opened, whichever it is, and
 // while the plan is open: with another place on screen or the plan hidden they are
@@ -20,274 +22,279 @@
 // the marks and finds the step to come back to). The map moves only while this
 // place is open.
 //
-// The line of the step (its number, portal, count; a dot when there is a
-// warning) stays when the panel is folded.
+// The head of the dock is the step's: its number, portal, count; a dot when there is
+// something to read. It stays when the panel is folded.
 //
-// Done links are kept per plan (state/plan-marks.js), so a reload or a plan
-// switch keeps the count.
-//
-// Warnings on the panel: what the throws of this step need first, here or at another
-// portal, and what is in their way that nobody takes down (plan-steps.js).
+// The marks are kept per plan (state/plan-marks.js), so a reload or a plan switch keeps
+// the count; another tab's are taken over as they come.
 import L from 'leaflet';
 import { bus } from '../state/bus.js';
 import { keys } from '../state/keys.js';
 import { me } from '../state/me.js';
-import { planMarks } from '../state/plan-marks.js';
-import { GAME, MAP } from '../config.js';
-import { remainingRoute } from './route-rest.js';
+import { MARK_KEYS, planMarks } from '../state/plan-marks.js';
+import { MAP } from '../config.js';
 import { plans } from './plans.js';
 import { normalizeArea } from './area-session.js';
-import { isCompleteAreaSnapshot } from './area-snapshot.js';
 import { distanceM, geodesicPath } from '../map/geo.js';
+import { planPause } from '../api/budget.js';
 import { myPosition } from '../ui/locate.js';
 import { esc } from '../ui/esc.js';
-import { canTurn, fmtLen, planNumbers } from './draw-linkplan.js';
-import { linkBlockText, linkName, nameOf, quoted, taskText } from './plan-steps.js';
+import { planNumbers } from './draw-linkplan.js';
+import { changeText, fieldsText, lostIn, nameOf, pathText, quoted, taskText } from './plan-steps.js';
+import { plural } from './plan-format.js';
+import { virusName } from './plan-problems.js';
 import { checkText, STOCK_MS } from './plan-check.js';
-import { createWalk } from './link-walk.js';
+import { ROUND_MOST, goRound } from './plan-ways.js';
+import { createWalk, readTasks, thrownOf } from './link-walk.js';
+import { createKeeper } from './walk-keeper.js';
+import { createActs } from './run-acts.js';
+import { askHtml, brokenHtml, btn, emptyHtml } from './run-html.js';
+import { createFail } from './run-fail.js';
+import { pauseHtml, pauseUntil, tickPauses } from './pause-line.js';
+import { traceLine } from './plan-trace.js';
+import { ROUND_NO, badOf, heldUp, jobWords, lateText, lostText, throwWords } from './run-words.js';
 
-const RING = '#ff8c1a';
-const DONE = '#3fca4a';
+const RING = '#ff8c1a', DONE = '#3fca4a';
 const WALK_M = 2000; // closer than this the route is on foot
-const plural = (n, one, few, many) => {
-  const d = n % 10, h = n % 100;
-  return n + ' ' + (d === 1 && h !== 11 ? one : d >= 2 && d <= 4 && (h < 12 || h > 14) ? few : many);
-};
+const SEEN_MS = 500; // a step is seen done that long
 
 // the done links of the plan on screen (for the steps list), and their reset
-export const doneLinks = () => new Set(planMarks.get(plans.active()?.id));
+export const doneTasks = () => readTasks(planMarks.tasks(plans.active()?.id));
+export const doneLinks = () => thrownOf(planMarks.get(plans.active()?.id), doneTasks());
 export function resetDone() {
   planMarks.forget(plans.active()?.id);
   bus.emit('linkRunReset');
 }
-// goTo(place): the player is sent to another place; snapshots: the loader of the plan's
-// area; onSnapshot(data): recount with the area's own map; onFlip(edge): a link
-// turned; onStep(), onCheck(): the player is at another step, asks for the check;
-// recount(): the steps anew
-export function createRun({ map, engine, ov, markerPane, dock, goTo, snapshots, onFlip, onSnapshot, onStep, onCheck, recount }) {
+
+// goTo(place): the player is sent to another place; zone(points, {refresh, signal}): the
+// loader of the plan's area, around(points): of what lies around these; items(),
+// askItems(): the inventory by kinds; onStep(), onCheck(): the player is at another step,
+// asks for the check; recount(): the steps anew; trouble(error): something couldn't be worked
+// out, broken() of what is returned comes of it
+export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, around, items, askItems, onStep, onCheck, recount, trouble }) {
   const layer = L.layerGroup();
-  const el = document.createElement('div'), lead = document.createElement('div');
-  el.className = 'lr-body'; lead.className = 'lr-head';
-  const walk = createWalk({ load: (id) => planMarks.get(id), save: (id, ids) => planMarks.save(id, ids),
-    team: () => me.agent?.faction ?? null });
-  // now: the steps of the plan with their tasks (plan-steps.js), lp: its links; the panel
-  // walks the steps with throws, numbered as in the whole list
-  let shown = false, now = null, lp = null, idx = 0, blocked = new Set(), checked = null;
+  const el = document.createElement('div'), head = document.createElement('div');
+  el.className = 'lr-body'; head.className = 'lr-head';
+  const walk = createWalk({ load: (id) => planMarks.get(id), loadTasks: (id) => planMarks.tasks(id), save: planMarks.save, loadHold: planMarks.hold, saveHold: planMarks.saveHold,
+    team: () => me.agent?.faction ?? null, owing: () => keeper.owing() });
+  const keeper = createKeeper({ walk, onNews: () => { if (shown && lp) paint(); bus.emit('linkRunProgress'); } });
+  // now: the steps of the plan with their tasks (plan-steps.js), input: what they are
+  // counted from, lp: its links
+  let shown = false, now = null, input = null, lp = null, idx = 0, checked = null;
   let reloading = false, edited = false, entering = false;
   // the walk has just begun and the plan isn't checked yet: what the check brings may
   // put another step first. Over with the first mark or the player's own move
   let early = false, tapped = false, entered = null; // entered: the plan this place has been opened with
-  let remainder = null, version = 0, working = false, report = '';
-  let detailRequest = null;
-  dock.add('run', { el, title: 'Линковка', lead });
+  let later = null, left = null;             // the next step on its way; the throw put off or left out just now
+  // the look at the area; the rest being counted anew; what came of it or of «Обновить», a text or a pause
+  let request = null, working = false, report = '', mapless = false, patience = null; // mapless: it is of a load that failed
+  let strayId = null, strayIn = '';          // the wrong link shown on the map, and the part of it that was free then
+  dock.add('run', { el, title: 'Линковка', head, onFold: () => fail.close() });
 
-  const steps = () => remainder?.steps.length ? remainder.steps : lp?.order.steps || [];
-  const stepDone = (st) => st.links.every((e) => walk.thrown.has(e.id));
+  const steps = () => now?.steps ?? [];
   const nextOpen = (from) => {
     const s = steps();
-    for (let k = 0; k < s.length; k++) { const i = (from + k) % s.length; if (!stepDone(s[i])) return i; }
+    for (let k = 0; k < s.length; k++) { const i = (from + k) % s.length; if (!s[i].done) return i; }
     return -1;
   };
 
   // ---- the marks, whatever place is open ----
-  // whose key a link took isn't known: it is counted off until the inventory is in
+  const acts = createActs({ walk, plans, dock, keys, recount });
   function took({ got }) {
-    keys.notice(walk.spent());
+    acts.count();
     if (got) early = false;
     return got;
   }
   const see = (data) => walk.on && !!data && took(walk.seeMap(data));
-  bus.on('mapData', (data) => { if (!shown && see(data)) bus.emit('linkRunProgress'); });
+  bus.on('mapData', (data) => { reloading = false; if (mapless) { mapless = false; report = ''; } if (!shown && see(data)) bus.emit('linkRunProgress'); });
   bus.on('commEvents', (events) => { if (walk.on && took(walk.seeComm(events))) bus.emit('linkRunProgress'); });
-  const edit = (shapes) => walk.edit(shapes, plans.active()?.route);
-  bus.on('drawChanged', edit);
-  bus.on('drawSettled', edit);
-  bus.on('routeChanged', () => edit(plans.active()?.shapes ?? []));
+  // another tab writes several keys, each with an event of its own: they are read together
+  addEventListener('storage', (e) => { if (e.key == null || MARK_KEYS.includes(e.key)) keeper.soon(true); });
+  // away, the page may have missed them
+  addEventListener('pageshow', () => keeper.soon());
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) keeper.soon(); });
+  addEventListener('pagehide', () => keeper.flush());
+  // there may be room now
+  for (const freed of ['plansChanged', 'gpsTracksChanged']) bus.on(freed, () => { if (walk.full) keeper.soon(); });
+  const redrawn = (shapes) => walk.edit(shapes, plans.active()?.route);
+  bus.on('drawChanged', redrawn);
+  bus.on('drawSettled', redrawn);
+  bus.on('routeChanged', () => redrawn(plans.active()?.shapes ?? []));
   bus.on('drawLoad', (shapes) => {
-    if (walk.on && plans.active()?.id !== walk.planId) stop(); else edit(shapes);
+    if (walk.on && plans.active()?.id !== walk.planId) stop(); else redrawn(shapes);
   });
   // the plan walked goes on under a new id: so does the walk. Its marks may be
   // only here, if another tab deleted the plan with them
   bus.on('planForked', ({ from, to, moved }) => { if (moved && walk.on && walk.planId === from) walk.rename(to); });
   // progress reset (here or from the steps list): back to the first step
   bus.on('linkRunReset', () => {
-    clearRemainder();
     if (!walk.on) return;
+    fail.close();
     walk.reset(); idx = 0;
     if (shown) { recount(); go(0); }
   });
-
   bus.on('keysChanged', () => { if (shown && lp) paint(); });
 
-  function clearRemainder() {
-    abandon();
-    remainder = null;
-    report = '';
+  // ---- by the player's hand ----
+  // what: {t} or {e} of the step on screen
+  function press(what) {
+    early = false;
+    acts.press(what, steps()[idx], now);
   }
-  // a recount of the rest in flight is dropped, one already made stays
-  function abandon() {
-    detailRequest?.abort();
-    detailRequest = null;
-    working = false;
-    version++;
+  function answer(id, yes) {
+    acts.answer(id, yes);
+    const i = yes ? -1 : steps().findIndex((s) => s.todo.some((e) => e.id === id));
+    if (i >= 0) go(i);
   }
 
+  // ---- edits of the plan ----
+  // left: the throw put off or left out
+  function edit(change, text, { keep = false, left: id = null } = {}) {
+    left = id;
+    acts.edit(input.shapes, change, text, { keep });
+  }
+  // the whole area of the plan, loaded now → {data} or {no: why not}
+  async function look() {
+    request?.abort();
+    const mine = request = new AbortController(), id = walk.planId;
+    const got = await zone([...(planArea()?.ring ?? []), ...lp.portals], { refresh: true, signal: mine.signal }).catch(() => ({ status: 'failed' }));
+    if (request === mine) request = null;
+    if (!shown || walk.planId !== id || mine.signal.aborted) return { no: '' };
+    recount();
+    if (got.status === 'ready') return { data: got.data };
+    if (got.wait) return { no: pauseUntil(got) };
+    return { no: got.status === 'incomplete' ? ROUND_NO.incomplete : 'Не удалось обновить карту. Порядок не изменён' };
+  }
   async function recalculate() {
-    if (!lp || working) return;
-    if (lp.links.length > 180) {
-      report = 'Для пересчёта выберите план до 180 линков.';
+    if (working || !lp) return;
+    fail.close();
+    if (lp.links.length > ROUND_MOST) { report = ROUND_NO.long; paint(); return; }
+    working = true; report = ''; paint();
+    try {
+      const got = await look();
+      working = false;
+      if (!shown || !lp) return;
+      const way = got.data ? goRound(input, now, got.data) : null;
+      if (way?.change) edit(way.change, `Остаток пересчитан, ${changeText(way.fields)}${lateText(way.late)}`, { keep: true });
+      else report = way ? ROUND_NO[way.why] : got.no;
       paint();
-      return;
-    }
-    const token = ++version;
-    const before = engine.getData();
-    working = true;
-    report = '';
-    paint();
-    const area = planArea();
-    let data, failure = '';
-    if (area) {
-      const controller = detailRequest = new AbortController();
-      const response = await snapshots.load(area.ring, { signal: controller.signal });
-      if (!shown || token !== version || detailRequest !== controller || plans.active()?.id !== walk.planId) return;
-      detailRequest = null;
-      if (response.status === 'ready') {
-        data = response.data;
-        const updated = onSnapshot(data);
-        data = updated.now ? updated.data : null;
-        if (updated.now) { now = updated.now; lp = now.plan; blocked = updated.blockedIds; }
-      } else if (response.status === 'incomplete') {
-        failure = 'Для расчёта нужен полный снимок области. Прогресс не изменён.';
-      } else if (response.status === 'rate') {
-        failure = `Лимит запросов. Повторите через ${Math.ceil(response.wait / 1000)} с.`;
-      }
-    } else {
-      try { await engine.load(); } catch {}
-      if (!shown || token !== version) return;
-      data = engine.getData();
-      if (data === before) data = null;
-    }
-    working = false;
-    if (!data) {
-      report = failure || 'Не удалось обновить карту. Маршрут не изменён.';
-      paint();
-      return;
-    }
-    see(data);
-    if (isPartialArea(data)) {
-      report = 'Для пересчёта нужен полный снимок области. Маршрут не изменён.';
-      paint();
-      return;
-    }
-    const next = remainingRoute(lp, walk.thrown, data, GAME.outLinks, blocked);
-    if (!next.steps.length && !next.deferred.length) {
-      clearRemainder();
-      paint();
-      return;
-    }
-    remainder = next;
-    report = next.steps.length
-      ? `Остановок: ${next.steps.length} · отложено линков: ${next.deferred.length}. Прогресс сохранён.`
-      : 'На этом снимке нет подтверждённого продолжения. Прогресс сохранён.';
-    if (next.steps.length) go(0); else paint();
+    } catch (error) { working = false; if (shown) trouble(error); }
   }
-
-  function remainderHtml(finished) {
-    if (finished) return '';
-    const deferred=remainder?.deferred.filter(({e})=>!walk.thrown.has(e.id)) || [];
-    const scan='<div class="lr-replan"><button type="button" class="ui-btn lr-recalc"'+(working?' disabled':'')+'>'+
-      (working?'Обновляю карту…':'Пересчитать остаток')+'</button>'+
-      (remainder?'<button type="button" class="ui-btn lr-original">Исходный порядок</button>':'')+
-      (deferred.some(({reason})=>reason==='snapshot')?'<button type="button" class="ui-btn lr-fit">Показать весь остаток</button>':'')+'</div>';
-    const reasons={snapshot:'нет полного снимка этого участка',crossed:'пересекает действующий линк',
-      covered:'исходный портал накрыт полем',unsafe:'не прошёл проверку порядка, поля или слотов'};
-    const rows=deferred.slice(0,30).map(({e,reason})=>'<li>'+esc(nameOf(e.from)+' → '+nameOf(e.to)+': '+reasons[reason])+'</li>');
-    const waiting=remainder?.steps.length && nextOpen(0)<0 && deferred.length;
-    return scan+(waiting?'<p class="lr-deferred" role="status">'+'В пересчитанном маршруте больше нет доступных шагов. Остались отложенные линки.'+'</p>':'')+(report?'<p class="lr-deferred" role="status">'+esc(report)+'</p>':'')+
-      (rows.length?'<details class="lr-deferred"><summary>Отложенные линки: '+deferred.length+'</summary><ul>'+rows.join('')+
-        (deferred.length>rows.length?'<li>…</li>':'')+'</ul></details>':'');
+  // whether the load of the map on screen shows the step's links
+  const inView = (p) => map.getZoom() >= MAP.minPortalZoom && map.getBounds().contains([p.lat, p.lng]);
+  function refresh() {
+    reloading = true; report = ''; mapless = false; paint();
+    engine.load(); bus.emit('commPoll');
+    const st = steps()[idx];
+    if (st && !inView(st.portal)) around([st.portal, ...st.links.map((e) => e.to)]).then(() => { if (shown) recount(); }, () => {});
+    if (now?.throws.length) keys.ask();
+    clearTimeout(patience);
+    patience = setTimeout(() => { if (reloading) failed('Карта не отвечает. Попробуйте ещё раз'); }, 15000);
   }
+  // the load asked for has failed: why, and when it can be asked again
+  function failed(why) {
+    reloading = false; mapless = true; report = why;
+    if (shown && lp) paint();
+  }
+  bus.on('mapFailed', () => {
+    if (reloading) failed(planPause.canStart() ? 'Карта не обновилась. Попробуйте ещё раз' : pauseUntil({ why: planPause.why(), wait: planPause.remaining() }));
+  });
+  setInterval(() => { if (shown && !document.hidden) tickPauses(el); }, 1000);
+  const fail = createFail({ edit, look, items, askItems, refresh, onChange: () => { if (shown && lp) paint(); } });
 
+  // ---- the panel ----
   const planArea = () => normalizeArea(plans.active()?.area);
-  function isPartialArea(data) {
-    const area = planArea();
-    return !!area && !isCompleteAreaSnapshot(area.ring, data);
-  }
-
-  function paint() {
-    const s = steps(), done = walk.thrown;
+  const picking = () => document.activeElement?.tagName === 'SELECT' && el.contains(document.activeElement);
+  let late = false; // there is something to show once the list under the finger is closed
+  function paint() { try { draw(); } catch (error) { trouble(error); } }
+  function draw() {
+    const s = steps();
     if (!s.length) { empty(); return; }
+    if (picking()) { late = true; return; }
+    late = false;
     idx = Math.min(idx, s.length - 1);
     walk.show(s, idx);
-    const st = s[idx];
-    const p = st.portal;
-    const allLinks = lp.links.length, nDone = lp.links.filter((e) => done.has(e.id)).length;
-    const finished = nDone === allLinks;
+    const st = s[idx], p = st.portal, done = walk.thrown;
+    const nDone = lp.links.filter((e) => done.has(e.id)).length, count = `${nDone} из ${lp.links.length}`;
+    const finished = !now.throws.length && s.every((x) => x.done);
+    const stuck = st.todo.find((e) => e.id === fail.id), asked = walk.question(), warn = finished ? [] : warnings(st);
 
-    const rows = st.links.map((e) => {
-      const ok = done.has(e.id);
-      return `<div class="lr-link${ok ? ' ok' : ''}">` +
-        `<span class="lr-tick">${ok ? '✓' : '○'}</span><span class="lr-to">→ ${esc(nameOf(e.to))}</span>` +
-        `<span class="lr-len">${fmtLen(e.len)}</span></div>`;
-    }).join('');
+    head.innerHTML = `<b class="pg-n lr-n${st.done ? ' ok' : ''}">${finished ? '✓' : `${st.n}/${s.length}`}</b><b class="ui-title">${finished ? 'План построен' : esc(nameOf(p))}</b>` +
+      (warn.length || asked || walk.full ? '<b class="lr-dot" title="Есть предупреждения"></b>' : '') + `<span class="lr-count" title="Брошено линков">${count}</span>`;
+    const title = head.querySelector('.ui-title');
+    if (!finished) title.title = nameOf(p);
+    const cut = finished || title.scrollWidth > title.clientWidth;
 
-    const meta = [];
-    if (st.fields.length) meta.push(`+${plural(st.fields.length, 'поле', 'поля', 'полей')}`);
-    const me0 = myPosition();
-    const away = me0 ? distanceM(me0, [p.lat, p.lng]) : null;
-    if (away != null) meta.push(`${fmtLen(away)} от вас`);
-    const onFoot = away != null && away <= WALK_M;
-    if (!finished && !keys.stock(STOCK_MS)) meta.push('Остаток ключей неизвестен');
-    meta.push(`<a href="https://yandex.ru/maps/?rtext=~${p.lat.toFixed(6)},${p.lng.toFixed(6)}&rtt=${onFoot ? 'pd' : 'auto'}" target="_blank" rel="noopener">маршрут</a>`);
-
-    const warn = [];
-    const todo = st.links.filter((e) => !done.has(e.id));
-    for (const h of now.hurdles.filter((x) => (x.others || !x.from.length) && x.over.some((id) => todo.some((e) => e.id === id)))) {
-      const what = h.field ? 'поле' : linkName(h.ends);
-      warn.push(`<button type="button" class="lr-sky">${esc(h.others ? `Ждём, пока другие снимут ${what}` : h.mine ? `Мешает ваш${h.field ? 'е' : ''} ${what}` : `Мешает ${what}`)} →</button>`);
+    const sight = dock.sees(p), here = `${acts.edits} ${p.key} ${st.links[0]?.id ?? ''}`;
+    if (stuck) write(`<div class="lr-scroll">${unkeptHtml()}${rowHtml(st, stuck)}${fail.html({ input, now, s: st, e: stuck })}${fail.looks ? '' : reportHtml()}</div>`, here, stuck.id);
+    else {
+      const next = s[nextOpen(idx + 1)];
+      write('<div class="lr-scroll">' + unkeptHtml() +
+        (asked ? askHtml(lp.links.find((e) => e.id === asked)) : '') +
+        (edited ? '<p class="lr-note" role="status">План изменён, остаток пересчитан</p>' : '') +
+        (finished ? `<div class="lr-fin"><span>Все линки кинуты: ${lp.links.length}, полей:&nbsp;${now.total.fields}</span>${btn('reset', 'Сбросить прогресс')}</div>` : '<div class="lr-check pg-check"></div>') +
+        metaHtml(st, cut, count) +
+        (warn.length ? `<ul class="lr-warn">${warn.map((w) => `<li>${w}</li>`).join('')}</ul>` : '') + restHtml(st, finished) +
+        `<div class="lr-tasks">${st.tasks.map((t) => rowHtml(st, null, t)).join('')}${st.links.map((e) => rowHtml(st, e)).join('')}</div>` +
+        (next && next !== st ? `<p class="lr-note">Дальше: ${esc(nameOf(next.portal))}, ${pathText(distanceM([p.lat, p.lng], [next.portal.lat, next.portal.lng]))}</p>` : '') + '</div>' +
+        `<div class="lr-nav"><button type="button" class="ui-btn" data-act="prev" title="Предыдущий шаг" aria-label="Предыдущий шаг"${idx ? '' : ' disabled'}>‹</button>` +
+        `<button type="button" class="ui-btn lr-reload" data-act="refresh" title="Загрузить карту и COMM сейчас"${reloading ? ' disabled' : ''}>${reloading ? 'Обновляется…' : '↻ Обновить'}</button>` +
+        `<button type="button" class="ui-btn" data-act="next" title="Следующий шаг" aria-label="Следующий шаг"${idx < s.length - 1 ? '' : ' disabled'}>›</button></div>`, here);
     }
-    // what this step's throws need: in it, and in the steps before it
-    const number = (s0) => (remainder ? '' : ` (шаг ${s0.n})`);
-    const here = [];
-    for (const { step, tasks } of now.before({ todo })) {
-      const what = tasks.map(taskText).join(', ');
-      if (step.portal.key === p.key) { here.push(what); continue; }
-      const back = todo.find((e) => e.to.key === step.portal.key && canTurn(e));
-      warn.push(`Сначала: ${esc(what)} <button type="button" class="lp-to" data-prep-portal="${esc(step.portal.key)}">${esc(quoted(step.portal))}</button>${number(step)}` +
-        // a base link onto a portal not ours: thrown from there, once it is taken
-        (back && tasks.some((t) => t.kind === 'own') ? ` <button type="button" class="lr-turn" data-e="${esc(back.id)}" title="Развернуть линк: тот портал станет шагом">Кинуть оттуда</button>` : ''));
-    }
-    if (here.length) warn.unshift('На этом шаге: ' + esc(here.join(', ')));
-    for (const q of [p, ...todo.map((e) => e.to)].filter((x, i, all) => all.indexOf(x) === i)) {
-      if (now.faction && todo.length && q.onPortal && now.side(q) == null) warn.push(esc(q.name ? `Портал «${q.name}» не проверен` : 'Портал без имени не проверен'));
-    }
-    if (remainder && !remainder.steps.length && !finished) warn.push(esc('Шаг из исходного плана. Пересчёт не подтвердил, что сейчас его можно выполнить.'));
-    if (st.bad) warn.push(esc(linkBlockText(st.bad)));
-    if (st.lost?.length) {
-      const lost = plural(st.lost.length, 'поле', 'поля', 'полей');
-      warn.push(esc(`${lost} на этом шаге не образуется.`));
-    }
-    const ahead = s.slice(idx + 1).filter((x) => x.links.some((e) => now.barred.has(e.id) && !done.has(e.id))).length;
-    if (ahead) warn.push(esc(`Дальше: ${plural(ahead, 'шаг', 'шага', 'шагов')} с пересечениями`));
-
-    const total = remainder?.steps.length ? s.length : now.steps.length;
-    lead.innerHTML = `<b class="lr-n">${finished ? '✓' : `${st.n}/${total}`}</b>` +
-      `<span class="lr-name">${finished ? 'План построен' : esc(nameOf(p))}</span>` +
-      (warn.length && !finished ? '<b class="lr-dot" title="Есть предупреждения"></b>' : '') +
-      `<span class="lr-count" title="Брошено линков">${nDone}/${allLinks}</span>`;
-    const html = (edited ? '<p class="lr-deferred" role="status">План изменён, остаток пересчитан</p>' : '') +
-      (finished ? '' : '<div class="lr-check pg-check"></div>') +
-      (finished ? `<div class="lr-fin">Шаг ${st.n}/${total} · ${esc(nameOf(p))}<button type="button" class="lr-reset">Сбросить прогресс</button></div>` : '') +
-      `<div class="lr-links">${rows}</div><div class="lr-meta"><span class="lr-got">готово ${nDone} из ${allLinks} · </span>${meta.join(' · ')}</div>` +
-      (warn.length && !finished ? `<ul class="lr-warn">${warn.map((w) => `<li>${w}</li>`).join('')}</ul>` : '') +
-      remainderHtml(finished);
-    const nav = '<button type="button" class="lr-prev" title="Предыдущий шаг"' + (idx ? '' : ' disabled') + '>‹</button>' +
-      `<button type="button" class="lr-reload" title="Загрузить карту и COMM сейчас"${reloading ? ' disabled' : ''}>${reloading ? 'Обновляется…' : '↻ Обновить'}</button>` +
-      '<button type="button" class="lr-next" title="Следующий шаг"' + (idx < s.length - 1 ? '' : ' disabled') + '>›</button>';
-    write(`<div class="lr-scroll">${html}</div><div class="lr-nav">${nav}</div>`);
     paintCheck();
     paintMap(st);
+    // the panel has grown over the portal; over the wrong link, see showStray()
+    if (sight && !entering && !fail.stray && !dock.sees(p)) dock.center(p);
+    showStray(p);
   }
+  // The link thrown to the wrong portal: all of it on the map, with the step's portal, and again when
+  // the panel takes another part of the map, as it does with the answer; back to the step after it
+  function showStray(p) {
+    const h = fail.stray, id = h?.id ?? null, room = h ? Object.values(dock.free()).map(Math.round).join() : '';
+    if (entering || (id === strayId && room === strayIn)) return;
+    const back = strayId != null && !h;
+    strayId = id; strayIn = room;
+    if (h && (dock.moving || ![...h.ends, p].every((q) => dock.sees(q, 0)))) move(() => dock.fit([...h.ends, p], { maxZoom: map.getZoom() }));
+    if (back && (!dock.sees(p) || map.getZoom() < MAP.minPortalZoom)) toStep();
+  }
+  function metaHtml({ portal: p, fields, todo }, cut, count) {
+    const from = myPosition(), away = from ? distanceM(from, [p.lat, p.lng]) : null, foot = away != null && away <= WALK_M;
+    const facts = [cut && `<b>${esc(nameOf(p))}</b>`, todo.length > 1 && fields.length && `шаг даст +${fieldsText(fields.length)}`, away != null && `${pathText(away)} от вас`, `<span class="lr-got">готово ${count}</span>`].filter(Boolean);
+    return `<div class="lr-meta"><span>${facts.join('<i> · </i>')}</span>` +
+      `<a href="https://yandex.ru/maps/?rtext=~${p.lat.toFixed(6)},${p.lng.toFixed(6)}&rtt=${foot ? 'pd' : 'auto'}" target="_blank" rel="noopener">маршрут</a></div>`;
+  }
+  // a task, or throw e; the first one not done stands out
+  function rowHtml(st, e, t = null) {
+    const thrown = !!e && walk.thrown.has(e.id), mark = t ? t.mark : thrown ? walk.tasks.get(e.id)?.state ?? 'map' : null;
+    const { text, sub, bad } = t ? jobWords(t, now, virusName(now.faction), walk.refused(t.key)) : throwWords(e, now, thrown, mark);
+    const cur = !mark && (st.tasks.find((x) => !x.mark) ?? st.links.find((x) => !walk.thrown.has(x.id))) === (t ?? e);
+    return `<div class="lr-task"><button type="button" class="lr-do${cur ? ' cur' : ''}${mark ? (mark === 'map' ? ' ok' : ' hand') : ''}" data-act="press" ${t ? `data-t="${esc(t.key)}"` : `data-e="${esc(e.id)}"`} aria-pressed="${!!mark}">` +
+      `<span class="lr-tick">${mark ? '✓' : ''}</span><span class="lr-what"><span>${esc(text)}</span>${sub ? `<small${bad ? ' class="bad"' : ''}>${esc(sub)}</small>` : ''}</span></button>` +
+      (e && !thrown ? btn('fail', fail.id === e.id ? 'Скрыть' : 'Не получается', ` data-e="${esc(e.id)}" aria-expanded="${fail.id === e.id}"`) : '') + '</div>';
+  }
+  // what the throws of the step need elsewhere, and what isn't known
+  function warnings(st) {
+    const warn = now.before(st).map(({ step, tasks }) =>
+      `Сначала: ${esc(tasks.map(taskText).join(', '))} <button type="button" class="lp-to" data-act="to" data-n="${step.n}">${esc(quoted(step.portal))}, шаг ${step.n}</button>`);
+    if (!st.todo.length) return warn;
+    for (const q of new Set([st.portal, ...st.todo.map((e) => e.to)])) {
+      if (now.faction && q.onPortal && now.side(q) == null) warn.push(esc(q.name ? `Портал «${q.name}» не проверен` : 'Портал без имени не проверен'));
+    }
+    if (!keys.stock(STOCK_MS)) warn.push('Сколько у вас ключей, неизвестно');
+    const lost = lostIn(now, st);
+    if (lost) warn.push(lostText(lost));
+    const ahead = heldUp(now, steps().slice(idx + 1));
+    if (ahead) warn.push(`Впереди ${plural(ahead, 'шаг', 'шага', 'шагов')}, где что-то мешает`);
+    return warn;
+  }
+  // another order may help the throws of this step
+  function restHtml(st, finished) {
+    const helps = !finished && (lostIn(now, st) > 0 || st.todo.some((e) => { const by = badOf(now, e); return !!by && ('cover' in by || by.self); }));
+    return (helps || working ? `<div class="pg-row lr-rest"><button type="button" class="ui-btn" data-act="round"${working ? ' disabled' : ''}>${working ? 'Обновляю карту…' : 'Пересчитать остаток'}</button></div>` : '') +
+      reportHtml();
+  }
+  const unkeptHtml = () => (walk.full ? '<p class="pg-warn" role="alert">Отметки не сохранены: в браузере нет места. Не закрывайте страницу</p>' : '');
+  const reportHtml = () => (report ? `<p class="${mapless ? 'pg-warn' : 'lr-note'}" role="status">${report.until ? pauseHtml(report) : esc(report)}</p>` : '');
 
   // the check of the plan: nothing to say while a whole one is fresh
   function paintCheck() {
@@ -295,7 +302,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, snapshots, 
     if (!box) return;
     const quiet = !checked || (checked.state === 'full' && checked.fresh);
     const html = quiet ? '' : `<span role="status">${esc(checkText(checked))}</span>` +
-      (checked.state === 'busy' ? '' : `<button type="button" class="ui-btn lr-again"${checked.wait ? ' disabled' : ''}>Проверить ещё раз</button>`);
+      (checked.state === 'busy' ? '' : btn('check', 'Проверить ещё раз', checked.wait ? ' disabled' : ''));
     box.hidden = quiet;
     if (box.innerHTML !== html) box.innerHTML = html;
   }
@@ -305,25 +312,38 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, snapshots, 
     const area = planArea();
     if (area) L.polygon(area.ring, { ...ov, color:'#ffc16e', weight:2,
       dashArray:'5 5', fillOpacity:0.04, interactive:false, className:'lr-area-outline', }).addTo(layer);
-    const line = (e, o) => L.polyline(geodesicPath([[e.from.lat, e.from.lng], [e.to.lat, e.to.lng]]), { interactive: false, ...ov, ...o }).addTo(layer);
-    for (const e of lp.links) if (walk.thrown.has(e.id)) line(e, { color: DONE, weight: 3, opacity: 0.9 });
-    for (const e of st.links) if (!walk.thrown.has(e.id)) line(e, { color: RING, weight: 4, opacity: 0.95, dashArray: '10,7' });
-    const nx = steps()[nextOpen(idx + 1)];
-    if (nx && nx !== st) L.circleMarker([nx.portal.lat, nx.portal.lng], { radius: 12, color: RING, weight: 2, dashArray: '4,4', fill: false, interactive: false, ...ov }).addTo(layer);
-    planNumbers(now, layer, markerPane, remainder?.steps.length ? steps().map((x) => ({ ...x, done: stepDone(x) })) : undefined);
-    L.circleMarker([st.portal.lat, st.portal.lng], { radius: 16, color: RING, weight: 4, fill: false, interactive: false, className: 'dx-pulse', ...ov }).addTo(layer);
+    const line = (a, b, o) => L.polyline(geodesicPath([[a.lat, a.lng], [b.lat, b.lng]]), { interactive: false, ...ov, ...o }).addTo(layer);
+    const ring = (p, o) => L.circleMarker([p.lat, p.lng], { color: RING, fill: false, interactive: false, ...ov, ...o }).addTo(layer);
+    for (const e of lp.links) if (walk.thrown.has(e.id)) line(e.from, e.to, { color: DONE, weight: 3, opacity: 0.9 });
+    for (const e of st.links) if (!walk.thrown.has(e.id)) line(e.from, e.to, { color: RING, weight: 4, opacity: 0.95, dashArray: '10,7' });
+    // what falls with the portal, or is in the way of the throw in question
+    for (const h of fail.isOpen ? fail.trace : st.tasks.flatMap((t) => t.ends ?? [])) {
+      traceLine(h.field ? [...h.ends, h.ends[0]] : h.ends, layer, { ov, pulse: fail.isOpen });
+    }
+    const next = steps()[nextOpen(idx + 1)];
+    if (next && next !== st) ring(next.portal, { radius: 12, weight: 2, dashArray: '4,4' });
+    planNumbers(now, layer, markerPane);
+    ring(st.portal, { radius: 16, weight: 4, className: 'dx-pulse' });
   }
-  // the panel as last written: a recount that changes nothing leaves it alone
-  let written = '';
-  function write(html) {
+  // The panel as last written: a recount that changes nothing leaves it alone. The list stays
+  // scrolled as it was; another step's, or the one after an edit, is shown from its beginning,
+  // and so is «Не получается» of throw `box`, with the list as it was after it
+  let written = '', at = '', open = '', tops = {};
+  function write(html, here = '', box = '') {
     if (html === written) return;
-    const top = el.querySelector('.lr-scroll')?.scrollTop;
+    const now = el.querySelector('.lr-scroll')?.scrollTop ?? 0;
+    if (here !== at) tops = {}; else tops[open] = now;
+    at = here; open = box;
+    if (box) tops = { '': tops[''], [box]: tops[box] };
+    const top = tops[box] ?? 0, was = el.contains(document.activeElement) ? document.activeElement.dataset : null;
     el.innerHTML = written = html;
     if (top) el.querySelector('.lr-scroll').scrollTop = top;
+    // the button just pressed keeps the focus
+    if (was?.act) [...el.querySelectorAll(`[data-act="${was.act}"]`)].find((b) => ['e', 't', 'v', 'p'].every((k) => b.dataset[k] === was[k]))?.focus({ preventScroll: true });
   }
   function empty() {
     layer.clearLayers();
-    lead.innerHTML = '<span class="lr-name lr-none">Линковка</span>';
+    head.innerHTML = '<b class="ui-title">Линковка</b>';
     write(emptyHtml());
   }
 
@@ -342,47 +362,46 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, snapshots, 
   };
   // to step i, the map on its portal at a zoom with every portal shown
   function go(i) {
-    idx = i; edited = early = false;
+    settleDown();
+    idx = i; edited = early = false; report = '';
     walk.show(steps(), i, true);
+    fail.close();
     paint(); toStep(); onStep();
   }
+  function settleDown() { clearTimeout(later); later = null; }
 
-  el.addEventListener('click', (e) => {
-    const t = e.target;
-    if (t.closest('.plan-empty button')) { goTo('draw'); return; }
-    const key = t.closest('[data-prep-portal]')?.dataset.prepPortal;
-    if (key) {
-      const portal = now?.steps.find((x) => x.portal.key === key)?.portal;
-      if (portal) move(() => dock.center(portal, Math.max(map.getZoom(), MAP.minPortalZoom)));
-      return;
-    }
-    const turn = t.closest('.lr-turn');
-    if (turn) { const l = lp?.links.find((x) => x.id === turn.dataset.e); if (l) onFlip(l); return; }
-    if (t.closest('.lr-again')) { onCheck(); return; }
-    if (t.closest('.lr-recalc')) { recalculate(); return; }
-    if (t.closest('.lr-original')) {
-      clearRemainder(); const n=nextOpen(0); go(n>=0?n:0); return;
-    }
-    if (t.closest('.lr-fit')) {
-      const area=lp.links.filter((e)=>!walk.thrown.has(e.id)).flatMap((e)=>[e.from,e.to]);
-      move(() => dock.fit(area, { pad: 24 }));
-      return;
-    }
-    if (t.closest('.lr-sky')) { goTo('sky'); return; }
-    if (t.closest('.lr-prev')) { go(Math.max(0, idx - 1)); return; }
-    if (t.closest('.lr-next')) { go(Math.min(steps().length - 1, idx + 1)); return; }
-    if (t.closest('.lr-reload')) {
-      reloading = true; paint();
-      engine.load(); bus.emit('commPoll');
-      setTimeout(() => { if (reloading) { reloading = false; if (shown) paint(); } }, 15000); // no answer: let it be pressed again
-      return;
-    }
-    if (t.closest('.lr-reset')) { resetDone(); return; }
-  });
+  const ACTS = {
+    press(d) {
+      const st = steps()[idx], e = d.e && st.links.find((x) => x.id === d.e), t = d.t && st.tasks.find((x) => x.key === d.t);
+      if (e || t) { if (e) fail.close(); press(e ? { e } : { t }); }
+    },
+    fail(d) {
+      const e = steps()[idx].todo.find((x) => x.id === d.e);
+      if (fail.id === d.e) fail.close(); else if (e) fail.open(now, e);
+    },
+    yes: (d) => answer(d.e, true), no: (d) => answer(d.e, false),
+    to: (d) => { if (steps()[d.n - 1]) go(d.n - 1); },
+    prev: () => go(Math.max(0, idx - 1)), next: () => go(Math.min(steps().length - 1, idx + 1)),
+    round: recalculate, refresh, check: onCheck, reset: resetDone,
+  };
+  const guard = (fn) => (e) => { try { fn(e); } catch (error) { trouble(error); } };
+  el.addEventListener('click', guard((e) => {
+    if (e.target.closest('[data-broken="again"]')) { recount(); return; }
+    if (e.target.closest('.plan-empty button')) { goTo('draw'); return; }
+    const b = e.target.closest('[data-act]');
+    if (b && now && !fail.press(b.dataset.act, b.dataset)) ACTS[b.dataset.act]?.(b.dataset);
+  }));
+  el.addEventListener('change', guard((e) => {
+    const s = e.target, { value } = s;
+    s.blur();
+    if (s.dataset.raze != null) fail.raze(s.dataset.raze, value);
+  }));
+  el.addEventListener('focusout', () => setTimeout(() => { if (late && shown && lp) paint(); }));
 
   function stop() {
-    clearRemainder();
-    walk.stop(); now = lp = null; idx = 0; entered = null;
+    strayId = null;
+    settleDown(); fail.close(); request?.abort();
+    walk.stop(); now = input = lp = null; idx = 0; entered = null; report = '';
   }
   // The marks of the plan are held against the map from now on
   function follow(id, shapes) {
@@ -392,7 +411,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, snapshots, 
   }
 
   return {
-    walk,
+    walk, fail,
     // The place opens. shapes: the plan's; tap: the player came to it, the map may
     // move. The plan itself comes with the recount that follows (update)
     enter(shapes, tap) {
@@ -404,16 +423,21 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, snapshots, 
       shown = entering = true; layer.addTo(map);
       return () => { // once it is here
         entering = false;
-        if (!tap || !lp) return;
+        const p = steps()[idx]?.portal;
+        // the page reloaded: the map stays as it was, unless the panel lies over the portal
+        if (!tap) { if (p && inView(p) && !dock.sees(p)) toStep(); return; }
+        if (!lp) return;
         if (first) { if (!fitArea()) toStep(); }
-        else if (steps()[idx] && !dock.sees(steps()[idx].portal)) toStep();
+        else if (p && !dock.sees(p)) toStep();
       };
     },
     // another place, or the plan hidden: marks only
     park() {
       if (!shown) return;
-      shown = false; edited = false; reloading = false;
-      abandon();
+      strayId = null; // the map stays where it is
+      fail.close();
+      shown = false; edited = false; reloading = false; working = false; report = ''; left = null;
+      settleDown(); request?.abort();
       layer.clearLayers(); map.removeLayer(layer);
     },
     // a recount (a map load, a mark, an edit): the map's news first, they set the
@@ -421,22 +445,39 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, snapshots, 
     follow, see,
     // the marks against all that is known: sight (plan-sight.js)
     weigh(sight) { if (walk.on && walk.know(sight.world(), sight.seenAt)) took({ got: true }); },
+    // the marks of the tasks against the steps just counted → whether they have changed
+    settle(next) {
+      const stock = keys.stock(STOCK_MS);
+      return walk.settle(next, { stockAt: stock?.sure ? stock.from : null, at: Date.now() });
+    },
+    // The steps couldn't be worked out: nothing is lost, and the step on screen is found again
+    // with the next recount that can
+    broken() {
+      settleDown(); now = input = lp = strayId = null; idx = 0; reloading = working = false; report = '';
+      fail.close(); layer.clearLayers();
+      head.innerHTML = '<b class="ui-title">Линковка</b>';
+      write(brokenHtml());
+    },
     status(status) { checked = status; if (shown && lp) paintCheck(); },
-    update(next, blockedIds, status) {
-      const was = steps()[idx]?.portal.key;
-      if (walk.changed()) { clearRemainder(); edited = true; }
-      now = next; lp = next?.plan ?? null; blocked = blockedIds || new Set(); checked = status;
-      reloading = false; // a recount follows each map load
-      if (!lp) { idx = 0; empty(); return; }
-      const known = (p) => p.resos != null;
+    update(next, status, from) {
+      const was = steps()[idx]?.portal.key, off = left;
+      if (walk.changed()) edited = true;
+      now = next; input = from; lp = next?.plan ?? null; checked = status; left = null;
+      if (!lp) { settleDown(); fail.close(); idx = 0; empty(); return; }
+      const known = (p) => p.resos != null, s = steps();
       if (me.agent?.faction) walk.holdOn(lp.links, (e) => known(e.a) && known(e.b));
-      idx = walk.choose(steps(), early);
-      const at = steps()[idx]?.portal.key;
+      const to = walk.choose(s, early, off), stay = walk.where(s);
+      // the step on screen has just been done
+      if (stay != null && stay !== to && s[stay].done && !entering && !early && off == null) {
+        idx = stay;
+        if (s.every((x) => x.done)) settleDown();
+        else later ??= setTimeout(() => { later = null; if (shown && now) go(walk.choose(steps())); }, SEEN_MS);
+      } else { settleDown(); idx = to; }
+      if (fail.isOpen && !s[idx].todo.some((e) => e.id === fail.id)) fail.close();
+      const at = s[idx]?.portal.key;
       paint();
       if (!entering && was && at !== was && (tapped || !early)) toStep();
       if (!['none', 'busy'].includes(status.state)) early = false;
     },
   };
 }
-
-export const emptyHtml = () => '<div class="plan-empty"><p>В плане пока нет линков.</p><button type="button" class="ui-btn">К рисунку</button></div>';

@@ -8,9 +8,9 @@ import { planSteps } from './plan-steps.js';
 
 const spotOf = ({ id, name, lat, lng, outside }) => (outside ? { id, name, lat, lng } : { lat, lng });
 // input: what planSteps() took. The order written is the very one its price was
-// counted by
+// counted by; a stop done has its place from its mark
 export const keepOrder = ({ shapes, route = null }, steps) => {
-  const next = pinOrder(shapes, route, steps.map((s) => ({ p: spotOf(s.portal), to: s.links.map((e) => spotOf(e.to)) })));
+  const next = pinOrder(shapes, route, steps.filter((s) => !(s.stop && s.done)).map((s) => ({ p: spotOf(s.portal), to: s.links.map((e) => spotOf(e.to)) })));
   // the list says where to begin and to finish
   return { ...next, route: changeRoute(next.route, (open) => { open.start = null; open.end = null; }) };
 };

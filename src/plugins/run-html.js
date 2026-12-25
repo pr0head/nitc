@@ -1,0 +1,14 @@
+// Parts of the linking's panel as HTML text: the question about a throw, and what stands in place
+// of the steps when there are none. No DOM here; names are the players' and are escaped.
+import { esc } from '../ui/esc.js';
+import { quoted } from './plan-steps.js';
+
+export const btn = (act, text, more = '') => `<button type="button" class="ui-btn" data-act="${act}"${more}>${esc(text)}</button>`;
+
+// throw e, marked by the player, that the map goes on not to show
+export const askHtml = (e) => `<div class="lr-ask" role="status"><p>${esc(`Линк на ${quoted(e.to)} не виден на карте. Кинули?`)}</p>` +
+  `<div class="pg-row">${btn('yes', 'Да, линк есть', ` data-e="${esc(e.id)}"`)}${btn('no', 'Нет, снять отметку', ` data-e="${esc(e.id)}"`)}</div></div>`;
+
+export const emptyHtml = () => '<div class="plan-empty"><p>В плане пока нет линков.</p><button type="button" class="ui-btn">К рисунку</button></div>';
+export const brokenHtml = () => '<div class="plan-empty" role="alert"><p>Не получилось посчитать шаги. План и отметки на месте.</p><div class="pg-row">' +
+  '<button type="button" class="ui-btn" data-broken="again">Посчитать ещё раз</button><button type="button" class="ui-btn">К рисунку</button></div></div>';

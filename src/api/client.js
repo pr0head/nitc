@@ -5,7 +5,7 @@ import { API_BASE } from '../config.js';
 import { session } from '../state/session.js';
 import { bus } from '../state/bus.js';
 import { budget } from './budget.js';
-import { retryAfterSeconds } from './retry-after.js';
+import { preflightCooldown, retryAfterSeconds } from './retry-after.js';
 
 // Raised for every non-2xx (and network) failure, carrying a stable `code`
 // callers can branch on without parsing messages.
@@ -74,6 +74,7 @@ async function request(method, path, { body, signal, auth = true, etag = false, 
     throw new ApiError(code, code === 'network' ? 'Сеть недоступна' : 'Сервер отклонил запрос');
   }
 
+  if (res.status < 500) preflightCooldown.ok();
   if (res.status === 304 && cached) return cached.data;
   if (res.status === 204) return null;
 

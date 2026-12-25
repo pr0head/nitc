@@ -139,12 +139,15 @@ test('the marks stay after a replacement: the links stand on our exact points', 
 
 test('the difference in words: each kind of change, and a line for the rest', () => {
   const key = (p) => round6(p.lat) + ',' + round6(p.lng);
-  const names = new Map([[A, 'Кафе'], [B, 'Музей'], [C, 'Депо'], [D, 'Маяк']].map(([p, n]) => [key(p), n]));
+  const M = { lat: 55.758, lng: 37.612 }, names = new Map([[A, 'Кафе'], [B, 'Музей'], [C, 'Депо'], [D, 'Дача'], [M, 'Маяк']].map(([p, n]) => [key(p), n]));
   const nameOf = (p) => names.get(key(p)) || '';
   const lines = (ours, file, by = nameOf) => diffLines(planDiff(plan(ours), plan(file)), by);
-  assert.deepEqual(lines({}, { shapes: [tri(A, B, C), tri(A, B, D)] }), ['Добавлен портал: «Маяк»', 'Линков: 3 → 5 (добавлено 2)', 'Полей: 1 → 2']);
+  assert.deepEqual(lines({}, { shapes: [tri(A, B, C), tri(A, B, M)] }), ['Добавлен портал: «Маяк»', 'Линков: 3 → 5 (добавлено 2)', 'Полей: 1 → 2']);
+  // the fields that close, however they are drawn: here D–B crosses A–C
+  assert.deepEqual(lines({}, { shapes: [tri(A, B, C), tri(A, B, D)] }), ['Добавлен портал: «Дача»', 'Линков: 3 → 5 (добавлено 2)']);
+  assert.deepEqual(lines({ shapes: [line(A, B), line(B, C)] }, { shapes: [line(A, B), line(B, C), line(C, A)] }), ['Линков: 2 → 3 (добавлено 1)', 'Полей: 0 → 1']);
   assert.deepEqual(lines({}, { shapes: [line(A, D)] }),
-    ['Добавлен портал: «Маяк»', 'Убраны порталы: «Музей», «Депо»', 'Линков: 3 → 1 (добавлено 1, убрано 3)', 'Полей: 1 → 0']);
+    ['Добавлен портал: «Дача»', 'Убраны порталы: «Музей», «Депо»', 'Линков: 3 → 1 (добавлено 1, убрано 3)', 'Полей: 1 → 0']);
   assert.deepEqual(lines({ shapes: [line(A, B)] }, { shapes: [line(A, C)] }).at(-1), 'Линков: 1 (добавлено 1, убрано 1)');
   const far = { lat: 10, lng: 10 };
   assert.equal(lines({}, { shapes: [tri(A, B, C), line(D, far)] })[0], 'Добавлено порталов: 2');

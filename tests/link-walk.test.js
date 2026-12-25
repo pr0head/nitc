@@ -212,12 +212,20 @@ test('В13 what the map does to the plan is no edit of it', () => {
   assert.equal(links.find((e) => ids([P3, A]).has(e.id)).from.key, coordKey(P3));
   assert.equal(links.find((e) => ids([T1, T2]).has(e.id)).from.key, coordKey(T1)); // not known then
   // held once, a direction is not taken over by a later one
-  held.walk.holdOn(linkPlan(held.shapes, { turned: held.turned }).links, () => true);
+  held.walk.holdOn(linkPlan(held.shapes, { hold: held.walk.hold, turned: held.turned }).links, () => true);
   assert.equal(held.walk.hold.get([...ids([P3, A])][0]), coordKey(P3));
-  held.change((s) => flip(s, T1, B));
-  assert.equal(held.walk.hold.size, 0); // an edited plan is free of them, before it is on screen too
-  held.back();
-  assert.deepEqual([held.resets, held.walk.hold.size], [1, 0]);
+  const n = held.walk.hold.size;
+  held.change((s) => flip(s, T1, B)).back(); // nor when the plan is edited: the arrow is stronger as it is
+  assert.deepEqual([held.resets, held.walk.hold.size], [1, n]);
+  const { links: after } = linkPlan(held.shapes, { hold: held.walk.hold, turned: held.turned });
+  assert.deepEqual([[P3, A], [T1, B]].map(([a, b]) => nameOf(after.find((e) => e.id === linkKey(a, b)).from.key)), ['P3', 'T1']);
+  // nothing marked yet: another drawing is free of them, before it is on screen too
+  const fresh = run(PLAN(), { throws: [], at: null });
+  fresh.walk.holdOn(linkPlan(fresh.shapes).links, () => true);
+  fresh.change((s) => s.pop());
+  assert.equal(fresh.walk.hold.size, 0);
+  fresh.back();
+  assert.deepEqual([fresh.resets, fresh.walk.hold.size], [1, 0]);
 });
 
 test('В14 a link on the old snapshot, destroyed since: an edit does not mark it again', () => {

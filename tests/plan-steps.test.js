@@ -4,15 +4,16 @@ import { directLinks } from '../src/plugins/link-directions.js';
 import { orderSteps } from '../src/plugins/draw-linkorder.js';
 import { planLinks } from '../src/plugins/link-plan.js';
 import { changeRoute } from '../src/plugins/plan-route.js';
-import { coverOf, linkName, nameOf, planSteps, quoted, shortText, taskText } from '../src/plugins/plan-steps.js';
+import { coverOf, fieldsOf, linkName, lostIn, nameOf, planSteps, quoted, shortText, taskText } from '../src/plugins/plan-steps.js';
 import { keepOrder, priceOf, setRaze, skipLinks } from '../src/plugins/plan-edits.js';
+import { eachSide } from '../src/plugins/plan-format.js';
 import { distanceM } from '../src/map/geo.js';
 import { coordKey as key, linkKey } from '../src/game/link-rules.js';
 import { directLinks as directBefore } from './fixtures/directions-before.js';
 import { orderSteps as orderBefore } from './fixtures/order-before.js';
 import { emptyMap, pinSome, randomPlan, randomWar, rng, walkSteps } from './fixtures/random-plans.js';
 
-const steps = (order) => order.steps.map((s) => [s.n, s.portal.key, s.links.map((e) => e.id), s.bad, s.lost.map((f) => f.edges.join()), s.fields.map((f) => [...f.edges].sort().join()).sort(), Math.round(s.dist)]);
+const steps = (order) => order.steps.map((s) => [s.n, s.portal.key, s.links.map((e) => e.id), s.bad, s.lost.filter((f) => !f.implicit).map((f) => f.edges.join()), s.fields.map((f) => [...f.edges].sort().join()).sort(), Math.round(s.dist)]);
 
 test('Ш1 a plan with nothing new in it is ordered as before', () => {
   for (let seed = 1; seed <= 1000; seed++) {
@@ -48,6 +49,7 @@ const directed = ({ links }) => links.map((e) => e.id + '>' + e.from.key);
 test('Ш2 without roles the directions are chosen as before', () => {
   for (let seed = 1; seed <= 1500; seed++) {
     const one = layout(rng(seed)), two = layout(rng(seed));
+    one.rules.hold = two.rules.hold = new Map(); // those of the linking: below
     directBefore(one.links, one.portals, one.rules);
     directLinks(two.links, two.portals, { ...two.rules, roles: seed % 2 ? new Map() : undefined });
     assert.deepEqual(directed(two), directed(one), 'seed ' + seed);
@@ -55,7 +57,25 @@ test('Ш2 without roles the directions are chosen as before', () => {
   }
 });
 
-test('Ш2 an arrow is stronger than the linking, the linking than a role, a role than the app', () => {
+test('the directions the linking goes by stay while they can be thrown, else are chosen anew', () => {
+  let kept = 0, far = 0, over = 0;
+  for (let seed = 1; seed <= 1500; seed++) {
+    const { portals, links, rules } = layout(rng(seed)), r = rng(seed + 9999), up = new Set(links.filter(() => r.chance(0.2)).map((e) => e.id));
+    if (seed % 3 === 0) for (const e of links) rules.hold.set(e.id, links.every((x) => x.a === links[0].a) ? e.a.key : r.pick([e.a, e.b]).key);
+    directLinks(links, portals, { ...rules, stands: (id) => up.has(id) });
+    for (const e of links) {
+      const by = rules.hold.get(e.id), to = by === e.a.key ? e.b : e.a, from = by === e.a.key ? e.a : e.b;
+      if (!by || e.pin) continue;
+      if (up.has(e.id)) assert.equal(e.from, from, 'seed ' + seed); // thrown already
+      else if (!rules.reach(from, e.len) && rules.reach(to, e.len)) { far += e.from === to; assert.equal(e.held ?? false, false); }
+      else if (e.from === from) kept++;
+      else { over++; assert.ok(from.out >= 8 && rules.reach(to, e.len), 'seed ' + seed); }
+    }
+  }
+  assert.ok(kept > 500 && far > 50 && over > 20, [kept, far, over].join());
+});
+
+test('Ш2 an arrow is stronger than a role, a role than the linking, the linking than the app', () => {
   const p = (k, deg) => ({ key: k, deg, inc: 0, out: 0 });
   const rules = { ours: () => true, reach: () => true, limit: 8 };
   const go = ({ pin, hold, roles, reach }) => {
@@ -66,12 +86,14 @@ test('Ш2 an arrow is stronger than the linking, the linking than a role, a role
   assert.equal(go({}), 'a');
   for (const roles of [{ b: 'out' }, { a: 'in' }, { a: 'in', b: 'out' }]) {
     assert.equal(go({ roles }), 'b');
-    assert.equal(go({ roles, hold: 'a' }), 'a');
+    assert.equal(go({ roles, hold: 'a' }), 'b');
     assert.equal(go({ roles: { a: 'out' }, hold: 'a', pin: 'b' }), 'b');
     assert.equal(go({ roles, reach: (q) => q.key !== 'b' }), 'b'); // the player's word, even past the reach
   }
   assert.equal(go({ roles: { a: 'out', b: 'out' } }), 'a'); // they argue: the app decides
   assert.equal(go({ roles: { a: 'in', b: 'in' } }), 'a');
+  assert.equal(go({ hold: 'b' }), 'b');
+  assert.equal(go({ hold: 'b', roles: { a: 'in', b: 'in' } }), 'b');
 });
 
 test('Ш2 over the limit the links without a role are given away first', () => {
@@ -137,12 +159,18 @@ const world = (portals, over = {}) => ({ portals, corners: [], links: [], fields
 const run = (shapes, data, over = {}) => ({ shapes, faction: 'res', data, ...over });
 const show = (got) => got.steps.map((s) => `${s.portal.name}: ${[...s.tasks.map(taskText), ...s.links.map((e) => '→' + e.to.name)].join(', ')}`);
 const with_ = (route, fn) => changeRoute(route, fn);
+// the throws that can't be made whatever is done: from under a field of the player's own that stands
+function bads(got) {
+  assert.ok(got.total.bad.every(({ by }) => 'cover' in by || by.self));
+  return new Set(got.total.bad.map((b) => b.e.id));
+}
 const keep = (input, got = planSteps(input)) => ({ ...input, ...keepOrder(input, got.steps) });
 
-test('Ш4 the list walked on the spot: every throw can be made, in the end every link stands', () => {
+test('Ш4 the list walked on the spot: every throw can be made, in the end every link stands, and as many fields as were counted', () => {
   for (let seed = 1; seed <= 4000; seed++) {
-    const war = randomWar(rng(seed)), got = planSteps(war.input);
-    assert.equal(walkSteps(war, got.steps), '', 'seed ' + seed);
+    const war = randomWar(rng(seed)), got = planSteps(war.input), built = {};
+    assert.equal(walkSteps(war, got.steps, bads(got), built), '', 'seed ' + seed);
+    assert.equal(got.total.fields, built.fields, 'seed ' + seed);
     assert.equal(got.steps.filter((s) => s.stop).length, new Set(got.steps.filter((s) => s.stop).map((s) => s.portal.key)).size, 'seed ' + seed);
   }
 });
@@ -155,14 +183,17 @@ test('Ш5 what stands on the map counts as thrown before it is marked: opening t
   }
 });
 
-test('Ш5 no tasks in the finished steps, none lost, no empty stops; the throws in their own order', () => {
+test('Ш5 no tasks in the finished steps but the last, where the player stands, none lost, no empty stops; the throws in their own order', () => {
+  let stays = 0;
   for (let seed = 1; seed <= 1500; seed++) {
     const { input } = randomWar(rng(seed)), got = planSteps(input), tell = 'seed ' + seed;
     const done = (s) => s.links.length > 0 && s.links.every((e) => got.standing.has(e.id));
     for (const s of got.steps) {
-      assert.ok(!done(s) || !s.tasks.length, tell);
+      const last = s.links.some((e) => e.id === got.marks.at(-1));
+      if (last && done(s) && s.tasks.length) stays++;
+      assert.ok(!done(s) || !s.tasks.length || last, tell);
       assert.ok(s.links.length || s.tasks.length, tell);
-      assert.deepEqual(s.done, done(s), tell);
+      assert.deepEqual(s.done, done(s) && !s.tasks.length, tell);
     }
     // the stops of the app stand after what is finished
     if (!got.own) {
@@ -180,6 +211,7 @@ test('Ш5 no tasks in the finished steps, none lost, no empty stops; the throws 
     assert.equal(new Set(homes).size, homes.length, tell);
     assert.deepEqual(got.steps.map((s) => s.n), got.steps.map((_, i) => i + 1));
   }
+  assert.ok(stays > 20, String(stays));
 });
 
 const [A, B, C, D] = [at('A', 0, 0), at('B', 0, 10), at('C', 8, 5), at('D', 2, 5)];
@@ -282,6 +314,48 @@ test('Ш9 the order kept and read again is the same list, the stops in it too', 
   assert.ok(stops > 1000);
 });
 
+// each link by itself, in any order and either way, with what is pinned to it. (Steps of the
+// player's with one number go in the order they are drawn in: no such here)
+function asLines(r, shapes) {
+  const sides = new Map();
+  eachSide(shapes, (id, s, i) => {
+    const e = sides.get(id) ?? { v: [s.latLngs[i], s.latLngs[(i + 1) % s.latLngs.length]] }, n = s.nitc ?? {};
+    if (n.dir?.[i] != null) e.from ??= key(s.latLngs[(i + (n.dir[i] ? 0 : 1)) % s.latLngs.length]);
+    sides.set(id, e);
+  });
+  const capture = shapes.find((s) => s.nitc?.capture)?.nitc.capture;
+  return r.shuffle([...sides.values()]).map(({ v, from }, i) => {
+    const [a, b] = r.chance(0.5) ? v : [v[1], v[0]];
+    return line(a, b, { ...(from && { dir: [from === key(a) ? 1 : 0] }), ...(!i && capture && { capture }) });
+  });
+}
+
+test('one count of fields: a plan drawn with lines and with triangles has the same numbers, on the map and in the list of plans', () => {
+  for (let seed = 1; seed <= 1500; seed++) {
+    const r = rng(seed), war = randomWar(r, { order: false }), it = war.input, other = { ...it, shapes: asLines(r, it.shapes) }, a = planSteps(it), b = planSteps(other);
+    const said = ({ total: t, steps }) => [t.fields, t.of, t.ap, Math.round(t.path), steps.map((s) => [s.portal.key, s.links.map((e) => e.to.key), s.fields.length])];
+    assert.deepEqual(said(b), said(a), 'seed ' + seed);
+    assert.equal(fieldsOf(other.shapes), fieldsOf(it.shapes), 'seed ' + seed);
+  }
+});
+
+test('the most a plan comes to: closed in full by an order of the app, with nothing on the map; never less than what is on offer', () => {
+  let short = 0;
+  for (let seed = 1; seed <= 1500; seed++) {
+    const r = rng(seed), plan = randomPlan(r), shapes = pinSome(r, plan, r.pick([{}, { dir: 0.5 }, { step: 0.7, dir: 0.3 }])), bare = shapes.map(({ nitc, ...s }) => s), most = fieldsOf(shapes);
+    const own = shapes.map((s) => (s.nitc?.dir ? { ...s, nitc: { dir: s.nitc.dir } } : { ...s, nitc: {} })), data = emptyMap(plan.portals), war = { ...plan, camp: [], up: [], enemy: [], stood: [], keys: null, input: { data } };
+    const walked = [shapes, own, bare].map((list) => {
+      const got = planSteps({ shapes: list, faction: 'res', data }), built = {};
+      assert.equal(walkSteps(war, got.steps, bads(got), built), '', 'seed ' + seed);
+      return built.fields;
+    });
+    assert.equal(most, Math.max(...walked), 'seed ' + seed);
+    assert.ok(planSteps({ shapes, faction: 'res', data }).total.of === most);
+    if (walked[0] < most) short++;
+  }
+  assert.ok(short > 50, short);
+});
+
 test('Ш10 a stop put later than it is needed stands before the step that needs it', () => {
   let late = 0, gone = 0;
   for (let seed = 1; seed <= 2000; seed++) {
@@ -289,7 +363,7 @@ test('Ш10 a stop put later than it is needed stands before the step that needs 
     if (!stops.length) continue;
     const moved = r.pick(stops), rest = got.steps.filter((s) => s !== moved);
     const again = planSteps({ ...war.input, ...keepOrder(war.input, [...rest, moved]) });
-    assert.equal(walkSteps(war, again.steps), '', 'seed ' + seed);
+    assert.equal(walkSteps(war, again.steps, bads(again)), '', 'seed ' + seed);
     const stop = again.steps.find((s) => s.stop && s.portal.key === moved.portal.key);
     // another portal of the list has taken its hurdles: it goes, or into the portal's own step
     if (!stop) { assert.ok(moved.tasks.every((t) => t.kind === 'raze') || again.steps.some((s) => s.tasks.length && s.portal.key === moved.portal.key), 'seed ' + seed); gone++; continue; }
@@ -375,7 +449,7 @@ test('Ш8 a hurdle falls with the first in the list of the portals that end it, 
         several += at.length > 1;
       }
       for (const s of got.steps) for (const t of s.tasks) if (t.kind === 'raze') assert.ok(t.ends?.length, 'seed ' + seed);
-      assert.equal(walkSteps(war, got.steps), '', 'seed ' + seed);
+      assert.equal(walkSteps(war, got.steps, bads(got)), '', 'seed ' + seed);
       // the list kept is the same one
       const again = planSteps({ ...input, ...keepOrder(got === base ? war.input : input, got.steps) });
       assert.deepEqual([show(again), again.steps.map((s) => !!s.late)], [show(got), got.steps.map(() => false)], 'seed ' + seed);
@@ -504,4 +578,41 @@ test('Ш14 our own field over a source stays in its way; a virus comes before th
 test('Ш14 two links of the plan across each other: the second can\'t be made and closes nothing', () => {
   const E = at('E', 4, 20), got = planSteps(run([from(A, C, 1), from(D, E, 2), from(at('H', 8, 0), B, 3)], world([A, B, C, D, E, at('H', 8, 0)])));
   assert.deepEqual(got.total.bad.map((b) => [b.step.portal.name, b.by]), [['H', { self: true }]]);
+});
+
+test('fields that don\'t close: told at the step while a better order has them, not when no order has', () => {
+  const [A, B, C, E] = [at('A', 0, 0), at('B', 0, 10), at('C', 8, 5), at('E', 4, 5)], data = world([A, B, C, E]);
+  // the base last: E's triangle over it is lost to C's
+  const last = planSteps(run([from(C, A, 1), from(E, A, 2), from(C, B, 3), from(E, B, 4), from(A, B, 5)], data)), s = last.steps.at(-1);
+  assert.deepEqual([last.total.fields, last.total.of, lostIn(last, s), shortText(last)], [1, 2, 1, 'часть полей замыкается с одной стороны']);
+  const best = planSteps(run([from(A, B, 1), from(E, A, 2), from(E, B, 2), from(C, A, 3), from(C, B, 3)], data));
+  assert.deepEqual([best.total.fields, best.total.of, shortText(best), best.steps.map((x) => lostIn(best, x))], [2, 2, '', [0, 0, 0]]);
+  // one over the other on one side: no order closes them all, so none is told as lost
+  const [G, M, N, T] = [at('G', 0, 14), at('M', 3.5, 7), at('N', 1.5, 7), at('T', 9, 7)], whole = [[A, M], [G, M], [T, M], [A, N], [G, N], [M, N], [A, G], [G, T], [T, A]];
+  const mesh = planSteps(run(whole.map((x) => line(...x)), world([A, G, M, N, T])));
+  assert.deepEqual([mesh.total.fields, mesh.total.of, mesh.steps.some((x) => x.lost.length > 0), mesh.steps.map((x) => lostIn(mesh, x))], [6, 6, true, mesh.steps.map(() => 0)]);
+  // left out by the player: it counts in what there could be
+  const { route } = skipLinks(run([line(A, B), line(B, C), line(C, A)], data), planSteps(run([line(A, B), line(B, C), line(C, A)], data)), [linkKey(A, B)]);
+  const less = planSteps(run([line(A, B), line(B, C), line(C, A)], data, { route }));
+  assert.deepEqual([less.total.fields, less.total.of, shortText(less)], [0, 1, 'пропущены линки']);
+});
+
+test('what stands: a field the map shows counts, one it would show and doesn\'t is none', () => {
+  const [A, B, C] = [at('A', 0, 0), at('B', 0, 10), at('C', 8, 5)], shapes = [line(A, B), line(B, C), line(C, A)];
+  const links = [link(A, B, 'res'), link(B, C, 'res'), link(C, A, 'res')], count = (over, more) => planSteps(run(shapes, world([A, B, C], { links, ...over }), more)).total.fields;
+  assert.equal(count({ fields: [field([A, B, C], 'res')] }), 1);
+  assert.equal(count({ whole: () => 1 }), 0);
+  assert.equal(count({ whole: () => 5, since: (id) => (id === linkKey(C, A) ? 6 : 1) }), 1); // since then one more link, in a cut load
+  assert.equal(count({}), 1); // the map around isn't loaded: they may have it
+  assert.equal(planSteps({ shapes: [tri(A, B, C)], faction: 'res', data: world([A, B, C], { links, whole: () => 1 }) }).total.fields, 0);
+});
+
+test('fields of a drawing: the player\'s directions and roles count if more close by them; what stood before the plan doesn\'t', () => {
+  const [P, Q, R, S] = [at('P', 18.3, 15), at('Q', 15.9, 7.7), at('R', 5.5, 20.9), at('S', 0.1, 26.1)], pairs = [[Q, P], [R, S], [P, R], [S, Q], [R, Q], [S, P]];
+  const plain = pairs.map((x) => line(...x)), own = pairs.map((x, i) => line(...x, { dir: [i === 3 || i === 4 ? -1 : 1] })), thrower = with_(null, (open, note) => open.roles.set(note(Q), 'out'));
+  // each of them asked again too: one isn't taken for another
+  assert.deepEqual([plain, own, plain, own].map((x) => fieldsOf(x)), [3, 4, 3, 4]);
+  assert.deepEqual([thrower, null, thrower].map((x) => fieldsOf(plain, x)), [4, 3, 4]);
+  const live = (...v) => ({ ...tri(...v), nitc: { live: [1, 1, 1] } });
+  assert.deepEqual([[live(A, B, C)], [live(A, B, C), line(A, D), line(D, B)], [tri(A, B, C), line(A, D), line(D, B)]].map((x) => fieldsOf(x)), [0, 1, 2]);
 });

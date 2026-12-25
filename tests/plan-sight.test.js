@@ -160,3 +160,13 @@ test('whether all there is around a portal has been seen, and when', () => {
   s.take(load(12)); assert.equal(at(), 12);
   s.take(load(13, { bbox: { w: 38, s: 55, e: 39, n: 56 } })); assert.equal(at(), 12);
 });
+
+test('since when a link is known: its first load, anew once it fell', () => {
+  const s = open(), since = () => s.world().since('55.6900000,37.6200000|55.7100000,37.6200000');
+  assert.equal(since(), 0);
+  for (const at of [10, 20]) s.take(load(at, { links: [link(X, Y)] }));
+  assert.equal(since(), 10);
+  s.take(load(30));
+  s.take(load(40, { links: [link(X, Y)] }));
+  assert.equal(since(), 40);
+});
