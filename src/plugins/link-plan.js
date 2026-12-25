@@ -14,7 +14,8 @@
 // A pinned direction lives in the plan itself, on each shape that has that
 // side: shape.nitc.dir[i] is 1 when side i (vertex i → i+1) is thrown from
 // its first vertex, 0 from its second, null when left to the automatic
-// choice. Other tools ignore the field, so the plan stays plain DrawTools.
+// choice. A side with the throw it was worked out with (nitc.calc, plan-route.js) has the
+// arrow in nitc.pin. Other tools ignore the fields, so the plan stays plain DrawTools.
 // The order the links are thrown in is draw-linkorder.js's; one set by hand is
 // read by plan-route.js.
 //
@@ -153,15 +154,16 @@ export function planLinks(model, data, { faction = null, hold, route = null, sta
       if (a === b) continue;
       const id = pairKey(a.key, b.key);
       if (s.nitc?.live?.[i] && existing.has(id)) continue;
-      const d = s.nitc?.dir?.[i];
+      const c = s.nitc?.calc?.[i], d = c ? s.nitc.pin?.[i] : s.nitc?.dir?.[i];
       let e = edges.get(id);
       if (!e) {
-        e = { id, a, b, len: distanceM([a.lat, a.lng], [b.lat, b.lng]), sides: [], pin: null, step: placed.get(id)?.step ?? null, seq: placed.get(id)?.seq ?? null };
+        e = { id, a, b, len: distanceM([a.lat, a.lng], [b.lat, b.lng]), sides: [], pin: null, calc: null, step: placed.get(id)?.step ?? null, seq: placed.get(id)?.seq ?? null };
         edges.set(id, e);
         a.deg++; b.deg++;
       }
       e.sides.push({ s, i, first: a });
       if (e.pin == null && (d === 0 || d === 1)) e.pin = d === 1 ? a : b; // the first shape that says wins
+      if (c) e.calc ??= c > 0 ? a : b;
     }
     if (s.type === 'polygon' && n === 3) {
       const ps = v.map(portal);

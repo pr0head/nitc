@@ -30,8 +30,12 @@ import { cleanRecipe, TYPE_OF } from './plan-recipe.js';
 
 const FIELDS = new Set(['v', 'id', 'type', 'name', 'auto', 'note', 'created', 'updated', 'view', 'shapes', 'area', 'past', 'route']);
 const FORKED = ' (из другой вкладки)';
-// the drawing without the numbers of the steps: those follow the route
-const lines = (p) => JSON.stringify([p.shapes.map(({ nitc, ...s }) => { const { step, seq, ...rest } = nitc || {}; return [s, rest]; }), p.area]);
+// the drawing without the numbers of the steps: those follow the route; nor what a link was
+// worked out with (plan-route.js), but the player's arrow
+const lines = (p) => JSON.stringify([p.shapes.map(({ nitc, ...s }) => {
+  const { step, seq, calc, dir, ...rest } = nitc || {}, arrows = dir?.map((d, i) => (calc?.[i] ? null : d));
+  return [s, { ...rest, ...(arrows?.some((d) => d != null) && { dir: arrows }) }];
+}), p.area]);
 const FILE_PLANS = 500; // added from one file at a time: the rest come with the next import of it
 
 export function createPlans({ store = createPlanStore(), bus = appBus, now = () => Date.now() } = {}) {

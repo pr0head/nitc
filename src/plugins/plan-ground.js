@@ -78,7 +78,7 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
   function move(s, at) {
     const to = it.now.places(s).find((p) => p.at === at);
     if (!to) return;
-    edit(keepOrder(input(), to.steps), () => `Шаг перенесён. ${signed(to.path)[0].toUpperCase()}${signed(to.path).slice(1)}, ${changeText(to.fields)}`);
+    edit(keepOrder(input(), to.steps, { set: s.links }), () => `Шаг перенесён. ${signed(to.path)[0].toUpperCase()}${signed(to.path).slice(1)}, ${changeText(to.fields)}`);
   }
   // with a list of the player's the ends are moved in it
   function edge(which, key) {
@@ -102,7 +102,7 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
     edit(setRaze(input(), hurdles, p), (after) => razeText(after, hurdles, p) + besides(after));
   }
   function skip(ids) {
-    const auto = !it.now.own, change = skipLinks(input(), it.now, ids), cost = priceOf(input(), it.now, change);
+    const change = skipLinks(input(), it.now, ids), auto = !it.now.own && !!change.route?.steps, cost = priceOf(input(), it.now, change);
     edit(change, () => `Пропущено: ${linksText(ids.length)}${costs(cost)}${auto ? '. Порядок закреплён' : ''}`);
   }
   function giveBack(ids) {

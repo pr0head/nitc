@@ -1,8 +1,8 @@
 // Which way each link of the plan is thrown: as pinned by the player, else as the roles
-// of its portals say, else as the linking goes by already, if that can still be thrown,
+// of its portals say, else as the plan was worked out, else as the linking goes by already, if that can still be thrown,
 // else toward the busier end, corrected by the reach and the limit of outgoing links. No DOM and no map here; the plan is link-plan.js.
 
-// links: [{id, a, b, len, pin}] → from, to (and held) set on each, inc and out
+// links: [{id, a, b, len, pin, calc}] → from, to (and held) set on each, inc and out
 // counted on the portals. hold: link → the portal it is thrown from in the
 // linking; stands(id): it is thrown; ours(p): the portal is the agent's; reach(p, len): false if surely not;
 // limit: outgoing links per portal; roles: key → 'in' (only takes links) or 'out'
@@ -17,7 +17,8 @@ export function directLinks(links, portals, { hold, stands = () => false, ours, 
     else if (wants(e.a, e.b) !== wants(e.b, e.a)) {
       e.role = true;
       [e.from, e.to] = wants(e.a, e.b) ? [e.a, e.b] : [e.b, e.a];
-    } else if (held && (stands(e.id) || !far(...held, e.len))) {
+    } else if (e.calc) [e.from, e.to] = e.calc === e.a ? [e.a, e.b] : [e.b, e.a];
+    else if (held && (stands(e.id) || !far(...held, e.len))) {
       e.held = true;
       [e.from, e.to] = held;
     } else {
@@ -29,12 +30,13 @@ export function directLinks(links, portals, { hold, stands = () => false, ours, 
     count(e, 1);
   }
   // a portal over the limit gives links to their other ends, those of a role later, those
-  // the linking goes by last, and none that is thrown already of these
-  const turns = (e) => !e.pin && !(e.held && stands(e.id)) && e.to.out < limit && reach(e.to, e.len) !== false;
+  // the linking goes by after them, those worked out last, and none that is thrown already of
+  // these two
+  const turns = (e) => !e.pin && !((e.held || e.calc) && stands(e.id)) && e.to.out < limit && reach(e.to, e.len) !== false;
   for (let guard = links.length * 2; guard > 0; guard--) {
     const over = portals.find((p) => p.out > limit && links.some((e) => e.from === p && turns(e)));
     if (!over) break;
-    const e = links.filter((x) => x.from === over && turns(x)).sort((x, y) => !!x.held - !!y.held || !!x.role - !!y.role || x.to.out - y.to.out)[0];
+    const e = links.filter((x) => x.from === over && turns(x)).sort((x, y) => !!x.calc - !!y.calc || !!x.held - !!y.held || !!x.role - !!y.role || x.to.out - y.to.out)[0];
     count(e, -1);
     e.held = false;
     [e.from, e.to] = [e.to, e.from];

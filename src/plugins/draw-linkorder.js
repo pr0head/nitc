@@ -57,11 +57,13 @@ function throwLinks(links, done, byLink) {
 // thrown: the links marked as thrown, in the order of the marks; they stand, seen on
 // the map or not, and their steps go first (after the numbered ones), so that
 // throwing in order moves nothing of what is left.
-// start, end: portal keys.
+// start, end: portal keys. calc: the numbers are those the plan was worked out with, not the
+// player's: then the first step of `start` goes to the front, while nothing is thrown, and the
+// last one of `end` behind all others.
 // Returns { steps, manual, lost }, lost: how many of the drawn triangles don't form. Each step
 // lists its portal, links, distance, fields made or lost, drawn or not, and any block from an enclosing field; marks:
 // the marks alone say so, no such field is on the map.
-export function orderSteps(r, data, thrown = [], { start = null, end = null } = {}) {
+export function orderSteps(r, data, thrown = [], { start = null, end = null, calc = false } = {}) {
   const { fields, initial, covered: seen } = linkWorld(r,data);
   const byLink = fieldsByLink(fields);
   const known = new Map(r.links.map((e) => [e.id, e]));
@@ -146,6 +148,12 @@ export function orderSteps(r, data, thrown = [], { start = null, end = null } = 
     for (const e of pick.links) done.add(e.id);
     rest = rest.filter((s) => s !== pick);
     last = pick.portal;
+  }
+  if (calc) {
+    const from = marked.length ? -1 : steps.findIndex((s) => s.portal.key === start);
+    if (from > 0) steps.unshift(...steps.splice(from, 1));
+    const to = end === start ? -1 : steps.map((s) => s.portal.key === end && s.links.some((e) => !initial.has(e.id))).lastIndexOf(true);
+    if (to >= 0) steps.push(...steps.splice(to, 1));
   }
   // the check, and what each step makes and loses
   done.clear();

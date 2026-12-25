@@ -72,7 +72,7 @@ function readHold(saved, links) {
 const drawingOf = (links) => [...links.keys()].sort().join(' ');
 // what the player has decided about the links, and nothing the app chooses:
 // the automatic direction and order change with the map
-export const printOf = (links, route) => [...links.values()].map((e) => [e.id, e.from, e.step, e.seq].join('>')).sort().join(' ') + (route ? JSON.stringify(route) : '');
+export const printOf = (links, route) => [...links.values()].map((e) => [e.id, e.from, e.step, e.seq, ...(e.n ? [e.by, e.n] : [])].join('>')).sort().join(' ') + (route ? JSON.stringify(route) : '');
 
 // load(planId) → the ids of the marked links, loadTasks(planId) → the records; save(planId,
 // ids, records); loadHold(planId), saveHold(planId, record or null): the directions; team() → the agent's faction, null: not known; without it every link is taken for ours
@@ -452,11 +452,11 @@ export function createWalk({ load, loadTasks = () => ({}), save, loadHold = () =
 
     // Directions the app chose while both portals were known stay with the walk: a
     // portal taken on the way must not turn the links of the step it stands in
-    // of those of a role the role itself tells. One of another tab's turned here isn't written:
+    // of those of a role the role itself tells, of those worked out the plan. One of another tab's turned here isn't written:
     // the tabs may know different things of the map, and would turn it for ever
     holdOn(edges, known) {
       let news = false;
-      for (const e of edges) if (!e.pin && !e.role && !e.held && known(e) && hold.get(e.id) !== e.from.key) { news ||= !heard.has(e.id) || heard.get(e.id) !== hold.get(e.id); hold.set(e.id, e.from.key); }
+      for (const e of edges) if (!e.pin && !e.role && !e.calc && !e.held && known(e) && hold.get(e.id) !== e.from.key) { news ||= !heard.has(e.id) || heard.get(e.id) !== hold.get(e.id); hold.set(e.id, e.from.key); }
       if (news && planId != null) keepHold();
     },
 

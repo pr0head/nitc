@@ -3,20 +3,22 @@
 // every edit takes the shapes and returns new ones, the old stay as they were.
 //
 // A link is every side between the same two portals, whichever shapes it is in.
-// It has five fields: from (the portal it is thrown from), step, seq (its throw),
-// live (stood before the plan), colour. In a shape they are kept by the number of the
-// side (nitc.dir, step, seq, live, ink), and an edit shifts the numbers, so every
-// edit reads the fields by the link's ends, builds the shapes and writes the
-// fields back on each side of the link.
+// It has its fields: from (the portal it is thrown from, by the player's arrow), step, seq
+// (its throw), live (stood before the plan), colour; of a plan worked out by and n: the
+// portal and the number of its throw there. In a shape they are kept by the number of the
+// side (nitc.dir, step, seq, live, ink; pin and calc), and an edit shifts the numbers, so
+// every edit reads the fields by the link's ends, builds the shapes and writes the
+// fields back on each side of the link. What dir, step and seq repeat of calc is written by
+// plan-route.js (copyOrder) after it.
 import { greatArc, arcsCross, distanceM, midpoint } from '../map/geo.js';
 import { coordKey, fieldBank, fieldSize, fieldTest, latLng, linkKey, pairKey, pointSetKey } from '../game/link-rules.js';
 import { DEF_COLOR, eachSide } from './plan-format.js';
 
-const FIELDS = ['from', 'step', 'seq', 'live'];
+const FIELDS = ['from', 'step', 'seq', 'live', 'by', 'n'];
 const point = ({ lat, lng }) => ({ lat, lng });
 const colorOf = (s) => s.color || DEF_COLOR;
 
-// → Map id → {id, a, b, from, step, seq, live, color}: a, b — its ends as
+// → Map id → {id, a, b, from, step, seq, live, by, n, color}: a, b — its ends as
 // drawn first, from — the key of one of them. What is pinned comes from the
 // first shape that says, the colour from the last one: it is drawn on top.
 export function linksOf(shapes) {
@@ -24,11 +26,13 @@ export function linksOf(shapes) {
   let n = 0;
   eachSide(shapes, (id, s, i) => {
     const v = s.latLngs, a = v[i], b = v[(i + 1) % v.length], at = s.nitc;
-    if (!links.has(id)) links.set(id, { id, a, b, from: null, step: null, seq: null, live: null, color: null, last: 0 });
-    const e = links.get(id), dir = at?.dir?.[i];
+    if (!links.has(id)) links.set(id, { id, a, b, from: null, step: null, seq: null, live: null, by: null, n: null, color: null, last: 0 });
+    const e = links.get(id), calc = at?.calc?.[i], dir = calc ? at.pin?.[i] : at?.dir?.[i];
     if (dir === 0 || dir === 1) e.from ??= coordKey(dir ? a : b);
-    e.step ??= at?.step?.[i] ?? null;
-    e.seq ??= at?.seq?.[i] ?? null;
+    if (calc) { if (!e.n) { e.by = coordKey(calc > 0 ? a : b); e.n = Math.abs(calc); } } else {
+      e.step ??= at?.step?.[i] ?? null;
+      e.seq ??= at?.seq?.[i] ?? null;
+    }
     e.live ??= at?.live?.[i] ?? null;
     e.color = at?.ink?.[i] ?? colorOf(s);
     e.last = n++;
@@ -48,16 +52,17 @@ const sidesOf = (s) => {
 // whose sides have all come to one colour takes it whole, its fill with them.
 function write(shapes, links, { capture, ink = true, painted } = {}) {
   return shapes.map((s, at) => {
-    const { dir, step, seq, live, ink: was, capture: _, ...nitc } = s.nitc || {};
+    const { dir, step, seq, live, ink: was, calc, pin, capture: _, ...nitc } = s.nitc || {};
     const v = s.latLngs, n = s.type === 'polygon' ? v.length : v.length - 1;
     const row = () => new Array(n).fill(null);
-    const out = { dir: row(), step: row(), seq: row(), live: row(), ink: row() };
+    const out = { dir: row(), step: row(), seq: row(), live: row(), ink: row(), calc: row(), pin: row() };
     let color = colorOf(s), own = s.type === 'polyline';
     for (let i = 0; i < n; i++) {
       const a = coordKey(v[i]), b = coordKey(v[(i + 1) % v.length]), e = a !== b && links.get(pairKey(a, b));
       if (!e) continue;
-      if (e.from === a || e.from === b) out.dir[i] = e.from === a ? 1 : 0;
-      for (const k of ['step', 'seq', 'live']) out[k][i] = e[k];
+      if (e.n) out.calc[i] = e.by === a ? e.n : -e.n;
+      if (e.from === a || e.from === b) out[e.n ? 'pin' : 'dir'][i] = e.from === a ? 1 : 0;
+      for (const k of e.n ? ['live'] : ['step', 'seq', 'live']) out[k][i] = e[k];
       out.ink[i] = e.color;
       if (painted?.has(e.id)) own = true;
     }
@@ -138,9 +143,10 @@ export function movePortal(shapes, key, to) {
   for (const e of linksOf(shapes).values()) {
     const a = at(e.a), b = at(e.b), id = linkKey(a, b);
     if (coordKey(a) === coordKey(b)) continue;
-    const from = e.from === key ? dest : e.from, was = links.get(id);
-    if (!was) { links.set(id, { ...e, id, a, b, from }); continue; }
+    const there = (k) => (k === key ? dest : k), from = there(e.from), by = there(e.by), was = links.get(id);
+    if (!was) { links.set(id, { ...e, id, a, b, from, by }); continue; }
     was.from ??= from;
+    if (!was.n) Object.assign(was, { by, n: e.n });
     for (const k of ['step', 'seq', 'live']) was[k] ??= e[k];
     if (e.last > was.last) { was.last = e.last; was.color = e.color; }
   }
@@ -162,12 +168,12 @@ export function restore(entry, shapes) {
   const there = (p) => (coordKey(p) === from ? entry.moved.to : p);
   // cleared for every link since
   const cleared = (k) => [...after.values()].some((e) => e[k] != null) && ![...now.values()].some((e) => e[k] != null);
-  const gone = FIELDS.filter((k) => k !== 'live' && cleared(k));
+  const gone = ['from', 'step', 'seq'].filter(cleared);
   for (const e of was.values()) {
     const id = linkKey(there(e.a), there(e.b)), then = after.get(id), cur = now.get(id);
     if (!cur || !then) { for (const k of gone) e[k] = null; continue; }
     const carried = from && id !== e.id;
-    for (const k of FIELDS) if (cur[k] !== then[k]) e[k] = k === 'from' && carried && cur.from === to ? from : cur[k];
+    for (const k of FIELDS) if (cur[k] !== then[k]) e[k] = (k === 'from' || k === 'by') && carried && cur[k] === to ? from : cur[k];
   }
   return write(entry.model, was, { ink: false, capture: captureOf(shapes.length ? shapes : entry.model) });
 }

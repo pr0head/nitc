@@ -40,7 +40,8 @@ const validColor = (c) => typeof c === 'string' && c.length <= 40 && COLOR.test(
 export const cleanColor = (c) => (validColor(c) ? c : DEF_COLOR);
 
 // a shape's nitc field, checked: → the field to keep, or undefined. Its lists go
-// by the sides: ink is the colour of a side that differs from the shape's own.
+// by the sides: ink is the colour of a side that differs from the shape's own; calc and
+// pin: plan-route.js.
 export function cleanNitc(it) {
   const n = it.type === 'polygon' ? it.latLngs.length : it.latLngs.length - 1;
   const out = {};
@@ -53,6 +54,11 @@ export function cleanNitc(it) {
   take('seq', (x) => Number.isInteger(x) && x > 0);
   take('live', (x) => x === true);
   take('ink', validColor);
+  take('calc', (x) => Number.isInteger(x) && x !== 0 && Math.abs(x) <= LINKS_MAX);
+  take('pin', (x) => x === 0 || x === 1);
+  // an arrow on a side without a calculated throw is its dir
+  if (out.pin) out.pin = out.pin.map((x, i) => (out.calc?.[i] == null ? null : x));
+  if (out.pin?.every((x) => x == null)) delete out.pin;
   if (Array.isArray(it.nitc?.capture) && it.nitc.capture.length <= 3000) {
     const capture = it.nitc.capture.filter((p) => validPoint(p) && typeof p.id === 'string' && p.id && p.id.length <= 64 &&
       typeof p.name === 'string' && p.name.length <= 200).map(({ id, name, lat, lng }) => ({ id, name, lat, lng }));
@@ -82,7 +88,7 @@ export function cleanShape(it, color = DEF_COLOR) {
   const out = { type: it.type, color: cleanColor(it.color ?? color), latLngs: kept.map((i) => all[i]) };
   if (nitc && kept.length < all.length) {
     const sides = polygon ? kept : kept.slice(0, -1);
-    for (const k of ['dir', 'step', 'seq', 'live', 'ink']) {
+    for (const k of ['dir', 'step', 'seq', 'live', 'ink', 'calc', 'pin']) {
       if (nitc[k]) nitc[k] = sides.map((i) => nitc[k][i]);
       if (nitc[k]?.every((x) => x == null)) delete nitc[k];
     }
@@ -157,14 +163,17 @@ export function overLimit(shapes) {
 // links to throw, as the link plan counts them (link-plan.js): a side marked live
 // stood before the plan and is not a link of it. How many fields there will be:
 // fieldsOf() in plan-steps.js.
-// → id → what is pinned on it, by the first shape that says
+// → id → what is pinned on it, by the first shape that says; by, n: the calculated throw, if
+// there is one: then from is the player's arrow alone
 export function planParts(shapes) {
   const links = new Map();
   eachSide(shapes, (id, s, i) => {
     if (s.nitc?.live?.[i]) return;
     if (!links.has(id)) links.set(id, { from: null, step: null, seq: null });
-    const e = links.get(id), dir = s.nitc?.dir?.[i];
-    if (dir != null) e.from ??= coordKey(s.latLngs[(i + (dir ? 0 : 1)) % s.latLngs.length]);
+    const e = links.get(id), calc = s.nitc?.calc?.[i], dir = calc ? s.nitc.pin?.[i] : s.nitc?.dir?.[i];
+    const end = (first) => coordKey(s.latLngs[(i + (first ? 0 : 1)) % s.latLngs.length]);
+    if (dir != null) e.from ??= end(dir);
+    if (calc) { if (!e.n) { e.by = end(calc > 0); e.n = Math.abs(calc); } return; }
     e.step ??= s.nitc?.step?.[i] ?? null;
     e.seq ??= s.nitc?.seq?.[i] ?? null;
   });

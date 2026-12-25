@@ -37,7 +37,7 @@ export function planDiff(ours, file) {
   const same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
   // the numbers in the shapes are a copy of the route's order: then only the
   // directions are the links' own news
-  const route = !same(a.route, b.route), what = (e) => (route ? e.from : e);
+  const route = !same(a.route, b.route), what = (e) => (route ? [e.from, e.by] : e);
   return {
     portals: { added: missing(pb, pa).map((k) => pb.get(k)), removed: missing(pa, pb).map((k) => pa.get(k)) },
     links: { from: from.size, to: to.size, added: missing(to, from).length, removed: missing(from, to).length },

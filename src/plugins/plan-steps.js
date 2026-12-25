@@ -212,7 +212,7 @@ export function planSteps(input) {
   const todo = new Set(throws.map((e) => e.id));
   // what stands without a mark gets one as soon as the linking opens: the order is the same before that
   const up = [...new Set([...marked, ...seenLinks.map((q) => q.key)])].filter((id) => ids.has(id) && !todo.has(id));
-  const order = orderSteps(plan, after, up, { start: open.start, end: open.end });
+  const order = orderSteps(plan, after, up, { start: open.start, end: open.end, calc: list.calc });
   const world = linkWorld(plan, after);
   const standing = new Set(plan.links.filter((e) => !todo.has(e.id)).map((e) => e.id));
 
@@ -585,12 +585,12 @@ export function planSteps(input) {
 
 // ---- how many fields a drawing comes to ----
 // With nothing on the map in the way, from the first throw on: by the player's order and
-// directions, or by the app's own if more close so. A link left out counts. One
+// directions, or by those it was worked out with, or the app's own, if more close so. A link left out counts. One
 // number for the plan wherever it is named: the drawing alone sets it, not the map
 const NOTHING = { portals: [], corners: [], fields: [] }, counted = new Map(), KEPT = 1000;
 function drawingKey(shapes, route) {
   const sides = [];
-  eachSide(shapes, (id, s, i) => sides.push(id, s.nitc?.dir?.[i] ?? '', coordKey(s.latLngs[i]), s.nitc?.step?.[i] ?? '', s.nitc?.seq?.[i] ?? '', s.nitc?.live?.[i] ? 1 : ''));
+  eachSide(shapes, (id, s, i) => sides.push(id, s.nitc?.dir?.[i] ?? '', coordKey(s.latLngs[i]), s.nitc?.step?.[i] ?? '', s.nitc?.seq?.[i] ?? '', s.nitc?.live?.[i] ? 1 : '', s.nitc?.calc?.[i] ?? '', s.nitc?.pin?.[i] ?? ''));
   return hashOf(sides.join() + JSON.stringify(route ?? null));
 }
 // known: only what has been counted already, else null
@@ -611,7 +611,7 @@ export function fieldsOf(shapes, route = null, { known = false } = {}) {
     got = count(without('step', 'seq'), changeRoute(all, (o) => { o.steps = null; o.start = o.end = null; }));
     most = Math.max(most, got.fields);
   }
-  if (!got.clean && (open.roles.size || shapes.some((s) => s.nitc?.dir))) most = Math.max(most, count(without('step', 'seq', 'dir'), null).fields);
+  if (!got.clean && (open.roles.size || shapes.some((s) => s.nitc?.dir))) most = Math.max(most, count(without('step', 'seq', 'dir', 'pin'), null).fields);
   counted.set(key, most);
   if (counted.size > KEPT) counted.delete(counted.keys().next().value);
   return most;

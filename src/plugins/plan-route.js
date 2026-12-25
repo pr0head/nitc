@@ -10,14 +10,22 @@
 //   raze   [[[a, b] | [a, b, c], p | null]]  a link or a field on the map in the
 //                                    way: the portal to take down, null: others do it
 //   skip   [[a, b]]                  the links left out
+//   auto   true                      the list of steps was pinned by the app («Отложить» and
+//                                    other ways out of the linking), not made by the player
+//   late   [[a, b]]                  the links the player has put off, of that list
 //
 // The fields stand in this order, empty ones are not written: the revision of the
 // plan depends on it. In the app it is worked on open, by the keys of the portals
 // (openRoute), and packed again (packRoute). No DOM and no map here.
 //
-// The order of a plan without `steps` is nitc.step and nitc.seq of its shapes.
-// While there are steps, those two are a copy of them for NITC 1.7.7, written by
-// pinOrder and not read here.
+// The order of a plan without `steps` is the one it was worked out with (plan-calc.js), on the
+// sides of its shapes: nitc.calc, ±n: the number of the throw, plus if it goes from the point
+// the side begins at. Without it, nitc.step and nitc.seq. A side with calc has the player's
+// arrow in nitc.pin, 0 or 1 as nitc.dir is on the others.
+//
+// NITC up to 1.8.0 reads dir, step and seq alone. Where the order is a list, step and seq are
+// a copy of it, and where there is calc, dir too: copyOrder writes them, nothing here reads
+// them.
 import { coordKey, validPoint } from '../game/link-rules.js';
 import { cleanText, eachSide, LINKS_MAX } from './plan-format.js';
 
@@ -28,10 +36,10 @@ const cut = (n) => +n.toFixed(7);
 export const thingKey = (keys) => [...keys].sort().join('|');
 
 // → {points: key → point, steps: [{p, to}] or null, start, end, roles: key → role,
-// raze: thingKey → {ends, portal}, skip: Set of linkKey}, portals by their keys.
+// raze: thingKey → {ends, portal}, skip: Set of linkKey, auto, late: Set of linkKey}, portals by their keys.
 // What is broken is left out, the rest stays: the value may be anybody's
 export function openRoute(value) {
-  const out = { points: new Map(), steps: null, start: null, end: null, roles: new Map(), raze: new Map(), skip: new Set() };
+  const out = { points: new Map(), steps: null, start: null, end: null, roles: new Map(), raze: new Map(), skip: new Set(), auto: false, late: new Set() };
   if (!value || typeof value !== 'object') return out;
   const at = list(value.at, AT_MAX).map((p) => {
     if (!validPoint(p) || Math.abs(p.lat) > 90 || Math.abs(p.lng) > 360) return null;
@@ -75,6 +83,11 @@ export function openRoute(value) {
     const [a, b] = Array.isArray(r) && r.length === 2 ? r.map(key) : [];
     if (a && b && a !== b) out.skip.add(thingKey([a, b]));
   }
+  out.auto = !!out.steps && value.auto === true;
+  for (const r of out.steps ? list(value.late, LINKS_MAX) : []) {
+    const [a, b] = Array.isArray(r) && r.length === 2 ? r.map(key) : [];
+    if (a && b && a !== b) out.late.add(thingKey([a, b]));
+  }
   return out;
 }
 
@@ -95,6 +108,8 @@ export function packRoute(open) {
   if (open.roles.size) out.roles = [...open.roles].map(([p, role]) => [num(p), role]);
   if (open.raze.size) out.raze = [...open.raze.values()].map(({ ends, portal }) => [ends.map(num), portal === null ? null : num(portal)]);
   if (open.skip.size) out.skip = [...open.skip].map((id) => id.split('|').map(num));
+  if (open.steps?.length && open.auto) out.auto = true;
+  if (open.steps?.length && open.late.size) out.late = [...open.late].map((id) => id.split('|').map(num));
   return at.length ? out : null;
 }
 
@@ -119,14 +134,30 @@ export function routeOf(route, ids) {
   return changeRoute(route, (open) => {
     open.steps = open.steps?.map(({ p, to }) => ({ p, to: to.filter((q) => ids.has(thingKey([p, q]))), stop: !to.length }))
       .filter((s) => s.stop || s.to.length) ?? null;
-    open.skip = new Set([...open.skip].filter((id) => ids.has(id)));
+    for (const k of ['skip', 'late']) open[k] = new Set([...open[k]].filter((id) => ids.has(id)));
   });
 }
 
 // ---- the order ----
-// The one reader of a plan's order → {own: is it the player's, links: id → {step,
-// seq}, stops: key → step}. A step is the number of its record: the links that are
-// not listed have none and go where the app puts them.
+// The throws as they were worked out: link → {from: the portal's key, step, seq}, in their
+// order; null: the plan has none. A step is the throws of one portal in a row
+export function calcOf(shapes) {
+  const all = new Map();
+  eachSide(shapes, (id, s, i) => {
+    const c = s.nitc?.calc?.[i];
+    if (c && !all.has(id)) all.set(id, { id, n: Math.abs(c), from: coordKey(s.latLngs[(i + (c > 0 ? 0 : 1)) % s.latLngs.length]) });
+  });
+  if (!all.size) return null;
+  let last = null, step = 0;
+  return new Map([...all.values()].sort((x, y) => x.n - y.n || (x.id < y.id ? -1 : 1)).map(({ id, n, from }) => {
+    if (from !== last) { step++; last = from; }
+    return [id, { from, step, seq: n }];
+  }));
+}
+
+// The one reader of a plan's order → {own: is it a list, the player's or pinned by the app,
+// calc: is it the one worked out, links: id → {step, seq}, stops: key → step}. A step is the
+// number of its record: the links that are not listed have none and go where the app puts them.
 export function orderOf(shapes, route) {
   const links = new Map(), stops = new Map(), { steps } = openRoute(route);
   if (steps) {
@@ -135,15 +166,17 @@ export function orderOf(shapes, route) {
       if (!to.length && !stops.has(p)) stops.set(p, i + 1);
       for (const q of to) links.set(thingKey([p, q]), { step: i + 1, seq: ++seq });
     });
-    return { own: true, links, stops };
+    return { own: true, calc: false, links, stops };
   }
+  const calc = calcOf(shapes);
+  if (calc) return { own: false, calc: true, links: calc, stops };
   eachSide(shapes, (id, s, i) => {
     const step = s.nitc?.step?.[i] ?? null, seq = s.nitc?.seq?.[i] ?? null;
     if (step == null && seq == null) return;
     const e = links.get(id) || { step: null, seq: null };
     links.set(id, { step: e.step ?? step, seq: e.seq ?? seq });
   });
-  return { own: [...links.values()].some((e) => e.step != null), links, stops };
+  return { own: [...links.values()].some((e) => e.step != null), calc: false, links, stops };
 }
 
 // The shapes with these numbers on the sides of their links: id → {step, seq}
@@ -168,11 +201,26 @@ function number(shapes, links) {
 export function pinOrder(shapes, route, steps) {
   const next = changeRoute(route, (open, note) => {
     open.steps = steps?.length ? steps.map(({ p, to }) => ({ p: note(p), to: to.map(note) })) : null;
+    if (!open.steps) { open.auto = false; open.late.clear(); }
   });
-  return { route: next, shapes: next?.steps ? copyOrder(shapes, next) : number(shapes, new Map()) };
+  return { route: next, shapes: copyOrder(next?.steps ? shapes : number(shapes, new Map()), next) };
 }
-// the copy of the list, after an edit of the shapes
-export const copyOrder = (shapes, route) => (route?.steps ? number(shapes, orderOf([], route).links) : shapes);
+// what the older versions read of the order, after an edit of the shapes or of the route
+export function copyOrder(shapes, route) {
+  const calc = calcOf(shapes);
+  if (!calc) return route?.steps ? number(shapes, orderOf([], route).links) : shapes;
+  const { roles } = openRoute(route), throws = (p, q) => roles.get(p) === 'out' || roles.get(q) === 'in';
+  return number(shapes, route?.steps ? orderOf([], route).links : calc).map((s) => {
+    if (!s.nitc?.calc) return s;
+    const { dir: was, ...nitc } = s.nitc, v = s.latLngs.map(coordKey);
+    const dir = nitc.calc.map((c, i) => {
+      if (c == null) return was?.[i] ?? null;
+      const [a, b] = [v[i], v[(i + 1) % v.length]];
+      return nitc.pin?.[i] ?? (throws(a, b) !== throws(b, a) ? +throws(a, b) : +(c > 0));
+    });
+    return { ...s, nitc: { ...nitc, dir } };
+  });
+}
 
 // ---- edits of the drawing ----
 // The portal at `key` of the plan is at `to` now. What stands on the map (raze)
@@ -189,7 +237,7 @@ export function moveRoute(route, key, to) {
     open.end &&= at(open.end);
     const role = open.roles.get(key);
     if (role) { open.roles.delete(key); if (!open.roles.has(dest)) open.roles.set(dest, role); }
-    open.skip = new Set([...open.skip].map(link).filter(([a, b]) => a !== b).map(thingKey));
+    for (const k of ['skip', 'late']) open[k] = new Set([...open[k]].map(link).filter(([a, b]) => a !== b).map(thingKey));
   }));
 }
 
