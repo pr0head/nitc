@@ -175,8 +175,8 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
     if (lands) requestAnimationFrame(() => { if (on && place === 'ground' && !map._animatingZoom) try { paintRings(); } catch (error) { trouble(error); } });
     else if (place === 'ground' && (ready || !now)) paintRings();
     if (!ready) return;
-    if (due && now && engine.getSnapshot()) { due = false; look(); } // the map answers: so will the check
-    askNames();
+    // the map answers: so will the check, once the place has been seen
+    if (due && now && engine.getSnapshot()) { due = false; setTimeout(() => { look(); askNames(); }); } else askNames();
   }
 
   // ---- what waits for the player ----
