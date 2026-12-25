@@ -6,7 +6,7 @@ import { createGame } from './fixtures/walk-game.js';
 import { setRaze } from '../src/plugins/plan-edits.js';
 import { throwBack } from '../src/plugins/plan-ways.js';
 import { heldUp, lostText, throwWords } from '../src/plugins/run-words.js';
-import { createWalk } from '../src/plugins/link-walk.js';
+import { createWalk, thrownOf } from '../src/plugins/link-walk.js';
 import { planSteps } from '../src/plugins/plan-steps.js';
 import { coordKey as key, linkKey } from '../src/game/link-rules.js';
 
@@ -97,11 +97,37 @@ test('an old word that a portal is the enemy\'s takes no mark away, however fres
   assert.ok(!g.walk.thrown.has(e.id));
 });
 
+test('what is against a mark is as old as the word of that very thing', () => {
+  const id = linkKey(A, B), T = 1000, late = T + 10, early = T - 10;
+  // the link told of by COMM at T; then all that is known at once → whether its mark stays
+  function stays({ faction = 'res', links = [], seen = 0, heard }) {
+    const walk = createWalk({ load: () => [], save: () => {}, team: () => 'res' });
+    walk.start('a', [line(A, B)], 1);
+    walk.seeComm([{ kind: 'link_create', time: T, faction: 'res', portals: [A, B] }]);
+    assert.ok(walk.thrown.has(id));
+    walk.know({ portals: [A, B].map((p) => ({ ...p, faction })), corners: [], links, fields: [], seenAt: () => seen }, (k) => heard[k === key(A) ? 0 : 1]);
+    return walk.thrown.has(id);
+  }
+  // both ends are the enemy's: one word later than the throw is enough, whichever it is
+  const both = (...heard) => stays({ faction: 'enl', heard });
+  assert.deepEqual([both(early, early), both(early, late), both(late, early), both(late, late)], [true, false, false, false]);
+  // the enemy's link in its place: when it was seen, not when its portals were heard of
+  const alien = (seen, ...heard) => stays({ links: [link(A, B)], seen, heard });
+  assert.deepEqual([alien(early, late, late), alien(late, early, early), alien(late, late, late)], [true, false, false]);
+  // known by a field on it alone: by its portals
+  assert.deepEqual([alien(0, early, early), alien(0, early, late), alien(0, late, early)], [true, false, false]);
+});
+
 test('a list written over by an older version gets back what the player has marked, and nothing else', () => {
-  const g = game({ links: [] }), [e, f] = [throwTo(g, A, B), throwTo(g, C, B)];
+  const g = game({ links: [], shapes: [line(A, B), line(C, B), line(A, C)] }), [e, f] = [throwTo(g, A, B), throwTo(g, C, B)];
   g.press({ e }); g.turn();
   g.disk.set('done', [f.id]); g.walk.sync(++g.clock); g.turn(); // it has seen the other on the map
-  assert.deepEqual([[...g.walk.thrown].sort(), [...g.disk.get('done')].sort()], [[e.id, f.id].sort(), [e.id, f.id].sort()]);
+  assert.deepEqual([[...g.walk.thrown].sort(), g.disk.get('done')], [[e.id, f.id].sort(), [f.id]]); // reading writes nothing
+  assert.deepEqual([...thrownOf(g.disk.get('done'), g.walk.tasks)].sort(), [e.id, f.id].sort());
+  const h = throwTo(g, A, C);
+  g.press({ e: h }); // the next mark does, over what the other has written
+  assert.deepEqual([...g.disk.get('done')].sort(), [e.id, f.id, h.id].sort());
+  g.press({ e: h });
   // reset there: what the player said is said still, what the map has shown goes until it shows it again
   g.disk.set('done', []); g.walk.sync(++g.clock);
   assert.deepEqual([...g.walk.thrown], [e.id]);

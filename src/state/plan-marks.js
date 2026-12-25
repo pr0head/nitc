@@ -8,12 +8,16 @@
 // 'nitc.lp.hold': {<plan id>: [plan's hash, {<link id>: 0 or 1}]}, the directions the linking
 // goes by. Without them the app chooses anew, so a failure to keep them is not told of.
 //
+// Another tab hears of each key by itself and may read between two writes: a mark by hand is
+// in the first two, and where there is a record the link is thrown (link-walk.js). So the
+// records are written first and go first, and reading writes nothing.
+//
 // A plan that splits in two takes its marks along ('planForked').
 import { bus as appBus } from './bus.js';
 import { browserStorage } from './plan-store.js';
 
 const KEY = 'nitc.lp.done', TASKS = 'nitc.lp.tasks', HOLD = 'nitc.lp.hold';
-export const MARK_KEYS = [KEY, TASKS, HOLD];
+export const MARK_KEYS = [TASKS, KEY, HOLD]; // in the order they are written and go
 
 const isList = (x) => Array.isArray(x), isTasks = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
 
@@ -36,13 +40,14 @@ export function createPlanMarks({ storage = browserStorage, bus = appBus } = {})
     failed: false, // the last save did not fit
     get: (id) => pick(all(KEY), id, isList) ?? [],
     tasks: (id) => pick(all(TASKS), id, isTasks) ?? {},
-    count: (id) => api.get(id).length + Object.keys(api.tasks(id)).filter((k) => k.includes(':')).length,
+    count: (id) => new Set([...api.get(id), ...Object.keys(api.tasks(id))]).size,
+    // → whether it did fit
     save(id, links, tasks = null) {
-      // the records first: another tab reading in between takes a record for a thrown link
       const rest = tasks == null || put(TASKS, id, Object.keys(tasks).length ? tasks : null);
       const done = put(KEY, id, links.length ? links : null);
       api.failed = !done || !rest;
       if (api.failed) bus.emit('planSaveFailed', { id });
+      return !api.failed;
     },
     hold: (id) => pick(all(HOLD), id, isList),
     saveHold: (id, record) => put(HOLD, id, record),
@@ -50,8 +55,8 @@ export function createPlanMarks({ storage = browserStorage, bus = appBus } = {})
   };
   bus.on('planForked', ({ from, to }) => {
     const links = api.get(from), tasks = api.tasks(from), hold = api.hold(from);
-    if (links.length) put(KEY, to, links);
     if (Object.keys(tasks).length) put(TASKS, to, tasks);
+    if (links.length) put(KEY, to, links);
     if (hold) put(HOLD, to, hold);
   });
   return api;

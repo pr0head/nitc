@@ -45,7 +45,7 @@ import { plural } from './plan-format.js';
 import { virusName } from './plan-problems.js';
 import { checkText, STOCK_MS } from './plan-check.js';
 import { ROUND_MOST, goRound } from './plan-ways.js';
-import { createWalk, readTasks } from './link-walk.js';
+import { createWalk, readTasks, thrownOf } from './link-walk.js';
 import { createActs } from './run-acts.js';
 import { askHtml, brokenHtml, btn, emptyHtml } from './run-html.js';
 import { createFail } from './run-fail.js';
@@ -56,10 +56,11 @@ import { ROUND_NO, badOf, heldUp, jobWords, lateText, lostText, throwWords } fro
 const RING = '#ff8c1a', DONE = '#3fca4a';
 const WALK_M = 2000; // closer than this the route is on foot
 const SEEN_MS = 500; // a step is seen done that long
+const TOLD_MS = 50; // what another tab writes at once is here by then
 
 // the done links of the plan on screen (for the steps list), and their reset
-export const doneLinks = () => new Set(planMarks.get(plans.active()?.id));
 export const doneTasks = () => readTasks(planMarks.tasks(plans.active()?.id));
+export const doneLinks = () => thrownOf(planMarks.get(plans.active()?.id), doneTasks());
 export function resetDone() {
   planMarks.forget(plans.active()?.id);
   bus.emit('linkRunReset');
@@ -106,10 +107,11 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
   const see = (data) => walk.on && !!data && took(walk.seeMap(data));
   bus.on('mapData', (data) => { reloading = false; if (mapless) { mapless = false; report = ''; } if (!shown && see(data)) bus.emit('linkRunProgress'); });
   bus.on('commEvents', (events) => { if (walk.on && took(walk.seeComm(events))) bus.emit('linkRunProgress'); });
+  // another tab writes several keys, each with an event of its own: they are read together
+  let told = null;
   addEventListener('storage', (e) => {
     if (!walk.on || (e.key != null && !MARK_KEYS.includes(e.key))) return;
-    walk.sync(Date.now());
-    bus.emit('linkRunProgress');
+    told ??= setTimeout(() => { told = null; if (!walk.on) return; walk.sync(Date.now()); bus.emit('linkRunProgress'); }, TOLD_MS);
   });
   const redrawn = (shapes) => walk.edit(shapes, plans.active()?.route);
   bus.on('drawChanged', redrawn);
