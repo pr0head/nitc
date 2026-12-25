@@ -131,10 +131,10 @@ test('a plan just made is fitted to the screen once, unless the map was moved me
   const { createParamsHost } = await import('../src/plugins/draw-params.js'), { me } = await import('../src/state/me.js');
   me.agent ??= { faction: 'res' };
   globalThis.Worker = class { terminate() { this.dead = true; } postMessage(input) { setTimeout(() => { if (!this.dead) this.onmessage({ data: { result: recalc({ ...input, data: { ...input.data, whole: () => 1, since: () => 1 } }) } }); }); } };
-  const { narrow } = await import('../src/ui/phone.js');
-  for (const [moved, upright] of [[false, false], [false, true], [true, false]]) {
-    narrow.matches = upright;
-    let plan = { id: 'p' + moved + upright, type: 'star', shapes: [], route: null, area: cleanRecipe(emptyRecipe('star', { ring: D.ring, base: [hub] })) };
+  const { phone } = await import('../src/ui/phone.js');
+  for (const [moved, small] of [[false, false], [false, true], [true, false]]) {
+    phone.matches = small;
+    let plan = { id: 'p' + moved + small, type: 'star', shapes: [], route: null, area: cleanRecipe(emptyRecipe('star', { ring: D.ring, base: [hub] })) };
     const fits = [], work = (next) => { plan = { ...plan, ...next }; }, plans = { active: () => plan };
     map.view = 'here';
     const host = createParamsHost({ map, engine: { getData: () => D }, plans, dock: { add() {}, fit: (points, how) => fits.push([points, how]), say() {}, retract() {}, setFold() {} }, ov: {}, pane: 'p',
@@ -149,11 +149,11 @@ test('a plan just made is fitted to the screen once, unless the map was moved me
     if (!moved) {
       const [points, how] = fits[0], ends = new Set(plan.shapes.flatMap((s) => s.latLngs.map(coordKey)));
       assert.ok(points.length > D.ring.length, 'the zone and the portals');
-      // on an upright phone not so far out that no portal is seen, and one of the plan is there
-      assert.equal(how.minZoom, upright ? 15 : undefined);
-      assert.equal(!!how.middle && ends.has(coordKey(how.middle)), upright);
+      // on a phone, either way up, not so far out that no portal is seen, and one of the plan is there
+      assert.equal(how.minZoom, small ? 15 : undefined);
+      assert.equal(!!how.middle && ends.has(coordKey(how.middle)), small);
     }
     host.hide();
-    narrow.matches = false;
+    phone.matches = false;
   }
 });

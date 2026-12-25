@@ -12,7 +12,7 @@ import { MAP } from '../config.js';
 import { coordKey, fieldBank } from '../game/link-rules.js';
 import { geodesicPath } from '../map/geo.js';
 import { esc } from '../ui/esc.js';
-import { narrow } from '../ui/phone.js';
+import { narrow, phone } from '../ui/phone.js';
 import { createContour } from './area-contour.js';
 import { drawingInk } from './draw-color.js';
 import { linksOf } from './draw-links.js';
@@ -229,10 +229,10 @@ export function createParams({ map, dock, ov, pane, nameAt, plan, recipe, work, 
     if (!r.out.some((p) => coordKey(p) === key) && !zonesOf(r).some((z) => inRing(z)(got.p))) { flash('Этот портал не в зоне плана'); return; }
     toggle(got.p);
   }
-  // close: on an upright phone not so far out that the map shows no portals, one of the plan is in the middle then
+  // close: on a phone not so far out that the map shows no portals, one of the plan is in the middle then
   function fit({ close = false } = {}) {
     const r = recipe(), ends = plan().shapes.flatMap((s) => s.latLngs), points = [...zonePoints(r), ...ends];
-    if (points.length) dock.fit(points, { pad: 24, ...(close && narrow.matches && ends.length && { minZoom: MAP.minPortalZoom, middle: middleOf(ends) }) });
+    if (points.length) dock.fit(points, { pad: 24, ...(close && phone.matches && ends.length && { minZoom: MAP.minPortalZoom, middle: middleOf(ends) }) });
   }
 
   setInterval(() => { if (on && pause) tickPauses(blocks.state.el); }, 1000);
