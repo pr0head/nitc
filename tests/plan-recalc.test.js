@@ -409,6 +409,23 @@ test('«Планировать снос» by the keys in hand gives no fewer fie
   }
 });
 
+test('a link of the plan stands on the map the other way round: its outgoing one counts where it goes from', () => {
+  let seen = 0;
+  for (let seed = 1; seed <= 12; seed++) {
+    const d = small(seed), p = plan('max', {}, d), now = steps(p, [], d), full = now.plan.portals.find((q) => q.out === 8 && q.inc > 0);
+    if (!full) continue;
+    const e = now.plan.links.find((x) => x.to === full), at = (k) => d.portals.find((q) => coordKey(q) === k), data = { ...d, links: [{ id: 'other', a: at(full.key), b: at(e.from.key), faction: 'res' }] };
+    seen++;
+    for (const it of [p, { type: 'max', ...again(p, {}, { data, anew: true }).next }]) {
+      const then = steps(it, [], data), out = then.plan.links.filter((x) => x.from.key === full.key).length, link = then.plan.links.find((x) => x.id === e.id);
+      if (link) assert.equal(link.from.key, full.key, `seed ${seed}: as it was thrown`);
+      assert.ok(out <= 8, `seed ${seed}: ${out} from it`);
+      if (it !== p) assert.deepEqual(then.total.bad, [], `seed ${seed}`);
+    }
+  }
+  assert.ok(seen > 3, `${seen}`);
+});
+
 test('a link that stood before the plan has fallen and is left out, then stands again: it is still left out', () => {
   const d = small(3, { own: 5 }), p = plan('max', {}, d), live = (list) => { const out = new Set(); eachSide(list, (id, s, i) => { if (s.nitc?.live?.[i]) out.add(id); }); return out; };
   const down = { ...d, links: d.links.filter((l) => l.faction !== 'res'), fields: d.fields.filter((f) => f.faction !== 'res') }, input = { shapes: p.shapes, route: p.route, thrown: [], faction: 'res', data: down };
