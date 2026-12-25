@@ -120,6 +120,17 @@ test('half thrown and nothing changed: as many fields as before, the same vertic
   }
 });
 
+test('of the nests as deep the one with the vertices the plan has', () => {
+  const [a, b, low, high] = [portalAt('a', 0, 0), portalAt('b', 1000, 0), portalAt('low', 500, 100), portalAt('high', 500, 900)];
+  const [left, right] = [portalAt('l', 380, 500), portalAt('r', 600, 480)]; // side by side: one of them only
+  const d = { portals: [a, b, low, high, left, right], links: [], fields: [], corners: [], truncated: {}, side: 1000, ring: square(-10, 50, 1010, 950) };
+  for (const one of [left, right]) {
+    const { g } = build(d, 'nest', { base: [a, b] }), q = build(d, 'nest', { base: [a, b] }, { was: new Set([one, low].map((p) => g.index.get(coordKey(p)))) });
+    assert.equal(q.made.layers, 3);
+    assert.ok(points(q).flat().some((p) => p.id === one.id), one.id);
+  }
+});
+
 test('the same plan in whatever order the map has the portals', () => {
   for (let k = 0; k < 3; k++) {
     const d = district({ n: 60, seed: 3, enemy: 0.1, links: 5 }), base = d.portals.filter((p) => p.faction === 'res').slice(0, k), b = build(d, 'nest', { base });

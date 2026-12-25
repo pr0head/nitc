@@ -28,7 +28,9 @@ test('С1: what is worked out is what «Земля» comes to, and can be built 
     const d = district({ kind: KINDS[seed % 4], n, side: 800 + r.int(3000), seed, enemy: 0.2 * r.next(), links: r.int(n / 5), own: r.int(6), low: 0.2 });
     for (const what of WAYS) {
       const b = build(d, what, { base: [middle(d, r.next(), r.next())], capture: r.chance(0.4) });
-      if (b.made) fine(b, d, `${what}, seed ${seed}`);
+      if (!b.made) continue;
+      fine(b, d, `${what}, seed ${seed}`);
+      if (what === 'fan') assert.equal(b.made.gone.length, 0, `throws the fan itself counts on, seed ${seed}`);
     }
   }
 });
@@ -50,6 +52,16 @@ test('С2: the fan from an anchor anywhere, begun anywhere, has no fewer fields 
     if (b.made.throws.some(([i]) => i === start)) assert.equal(own.made.throws[0][0], start, 'it begins where it is told to');
   }
   assert.ok(more > 1000);
+});
+
+test('the farthest first: a portal of the fan that sees m former ones closes 2m − 1 fields', () => {
+  // four portals on a bow around the anchor, bent towards it: the fourth doesn't see the second, for the link of the third to the first
+  const hub = portalAt('h', 0, 0), bow = [[1000, 0], [700, 300], [500, 600], [400, 1000]].map(([x, y], i) => portalAt('b' + i, x, y));
+  const d = { portals: [hub, ...bow], links: [], fields: [], corners: [], truncated: {}, ring: square(-50, -50, 1100, 1100), side: 1000 };
+  const b = build(d, 'fan', { base: [hub] });
+  fine(b, d, 'bow');
+  assert.equal(b.made.throws.length, 4 + 1 + 2 + 2);
+  assert.equal(b.made.fields.length, 1 + 3 + 3);
 });
 
 test('the way round the plan has stays until another one gives more fields', () => {

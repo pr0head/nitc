@@ -58,6 +58,8 @@ function direct(shapes, of) {
     return { ...rest, ...(Object.keys(nitc).length ? { nitc } : {}) };
   });
 }
+// links → the keys of the portals they are thrown from: these are the arrows
+export const pinArrows = (shapes, from) => (from.size ? direct(shapes, (id, a) => (from.has(id) ? +(from.get(id) === coordKey(a)) : undefined)) : shapes);
 // the edit with what the older versions read of it
 const told = (shapes, route) => ({ route, shapes: calcOf(shapes) ? copyOrder(shapes, route) : shapes });
 const at = (p, q) => coordKey(p) === coordKey(q);

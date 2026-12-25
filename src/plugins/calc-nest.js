@@ -40,9 +40,7 @@ const linked = (g, p, q) => g.up(p, q) || g.can(p, q, false) || g.can(q, p, fals
 // stay; was: those of the present drawing. Of the longest the one with the most of these, then the
 // shortest links
 function chainOf(g, a, b, bank, { fixed, was }) {
-  const F = rowsOf(g, a, b, bank, (p) => fixed.has(p));
-  const fits = (r) => F.every((f) => (r.x < f.x - EPS && r.y < f.y - EPS) || (r.x > f.x + EPS && r.y > f.y + EPS));
-  const rows = rowsOf(g, a, b, bank, (p) => fixed.has(p) || (g.use(p) && !g.shut(p) && linked(g, p, a) && linked(g, p, b))).filter((r) => fixed.has(r.p) || fits(r));
+  const rows = rowsOf(g, a, b, bank, (p) => fixed.has(p) || (g.use(p) && !g.shut(p) && linked(g, p, a) && linked(g, p, b)));
   let best = null;
   const more = (n, k, w, o) => !o || n > o.n || (n === o.n && (k > o.k || (k === o.k && w < o.w - 1e-6)));
   for (const [i, r] of rows.entries()) {

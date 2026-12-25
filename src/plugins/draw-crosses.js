@@ -52,6 +52,7 @@ import { brokenHtml, emptyHtml } from './run-html.js';
 import { plans } from './plans.js';
 import { areaButtons, loadAreaDraft, normalizeArea } from './area-session.js';
 import { createAreaSnapshotLoader } from './area-snapshot.js';
+import { FRESH_MS } from './plan-calc.js';
 import { createSight } from './plan-sight.js';
 import { createGround } from './plan-ground.js';
 import { createPlanCheck, STOCK_MS } from './plan-check.js';
@@ -134,8 +135,9 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
     },
     cooldown: planPause,
   });
+  // what a calculation of the plan has loaded is of use to the check for as long
   async function zone(points, options) {
-    const got = await snapshots.load(points, options);
+    const got = await snapshots.load(points, { maxAge: FRESH_MS, ...options });
     if (got.data) sight.take(got.data, true);
     return got;
   }

@@ -87,7 +87,7 @@ export function calcGround({ type, recipe, data, faction = null, roles = new Map
   // ---- the portals ----
   const corners = zonesOf(recipe).flat(), wide = (k) => { const v = corners.map((p) => p[k]), min = Math.min(...v), max = Math.max(...v), m = (max - min) * MARGIN; return (x) => x >= min - m && x <= max + m; };
   const lat = wide('lat'), lng = wide('lng');
-  const ps = new Map(), zoned = { all: 0, theirs: 0, under: 0 };
+  const ps = new Map(), zoned = { all: 0, taken: 0, theirs: 0, under: 0 }; // taken: all but those left out
   const put = (p, key, zone) => {
     const mine = p.faction === faction;
     ps.set(key, { key, lat: +(+p.lat).toFixed(7), lng: +(+p.lng).toFixed(7), id: p.id, name: p.name, theirs: theirs(p.faction), mine, zone,
@@ -97,7 +97,7 @@ export function calcGround({ type, recipe, data, faction = null, roles = new Map
   for (const [key, p] of known) {
     const zone = inZone(p);
     if (!zone && !(type === 'nest' && lat(p.lat) && lng(p.lng))) continue;
-    if (zone) { zoned.all++; if (theirs(p.faction)) zoned.theirs++; }
+    if (zone) { zoned.all++; if (!out.has(key)) { zoned.taken++; if (theirs(p.faction)) zoned.theirs++; } }
     if (out.has(key) || (theirs(p.faction) && !(raze && zone))) continue;
     put(p, key, zone);
   }
@@ -185,7 +185,8 @@ export function calcGround({ type, recipe, data, faction = null, roles = new Map
   // The throws in turn, after those thrown already. One that can't be made, its portal under
   // a field by then or without a link left, goes from its other end if it can, else is left
   // out: what comes back can be built. → {throws: [[from, to]], those thrown first, fields: [[a, b, c]] as
-  // they close, gone: the throws left out, turned: how many go from the other end, path}
+  // they close, early: how many of them by the links thrown already, gone: the throws left out, turned:
+  // how many go from the other end, path}
   function run(throws, { arrows: turned = true } = {}) {
     const has = new Uint8Array(N * N), near = Array.from({ length: N }, () => []), shut = Uint8Array.from(under), free = [...room];
     const made = [], fields = [], gone = [];
@@ -206,7 +207,7 @@ export function calcGround({ type, recipe, data, faction = null, roles = new Map
     };
     for (const [i, j] of standing) if (!has[i * N + j]) put(i, j);
     for (const [i, j] of throwsUp) { made.push([i, j]); if (!has[i * N + j]) close(i, j); }
-    const first = made.length;
+    const first = made.length, early = fields.length;
     for (const t of throws) {
       let [i, j] = t;
       if (has[i * N + j]) continue;
@@ -220,7 +221,7 @@ export function calcGround({ type, recipe, data, faction = null, roles = new Map
       last = i;
       close(i, j);
     }
-    return { throws: made, fields, gone, turned: back, path, shut };
+    return { throws: made, fields, early, gone, turned: back, path, shut };
   }
   const start = run([]);
 
@@ -233,7 +234,7 @@ export function calcGround({ type, recipe, data, faction = null, roles = new Map
     // under a field for good, or already
     shut: (i) => !!start.shut[i], under: (i) => !!under[i],
     // may get new links: in a zone, not left out, not under a field
-    use: (i) => i < n && list[i].zone && !out.has(list[i].key) && !bound.has(list[i].key) && !under[i],
+    use: (i) => i < n && list[i].zone && !bound.has(list[i].key) && !under[i],
     // may be thrown, whatever else the plan has
     can: (i, j, turned) => !start.shut[i] && room[i] > 0 && len(i, j) <= list[i].cap && wanted(i, j, turned) && joins(i, j),
   };

@@ -1,0 +1,194 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createBudget } from '../src/api/budget.js';
+import { createCooldown } from '../src/api/retry-after.js';
+import { createAreaSnapshotLoader } from '../src/plugins/area-snapshot.js';
+import { createPlanCalc, partsOf } from '../src/plugins/plan-calc.js';
+import { createPlanCheck } from '../src/plugins/plan-check.js';
+import { recalc } from '../src/plugins/plan-recalc.js';
+import { emptyRecipe } from '../src/plugins/plan-recipe.js';
+import { movedPoint } from '../src/plugins/ring.js';
+import { coordKey, linkKey } from '../src/game/link-rules.js';
+import { arcsCross, distanceM, greatArc } from '../src/map/geo.js';
+import { district, portalAt, square } from './fixtures/districts.js';
+import { middle } from './fixtures/calc-run.js';
+
+const isIn = (p, b) => p.lat >= b.s && p.lat <= b.n && p.lng >= b.w && p.lng <= b.e;
+// a server as the public one: portals from zoom 15 on, on 13 all links that may show there; cap: how many
+// portals or links in one answer
+function server(d, { cap = Infinity } = {}) {
+  let time = 1_000_000;
+  const calls = [], budget = createBudget(() => time), cooldown = createCooldown(() => time);
+  const pause = { note: cooldown.note, remaining: (n = 1) => Math.max(cooldown.remaining(), budget.wait(n)), canStart: (n = 1) => pause.remaining(n) === 0, why: (n = 1) => (budget.wait(n) > cooldown.remaining() ? 'limit' : cooldown.why()) };
+  const it = { d, calls, pause, budget, answer: null, get time() { return time; }, pass: (ms) => { time += ms; } };
+  const loader = createAreaSnapshotLoader({ readViewport: () => null, now: () => time, cooldown: pause,
+    async fetchDetail(bbox, zoom, signal) {
+      budget.note(); calls.push({ bbox, zoom });
+      await it.answer?.(calls.length, signal);
+      const box = (l) => ({ s: Math.min(l.a.lat, l.b.lat), n: Math.max(l.a.lat, l.b.lat), w: Math.min(l.a.lng, l.b.lng), e: Math.max(l.a.lng, l.b.lng) });
+      const meets = (l) => { const b = box(l); return b.s <= bbox.n && b.n >= bbox.s && b.w <= bbox.e && b.e >= bbox.w; };
+      const portals = zoom >= 15 ? it.d.portals.filter((p) => isIn(p, bbox)) : [], links = it.d.links.filter(meets), most = zoom >= 15 ? cap : cap * 4;
+      return { schema: 1, bbox, observedAt: time, lod: { has_portals: zoom >= 15, min_link_length_m: 0 }, portalsOmitted: zoom < 15, corners: [], fields: it.d.fields,
+        portals: portals.slice(0, most), links: links.slice(0, most), truncated: { portals: portals.length > most, links: links.length > most } };
+    } });
+  it.loader = loader;
+  return it;
+}
+// the worker on the spot: what comes over is cloned, as there
+function fakeWorker(log = []) {
+  const w = { dead: false, terminate() { w.dead = true; }, postMessage(input) {
+    const { data, ...rest } = structuredClone(input);
+    queueMicrotask(() => { if (!w.dead) { log.push(rest); w.onmessage({ data: { progress: 0.5 } }); } if (!w.dead) w.onmessage({ data: { result: recalc({ ...rest, data: { ...data, whole: () => data.shown, since: () => data.shown } }) } }); });
+  } };
+  return w;
+}
+const calcOn = (s, more = {}) => createPlanCalc({ load: s.loader.load, links: s.loader.links, agent: () => ({ faction: 'res' }), pause: s.pause, worker: () => fakeWorker(), now: () => s.time, ...more });
+const EMPTY = { shapes: [], route: null, area: null };
+const star = (d, more) => ({ recipe: emptyRecipe('star', { ring: d.ring, base: [middle(d)], ...more }), plan: EMPTY });
+
+test('one request for a zone; a point moved, a portal left out: none for a minute; «Пересчитать»: the map anew', async () => {
+  const s = server(district({ n: 60, side: 2000, seed: 1 })), calc = calcOn(s), first = await calc.start(star(s.d));
+  assert.ok(first.next.shapes.length > 50);
+  assert.equal(s.calls.length, 1);
+  let ring = s.d.ring;
+  for (let i = 0; i < 10; i++) {
+    s.pass(4000);
+    ring = movedPoint(ring, i % 4, { lat: ring[i % 4].lat + (i % 4 < 2 ? -1 : 1) * 0.0006, lng: ring[i % 4].lng + 0.0004 });
+    assert.ok((await calc.start(star(s.d, { ring, out: [s.d.portals[i]] }))).next);
+  }
+  assert.equal(s.calls.length, 1, 'З3');
+  await calc.start({ ...star(s.d), refresh: true });
+  assert.equal(s.calls.length, 2);
+  s.pass(60_001);
+  await calc.start(star(s.d));
+  assert.equal(s.calls.length, 3);
+});
+
+test('З1: twelve requests at most for all of it, and a cut answer is never worked with', async () => {
+  const d = district({ n: 400, side: 9000, seed: 2 });
+  for (const cap of [150, 90, 40, 5]) {
+    const s = server(d, { cap }), a = portalAt('far1', -12000, 4000), b = portalAt('far2', 20000, 4000);
+    s.d = { ...d, portals: [...d.portals, a, b] };
+    const got = await calcOn(s).start({ recipe: emptyRecipe('nest', { ring: d.ring, rings: [square(10000, 0, 14000, 4000)], base: [a, b] }), plan: EMPTY });
+    assert.ok(s.calls.length <= 12, `${s.calls.length} requests`);
+    if (cap < 90) assert.deepEqual(got.error, { code: 'cut' });
+    if (cap === 150) assert.ok(got.next);
+  }
+});
+
+test('З2: with the minute spent nothing is asked for, and it is said how long to wait', async () => {
+  const s = server(district({ n: 30, seed: 1 })), calc = calcOn(s);
+  for (let i = 0; i < 50; i++) s.budget.note();
+  const got = await calc.start(star(s.d));
+  assert.equal(s.calls.length, 0);
+  assert.deepEqual(got.error, { code: 'load', why: 'limit', wait: 60_000 });
+  assert.equal(calc.state, null);
+  s.pass(60_000);
+  assert.ok((await calc.start(star(s.d))).next);
+});
+
+test('З4: stopped while the answers come, or by the next one: nothing comes of it, no more is asked', async () => {
+  const s = server(district({ n: 200, side: 4000, seed: 3 }), { cap: 80 }), seen = [], calc = calcOn(s, { onChange: () => seen.push(calc.state?.phase ?? null) });
+  s.answer = (n) => { if (n === 3) calc.stop(); };
+  assert.equal(await calc.start(star(s.d)), null);
+  assert.equal(s.calls.length, 3);
+  assert.equal(calc.state, null);
+  assert.deepEqual(seen, ['load', null]);
+  s.answer = null;
+  const [one, two] = await Promise.all([calc.start(star(s.d)), calc.start(star(s.d, { way: 'wheel' }))]);
+  assert.equal(one, null);
+  assert.equal(two.next.area.way, undefined);
+});
+
+test('stopped while it counts: the worker is ended', async () => {
+  const made = [], s = server(district({ n: 30, seed: 1 }));
+  const calc = calcOn(s, { worker: () => { const w = { terminate() { w.dead = true; }, postMessage() { queueMicrotask(() => { w.onmessage({ data: { progress: 0.4 } }); calc.stop(); }); } }; made.push(w); return w; } });
+  assert.equal(await calc.start(star(s.d)), null);
+  assert.equal(made[0].dead, true);
+  const broken = calcOn(s, { worker: () => ({ terminate() {}, postMessage() { queueMicrotask(() => this.onerror({})); } }) });
+  assert.deepEqual((await broken.start(star(s.d))).error, { code: 'worker' });
+});
+
+test('З5: anchors far away: a short link of the other faction halfway is found, in four requests', async () => {
+  const [a, b] = [portalAt('a', 0, 0), portalAt('b', 14000, 0)], tops = [1, 2, 3, 4].map((i) => portalAt('t' + i, 7000 + i * 9, 300 * i)), ring = square(6500, 200, 7600, 1400);
+  // across the way from t1 to a, 200 m long, three kilometres from anything
+  const [x, y] = [portalAt('x', 3500, 50, { faction: 'enl' }), portalAt('y', 3500, 250, { faction: 'enl' })];
+  const d = { portals: [a, b, x, y, ...tops], links: [{ id: 'x', a: x, b: y, faction: 'enl' }], fields: [] }, arc = (p, q) => greatArc([p.lat, p.lng], [q.lat, q.lng]);
+  assert.ok(distanceM([x.lat, x.lng], [y.lat, y.lng]) < 210);
+  const s = server(d), recipe = emptyRecipe('nest', { ring, base: [a, b] }), calc = calcOn(s), got = await calc.start({ recipe, plan: EMPTY });
+  assert.deepEqual(s.calls.map((c) => c.zoom), [15, 15, 15, 13]);
+  const sides = got.next.shapes.flatMap((q) => q.latLngs.map((p, i) => [p, q.latLngs[(i + 1) % q.latLngs.length]]));
+  assert.ok(sides.length && sides.every(([p, q]) => !arcsCross(arc(p, q), arc(x, y))));
+  assert.equal(got.partial, false);
+  const free = await calcOn(server({ ...d, links: [] })).start({ recipe, plan: EMPTY });
+  assert.ok(free.stats.layers > got.stats.layers);
+  // a parameter changed: all four are still fresh
+  await calc.start({ recipe: { ...recipe, tie: false }, plan: EMPTY });
+  assert.equal(s.calls.length, 4);
+  // the land between is too full for three requests: the plan is made, and it is told
+  const full = server({ ...d, links: Array.from({ length: 300 }, (_, i) => ({ id: 'z' + i, a: portalAt('', i * 45, -3000), b: portalAt('', i * 45 + 9, -2990), faction: 'enl' })) }, { cap: 20 }), wide = emptyRecipe('nest', { ring, base: [a, portalAt('b', 14000, -3100)] });
+  const part = await calcOn(full).start({ recipe: wide, plan: EMPTY });
+  assert.equal(part.partial, true);
+  assert.ok(part.next);
+});
+
+test('what is loaded: all at once while it is no wider than 5 km, else by parts', () => {
+  const ring = square(0, 0, 1000, 1000), of = (more) => partsOf(emptyRecipe('nest', { ring, ...more }));
+  assert.deepEqual(of({}), { areas: [ring], between: null });
+  assert.equal(of({ base: [portalAt('a', -800, 0), portalAt('b', 1800, 0)] }).areas.length, 1);
+  assert.equal(of({ base: [portalAt('a', -8000, 0), portalAt('b', 1800, 0)] }).areas.length, 3);
+  assert.equal(of({ base: [portalAt('a', -8000, 0), portalAt('b', 1200, 0)] }).areas.length, 2, 'an anchor beside the zone comes with it');
+  assert.equal(of({ rings: [square(1500, 0, 2500, 1000)], base: [portalAt('a', 500, 500)] }).areas.length, 1);
+  assert.equal(of({ rings: [square(9000, 0, 9900, 1000)] }).areas.length, 2);
+});
+
+test('what is refused without a request, and what isn\'t known', async () => {
+  const s = server(district({ n: 30, seed: 1 }));
+  assert.equal((await calcOn(s).start(star(s.d, { ring: null }))).error.code, 'zone');
+  const wide = (await calcOn(s).start(star(s.d, { ring: square(0, 0, 40000, 1000) }))).error;
+  assert.equal(wide.code, 'size');
+  assert.ok(wide.km > 40 && wide.max === 30);
+  assert.equal(s.calls.length, 0);
+  let player = null, asked = 0;
+  const unknown = { agent: () => player, who: async () => { asked++; } };
+  assert.equal((await calcOn(s, unknown).start(star(s.d))).error.code, 'faction');
+  assert.equal(asked, 1);
+  assert.equal(s.calls.length, 0);
+  const known = await calcOn(s, { ...unknown, who: async () => { player = { faction: 'res' }; } }).start(star(s.d));
+  assert.ok(known.next, 'learnt in time');
+});
+
+test('an error of the server, a lost connection', async () => {
+  for (const [error, why] of [[{ status: 500 }, 'server'], [{ code: 'network' }, 'network'], [{ status: 429, retryAfter: 7 }, 'limit']]) {
+    const s = server(district({ n: 30, seed: 1 }));
+    s.answer = async () => { throw error; };
+    const got = await calcOn(s).start(star(s.d));
+    assert.equal(got.error.code, 'load');
+    assert.equal(got.error.why, why);
+    assert.ok(got.error.wait > 0);
+  }
+});
+
+test('З6: «Земля» right after the calculation loads nothing of the map', async () => {
+  const s = server(district({ n: 60, side: 3000, seed: 4 })), got = await calcOn(s).start(star(s.d));
+  s.pass(30_000);
+  const keys = new Set(got.next.shapes.flatMap((q) => q.latLngs.map(coordKey))), portals = s.d.portals.filter((p) => keys.has(coordKey(p))).map((p) => ({ ...p, key: coordKey(p) }));
+  const check = createPlanCheck({ zone: (points, options) => s.loader.load(points, { maxAge: 60_000, ...options }), recount() {}, wants: () => ({ cards: [] }),
+    keys: { stock: () => ({ at: s.time }), reload: async () => {}, wait: () => 0 }, cards: async () => 0, items: async () => {}, pause: s.pause, agent: () => ({ faction: 'res', level: 8 }), onChange() {}, now: () => s.time });
+  const plan = { id: 'p', ring: s.d.ring, portals };
+  assert.equal(check.look(plan), true);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(check.status(plan).state, 'full');
+  assert.equal(s.calls.length, 1);
+  check.stop();
+});
+
+test('the links of the plan the map shows are thrown ones, the way the map has them', async () => {
+  const d = district({ n: 30, side: 1500, seed: 6, neutral: 0 }), s = server(d), first = await calcOn(s).start(star(d)), [a, , c] = first.next.shapes[0].latLngs;
+  const at = (p) => d.portals.find((q) => coordKey(q) === coordKey(p));
+  s.d = { ...d, links: [{ id: 'own', a: at(c), b: at(a), faction: 'res' }] };
+  s.pass(61_000);
+  const again = await calcOn(s).start({ recipe: { ...star(d).recipe, way: 'wheel' }, plan: { ...first.next } });
+  const side = again.next.shapes.flatMap((q) => q.latLngs.map((p, i) => [p, q.latLngs[(i + 1) % q.latLngs.length], q.nitc.calc?.[i]])).find(([p, q, n]) => n != null && linkKey(p, q) === linkKey(a, c));
+  assert.equal(side[2], coordKey(side[0]) === coordKey(c) ? 1 : -1, 'the first throw, from c');
+});
