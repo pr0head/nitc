@@ -87,7 +87,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
   let later = null, left = null;             // the next step on its way; the throw put off or left out just now
   // the look at the area; the rest being counted anew; what came of it or of «Обновить», a text or a pause
   let request = null, working = false, report = '', mapless = false, patience = null; // mapless: it is of a load that failed
-  let strayId = null;                        // the wrong link shown on the map
+  let strayId = null, strayIn = '';          // the wrong link shown on the map, and the part of it that was free then
   dock.add('run', { el, title: 'Линковка', head, onFold: () => fail.close() });
 
   const steps = () => now?.steps ?? [];
@@ -240,17 +240,18 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
     }
     paintCheck();
     paintMap(st);
-    // the panel has grown over the portal
-    if (sight && !entering && !dock.sees(p)) dock.center(p);
+    // the panel has grown over the portal; over the wrong link, see showStray()
+    if (sight && !entering && !fail.stray && !dock.sees(p)) dock.center(p);
     showStray(p);
   }
-  // the link thrown to the wrong portal: all of it on the map, with the step's portal; back to the step after it
+  // The link thrown to the wrong portal: all of it on the map, with the step's portal, and again when
+  // the panel takes another part of the map, as it does with the answer; back to the step after it
   function showStray(p) {
-    const h = fail.stray, id = h?.id ?? null;
-    if (id === strayId || entering) return;
+    const h = fail.stray, id = h?.id ?? null, room = h ? Object.values(dock.free()).map(Math.round).join() : '';
+    if (entering || (id === strayId && room === strayIn)) return;
     const back = strayId != null && !h;
-    strayId = id;
-    if (h && ![...h.ends, p].every((q) => dock.sees(q))) move(() => dock.fit([...h.ends, p], { maxZoom: map.getZoom() }));
+    strayId = id; strayIn = room;
+    if (h && (dock.moving || ![...h.ends, p].every((q) => dock.sees(q, 0)))) move(() => dock.fit([...h.ends, p], { maxZoom: map.getZoom() }));
     if (back && (!dock.sees(p) || map.getZoom() < MAP.minPortalZoom)) toStep();
   }
   function metaHtml({ portal: p, fields, todo }, cut, count) {
