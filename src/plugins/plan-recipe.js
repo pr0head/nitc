@@ -111,12 +111,14 @@ export function recipeOf({ type, area, shapes }, portals = []) {
 }
 
 const triangles = (shapes) => shapes.filter((s) => s.type === 'polygon' && s.latLngs.length === 3).map((s) => s.latLngs);
-// the portal of that id, else the one vertex that every shape of the star has
+// the portal of that id, else the one vertex that every shape of the star has, or every triangle
 function hubOf(shapes, id, portals) {
   const known = id && portals.find((p) => p.id === id && validPoint(p));
   if (known) return [{ ...bare(known), id, ...(known.name && { name: known.name }) }];
-  const tris = triangles(shapes), all = (tris.length ? tris : shapes.map((s) => s.latLngs)).map((v) => new Map(v.map((p) => [coordKey(p), p])));
-  const hubs = all.length > 1 ? [...all[0]].filter(([k]) => all.every((m) => m.has(k))) : [];
+  const maps = (list) => list.map((v) => new Map(v.map((p) => [coordKey(p), p])));
+  const common = (all) => (all.length > 1 ? [...all[0]].filter(([k]) => all.every((m) => m.has(k))) : []);
+  const tris = maps(triangles(shapes)), whole = common(maps(shapes.map((s) => s.latLngs)));
+  const hubs = whole.length === 1 ? whole : common(tris);
   return hubs.length === 1 ? [{ ...bare(hubs[0][1]), ...(id && { id }) }] : [];
 }
 // the side with the deepest pile of triangles on it, each inside the next, on both its banks
