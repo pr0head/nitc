@@ -12,10 +12,12 @@
 //
 // What comes in is not trusted: it is checked field by field and has limits, so
 // that no text locks the app up or reaches the page as anything but text.
-import { normalizeArea } from './area-session.js';
+import { cleanRecipe } from './plan-recipe.js';
+import { cleanText, hashOf, round6 } from './plan-text.js';
 import { cleanRoute, routeOf } from './plan-route.js';
 import { coordKey, fieldSize, fieldTest, pairKey, validPoint } from '../game/link-rules.js';
 
+export { cleanText, hashOf, round6 };
 export const VERSION = 2;
 export const TYPES = { own: 'Свой рисунок', star: 'Звезда', nest: 'Матрёшка', max: 'Максимум полей' };
 export const DEF_COLOR = '#a24ac3'; // as IITC DrawTools: shapes without a colour of their own get it too
@@ -34,19 +36,12 @@ export const validId = (id) => typeof id === 'string' && ID.test(id);
 export const newId = () => 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6).padEnd(4, '0');
 
 // ---- checks ----
-// lines: line breaks may stay (a note)
-export function cleanText(value, max, lines = false) {
-  if (typeof value !== 'string') return '';
-  const s = value.replace(/\r\n?/g, '\n').replace(lines ? /\t/g : /[\t\n]/g, ' ')
-    .replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u2028-\u202e\u2066-\u2069]/g, '').trim();
-  return s.slice(0, max).replace(/[\ud800-\udbff]$/, '').trimEnd();
-}
-
 const validColor = (c) => typeof c === 'string' && c.length <= 40 && COLOR.test(c);
 export const cleanColor = (c) => (validColor(c) ? c : DEF_COLOR);
 
 // a shape's nitc field, checked: → the field to keep, or undefined. Its lists go
-// by the sides: ink is the colour of a side that differs from the shape's own.
+// by the sides: ink is the colour of a side that differs from the shape's own; calc and
+// pin: plan-route.js.
 export function cleanNitc(it) {
   const n = it.type === 'polygon' ? it.latLngs.length : it.latLngs.length - 1;
   const out = {};
@@ -59,6 +54,11 @@ export function cleanNitc(it) {
   take('seq', (x) => Number.isInteger(x) && x > 0);
   take('live', (x) => x === true);
   take('ink', validColor);
+  take('calc', (x) => Number.isInteger(x) && x !== 0 && Math.abs(x) <= LINKS_MAX);
+  take('pin', (x) => x === 0 || x === 1);
+  // an arrow on a side without a calculated throw is its dir
+  if (out.pin) out.pin = out.pin.map((x, i) => (out.calc?.[i] == null ? null : x));
+  if (out.pin?.every((x) => x == null)) delete out.pin;
   if (Array.isArray(it.nitc?.capture) && it.nitc.capture.length <= 3000) {
     const capture = it.nitc.capture.filter((p) => validPoint(p) && typeof p.id === 'string' && p.id && p.id.length <= 64 &&
       typeof p.name === 'string' && p.name.length <= 200).map(({ id, name, lat, lng }) => ({ id, name, lat, lng }));
@@ -88,7 +88,7 @@ export function cleanShape(it, color = DEF_COLOR) {
   const out = { type: it.type, color: cleanColor(it.color ?? color), latLngs: kept.map((i) => all[i]) };
   if (nitc && kept.length < all.length) {
     const sides = polygon ? kept : kept.slice(0, -1);
-    for (const k of ['dir', 'step', 'seq', 'live', 'ink']) {
+    for (const k of ['dir', 'step', 'seq', 'live', 'ink', 'calc', 'pin']) {
       if (nitc[k]) nitc[k] = sides.map((i) => nitc[k][i]);
       if (nitc[k]?.every((x) => x == null)) delete nitc[k];
     }
@@ -109,11 +109,6 @@ export function cleanShapes(list, color) {
     const { capture, ...nitc } = s.nitc, { nitc: _, ...rest } = s;
     return Object.keys(nitc).length ? { ...rest, nitc } : rest;
   });
-}
-
-export function cleanArea(value) {
-  const area = normalizeArea(value);
-  return area && area.start.length <= 64 && (area.anchor || '').length <= 64 ? area : null;
 }
 
 const cleanPast = (past) => (Array.isArray(past) ? past.filter((r) => typeof r === 'string' && REV.test(r)).slice(-PAST_MAX) : []);
@@ -168,14 +163,17 @@ export function overLimit(shapes) {
 // links to throw, as the link plan counts them (link-plan.js): a side marked live
 // stood before the plan and is not a link of it. How many fields there will be:
 // fieldsOf() in plan-steps.js.
-// → id → what is pinned on it, by the first shape that says
+// → id → what is pinned on it, by the first shape that says; by, n: the calculated throw, if
+// there is one: then from is the player's arrow alone
 export function planParts(shapes) {
   const links = new Map();
   eachSide(shapes, (id, s, i) => {
     if (s.nitc?.live?.[i]) return;
     if (!links.has(id)) links.set(id, { from: null, step: null, seq: null });
-    const e = links.get(id), dir = s.nitc?.dir?.[i];
-    if (dir != null) e.from ??= coordKey(s.latLngs[(i + (dir ? 0 : 1)) % s.latLngs.length]);
+    const e = links.get(id), calc = s.nitc?.calc?.[i], dir = calc ? s.nitc.pin?.[i] : s.nitc?.dir?.[i];
+    const end = (first) => coordKey(s.latLngs[(i + (first ? 0 : 1)) % s.latLngs.length]);
+    if (dir != null) e.from ??= end(dir);
+    if (calc) { if (!e.n) { e.by = end(calc > 0); e.n = Math.abs(calc); } return; }
     e.step ??= s.nitc?.step?.[i] ?? null;
     e.seq ??= s.nitc?.seq?.[i] ?? null;
   });
@@ -190,26 +188,12 @@ export const plural = (n, one, few, many) => {
 export const linksText = (n) => plural(n, 'линк', 'линка', 'линков');
 
 // ---- revision ----
-// a 53-bit string hash (cyrb53) in base 36: tells versions apart, guards nothing
-export function hashOf(text) {
-  let a = 0xdeadbeef, b = 0x41c6ce57;
-  for (let i = 0; i < text.length; i++) {
-    const c = text.charCodeAt(i);
-    a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677);
-  }
-  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
-  b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
-  return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
-}
-
-// coordinates to 6 decimals (~10 cm): a shorter text, read by IITC all the same
-export const round6 = (n) => Math.round(n * 1e6) / 1e6;
 const round = (k, v) => ((k === 'lat' || k === 'lng') && typeof v === 'number' ? round6(v) : v);
 
 // what travels, as the receiver will have it
 export function sentParts(plan) {
   const { shapes, area, note, type, route } = JSON.parse(JSON.stringify({ ...plan, area: plan.area ?? null }, round));
-  const sent = { type: cleanType(type), note: cleanText(note, NOTE_MAX, true), area: cleanArea(area), shapes: cleanShapes(shapes).filter(Boolean) };
+  const sent = { type: cleanType(type), note: cleanText(note, NOTE_MAX, true), area: cleanRecipe(area), shapes: cleanShapes(shapes).filter(Boolean) };
   const steps = route ? routeOf(route, planParts(sent.shapes)) : null;
   return steps ? { ...sent, route: steps } : sent;
 }
@@ -260,7 +244,7 @@ export function readPlan(text, { color = DEF_COLOR, now = Date.now() } = {}) {
     Object.assign(plan, {
       id: meta.id, type: cleanType(meta.type), auto: !name || meta.auto === true, note: cleanText(meta.note, NOTE_MAX, true),
       updated: Number.isFinite(meta.updated) && meta.updated > 0 ? Math.min(meta.updated, now) : now,
-      area: cleanArea(meta.area), past: cleanPast(meta.past),
+      area: cleanRecipe(meta.area), past: cleanPast(meta.past),
     });
     const route = cleanRoute(meta.route);
     if (route) plan.route = route;

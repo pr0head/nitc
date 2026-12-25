@@ -59,10 +59,10 @@ test('a tool pressed again goes; the area editor returns where it was opened fro
 });
 
 test('Escape closes one layer at a time and never hides the plan', () => {
-  const all = { menu: true, color: true, nest: true, favorites: true, half: true, selection: true, fail: true };
+  const all = { menu: true, color: true, favorites: true, half: true, selection: true, point: true, fail: true };
   const state = at('draw', { tool: 'line' }), order = [];
   for (let k; (k = escapes(state, all)) !== 'home'; all[k] = false) order.push(k);
-  assert.deepEqual(order, ['menu', 'color', 'nest', 'favorites', 'half', 'selection', 'fail']);
+  assert.deepEqual(order, ['menu', 'color', 'favorites', 'half', 'selection', 'point', 'fail']);
   assert.equal(escapes(at('ground'), {}), 'home');
   assert.equal(escapes(at('draw'), {}), null);
   assert.deepEqual([deep(at('draw')), deep(at('sky')), deep(at('draw', { tool: 'sel' })), deep(hidden('sky'))], [false, true, true, false]);
@@ -93,4 +93,64 @@ test('beside a card the panel shows whole or not at all, the strip gets narrower
   assert.deepEqual(roomBy({ narrow: true, width: 360, card: null }), { dock: true, strip: 360 });
   assert.deepEqual([738, 737].map((width) => cardFits({ narrow: false, width, dock: 370 })), [true, false]);
   assert.equal(cardFits({ narrow: true, width: 550, dock: 0 }), false);
+});
+
+// ---- the steps of a new plan ----
+const steps = (state, ...evs) => evs.reduce((s, [type, extra]) => go(s, type, extra).state, state);
+const bare = (s) => { const { make, ...rest } = s; return rest; };
+
+test('К: a new plan begins over whatever is open, or over nothing; the steps go on and back, one at a time', () => {
+  for (const from of [EMPTY, at('draw', { tool: 'line' }), at('run'), hidden('ground')]) {
+    const first = go(from, 'make', { plan: 'nest' }).state;
+    assert.deepEqual([first.shown, first.tool, first.planId, first.make.type, first.make.path], [true, null, from.planId, 'nest', [0]]);
+    assert.equal(deep(first), true);
+    assert.equal(escapes(first, {}), 'home');
+    const third = steps(first, ['step', { step: 1 }], ['step', { step: 2 }]);
+    assert.deepEqual(third.make.path, [0, 1, 2]);
+    assert.equal(third.make.id, first.make.id);
+    assert.deepEqual(steps(third, ['home']).make.path, [0, 1]);
+    // «Подобрать оба» goes past the second one, and back to the first
+    assert.deepEqual(steps(first, ['step', { step: 2 }], ['home']).make.path, [0]);
+    // given up: at the first step, by «Отмена» or ×
+    for (const gone of [steps(first, ['home']), steps(third, ['cancel']), steps(third, ['home'], ['home'], ['home'])]) assert.deepEqual(gone, from);
+  }
+});
+
+test('К: «Планы», another tool of the map or another new plan: the steps are given up, then what was pressed', () => {
+  const open = go(at('ground'), 'make', { plan: 'star' }).state, none = go(EMPTY, 'make', { plan: 'star' }).state, away = go(hidden('sky'), 'make', { plan: 'star' }).state;
+  assert.deepEqual(go(open, 'plans'), { state: at('ground'), catalog: true });
+  assert.deepEqual(go(none, 'plans'), { state: EMPTY, catalog: true });
+  assert.deepEqual(go(away, 'plans'), { state: at('sky'), look: true });
+  assert.deepEqual(go(open, 'hide').state, hidden('ground'));
+  const again = go(open, 'make', { plan: 'max' }).state;
+  assert.deepEqual([again.make.type, again.make.was.place], ['max', 'ground']);
+  assert.notEqual(again.make.id, open.make.id);
+  assert.deepEqual(go(open, 'open', { id: 'z', added: true }).state, at('draw', { planId: 'z' }), 'a plan received');
+});
+
+test('К: the open plan changed or deleted in another tab: the steps go on, only what they return to is another', () => {
+  const open = steps(at('ground'), ['make', { plan: 'nest' }], ['step', { step: 1 }]);
+  const same = go(open, 'loaded', { id: 'a' }).state;
+  assert.deepEqual(same.make.path, [0, 1]);
+  assert.deepEqual(go(same, 'cancel').state, at('ground'));
+  const gone = go(open, 'loaded', { id: null }).state;
+  assert.deepEqual([gone.shown, gone.make.path], [true, [0, 1]]);
+  assert.deepEqual(go(gone, 'cancel').state, { ...hidden('ground'), planId: null });
+  assert.deepEqual(go(go(open, 'forked', { id: 'b' }).state, 'cancel').state, at('ground', { planId: 'b' }));
+});
+
+test('К: all said: the plan opens on its parameters; the new plan handed over in between leaves no trace', () => {
+  const made = steps(at('run'), ['make', { plan: 'star' }], ['step', { step: 1 }], ['loaded', { id: 'n' }], ['typed', { id: 'n' }]);
+  assert.deepEqual(made, at('draw', { planId: 'n', tool: 'params' }));
+});
+
+test('К: a portal or a contour of the open plan: back to the parameters, done or given up; a plan changed meanwhile ends it', () => {
+  const params = go(at('ground'), 'params').state, change = { what: 'base', k: 1 };
+  const step = go(params, 'make', { plan: 'nest', change }).state;
+  assert.deepEqual([step.make.change, step.tool, deep(step)], [change, null, true]);
+  assert.deepEqual(go(step, 'home').state, params);
+  assert.deepEqual(go(step, 'cancel').state, params);
+  assert.deepEqual(go(step, 'loaded', { id: 'a' }).state, at('draw'));
+  assert.deepEqual(bare(go(hidden('draw'), 'make', { plan: 'nest', change }).state), bare(hidden('draw')));
+  assert.equal(go(hidden('draw'), 'make', { plan: 'nest', change }).state.make, null);
 });

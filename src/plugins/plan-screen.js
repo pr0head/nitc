@@ -66,18 +66,21 @@ export function createPlanScreen({ container, menu, dock, getColor, onState, loo
   const hide = () => go({ type: 'hide' }), home = () => go({ type: 'home' });
   function go(ev) {
     const was = state, got = next(state, ev);
-    if (got.catalog) { openPlans({ color: getColor() }); return; }
+    if (got.state === state) { if (got.catalog) openPlans({ color: getColor() }); return; }
     state = got.state;
     if (state.shown !== prefs.draw || state.place !== prefs.planPlace) prefs.set({ draw: state.shown, planPlace: state.place });
     if (state.shown && !was.shown) tools.activate('draw'); // closes any other open map tool
     if (!state.shown) { closeMenu(); tools.release('draw'); }
-    tools.drawMode = state.shown && !!state.tool;
+    tools.drawMode = state.shown && (!!state.tool || !!state.make);
     root.toggle('planning', state.shown);
     bar.hidden = !state.shown;
     for (const b of places.children) {
       b.classList.toggle('on', b.dataset.place === state.place);
       b.setAttribute('aria-pressed', String(b.dataset.place === state.place));
     }
+    // the steps of a new plan have neither its places nor its menu yet
+    bar.classList.toggle('pb-make', !!state.make);
+    if (!!state.make !== !!was.make) { paintName(); name.disabled = !!state.make; cross.title = state.make ? 'Отменить' : 'Скрыть план'; cross.setAttribute('aria-label', cross.title); }
     layout();
     onState(state, was, ev);
     // Back: the upper entry first, a deep one put back while there is more to leave
@@ -85,13 +88,15 @@ export function createPlanScreen({ container, menu, dock, getColor, onState, loo
     if (state.shown) backOpen(hide); else backClosed(hide);
     if (deep(state)) backOpen(home);
     if (got.look) look(got.look === 'whole');
+    if (got.catalog) openPlans({ color: getColor() });
   }
   bus.on('toolActivated', (n) => { if (n !== 'draw' && state.shown) hide(); });
   bus.on('planShow', ({ id, same, made, added }) => go({ type: made ? 'new' : 'open', id, same, added }));
+  bus.on('planMake', ({ type }) => go({ type: 'make', plan: type }));
   bus.on('planForked', ({ to, moved }) => { if (moved) go({ type: 'forked', id: to }); });
 
   menu.add({ icon: PLANS, label: 'Планы', onClick: () => go({ type: 'plans' }) });
-  cross.addEventListener('click', hide);
+  cross.addEventListener('click', () => (state.make ? go({ type: 'cancel' }) : hide()));
 
   // ---- the menu of the plan ----
   const ITEMS = [
@@ -145,12 +150,12 @@ export function createPlanScreen({ container, menu, dock, getColor, onState, loo
 
   // ---- the row ----
   function paintName() {
-    const p = plans.active();
-    if (!p) return;
-    name.querySelector('.pb-text').innerHTML = `<em>${TYPES[p.type]}<i> · </i></em><b>${esc(p.name)}</b>`;
-    const unsaved = plans.unsaved.length > 0;
+    const p = plans.active(), fresh = state.make && !state.make.change;
+    if (!p && !fresh) return;
+    name.querySelector('.pb-text').innerHTML = fresh ? `<em>Новый план<i> · </i></em><b>${TYPES[state.make.type]}</b>` : `<em>${TYPES[p.type]}<i> · </i></em><b>${esc(p.name)}</b>`;
+    const unsaved = plans.unsaved.length > 0 && !fresh;
     name.classList.toggle('pb-unsaved', unsaved);
-    name.title = unsaved ? 'План не сохранён: нет места' : fullName(p);
+    name.title = unsaved ? 'План не сохранён: нет места' : fresh ? '' : fullName(p);
     layout();
   }
   function layout() {

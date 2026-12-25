@@ -11,3 +11,8 @@ export function traceLine(points, into, { ov, pulse = false }) {
   L.polyline(path, { color: DARK, weight: 7, opacity: 0.75, interactive: false, ...ov }).addTo(into);
   L.polyline(path, { color: WHITE, weight: 3, opacity: 1, dashArray: '7,6', interactive: false, className: pulse ? 'dx-pulse' : '', ...ov }).addTo(into);
 }
+
+// the zones of the plan, where they are only shown (moved: area-contour.js)
+export function zoneOutlines(zones, ov, layer, className) {
+  for (const ring of zones) L.polygon(ring, { ...ov, color: '#ffc16e', weight: 2, dashArray: '5 5', fillOpacity: 0.04, interactive: false, className }).addTo(layer);
+}

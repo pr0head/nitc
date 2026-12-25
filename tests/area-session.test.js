@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { areaButtons, areaCanRefine, areaCovered, areaCoverageIssue, clearAreaDraft, loadAreaDraft, normalizeArea, saveAreaDraft, shouldFitArea } from '../src/plugins/area-session.js';
+import { areaCanRefine, areaCovered, areaCoverageIssue, clearAreaDraft, loadAreaDraft, normalizeArea, saveAreaDraft, shouldFitArea } from '../src/plugins/area-session.js';
 
 import { planArea } from '../src/plugins/area-planner.js';
 
@@ -86,13 +86,6 @@ test('distinguishes wide-area map limits from unloaded or off-screen contours', 
   assert.equal(areaCoverageIssue(ring, { bbox, lod: { min_link_length_m: 10 } }), 'detail');
   assert.equal(areaCoverageIssue(ring, { bbox, truncated: { links: true } }), 'truncated');
   assert.equal(areaCoverageIssue(ring, { bbox }), null);
-});
-
-test('saved plans show area actions while legacy plans offer only safe recovery', () => {
-  const actions = (html) => Array.from(html.matchAll(/data-area-action="([^"]+)"/g), (match) => match[1]);
-  assert.deepEqual(actions(areaButtons(area, null)), ['fit', 'edit', 'recalculate']);
-  assert.deepEqual(actions(areaButtons(null, area)), ['create', 'restore']);
-  assert.deepEqual(actions(areaButtons(null, null)), ['create']);
 });
 
 test('opening a contour fits distant and partially visible drafts, not an already visible or empty one', () => {

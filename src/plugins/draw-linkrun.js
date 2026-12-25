@@ -34,7 +34,7 @@ import { me } from '../state/me.js';
 import { MARK_KEYS, planMarks } from '../state/plan-marks.js';
 import { MAP } from '../config.js';
 import { plans } from './plans.js';
-import { normalizeArea } from './area-session.js';
+import { recipeReader, zonePoints, zonesOf } from './plan-recipe.js';
 import { distanceM, geodesicPath } from '../map/geo.js';
 import { planPause } from '../api/budget.js';
 import { myPosition } from '../ui/locate.js';
@@ -51,7 +51,7 @@ import { createActs } from './run-acts.js';
 import { askHtml, brokenHtml, btn, emptyHtml } from './run-html.js';
 import { createFail } from './run-fail.js';
 import { pauseHtml, pauseUntil, tickPauses } from './pause-line.js';
-import { traceLine } from './plan-trace.js';
+import { traceLine, zoneOutlines } from './plan-trace.js';
 import { ROUND_NO, badOf, heldUp, jobWords, lateText, lostText, throwWords } from './run-words.js';
 
 const RING = '#ff8c1a', DONE = '#3fca4a';
@@ -157,7 +157,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
   async function look() {
     request?.abort();
     const mine = request = new AbortController(), id = walk.planId;
-    const got = await zone([...(planArea()?.ring ?? []), ...lp.portals], { refresh: true, signal: mine.signal }).catch(() => ({ status: 'failed' }));
+    const got = await zone([...zonePoints(planRecipe()), ...lp.portals], { refresh: true, signal: mine.signal }).catch(() => ({ status: 'failed' }));
     if (request === mine) request = null;
     if (!shown || walk.planId !== id || mine.signal.aborted) return { no: '' };
     recount();
@@ -203,7 +203,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
   const fail = createFail({ edit, look, items, askItems, refresh, onChange: () => { if (shown && lp) paint(); } });
 
   // ---- the panel ----
-  const planArea = () => normalizeArea(plans.active()?.area);
+  const planRecipe = recipeReader(plans.active);
   const picking = () => document.activeElement?.tagName === 'SELECT' && el.contains(document.activeElement);
   let late = false; // there is something to show once the list under the finger is closed
   function paint() { try { draw(); } catch (error) { trouble(error); } }
@@ -309,9 +309,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
 
   function paintMap(st) {
     layer.clearLayers();
-    const area = planArea();
-    if (area) L.polygon(area.ring, { ...ov, color:'#ffc16e', weight:2,
-      dashArray:'5 5', fillOpacity:0.04, interactive:false, className:'lr-area-outline', }).addTo(layer);
+    zoneOutlines(zonesOf(planRecipe()), ov, layer, 'lr-area-outline');
     const line = (a, b, o) => L.polyline(geodesicPath([[a.lat, a.lng], [b.lat, b.lng]]), { interactive: false, ...ov, ...o }).addTo(layer);
     const ring = (p, o) => L.circleMarker([p.lat, p.lng], { color: RING, fill: false, interactive: false, ...ov, ...o }).addTo(layer);
     for (const e of lp.links) if (walk.thrown.has(e.id)) line(e.from, e.to, { color: DONE, weight: 3, opacity: 0.9 });
@@ -351,9 +349,9 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
   // every move of it for the linking: none while the place is not open
   function move(how) { if (shown) how(); }
   function fitArea() {
-    const area = planArea();
-    if (!area) return false;
-    move(() => dock.fit(area.ring, { pad: 24, animate: false }));
+    const points = zonePoints(planRecipe());
+    if (!points.length) return false;
+    move(() => dock.fit(points, { pad: 24, animate: false }));
     return true;
   }
   const toStep = () => {
@@ -461,7 +459,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
     status(status) { checked = status; if (shown && lp) paintCheck(); },
     update(next, status, from) {
       const was = steps()[idx]?.portal.key, off = left;
-      if (walk.changed()) edited = true;
+      if (walk.changed() && (walk.thrown.size || walk.tasks.size)) edited = true; // not begun yet, there is no rest of it
       now = next; input = from; lp = next?.plan ?? null; checked = status; left = null;
       if (!lp) { settleDown(); fail.close(); idx = 0; empty(); return; }
       const known = (p) => p.resos != null, s = steps();

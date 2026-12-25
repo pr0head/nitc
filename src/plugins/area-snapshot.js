@@ -1,10 +1,12 @@
 import { areaCovered } from './area-session.js';
 
 const DETAIL_ZOOM = 15;
+const LINKS_ZOOM = 13; // every link is here, but no portals
 const FRESH_MS = 20_000;
 // Один запрос в обычном случае. Плотная область не должна занять очередь карты и COMM.
 const MAX_DETAIL_REQUESTS = 7;
 const MAX_SPLIT_DEPTH = 3;
+const MAX_LINK_REQUESTS = 3;
 
 function boundsOf(ring) {
   const builder = (n, p) => ({
@@ -14,9 +16,17 @@ function boundsOf(ring) {
   return ring.reduce(builder, { w: Infinity, e: -Infinity, s: Infinity, n: -Infinity });
 }
 
+// margin: доля стороны, на которую область шире контура с каждой стороны
+function widened({ w, s, e, n }, margin) {
+  const x = (e - w) * margin, y = (n - s) * margin;
+  return { w: w - x, e: e + x, s: s - y, n: n + y };
+}
+
 function fullLod(data) {
   return !data?.portalsOmitted && data?.lod?.has_portals === true && data.lod.min_link_length_m === 0;
 }
+
+const allLinks = (data) => data?.lod?.min_link_length_m === 0;
 
 function splitBounds({ w, s, e, n }) {
   const horizontal = (e - w) * Math.cos((s + n) * Math.PI / 360) >= n - s;
@@ -37,7 +47,7 @@ function isTruncated(data) {
   return ['portals', 'links', 'fields'].some((key) => data.truncated?.[key]);
 }
 
-function mergeTiles(tiles, bbox, observedAt) {
+export function mergeTiles(tiles, bbox, observedAt) {
   const portals = new Map(), links = new Map(), fields = new Map(), corners = new Map();
   for (const tile of tiles) {
     for (const p of tile.portals) portals.set(p.id, p);
@@ -58,19 +68,19 @@ export function isCompleteAreaSnapshot(ring, data) {
 
 export function createAreaSnapshotLoader({ readViewport, fetchDetail, cooldown, now = Date.now }) {
   let detailed = null, incompleteAt = -Infinity;
-  function bestSnapshot(ring, freshOnly, previous = null) {
+  function bestSnapshot(ring, freshOnly, previous = null, maxAge = FRESH_MS) {
     const viewport = readViewport();
     const time = now();
     let best = null;
     for (const candidate of [previous, viewport, detailed]) {
-      if (!candidate || (freshOnly && (candidate.at <= incompleteAt || time - candidate.at >= FRESH_MS)) ||
+      if (!candidate || (freshOnly && (candidate.at <= incompleteAt || time - candidate.at >= maxAge)) ||
           !isCompleteAreaSnapshot(ring, candidate.data)) continue;
       if (!best || candidate.at > best.at) best = candidate;
     }
     return best?.data ?? null;
   }
 
-  const peek = (ring) => bestSnapshot(ring, true);
+  const peek = (ring, maxAge) => bestSnapshot(ring, true, null, maxAge);
   const latest = (ring, previous) => bestSnapshot(ring, false, previous && { data: previous, at: previous.observedAt });
 
   // Пауза: по лимиту запросов или после сбоя (why: 'server' | 'network').
@@ -79,26 +89,27 @@ export function createAreaSnapshotLoader({ readViewport, fetchDetail, cooldown, 
     return !wait ? null : why === 'limit' ? { status: 'rate', wait } : { status: 'failed', wait, why };
   }
 
-  async function fetchArea(bbox, at, signal) {
-    const tiles = [];
+  // links: только линки, без порталов
+  async function fetchArea(bbox, at, { signal, maxAge = FRESH_MS, allowance = { left: Infinity }, links = false }) {
+    const tiles = [], most = links ? MAX_LINK_REQUESTS : MAX_DETAIL_REQUESTS, whole = links ? allLinks : fullLod;
     let requests = 0;
     async function read(box, depth) {
       if (signal?.aborted) return 'cancelled';
       const pause = paused();
       if (pause) return pause;
-      if (requests >= MAX_DETAIL_REQUESTS || (depth && now() - at >= FRESH_MS)) return 'incomplete';
-      requests++;
-      const data = await fetchDetail(box, DETAIL_ZOOM, signal);
+      if (requests >= most || allowance.left <= 0 || (depth && now() - at >= maxAge)) return 'incomplete';
+      requests++; allowance.left--;
+      const data = await fetchDetail(box, links ? LINKS_ZOOM : DETAIL_ZOOM, signal);
       if (signal?.aborted) return 'cancelled';
       if (data == null) return 'failed';
-      if (!fullLod(data) || !bboxCovered(box, data)) return 'incomplete';
+      if (!whole(data) || !bboxCovered(box, data)) return 'incomplete';
       if (!isTruncated(data)) {
-        if (depth && now() - at >= FRESH_MS) return 'incomplete';
+        if (depth && now() - at >= maxAge) return 'incomplete';
         tiles.push(data);
         return 'ready';
       }
       const children = depth < MAX_SPLIT_DEPTH ? splitBounds(box) : [];
-      if (children.length !== 2 || requests + children.length > MAX_DETAIL_REQUESTS) return 'incomplete';
+      if (children.length !== 2 || requests + children.length > most || children.length > allowance.left) return 'incomplete';
       for (const child of children) {
         const outcome = await read(child, depth + 1);
         if (outcome !== 'ready') return outcome;
@@ -114,30 +125,43 @@ export function createAreaSnapshotLoader({ readViewport, fetchDetail, cooldown, 
     return { status: 'ready', data: mergeTiles(tiles, bbox, at) };
   }
 
-  async function load(ring, { refresh = false, signal } = {}) {
+  // maxAge: загруженное не раньше ещё годится; margin: насколько шире загрузить, чтобы сдвиг
+  // точки контура обошёлся без запроса; allowance: {left}, сколько запросов ещё можно на всё
+  async function load(ring, { refresh = false, signal, maxAge, margin = 0, allowance } = {}) {
     if (signal?.aborted) return { status: 'cancelled' };
     if (!refresh) {
-      const current = peek(ring);
+      const current = peek(ring, maxAge);
       if (current) return { status: 'ready', data: current };
     }
     const pause = paused();
     if (pause) return pause;
-    const bbox = boundsOf(ring);
+    const bbox = widened(boundsOf(ring), margin);
     const at = now();
     try {
-      const result = await fetchArea(bbox, at, signal);
+      const result = await fetchArea(bbox, at, { signal, maxAge, allowance });
       if (signal?.aborted) return { status: 'cancelled' };
       if (result.status === 'incomplete') incompleteAt = Math.max(incompleteAt, at);
       if (result.status !== 'ready') return result;
       const { data } = result;
       if (!detailed || detailed.at <= at) detailed = { data, at };
-      return { status: 'ready', data: peek(ring) ?? data };
+      return { status: 'ready', data: peek(ring, maxAge) ?? data };
     } catch (e) {
-      if (signal?.aborted || e?.name === 'AbortError') return { status: 'cancelled' };
-      cooldown.note(e);
-      return paused() ?? { status: 'failed' };
+      return failed(e, signal);
     }
   }
+  function failed(e, signal) {
+    if (signal?.aborted || e?.name === 'AbortError') return { status: 'cancelled' };
+    cooldown.note(e);
+    return paused() ?? { status: 'failed' };
+  }
 
-  return { peek, latest, load };
+  // Все линки между точками, что далеко друг от друга, до трёх запросов. Порталов и полноты
+  // области в ответе нет
+  async function links(points, { signal, allowance } = {}) {
+    const pause = paused();
+    if (pause) return pause;
+    try { return await fetchArea(boundsOf(points), now(), { signal, allowance, maxAge: Infinity, links: true }); } catch (e) { return failed(e, signal); }
+  }
+
+  return { peek, latest, load, links };
 }

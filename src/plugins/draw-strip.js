@@ -1,7 +1,6 @@
 // The strip by the tools of «Рисунок»: what the tool expects next and what can be
 // done with the picked. Its place and the messages atop it are plan-dock.js's.
-// Under the text a list may stand (draw-favorites.js), and instead of the text the
-// box of nested fields (draw-nest.js).
+// Under the text a list may stand (draw-favorites.js).
 import { esc } from '../ui/esc.js';
 
 export const nLinks = (n) => {
@@ -21,7 +20,7 @@ export function createStrip(dock) {
     if (i >= 0) acts[i].onClick();
   });
   return {
-    // what: {title, text, buttons: [{label, onClick, on}], still} or null; still: the
+    // what: {title, text, buttons: [{label, onClick, on, primary}], still} or null; still: the
     // buttons are pressed again and again, a new title must not move them
     set(what) {
       acts = what?.buttons?.filter(Boolean) || [];
@@ -29,14 +28,12 @@ export function createStrip(dock) {
       if (now !== shown) {
         shown = now;
         title.textContent = what?.title || ''; text.textContent = what?.text || '';
-        row.innerHTML = acts.map((b) => `<button type="button" class="ui-btn"${b.on == null ? '' : ` aria-pressed="${b.on}"`}>${esc(b.label)}</button>`).join('');
+        row.innerHTML = acts.map((b) => `<button type="button" class="ui-btn${b.primary ? ' primary' : ''}"${b.on == null ? '' : ` aria-pressed="${b.on}"`}>${esc(b.label)}</button>`).join('');
         row.hidden = !acts.length;
         el.classList.toggle('still', !!what?.still);
       }
       dock.fill(!!what);
     },
-    // the box of nested fields takes the place of the text
-    cover(on) { el.hidden = on; dock.place(); },
   };
 }
 

@@ -1,0 +1,224 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createDrawBook } from '../src/plugins/draw-book.js';
+import { createParamWork } from '../src/plugins/param-work.js';
+import { compareText, doneText, errorText, lostText, moreText, notesText, sameText, staleText, sumText } from '../src/plugins/param-words.js';
+import { removeLinks } from '../src/plugins/draw-links.js';
+import { figures } from '../src/plugins/plan-figures.js';
+import { recalc } from '../src/plugins/plan-recalc.js';
+import { emptyRecipe, recipeReader } from '../src/plugins/plan-recipe.js';
+import { planSteps } from '../src/plugins/plan-steps.js';
+import { coordKey } from '../src/game/link-rules.js';
+import { district } from './fixtures/districts.js';
+import { middle } from './fixtures/calc-run.js';
+import { createWorld } from './fixtures/tabs.js';
+
+const D = district({ n: 30, side: 1500, seed: 5, neutral: 0 });
+const tick = () => new Promise((done) => setImmediate(done));
+
+// a star worked out in a tab. hold: the calculations wait for land()
+async function open({ type = 'star', said = {} } = {}) {
+  const world = createWorld(), t = world.openNew(), { plans, bus } = t, byKey = new Map(D.portals.map((p) => [coordKey(p), p]));
+  const book = createDrawBook({ plans, portals: () => D.portals, at: (p) => byKey.get(coordKey(p)), save: (s) => bus.emit('drawChanged', s), settled() {} });
+  bus.on('drawLoad', (s) => book.load(s));
+  bus.on('routeChanged', () => book.take(plans.active()?.shapes ?? []));
+  const u = { world, t, plans, book, said: [], thrown: [], error: null, runs: 0, waits: [], timers: [], recipe: recipeReader(plans.active, () => D.portals),
+    get plan() { return plans.active(); },
+    async land() { for (const fn of u.timers.splice(0)) fn(); for (const go of u.waits.splice(0)) go(); await tick(); await tick(); },
+    all: () => structuredClone({ shapes: u.plan.shapes, route: u.plan.route ?? null, area: u.plan.area, name: u.plan.name }),
+    others: () => D.portals.filter((p) => u.plan.shapes.some((s) => s.latLngs.some((q) => coordKey(q) === coordKey(p))) && coordKey(p) !== coordKey(u.recipe().base[0])),
+  };
+  let running = null;
+  const calc = { get state() { return running && { phase: 'count', since: 0, progress: 0 }; },
+    stop() { running?.(null); running = null; },
+    start(input) {
+      calc.stop(); u.runs++; u.input = input;
+      return new Promise((done) => { running = done; u.waits.push(() => { if (running !== done) return; running = null; done(u.error ? { error: u.error } : recalc({ ...input, data: D, faction: 'res' })); }); });
+    } };
+  u.work = createParamWork({ plan: plans.active, recipe: u.recipe, book, calc, facts: () => ({ thrown: u.thrown, tasks: new Map(), color: '#a24ac3' }), onChange() {},
+    say: (text, more) => text && u.said.push([text, !!more?.undo]), later: (fn) => { u.timers.push(fn); return fn; }, never: (fn) => { u.timers = u.timers.filter((f) => f !== fn); } });
+  plans.startTyped(type, emptyRecipe(type, { ring: D.ring, base: type === 'star' ? [middle(D)] : [], ...said }));
+  u.work.run({ what: 'План построен' });
+  await u.land();
+  assert.ok(u.plan.shapes.length, JSON.stringify(u.work.error));
+  return u;
+}
+
+test('a changed parameter is worked out by itself, the numbers told are those of «Земля»', async () => {
+  const u = await open(), first = u.all();
+  assert.match(u.said[0][0], /^План построен\. Полей: \d+$/);
+  const p = u.others()[0];
+  u.work.change('Портал возвращён', { ...u.recipe(), out: [p] }, `Портал «${p.name}» исключён`);
+  assert.equal(u.runs, 1, 'not before the player has stopped changing');
+  assert.deepEqual(u.plan.area.out.map(coordKey), [coordKey(p)], 'but it is in the plan');
+  await u.land();
+  const now = planSteps({ shapes: u.plan.shapes, route: u.plan.route, thrown: [], faction: 'res', data: D });
+  assert.match(u.said.at(-1)[0], new RegExp(`исключён\\. Полей.* ${now.total.fields}$`));
+  assert.equal(u.said.at(-1)[1], true);
+  assert.equal(now.total.bad.length, 0);
+  assert.equal(u.work.undo(), false);
+  u.book.undo();
+  assert.deepEqual(u.all(), first);
+});
+
+test('changes close together are worked out once and undone at once', async () => {
+  const u = await open(), first = u.all(), [a, b] = u.others();
+  u.work.change('m', { ...u.recipe(), out: [a] }, 'раз');
+  u.work.change('m', { ...u.recipe(), out: [a, b] }, 'два');
+  await u.land();
+  assert.equal(u.runs, 2);
+  u.book.undo();
+  assert.deepEqual(u.all(), first);
+});
+
+test('a plan edited by hand is not worked out unasked; «Пересчитать» asks, «Оставить» keeps, «Применить» replaces, the undo returns', async () => {
+  const u = await open(), e = planSteps({ shapes: u.plan.shapes, route: null, thrown: [], faction: 'res', data: D }).plan.links[3];
+  u.book.edit('Удалённое возвращено', removeLinks(u.plan.shapes, new Set([e.id])));
+  const edited = u.all();
+  u.work.change('Способ прежний', { ...u.recipe(), way: 'wheel' }, 'Теперь колесо');
+  await u.land();
+  assert.equal(u.runs, 1);
+  assert.deepEqual([u.work.edits, u.work.changed], ['links', true]);
+  assert.match(staleText(u.work.edits, u.work.changed), /ваши правки/);
+  assert.deepEqual(u.plan.shapes, edited.shapes);
+  const before = u.all();
+  u.work.run(); await u.land();
+  assert.ok(u.work.ask);
+  assert.deepEqual(u.plan.shapes, edited.shapes, 'nothing changes before the answer');
+  u.work.keep();
+  assert.deepEqual([u.work.ask, u.all()], [null, before]);
+  u.work.run(); await u.land();
+  u.work.apply();
+  assert.notDeepEqual(u.plan.shapes, edited.shapes);
+  assert.deepEqual([u.work.edits, u.work.changed], [null, false]);
+  assert.equal(u.book.undo(), 'План возвращён');
+  assert.deepEqual(u.all(), before, 'the parameter stays: «Пересчитать» was a step of its own');
+  u.book.undo();
+  assert.deepEqual(u.all(), edited);
+});
+
+test('П5: «Отменить» stops a calculation: of a parameter the parameter goes back too, of «Пересчитать» nothing else', async () => {
+  const u = await open(), first = u.all(), [a] = u.others();
+  u.work.change('Портал возвращён', { ...u.recipe(), out: [a] }, 'x');
+  for (const fn of u.timers.splice(0)) fn(); // begun, not finished
+  assert.ok(u.work.busy);
+  assert.equal(u.work.undo(), false);
+  assert.equal(u.book.undo(), 'Портал возвращён');
+  await u.land();
+  assert.deepEqual(u.all(), first);
+  u.work.run();
+  assert.equal(u.work.undo(), true);
+  await u.land();
+  assert.deepEqual([u.work.busy, u.all()], [null, first]);
+});
+
+test('П8: the plan, its steps or what is thrown changed while it was worked out: the result is dropped and it is said', async () => {
+  for (const spoil of [(u) => u.plans.setRoute({ at: [{ ...middle(D) }], start: 0 }), (u) => { u.thrown = [planSteps({ shapes: u.plan.shapes, route: null, faction: 'res', data: D }).plan.links[0].id]; },
+    (u) => u.book.edit('m', removeLinks(u.plan.shapes, new Set([planSteps({ shapes: u.plan.shapes, route: null, faction: 'res', data: D }).plan.links[0].id])))]) {
+    const u = await open();
+    u.work.change('m', { ...u.recipe(), way: 'wheel' }, 'Теперь колесо');
+    for (const fn of u.timers.splice(0)) fn();
+    spoil(u);
+    const now = u.all();
+    await u.land();
+    assert.deepEqual(u.all(), now);
+    assert.deepEqual(u.work.error, { code: 'changed' });
+    assert.match(errorText(u.work.error).text, /План изменился/);
+  }
+});
+
+test('nothing comes of it: the drawing is as it was, the parameter stays, it can be tried again; the panel closed stops all', async () => {
+  const u = await open(), first = u.all(), [a] = u.others();
+  u.error = { code: 'load', why: 'network', wait: 0 };
+  u.work.change('m', { ...u.recipe(), out: [a] }, 'Портал исключён');
+  await u.land();
+  assert.deepEqual([u.work.error.code, u.plan.shapes], ['load', first.shapes]);
+  assert.equal(u.plan.area.out.length, 1);
+  assert.equal(u.work.changed, true);
+  u.error = null;
+  u.work.again(); await u.land();
+  assert.equal(u.work.error, null);
+  assert.equal(u.input.refresh, true);
+  u.book.undo();
+  assert.deepEqual(u.all(), first, 'it went into the entry of the parameter');
+  u.work.change('m', { ...u.recipe(), out: [a] }, 'x');
+  u.work.close(); await u.land();
+  assert.deepEqual([u.plan.shapes, u.work.changed, u.work.edits], [first.shapes, true, null]);
+  assert.match(staleText(null, true), /по прежним параметрам/);
+});
+
+test('the anchors picked anew are the same ones: they are in the plan again, nothing is out of date', async () => {
+  const u = await open({ type: 'nest' }), first = u.all();
+  assert.equal(u.plan.area.base.filter((p) => p.auto).length, 2);
+  u.work.change('Основание прежнее', { ...u.recipe(), base: [] }, 'Основание подобрано заново');
+  await u.land();
+  assert.deepEqual([u.plan.area, u.plan.shapes, u.work.changed], [first.area, first.shapes, false]);
+  u.book.undo();
+  assert.deepEqual(u.all(), first);
+});
+
+test('marks would go: it asks, for a parameter too; the answer goes into the step of the parameter', async () => {
+  const u = await open({ type: 'nest', said: { base: D.portals.slice(0, 2) } }), first = u.all();
+  u.thrown = planSteps({ shapes: u.plan.shapes, route: null, thrown: [], faction: 'res', data: D }).steps.flatMap((s) => s.todo).slice(0, 18).map((e) => e.id);
+  u.work.change('Основание прежнее', { ...u.recipe(), base: [u.recipe().base[0], D.portals[5]] }, 'Основание изменено');
+  await u.land();
+  assert.ok(u.work.ask, JSON.stringify([u.work.error, u.said.at(-1), u.runs]));
+  const { result } = u.work.ask, { lines } = compareText(result);
+  assert.ok(result.lost.marks > 0);
+  assert.ok(lines.includes(`Отметок пропадёт: ${result.lost.marks}`), lines.join('\n'));
+  u.work.apply();
+  u.book.undo();
+  assert.deepEqual(u.all(), first);
+});
+
+test('the words: numbers, the comparison, every refusal has a text of its own', async () => {
+  const u = await open(), now = planSteps({ shapes: u.plan.shapes, route: null, thrown: [], faction: 'res', data: D }), s = figures(now, u.recipe());
+  assert.match(sumText(s), /^Полей: \d+ · линков: \d+ · путь \d+,\d км$/);
+  assert.match(moreText(s, { portals: 60, used: 59 }), /^Порталов в зоне: 60, в плане: 59, ключей опоры: \d+$/);
+  const lost = { edits: 'old', marks: 0, order: { fields: 6, bad: 0 }, late: 2, arrows: 1, edges: ['start'], away: [], roles: 0, skips: 0, gone: 1, added: 2 };
+  const { title, lines } = compareText({ better: true, was: { fields: 122, links: 160, path: 21000 }, stats: { fields: 128, links: 163, path: 17900 }, lost });
+  assert.equal(title, 'Пересчитать план?');
+  assert.deepEqual(lines.slice(0, 3), ['Полей: 122 → 128. Линков: 160 → 163. Путь: 21,0 → 17,9 км', 'План из прежней версии. Если вы правили его руками, правки пропадут', 'Порядок шагов будет новым: с вашим план потерял бы 6 полей']);
+  assert.match(lines[3], /Отложенных бросков вернулось.*: 2\. Стрелок снято: 1\. «Начать с» сброшено/);
+  assert.equal(compareText({ better: true, was: { fields: 5, links: 1, path: 9 }, stats: { fields: 5, links: 1, path: 8 }, lost: { ...lost, order: null } }).title, 'Пересчитать план?', 'a shorter way is better too');
+  assert.equal(compareText({ better: false, was: { fields: 5, links: 1, path: 0 }, stats: { fields: 5, links: 1, path: 0 }, lost: { ...lost, order: null } }).title, 'Расчёт не лучше вашего плана');
+  assert.equal(doneText('Зона изменена', { was: { fields: 382 }, stats: { fields: 382, bad: 0 }, lost: null }), 'Зона изменена. Полей по-прежнему 382');
+  const codes = ['zone', 'size', 'many', 'pick', 'few', 'taken', 'covered', 'enemy', 'under', 'base', 'layers', 'rays', 'faction', 'cut', 'load', 'changed', 'worker'];
+  const texts = codes.map((code) => errorText({ code, n: 301, max: 300, km: 6.2, theirs: 4, under: 3, name: 'Кафе', wait: 0 }, 'star').text);
+  assert.equal(new Set(texts).size, codes.length);
+  for (const text of texts) assert.doesNotMatch(text, /undefined|NaN|null/);
+  assert.deepEqual(errorText({ code: 'load', why: 'limit', wait: 9000 }, 'nest').pause, { why: 'limit', wait: 9000 });
+});
+
+test('what is gone with a portal, what stood in the way, and when nothing better is found: each said in words', async () => {
+  const none = { late: 0, arrows: 0, edges: [], away: [], roles: 0, skips: 0 };
+  assert.equal(lostText(none), '');
+  assert.equal(lostText({ ...none, away: ['start', 'end'], roles: 2, skips: 1 }), '«Начать с» сброшено: этого портала в плане нет. «Закончить на» сброшено: этого портала в плане нет. Ролей снято: 2. Пропусков снято: 1');
+  const result = { was: { fields: 40, barred: 3 }, stats: { fields: 38, bad: 0 }, lost: none };
+  assert.equal(doneText('План пересчитан', result, { asked: true }), 'План пересчитан. Раньше без сноса было не кинуть линков: 3. Полей: 40 → 38');
+  assert.equal(doneText('План пересчитан', result, { asked: true, raze: true }), 'План пересчитан. Раньше было не кинуть линков: 3. Полей: 40 → 38');
+  assert.equal(doneText('Зона изменена', result), 'Зона изменена. Полей: 40 → 38');
+  assert.equal(doneText('План пересчитан', { ...result, was: { fields: 40, barred: 3, bad: 3 } }, { asked: true }), 'План пересчитан. Раньше было не кинуть линков: 3. Полей: 40 → 38', 'the order alone was in the way');
+  assert.equal(sameText({ stats: { barred: 0 } }), 'План не изменился: по свежей карте лучше не выходит');
+  assert.match(sameText({ stats: { barred: 2 } }), /Не кинуть линков: 2, посмотрите «Землю»$/);
+  const { title, lines, gone, added } = compareText({ better: true, was: { fields: 40, links: 50, path: 9000, barred: 3, can: 30 }, stats: { fields: 38, links: 45, path: 8000 }, lost: { ...none, edits: 'order', order: null, marks: 0, gone: 7, added: 2 } });
+  assert.deepEqual([title, lines[1], gone, added], ['Пересчитать план?', 'Сейчас без сноса не кинуть линков: 3, полей выйдет 30', 7, 2]);
+  assert.deepEqual(notesText({ stats: { more: true } }), ['С «Планировать снос» полей выйдет больше']);
+  assert.deepEqual(notesText({ stats: { more: false } }), []);
+  // taking down is offered only where it helps
+  for (const code of ['taken', 'covered', 'enemy', 'under', 'base', 'layers', 'rays']) {
+    const of = (helps) => errorText({ code, n: 9, theirs: 4, under: 3, name: 'Кафе', helps }, 'star');
+    assert.equal(of(true).raze, true);
+    assert.match(of(true).text, /Планировать снос/);
+    assert.ok(!of(false).raze);
+    assert.doesNotMatch(of(false).text, /снос/, code);
+  }
+});
+
+test('«Пересчитать» that finds nothing better says so, by a parameter the parameter is named', async () => {
+  const u = await open();
+  u.work.run(); await u.land();
+  assert.equal(u.said.at(-1)[0], 'План не изменился: по свежей карте лучше не выходит');
+  u.work.change('Мешающие линки: как было', { ...u.recipe(), capture: true }, 'Мешающие линки снесём'); await u.land();
+  assert.match(u.said.at(-1)[0], /^Мешающие линки снесём\. Полей по-прежнему \d+$/);
+});

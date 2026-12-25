@@ -1,0 +1,56 @@
+/* «Параметры» (plan-params.js) and the zones on the map (area-contour.js) */
+.pp-box { display: flex; flex-direction: column; min-height: 0; line-height: 1.45; }
+.pp-scroll { min-height: 0; padding: 9px 11px 11px; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.pp-foot { display: flex; flex: none; gap: 7px; padding: 7px 11px; border-top: 1px solid var(--line); }
+.pp-foot .ui-btn { flex: 1; }
+.pp-box h4 { margin: 12px 0 4px; font-size: 12px; font-weight: 400; color: var(--muted); }
+/* counted anew for longer than a moment */
+.pp-old { opacity: 0.45; transition: opacity 0s 0.3s; }
+.pp-sum[hidden] + .pp-body > h4:first-child { margin-top: 0; }
+.pp-box p { margin: 3px 0; overflow-wrap: anywhere; }
+.pp-more { font-size: 11px; color: var(--muted); }
+.pp-hint { font-size: 12px; color: var(--muted); }
+.pp-note, .pp-warn { color: var(--warn); }
+.pp-state:not(:empty) { margin-bottom: 9px; }
+.pp-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.pp-line > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pp-line .ui-btn { flex: none; }
+.pp-bad { color: var(--danger); }
+.pp-ask { padding: 6px 9px 9px; background: var(--input); border: 1px solid var(--accent-dim); border-radius: 8px; }
+.pp-key { display: flex; flex-wrap: wrap; gap: 3px 12px; font-size: 12px; color: var(--muted); }
+.pp-key span { white-space: nowrap; }
+.pp-key i { display: inline-block; width: 20px; margin-right: 5px; vertical-align: middle; border-top: 2px dashed var(--danger); }
+.pp-key .pp-new { border-top: 3px solid var(--own); }
+/* a portal or a zone with its button */
+.pp-row + .pp-row { margin-top: 6px; }
+.pp-row { display: flex; align-items: center; gap: 8px; min-height: 36px; }
+.pp-name { display: flex; flex: 1; align-items: baseline; gap: 8px; min-width: 0; }
+.pp-name b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.pp-name small { flex: none; font-size: 11px; color: var(--muted); }
+.pp-row > :is(.ui-btn, .ui-icon) { flex: none; }
+.pp-ways button { display: grid; gap: 1px; padding: 7px 9px; text-align: left; }
+.pp-ways b { font-size: 13px; color: var(--text); }
+.pp-ways .on b { color: var(--accent); }
+.pp-ways span { font-size: 11px; font-weight: 400; color: var(--muted); }
+.pp-check { display: flex; align-items: center; gap: 8px; min-height: 36px; margin-top: 8px; cursor: pointer; }
+.pp-check input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.pp-to { padding: 0; background: none; border: 0; color: var(--text); font: inherit; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
+.pp-to:hover { color: var(--accent); }
+@media (pointer: coarse) { .pp-to { min-height: 36px; } }
+
+/* a point of a zone: the grab area is larger than what is seen of it; the ring in the
+   middle of a side adds a point */
+.ac-handle { background: none; border: 0; cursor: grab; touch-action: none; user-select: none; -webkit-touch-callout: none; }
+.ac-handle:active { cursor: grabbing; }
+.ac-handle::after { content: ''; position: absolute; inset: 0; margin: auto; box-sizing: border-box; border-radius: 50%; }
+.ac-point::after { width: 14px; height: 14px; background: #ffc16e; box-shadow: 0 0 0 2px #20262b; }
+.ac-mid::after { width: 10px; height: 10px; background: #20262b; border: 2px solid #ffc16e; }
+.ac-point:is(.on, :focus-visible)::after { box-shadow: 0 0 0 2px #20262b, 0 0 0 5px #ffc16e88; }
+.ac-handle:focus-visible { outline: none; }
+.ac-first { cursor: pointer; }
+.ac-first::after { width: 18px; height: 18px; animation: draw-vtx-pulse 1.2s ease-out infinite; }
+.ac-ask { background: none; border: 0; }
+.ac-ask .ui-btn { position: absolute; left: 14px; top: -16px; white-space: nowrap; box-shadow: 0 4px 16px #0008; }
+.ac-left .ui-btn { right: 14px; left: auto; }
+.ac-out { background: none; border: 0; pointer-events: none; }
+.ac-out svg { display: block; fill: none; stroke: #ff6b6b; stroke-width: 3; stroke-linecap: round; filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000); }

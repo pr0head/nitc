@@ -60,9 +60,7 @@ export function createAreaTool({ map, engine, dock, ov, markerPane, getColor, ap
     '<div class="draw-area-content">' +
     '<div class="draw-area-actions"><button type="button" class="ui-btn" data-do="undo">Убрать точку</button>' +
     '<button type="button" class="ui-btn" data-do="delete-vertex" disabled>Удалить вершину</button>' +
-    '<button type="button" class="ui-btn" data-do="layers">Вложенные слои</button>' +
     '<button type="button" class="ui-btn" data-do="fields">Максимум полей</button>' +
-    '<button type="button" class="ui-btn" data-do="star">Звезда</button>' +
     '<button type="button" class="ui-btn" data-do="recalculate">Пересчитать</button>' +
     '<button type="button" class="ui-btn" data-do="reset">Новая область</button></div>' +
     '<div class="draw-area-settings"><label>Чужие порталы <select class="ui-select" data-capture disabled><option value="keep">Оставить как есть</option>' +
@@ -71,7 +69,7 @@ export function createAreaTool({ map, engine, dock, ov, markerPane, getColor, ap
     '<label data-anchor-row hidden>Портал-опора <select class="ui-select" data-anchor><option value="">Выбрать портал</option></select></label></div>' +
     '<div class="draw-area-deep" hidden><button type="button" class="ui-btn" data-do="deep">Глубокий поиск</button>' +
     '<p>Дольше проверяет варианты на том же снимке карты.</p></div><div class="draw-area-results"></div></div>';
-  dock.add('params', { el: box, title: 'Параметры' });
+  dock.add('area', { el: box, title: 'Параметры' });
   let shown = false;
   const msg = box.querySelector('.draw-area-msg');
   const capture = box.querySelector('[data-capture]'), startChoice = box.querySelector('[data-start]');
@@ -103,7 +101,7 @@ export function createAreaTool({ map, engine, dock, ov, markerPane, getColor, ap
     if (focusedLinks.length) planArrows({ links: focusedLinks }, map, arrows, markerPane);
   }
   map.on('zoomend', showArrows); // a turn only turns them (planArrows)
-  let ring = [], options = [], selected = 0, drawn = null, total = 0, mode = 'layers';
+  let ring = [], options = [], selected = 0, drawn = null, total = 0, mode = 'fields';
   function showMessage(extra = '') {
     msg.textContent = extra || (loading ? 'Обновляю данные карты…' : worker ? 'Рассчитываю план…' : vertex >= 0 ? 'Выбрана вершина ' + (vertex + 1) + ' из ' + ring.length +
       '. Перетащите её или нажмите «Удалить вершину».' : ring.length ?
@@ -116,8 +114,8 @@ export function createAreaTool({ map, engine, dock, ov, markerPane, getColor, ap
     box.querySelector('[data-do="recalculate"]').disabled = ring.length < 3 || loading || checking || !!worker;
     anchorRow.hidden = mode !== 'star';
     anchorChoice.disabled = loading || checking || anchorChoice.options.length < 2;
-    for (const value of ['layers','fields','star']) {
-      const button = box.querySelector('[data-do="' + value + '"]');
+    {
+      const value = 'fields', button = box.querySelector('[data-do="fields"]');
       button.disabled = ring.length < 3 || loading || checking;
       button.setAttribute('aria-pressed', String(value === mode && (options.length > 0 || mode === 'star')));
     }
@@ -687,7 +685,7 @@ export function createAreaTool({ map, engine, dock, ov, markerPane, getColor, ap
       replacement = fromRoute;
       fromSavedPlan = savedPlan;
       ring = area?.ring.map(point) || [];
-      mode = area?.mode || 'layers';
+      mode = area?.mode || 'fields';
       rememberedStart = area?.start || '';
       rememberedAnchor = area?.anchor || '';
       capture.value = area?.capture ? 'capture' : 'keep';

@@ -1,0 +1,309 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { figures, handEdits, outdated } from '../src/plugins/plan-figures.js';
+import { recalc } from '../src/plugins/plan-recalc.js';
+import { cleanRecipe, emptyRecipe, recipeOf } from '../src/plugins/plan-recipe.js';
+import { calcOf, changeRoute, openRoute, pinOrder } from '../src/plugins/plan-route.js';
+import { dropOrder, keepOrder, setEdge, setRaze, setRole, skipLinks, turnLink } from '../src/plugins/plan-edits.js';
+import { putOff } from '../src/plugins/plan-ways.js';
+import { planSteps } from '../src/plugins/plan-steps.js';
+import { removeLinks } from '../src/plugins/draw-links.js';
+import { cleanShapes, eachSide } from '../src/plugins/plan-format.js';
+import { coordKey, linkKey } from '../src/game/link-rules.js';
+import { district, KINDS, square } from './fixtures/districts.js';
+import { middle, walk } from './fixtures/calc-run.js';
+import { rng } from './fixtures/random-plans.js';
+
+const D = district({ n: 40, side: 1600, seed: 11, neutral: 0 });
+// a plan of a type, worked out from nothing; what: 'fan', 'wheel', 'nest'
+function plan(what, said = {}, d = D) {
+  const type = what === 'nest' ? 'nest' : 'star', recipe = emptyRecipe(type, { ring: d.ring, base: type === 'star' ? [middle(d)] : [], ...(type === 'star' && { way: what }), ...said });
+  const got = recalc({ recipe, plan: { shapes: [], route: null, area: null }, data: d, faction: 'res' });
+  if (d === D) assert.ok(got.next, JSON.stringify(got.error));
+  return got.next ? { type, ...got.next } : null;
+}
+// worked out again: change: of the parameters; marks: the links thrown, in their order
+// The plan has the new parameters by then, as the app keeps them, and what its drawing was made by
+const again = (p, change = {}, { thrown = [], data = D, ...more } = {}) => {
+  const recipe = { ...recipeOf(p), ...change };
+  return recalc({ recipe, plan: { ...p, area: cleanRecipe(recipe) }, data, faction: 'res', thrown, ...more });
+};
+const steps = (p, thrown = [], data = D) => planSteps({ shapes: p.shapes, route: p.route, faction: 'res', data, thrown });
+const input = (p, thrown = [], data = D) => ({ shapes: p.shapes, route: p.route, faction: 'res', data, thrown });
+const order = (p) => [...calcOf(p.shapes)].map(([id]) => id);
+const idsOf = (p) => { const out = new Set(); eachSide(p.shapes, (id) => out.add(id)); return out; };
+const TYPES = ['fan', 'wheel', 'nest'];
+
+test('nothing of the player\'s in the plan: replaced unasked; nothing better found: it stays as it is, to the letter', () => {
+  for (const what of TYPES) {
+    const p = plan(what);
+    assert.equal(handEdits(p), null);
+    const same = again(p);
+    assert.equal(same.same, true);
+    assert.equal(same.ask, false);
+    assert.deepEqual(same.next.shapes, p.shapes);
+    assert.deepEqual(same.next.area.made, p.area.made);
+    const less = again(p, { out: [D.portals.find((q) => idsOf(p).has(linkKey(q, p.area.base[0])))] });
+    assert.equal(less.same, false);
+    assert.equal(less.ask, false, 'П1');
+    assert.notDeepEqual(less.next.shapes, p.shapes);
+    assert.equal(less.stats.fields, steps(less.next).total.fields);
+    assert.deepEqual(cleanShapes(less.next.shapes), less.next.shapes, 'nothing of it is lost in the storage');
+  }
+});
+
+test('П2: each kind of the player\'s own work asks, what is kept anyway doesn\'t', () => {
+  for (const what of TYPES) {
+    const p = plan(what), now = steps(p), e = now.plan.links.at(-1), out = { out: [D.portals.find((q) => coordKey(q) === e.a.key || coordKey(q) === e.b.key)] };
+    const gone = { ...p, shapes: removeLinks(p.shapes, new Set([e.id])) }, own = { ...p, ...keepOrder(input(p), [...now.steps].reverse()) };
+    assert.equal(handEdits(gone), 'links');
+    assert.equal(handEdits(own), 'order');
+    assert.equal(handEdits({ ...p, area: { ...p.area, made: undefined } }), 'old');
+    for (const q of [gone, own, { ...p, area: { ...p.area, made: undefined } }]) assert.equal(again(q, out).ask, true, handEdits(q));
+    const s = now.steps.find((x) => x.todo.length > 1), late = putOff(input(p), now, now.steps[0], now.steps[0].todo[0]);
+    const kept = [turnLink(input(p), e), skipLinks(input(p), now, [e.id]), setRole(input(p), { ...e.b, outside: false }, 'in'), setEdge(input(p), 'end', s.portal), late.change, keepOrder(input(p), now.steps, { app: true })];
+    for (const change of kept.filter(Boolean)) { assert.equal(handEdits({ ...p, ...change }), null); assert.equal(again({ ...p, ...change }).ask, false); }
+  }
+});
+
+test('П3: arrows, links left out, roles, where to begin and finish, what to take down, colours', () => {
+  for (const what of TYPES) {
+    let p = plan(what);
+    const now = steps(p), [one, two] = now.plan.links.filter((e) => e.from.out < 7 && e.to.out < 7 && e.calc).slice(-9, -7), out = D.portals.find((q) => ![one.a, one.b, two.a, two.b, ...p.area.base].some((x) => (x.key ?? coordKey(x)) === coordKey(q)));
+    p = { ...p, ...turnLink(input(p), one) };
+    p = { ...p, ...skipLinks(input(p), steps(p), [two.id]) };
+    p = { ...p, ...setEdge(input(p), 'end', two.a) };
+    p = { ...p, ...setRaze(input(p), [{ id: 'x', ends: [{ key: '1.0000000,1.0000000', lat: 1, lng: 1 }, { key: '2.0000000,2.0000000', lat: 2, lng: 2 }] }], null) };
+    p.shapes = p.shapes.map((s) => ({ ...s, color: '#112233' }));
+    const got = again(p, { out: [out] }), open = openRoute(got.next.route), ids = idsOf(got.next);
+    assert.ok(got.next.shapes.every((s) => s.color === '#112233'));
+    assert.equal(open.raze.size, 1);
+    if (ids.has(two.id)) { assert.ok(open.skip.has(two.id)); assert.equal(got.stats.skipped, 1); assert.equal(open.end, two.a.key); assert.ok(got.stats.less >= 0); }
+    const after = steps(got.next).plan.links.find((e) => e.id === one.id);
+    if (what === 'fan' && after) assert.equal(after.from.key, one.to.key, 'the arrow holds');
+    if (after?.pin) assert.equal(after.from.key, one.to.key);
+    assert.equal(got.lost.arrows, after?.pin ? 0 : 1, what);
+    assert.equal(steps(got.next).total.bad.length, 0);
+    // a portal not in the new drawing loses its role and is no place to begin at
+    const q = { ...p, ...setRole(input(p), { ...now.steps[2].portal }, 'out') }, no = again(q, { out: [D.portals.find((x) => coordKey(x) === now.steps[2].portal.key)] });
+    assert.equal(openRoute(no.next.route).roles.size, 0);
+  }
+});
+
+test('П4: the player\'s own order stays while it costs nothing; else it is told how much it would', () => {
+  let stays = 0, goes = 0;
+  for (let seed = 1; seed <= 24; seed++) {
+    const d = district({ kind: KINDS[seed % 4], n: 30, side: 1500, seed, neutral: 0 }), p = plan(TYPES[seed % 3], {}, d), now = steps(p, [], d);
+    // the same order pinned; or two steps of it changed about
+    const list = [...now.steps], i = 1 + (seed % 5);
+    if (seed % 2) [list[i], list[i + 1]] = [list[i + 1], list[i]];
+    const own = { ...p, ...keepOrder(input(p, [], d), list) }, unused = d.portals.find((q) => ![...idsOf(p)].some((id) => id.includes(coordKey(q)))) ?? d.portals.at(-1);
+    const got = again(own, { out: [unused] }, { data: d }), open = openRoute(got.next.route);
+    assert.equal(got.ask, true);
+    const with_ = steps({ ...got.next, route: changeRoute(own.route, () => {}) }, [], d).total, calc = steps({ ...got.next, ...dropOrder(got.next) }, [], d).total;
+    if (open.steps) { stays++; assert.equal(open.auto, false); assert.equal(got.lost.order, null); assert.ok(steps(got.next, [], d).total.fields >= calc.fields); assert.equal(steps(got.next, [], d).total.bad.length, 0); }
+    else { goes++; assert.equal(got.lost.order.fields, Math.max(0, calc.fields - with_.fields)); assert.ok(got.lost.order.fields > 0 || got.lost.order.bad > 0); }
+  }
+  assert.ok(stays > 5 && goes > 2, `${stays} stay, ${goes} go`);
+});
+
+test('П6: a link put off is put off again, and the fields told are with it; one that can\'t be is counted', () => {
+  let kept = 0, back = 0;
+  for (let seed = 1; seed <= 30; seed++) {
+    const d = district({ kind: KINDS[seed % 4], n: 30, side: 1500, seed, neutral: 0 }), p = plan(TYPES[seed % 3], {}, d), now = steps(p, [], d);
+    const s = now.steps[1 + (seed % 4)], got = s && putOff(input(p, [], d), now, s, s.todo[0]);
+    if (!got?.change) continue;
+    const q = { ...p, ...got.change }, id = s.todo[0].id;
+    assert.ok(openRoute(q.route).late.has(id));
+    const r = again(q, { out: [d.portals.find((x) => coordKey(x) === now.steps.at(-1).portal.key)] }, { data: d }), open = openRoute(r.next.route);
+    assert.equal(r.ask, false);
+    if (!idsOf(r.next).has(id)) { assert.equal(open.late.size, 0); assert.equal(r.lost.late, 0); continue; }
+    if (open.late.has(id)) {
+      kept++;
+      assert.equal(open.auto, true);
+      const list = steps(r.next, [], d).steps, at = list.findIndex((x) => x.links.some((e) => e.id === id)), first = calcOf(r.next.shapes);
+      assert.ok(list[at].links.length === 1 || at > 0);
+      assert.ok([...first.keys()].indexOf(id) < list.slice(0, at).reduce((n, x) => n + x.links.length, 0) + 1, 'later than the calculation has it');
+    } else { back++; assert.equal(r.lost.late, 1); assert.equal(open.steps, null); }
+    assert.equal(r.stats.fields, steps(r.next, [], d).total.fields);
+    assert.equal(r.stats.bad, 0);
+  }
+  assert.ok(kept > 10, `${kept} kept, ${back} back`);
+});
+
+test('П7: a plan of before asks, and its arrows are not taken for the player\'s', () => {
+  const p = plan('wheel'), old = { ...p, area: { ring: p.area.ring, mode: 'star', anchor: p.area.anchor, capture: false, start: '' }, shapes: p.shapes.map(({ nitc: { calc, ...n }, ...s }) => ({ ...s, nitc: n })) };
+  assert.equal(handEdits(old), 'old');
+  const recipe = { ...recipeOf(old, D.portals) };
+  assert.equal(recipe.base[0].id, p.area.anchor);
+  const got = recalc({ recipe, plan: old, data: D, faction: 'res' });
+  assert.equal(got.ask, true);
+  assert.equal(got.lost.edits, 'old');
+  assert.equal(got.lost.arrows, 0);
+  assert.ok(got.next.shapes.every((s) => !s.nitc.pin));
+  assert.ok(got.next.area.made);
+});
+
+test('П10, М6: a part is thrown: as many marks and no fewer fields, none of the thrown said to stand from before', () => {
+  for (let seed = 1; seed <= 30; seed++) for (const share of [0, 0.1, 0.3, 0.6]) {
+    const d = district({ kind: KINDS[seed % 4], n: 36, side: 1600, seed, neutral: 0, enemy: 0.1, links: 4 }), p = plan(TYPES[seed % 3], {}, d);
+    if (!p) continue; // the anchor is under a field of theirs
+    const thrown = order(p).slice(0, Math.round(order(p).length * share));
+    const shown = { ...d, links: [...d.links, ...(seed % 2 ? steps(p, [], d).plan.links.filter((e) => thrown.includes(e.id)).map((e) => ({ id: e.id, a: e.from, b: e.to, faction: 'res' })) : [])] };
+    const was = steps(p, thrown, shown).total.fields, got = again(p, {}, { thrown, data: shown });
+    assert.ok(got.stats.fields >= was, `${seed} ${share}: ${was} → ${got.stats.fields}`);
+    const out = d.portals.find((q) => coordKey(q) === (thrown.at(-1) ?? order(p)[0]).split('|')[seed % 2]);
+    if (p.area.base.some((q) => coordKey(q) === coordKey(out))) continue;
+    const less = again(p, { out: [out] }, { thrown, data: shown });
+    assert.equal(less.lost.marks, 0);
+    for (const id of thrown) assert.ok(idsOf(less.next).has(id));
+    assert.ok(less.next.shapes.every((s) => !s.nitc.live));
+    assert.equal(less.ask, false);
+    assert.equal(steps(less.next, thrown, shown).total.bad.length, 0);
+  }
+});
+
+test('П11: the fan made a wheel, the vertices untied: the drawing changes, though the fields are fewer', () => {
+  const fan = plan('fan'), wheel = again(fan, { way: 'wheel' });
+  assert.equal(wheel.same, false);
+  assert.ok(wheel.stats.fields < wheel.was.fields);
+  assert.equal(wheel.ask, false);
+  const nest = plan('nest'), loose = again(nest, { tie: false });
+  assert.equal(loose.stats.fields, loose.stats.layers);
+  assert.equal(loose.same, false);
+  assert.ok(again({ type: 'nest', ...loose.next }, { tie: true }).stats.fields > loose.stats.fields);
+});
+
+test('П12: another anchor in the middle of the linking: it asks, with the number of marks that go', () => {
+  let marks = 0;
+  for (const what of TYPES) for (let seed = 1; seed <= 10; seed++) {
+    const d = district({ n: 40, side: 1600, seed, neutral: 0 }), p = plan(what, what === 'nest' ? { base: d.portals.slice(0, 2) } : {}, d), thrown = order(p).slice(0, Math.round(order(p).length * 0.3));
+    const base = what === 'nest' ? [p.area.base[0], d.portals[5]] : [middle(d, 0.1, 0.9)], got = again(p, { base }, { thrown, data: d });
+    if (got.error) continue;
+    const ids = idsOf(got.next), gone = thrown.filter((id) => !ids.has(id)).length;
+    assert.equal(got.lost.marks, gone);
+    assert.equal(got.ask, gone > 0);
+    marks += gone;
+    const rest = thrown.filter((id) => ids.has(id));
+    assert.equal(steps(got.next, rest, d).total.bad.length, 0);
+    assert.equal(steps(got.next, rest, d).total.fields, got.stats.fields);
+  }
+  assert.ok(marks > 50);
+});
+
+test('П6: a link put off that has no place later any more is back in the common order, and it is said', () => {
+  let back = 0;
+  for (const what of TYPES) for (let seed = 1; seed <= 5; seed++) {
+    const d = district({ n: 18, side: 1300, seed, neutral: 0 });
+    let p = plan(what, what === 'nest' ? { base: d.portals.slice(0, 2) } : {}, d);
+    if (!p) continue;
+    // it has waited for the others of its portal alone, and those are left out
+    const now = steps(p, [], d), s = now.steps.find((x, k) => k > 2 && x.todo.length > 1), [e, ...rest] = s?.todo ?? [], got = e && putOff(input(p, [], d), now, s, e);
+    if (!got?.change) continue;
+    p = { ...p, ...got.change };
+    p = { ...p, ...skipLinks(input(p, [], d), steps(p, [], d), rest.map((x) => x.id)) };
+    const next = again(p, { capture: true, out: [d.portals[7 + seed]] }, { data: d });
+    if (!next.next || next.same) continue;
+    const ids = idsOf(next.next), was = [...openRoute(p.route).late].filter((id) => ids.has(id)).length, is = openRoute(next.next.route).late.size;
+    assert.equal(next.lost.late, was - is, `${what} ${seed}`);
+    back += was - is;
+  }
+  assert.ok(back > 0);
+});
+
+test('«Начать с» and «Закончить на» together leave no throw that can\'t be made: what spoils the plan is given up and told of', () => {
+  const given = new Set();
+  for (const what of ['wheel', 'nest']) for (let seed = 1; seed <= 6; seed++) {
+    const d = district({ n: 25, side: 1400, seed, neutral: 0 }), p = plan(what, what === 'nest' ? { base: d.portals.slice(0, 2) } : {}, d);
+    if (!p) continue;
+    const { portals } = steps(p, [], d).plan;
+    for (let i = 0; i < 4; i++) {
+      const a = portals[i * 2 % portals.length], b = portals[(i * 5 + 3) % portals.length];
+      if (a === b) continue;
+      let q = { ...p, ...setEdge(input(p, [], d), 'start', a) };
+      q = { ...q, ...setEdge(input(q, [], d), 'end', b) };
+      const got = again(q, { capture: true }, { data: d });
+      assert.equal(steps(got.next, [], d).total.bad.length, 0, `${what} ${seed} ${i}`);
+      if (got.lost?.edges.length) given.add(got.lost.edges.join());
+    }
+  }
+  assert.ok(given.has('start,end'), [...given].join(' '));
+});
+
+test('Р7: a part thrown, a portal left out: every throw can be made, whatever way the linking went by before', () => {
+  for (const what of TYPES) for (let seed = 1; seed <= 12; seed++) {
+    const d = district({ n: 36, side: 1600, seed, neutral: 0 }), p = plan(what, {}, d), now = steps(p, [], d), thrown = order(p).slice(0, 8);
+    // the linking remembers the ways it went by: of a drawing of before, all the other way
+    const hold = new Map(now.plan.links.map((e) => [e.id, thrown.includes(e.id) ? e.from.key : e.to.key]));
+    const next = now.steps.find((s) => s.todo.some((e) => !thrown.includes(e.id)) && !p.area.base.some((b) => coordKey(b) === s.portal.key)).portal;
+    const got = again(p, { out: [d.portals.find((q) => coordKey(q) === next.key)] }, { thrown, hold, data: d });
+    const all = planSteps({ ...input(got.next, thrown, d), hold });
+    assert.equal(all.total.bad.length, 0, `${what} ${seed}`);
+    assert.equal(all.total.fields, got.stats.fields);
+    const back = planSteps({ ...input(p, thrown, d), hold });
+    for (const e of back.plan.links) assert.equal(e.from.key, now.plan.links.find((x) => x.id === e.id).from.key, 'and after the undo as it was');
+  }
+});
+
+test('a thrown link against an arrow or a role: the way it was thrown', () => {
+  for (const what of TYPES) {
+    const p = plan(what), now = steps(p), first = now.steps[0].todo[0], thrown = [first.id];
+    const data = { ...D, links: [{ id: 'x', a: first.from, b: first.to, faction: 'res' }] };
+    const turned = { ...p, ...turnLink(input(p), first) };
+    for (const q of [turned, { ...p, ...setRole(input(p), first.from, 'in') }, { ...p, ...setRole(input(p), first.to, 'out') }]) {
+      const got = again(q, { out: [D.portals.find((x) => coordKey(x) === now.steps.at(-1).portal.key)] }, { thrown, data });
+      if (got.error) continue;
+      assert.equal(steps(got.next, thrown, data).plan.links.find((e) => e.id === first.id).from.key, first.from.key, what);
+      assert.equal(steps(got.next, thrown, data).total.bad.length, 0);
+    }
+  }
+});
+
+test('what can\'t be worked out, and why; the plan is not touched', () => {
+  const code = (what, said, data = D, more = {}) => {
+    const type = what === 'nest' ? 'nest' : 'star', recipe = emptyRecipe(type, { ring: data.ring, base: type === 'star' ? [middle(data)] : [], ...said });
+    const got = recalc({ recipe, plan: { shapes: [], route: null, area: null }, data, faction: 'res', ...more });
+    return got.error ?? {};
+  };
+  const tiny = square(-20, -20, -10, -10), big = district({ n: 320, side: 3000, seed: 1 });
+  assert.deepEqual(code('fan', { ring: tiny }), { code: 'few', n: 0 });
+  assert.deepEqual(code('fan', {}, big), { code: 'many', n: 320, max: 300 });
+  assert.equal(code('fan', { ring: square(0, 0, 31000, 9) }).code, 'size');
+  assert.deepEqual(code('nest', {}, big), { code: 'pick', n: 320, max: 150 });
+  assert.equal(code('nest', { base: [middle(big)] }, big).code, undefined);
+  const theirs = { ...D, portals: D.portals.map((p, i) => (i < 38 ? { ...p, faction: 'enl' } : p)) };
+  assert.deepEqual(code('fan', { base: [D.portals[39]] }, theirs), { code: 'taken', n: 40, theirs: 38, helps: true });
+  assert.equal(code('fan', { base: [D.portals[39]], capture: true }, theirs).code, undefined);
+  assert.equal(code('fan', { base: [theirs.portals[0]] }, theirs).code, 'enemy');
+  const low = { ...D, portals: D.portals.map((p) => ({ ...p, level: 1 })) }; // 2560 m: all of them reach
+  assert.equal(code('fan', {}, low).code, undefined);
+  const wall = { ...D, links: D.portals.filter((p) => p !== middle(D)).map((p) => p).slice(0, 0) };
+  assert.equal(code('fan', {}, wall).code, undefined);
+  const hub = middle(D), near = 4, box = [[-near, -near], [near, -near], [near, near], [-near, near]].map(([x, y], i) => ({ ...hub, id: 'w' + i, faction: 'enl', lat: hub.lat + y / 110574, lng: hub.lng + x / 62000 }));
+  const shut = { ...D, portals: [...D.portals, ...box], links: box.map((a, i) => ({ id: 'w' + i, a, b: box[(i + 1) % 4], faction: 'enl' })) };
+  assert.equal(code('fan', {}, shut).code, 'rays');
+  const field = { ...D, fields: [{ id: 'f', faction: 'enl', v: [[-9000, -9000], [9000, -9000], [0, 12000]].map(([x, y]) => ({ lat: hub.lat + y / 110574, lng: hub.lng + x / 62000 })) }] };
+  assert.equal(code('fan', {}, field).code, 'under');
+  assert.equal(code('nest', { base: [D.portals[0], D.portals[1]] }, field).who, 'anchor');
+});
+
+test('what is told of a plan: the numbers of «Земля», and whether it was made by these parameters', () => {
+  const p = plan('fan'), f = figures(steps(p), recipeOf(p));
+  assert.equal(f.keys, steps(p).plan.links.filter((e) => e.to.key === coordKey(p.area.base[0])).length);
+  assert.equal(outdated(p, recipeOf(p)), false);
+  assert.equal(outdated(p, { ...recipeOf(p), way: 'wheel' }), true);
+  const n = plan('nest');
+  assert.ok(figures(steps(n), recipeOf(n)).layers * 3 >= figures(steps(n), recipeOf(n)).fields);
+  // what the older versions count is there too: a triangle for every field
+  assert.equal(n.shapes.filter((s) => s.type === 'polygon').length, figures(steps(n), recipeOf(n)).fields);
+});
+
+test('Ф9: a star of old on 400 portals and 20 km: its steps are as they were, only a new calculation is refused, with the numbers', () => {
+  const d = district({ n: 400, side: 14000, seed: 3, neutral: 0 }), hub = middle(d), at = ({ lat, lng }) => ({ lat, lng });
+  const shapes = d.portals.filter((p) => p !== hub).map((p) => ({ type: 'polyline', color: '#a24ac3', latLngs: [at(p), at(hub)], nitc: { dir: [1] } }));
+  const p = { type: 'star', shapes, route: null, area: { ring: d.ring, mode: 'star', anchor: hub.id, capture: false, start: '' } };
+  assert.equal(outdated(p, recipeOf(p)), false, 'and there is nothing to say of it');
+  assert.equal(steps(p, [], d).plan.links.length, 399);
+  assert.deepEqual(again(p, {}, { data: d }).error, { code: 'many', n: 400, max: 300 });
+  assert.equal(again(p, { capture: true }, { data: d }).error.code, 'many');
+});

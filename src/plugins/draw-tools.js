@@ -1,6 +1,6 @@
 // «Рисунок», the drawing of the plan: its shapes on the map, the buttons of the
 // tools and what they do to the plan. The tools: «Выбрать» (draw-select.js), «Линия»
-// and «Треугольник» (draw-pen.js), «Параметры» (the area editor, draw-area.js); what is
+// and «Треугольник» (draw-pen.js), «Параметры» (draw-params.js); what is
 // shown when, the plate and the other places are plan-screen.js's. With no tool in
 // hand the map is as usual and the plan can't be touched.
 //
@@ -41,13 +41,12 @@ import { createCrossCheck } from './draw-crosses.js';
 import { createDrawColor } from './draw-color.js';
 import { DEF_COLOR, fullName, linkCount } from './plan-format.js';
 import { createLengths } from './draw-lengths.js';
-import { createSnap, keyOf } from './draw-snap.js';
-import { loadAreaDraft, normalizeArea } from './area-session.js';
-import { createDrawHistory } from './draw-history.js';
-import { addShapes, paintLinks, restore } from './draw-links.js';
+import { createSnap } from './draw-snap.js';
+import { createDrawBook } from './draw-book.js';
+import { createParamsHost } from './draw-params.js';
+import { addShapes, paintLinks } from './draw-links.js';
 import { createRender } from './draw-render.js';
-import { editRoute, undoRoute } from './draw-route.js';
-import { moveRoute, openRoute } from './plan-route.js';
+import { openRoute } from './plan-route.js';
 
 const coarse = matchMedia('(pointer: coarse)');
 const touch = () => coarse.matches;
@@ -79,48 +78,36 @@ export function mountDrawTools(container, engine, menu) {
   const SHAPE_OV = vectors('nitcDrawShapesGeo', 639);
 
   let active = false, tool = null, color = DEF_COLOR;
-  let model = [];           // the shapes of the open plan
-  const loose = new Set();  // free vertices (keys) put this session, waiting for the portals
   let counts = { own: 0, sky: 0 }, watch = null; // what crosses the plan; its own crossings before an edit
 
   const snap = createSnap({ map, engine });
   const names = createPortalNames(engine);
-  const history = createDrawHistory(keyOf);
-  const save = () => bus.emit('drawChanged', model);
-  // the drawing with the player's steps as they are after an edit; the next save keeps both
-  function put({ shapes, route }) {
-    plans.setRoute(route, { save: false });
-    model = shapes;
-  }
-  // one edit of the drawing: the shapes it leaves, and the way back; moved: as in draw-history.js
+  const book = createDrawBook({ plans, at: (p) => names.at(p), portals: () => engine.getData()?.portals ?? [],
+    save: (shapes) => bus.emit('drawChanged', shapes), settled: (shapes) => bus.emit('drawSettled', shapes),
+    walk: { place: () => crosses.walk.place(), back: (place) => crosses.walk.back(place) } });
+  const { loose } = book;
+  // one edit of the drawing: the shapes it leaves; moved: as in draw-history.js
   function edit(message, next, moved) {
     watch = crosses.own.length;
     dock.retract();
-    const done = editRoute(plans.active()?.route, next, moved);
-    history.record(model, loose, message, done.shapes, moved, done.kept);
-    put(done); save(); redraw();
+    book.edit(message, next, moved); redraw();
   }
   function undo() {
-    if (!active || select.dragging || !pen.undo()) return;
-    const entry = history.pop();
-    if (!entry) { pen.cancel(); hint(); return; }
-    select.nest.close();
-    put(undoRoute(entry, plans.active()?.route, restore(entry, model)));
-    history.release(entry, loose, pen.points);
-    save();
+    if (!active || select.dragging || !pen.undo() || params.undo()) return;
+    const message = book.undo(pen.points);
+    if (message == null) { pen.cancel(); hint(); return; }
     settleLoose();
     redraw(); pen.draw(); pen.list.render();
-    flash(entry.message, { err: false });
+    flash(message, { err: false });
   }
   // a plan switch (or its new version) replaces the model wholesale
   bus.on('drawLoad', (arr) => {
-    model = Array.isArray(arr) ? arr : [];
-    history.clear(); loose.clear();
+    book.load(Array.isArray(arr) ? arr : []);
     setTool(null); redraw();
     screen.go({ type: 'loaded', id: plans.active()?.id ?? null });
   });
 
-  bus.on('routeChanged', () => { model = plans.active()?.shapes ?? []; redraw(); });
+  bus.on('routeChanged', () => { book.take(plans.active()?.shapes ?? []); redraw(); });
 
   // ---- the panels ----
   const dock = createPlanDock({ container, map });
@@ -130,17 +117,18 @@ export function mountDrawTools(container, engine, menu) {
   const strip = createStrip(dock);
   const goTo = (place) => screen.go({ type: 'place', place, tap: true });
   // why the last tap did nothing, or what the edit did
-  const flash = (text, { err = true, button } = {}) => dock.say('flash', { text, err, button }, 3500);
+  const flash = (text, { err = true, button } = {}) => dock.say('flash', text && { text, err, button }, 3500);
   // what happened to the plan stays for its time, whatever the tool says meanwhile
   bus.on('planNotice', (text) => dock.say('notice', { text }, 5000));
 
   // the strip and the undo, after anything that changes what they say
   function hint() {
-    undoBtn.disabled = select.dragging || !(history.available || pen.half);
-    strip.set(!active || tool === 'params' ? null : DRAW.includes(tool) ? pen.say() : tool ? select.say()
-      : restText({ empty: !model.length, ...counts }, { onShow: showOwn, onSky: () => goTo('sky') }));
+    undoBtn.disabled = select.dragging || !(book.available || pen.half);
+    lit.params.hidden = plans.active()?.type === 'own';
+    strip.set(screen.state.make ? params.say() : !active || tool === 'params' ? null : DRAW.includes(tool) ? pen.say() : tool ? select.say()
+      : restText({ empty: !book.shapes.length, ...counts }, { onShow: showOwn, onSky: () => goTo('sky') }));
   }
-  bus.on('mapData', () => { settleLoose(); if (active) hint(); }); // the names may have come
+  bus.on('mapData', () => { settleLoose(); if (active || screen.state.make) hint(); if (tool === 'params') params.update(); }); // the names may have come
 
   // a pair of links of the plan that cross, the next one at each press
   let ownAt = 0, ownMark = null;
@@ -160,18 +148,13 @@ export function mountDrawTools(container, engine, menu) {
       if (watch != null && n.own > watch && screen.state.place === 'draw') flash('Линки плана пересеклись: построится только один', { button: { label: 'Отменить', onClick: undo } });
       watch = null;
     },
-    onArea(action) {
-      const area = action === 'restore' ? loadAreaDraft() : action === 'create' ? null : normalizeArea(plans.active()?.area);
-      if (area || action === 'create') screen.go({ type: 'params', options: {
-        area, fromRoute: true, savedPlan: action === 'edit' || action === 'recalculate', recalculate: action === 'recalculate',
-      } });
-    },
+    recipe: () => params.recipe(), onParams: () => params.update(),
   });
 
   // ---- the tools ----
-  const shared = { map, ov: OV, marks: PANE, dock, snap, names, loose, shapes: () => model, flash, changed: () => hint() };
+  const shared = { map, ov: OV, marks: PANE, dock, snap, names, loose, shapes: () => book.shapes, flash, changed: () => hint() };
   const pen = createPen({ ...shared, reach: () => (touch() ? 22 : 10), color: () => color,
-    add: (shape, message) => edit(message, addShapes(model, [shape])) });
+    add: (shape, message) => edit(message, addShapes(book.shapes, [shape])) });
   const select = createSelect({ ...shared, strip, touch, edit, carry, undo, repaint: () => palette.open() });
 
   // pressing the lit-up tool again puts it away
@@ -192,7 +175,7 @@ export function mountDrawTools(container, engine, menu) {
   const palette = createDrawColor({ container, button: button('color', 'Цвет', () => palette.toggle(), ''), onApply(value) {
     color = value;
     palette.set(value);
-    if (select.links.size) edit('Цвет возвращён', paintLinks(model, new Set(select.links), value)); else pen.draw();
+    if (select.links.size) edit('Цвет возвращён', paintLinks(book.shapes, new Set(select.links), value)); else pen.draw();
   } });
   palette.set(color);
   const lengths = createLengths({ map, pane: SHAPES_PANE });
@@ -200,48 +183,21 @@ export function mountDrawTools(container, engine, menu) {
   const lenBtn = button('len', 'Длины', () => press(lenBtn, lengths.toggle()));
   const undoBtn = button('undo', 'Отменить', undo);
   undoBtn.setAttribute('aria-keyshortcuts', 'Control+Z Meta+Z');
-  lit.params = button('params', 'Параметры', () => {
-    if (tool === 'params') { screen.go({ type: 'home' }); return; }
-    const area = normalizeArea(plans.active()?.area); // none: the last contour drawn
-    screen.go({ type: 'params', options: area ? { area, savedPlan: true } : undefined });
-  });
+  lit.params = button('params', 'Параметры', () => screen.go({ type: tool === 'params' ? 'home' : 'params' }));
   function press(b, on) { b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
   press(lenBtn, lengths.on);
 
-  let area = null, areaLoad = null, areaRequest = null;
-  function openArea(options) {
-    if (area) { area.show(options); return; }
-    const request = areaRequest = { options, taps: [] };
-    areaLoad ||= import('./draw-area.js').catch((err) => { areaLoad = null; throw err; });
-    // Не открываем редактор, если за время загрузки уже закрыли или сменили инструмент.
-    areaLoad.then(({ createAreaTool }) => {
-      if (areaRequest !== request) return;
-      area = createAreaTool({
-        map, engine, dock, ov: OV, markerPane: PANE, getColor: () => color,
-        apply: (shapes, anchor, area, replacement, snapshot) => {
-          plans.addCalculated(shapes, area, anchor);
-          screen.go({ type: 'made', place: replacement ? 'run' : 'ground', data: snapshot, tap: true });
-        },
-      });
-      areaRequest = null;
-      const fitted = area.show(request.options);
-      // Taps made while loading belong to the old viewport.
-      if (!fitted) for (const at of request.taps) area.tap(at);
-    }, () => {
-      if (areaRequest !== request) return;
-      screen.go({ type: 'home' });
-      flash('Не удалось загрузить планировщик. Обновите страницу или повторите попытку.');
-    });
-  }
+  // the panes of the drawing while another one is worked out
+  const pale = (on) => { for (const name of [SHAPES_PANE, SHAPE_OV.pane]) map.getPane(name).classList.toggle('draw-pale', on); };
+  const params = createParamsHost({ map, engine, dock, plans, book, crosses, snap, names, ov: OV, pane: PANE, color: () => color, undo, redraw, pale, flash,
+    go: (ev) => screen.go(ev), hint: () => hint() });
 
   function setTool(t, options) {
-    areaRequest = null;
-    area?.hide();
+    params.hide();
     tool = t;
     for (const [k, b] of Object.entries(lit)) press(b, k === t);
     pen.use(t); select.use(t === 'sel', onTap); palette.close();
-    map.getContainer().style.cursor = DRAW.includes(t) || t === 'params' ? 'crosshair' : '';
-    if (t === 'params') openArea(options);
+    if (t === 'params') params.open(options);
     hint();
   }
 
@@ -250,23 +206,27 @@ export function mountDrawTools(container, engine, menu) {
     container, menu, dock, undo, clear: clearAll, getColor: () => color,
     onState(state, was, { type, tap, data, options }) {
       if (!state.shown || state.place !== was.place || type === 'loaded') dock.retract();
-      if (state.shown !== was.shown) (state.shown ? attach : detach)();
-      dock.open(!state.shown ? null : state.tool === 'params' ? 'params' : state.place);
+      const { make } = state, there = state.shown && !(make && !make.change); // of a plan about to be made nothing is there yet
+      if (there !== active) (there ? attach : detach)();
+      const place = state.tool === 'params' ? params.key : state.place;
+      dock.open(!state.shown ? null : make ? 'make' : place);
+      if (make || was.make) params.make(make);
       if (state.tool !== tool || options) setTool(state.tool, options);
-      crosses.open(state.shown && state.place !== 'draw' ? state.place : null, { tap, data });
+      crosses.open(there && !make && place !== 'draw' && place !== 'area' ? place : null, { tap, data });
+      map.getContainer().style.cursor = make || DRAW.includes(tool) || tool === 'params' ? 'crosshair' : '';
       hint();
     },
     // the map to the plan; not whole: unless a portal of it is in sight already
     look(whole) {
-      const all = model.flatMap((s) => s.latLngs);
+      const all = book.shapes.flatMap((s) => s.latLngs);
       if (whole || !all.some(dock.sees)) dock.fit(all);
     },
     layers: {
       color: { open: () => palette.isOpen, close: () => palette.close() },
-      nest: { open: () => select.nest.isOpen, close: () => select.nest.close() },
       favorites: { open: () => pen.list.isOpen, close: () => pen.list.close() },
       half: { open: () => pen.half, close: () => { pen.cancel(); hint(); } },
       selection: { open: () => select.any, close: () => select.clear() },
+      point: params.point,
       fail: { open: () => crosses.fail.isOpen, close: () => crosses.fail.close() },
     },
   });
@@ -298,9 +258,7 @@ export function mountDrawTools(container, engine, menu) {
   }
   const at = (e) => (e.originalEvent ? map.mouseEventToLatLng(e.originalEvent) : e.latlng);
   map.on('click', (e) => {
-    if (active && tool === 'params') {
-      if (area) area.tap(at(e)); else areaRequest?.taps.push(at(e));
-    } else onTap(at(e));
+    if (screen.state.make || (active && tool === 'params')) params.tap(at(e)); else onTap(at(e));
   });
   bus.on('portalClick', (p) => { if (p) onTap(L.latLng(p.lat, p.lng)); });
   // a mouse only: a finger is not over the map between taps
@@ -312,31 +270,14 @@ export function mountDrawTools(container, engine, menu) {
 
   // with the portals in full, a free vertex close to one takes it
   function settleLoose() {
-    if (!active || select.dragging || !loose.size) return;
-    const settled = new Set();
-    // vertex i of vs takes a portal close by, if it is free and there is one
-    const settle = (vs, i) => {
-      const k = keyOf(vs[i]);
-      if (!loose.has(k)) return false;
-      const p = snap.settle(vs[i], new Set(vs.filter((_, j) => j !== i).map(keyOf)));
-      if (!p) return false;
-      settled.add(k);
-      history.settle(k, p); select.settle(k, p);
-      plans.setRoute(moveRoute(plans.active()?.route, k, p), { save: false });
-      vs[i] = { lat: p.lat, lng: p.lng };
-      return true;
-    };
-    let shapes = false;
-    for (const sh of model) sh.latLngs.forEach((_, i) => { if (settle(sh.latLngs, i)) shapes = true; });
-    pen.settle(settle);
-    for (const key of settled) loose.delete(key);
-    if (shapes) { bus.emit('drawSettled', model); redraw(); }
+    if (active && !select.dragging && book.settle(snap.settle, { moved: select.settle, settle: pen.settle })) redraw();
   }
 
   // ---- render ----
   const render = createRender({ map, ov: SHAPE_OV, pane: SHAPES_PANE, loose });
   function redraw() {
-    render.draw(model, openRoute(plans.active()?.route).skip); lengths.update(model); select.sync(); crosses.update(model);
+    const { shapes } = book;
+    render.draw(shapes, openRoute(plans.active()?.route).skip); lengths.update(shapes); select.sync(); crosses.update(shapes);
     hint();
   }
   bus.on('highlightChanged', redraw);
@@ -350,14 +291,14 @@ export function mountDrawTools(container, engine, menu) {
 
   async function clearAll() {
     const p = plans.active();
-    if (!p || !model.length) return;
-    const msg = `Очистить рисунок? Из плана «${fullName(p)}» исчезнут все линки: ${linkCount(model)}. ` +
+    if (!p || !book.shapes.length) return;
+    const msg = `Очистить рисунок? Из плана «${fullName(p)}» исчезнут все линки: ${linkCount(book.shapes)}. ` +
       'Сам план, его параметры и заметка останутся.';
-    if (!(await confirmBox(msg, 'Очистить')) || !active || plans.active()?.id !== p.id || !model.length) return;
+    if (!(await confirmBox(msg, 'Очистить')) || !active || plans.active()?.id !== p.id || !book.shapes.length) return;
     pen.cancel();
     edit('Рисунок восстановлен', []);
   }
 
-  model = plans.active()?.shapes ?? [];
+  book.load(plans.active()?.shapes ?? []);
   screen.start();
 }

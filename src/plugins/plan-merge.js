@@ -4,6 +4,7 @@
 import { PAST_MAX, planParts, revOf, round6, sentParts } from './plan-format.js';
 import { fieldsOf } from './plan-steps.js';
 import { mapRoute } from './plan-route.js';
+import { sameRecipe } from './plan-recipe.js';
 
 // the revisions exchanged, the latest last, each once
 export const mergePast = (...lists) => {
@@ -36,14 +37,14 @@ export function planDiff(ours, file) {
   const same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
   // the numbers in the shapes are a copy of the route's order: then only the
   // directions are the links' own news
-  const route = !same(a.route, b.route), what = (e) => (route ? e.from : e);
+  const route = !same(a.route, b.route), what = (e) => (route ? [e.from, e.by] : e);
   return {
     portals: { added: missing(pb, pa).map((k) => pb.get(k)), removed: missing(pa, pb).map((k) => pa.get(k)) },
     links: { from: from.size, to: to.size, added: missing(to, from).length, removed: missing(from, to).length },
     fields: fieldsDiff(a, b),
     order: [...to].some(([id, e]) => from.has(id) && !same(what(e), what(from.get(id)))),
     route,
-    area: !same(a.area, b.area),
+    area: !sameRecipe(a.area, b.area), // what it was worked out from last is no parameter
     note: a.note !== b.note,
   };
 }
@@ -75,10 +76,13 @@ export function diffLines(diff, nameOf) {
   return out.length ? out : ['Линки те же, изменены цвета или другие детали'];
 }
 
-// The file's shapes and route on our exact points: what was sent is rounded to 6
+// The file's shapes, route and recipe on our exact points: what was sent is rounded to 6
 // decimals, and the marks of the thrown links go by 7 (game/link-rules.js)
-export function stitch({ shapes, route }, ours) {
-  const exact = new Map([...(ours.route?.at ?? []).map((p) => [spot(p), p]), ...points(ours.shapes)]);
+export function stitch({ shapes, route, area }, ours) {
+  const exact = new Map([...(ours.area?.out ?? []), ...(ours.area?.base ?? []), ...(ours.route?.at ?? [])].map((p) => [spot(p), p]));
+  for (const [k, p] of points(ours.shapes)) exact.set(k, p);
   const at = (p) => { const { lat, lng } = exact.get(spot(p)) ?? p; return { lat, lng }; };
-  return { shapes: shapes.map((s) => ({ ...s, latLngs: s.latLngs.map(at) })), route: mapRoute(route, at) };
+  const put = (list) => list.map((p) => ({ ...p, ...at(p) }));
+  return { shapes: shapes.map((s) => ({ ...s, latLngs: s.latLngs.map(at) })), route: mapRoute(route, at),
+    area: area && { ...area, ...(area.base && { base: put(area.base) }), ...(area.out && { out: put(area.out) }) } };
 }

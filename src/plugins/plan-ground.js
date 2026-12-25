@@ -13,7 +13,7 @@
 import L from 'leaflet';
 import { GAME, MAP } from '../config.js';
 import { distanceM } from '../map/geo.js';
-import { linkRangeM } from '../game/link-rules.js';
+import { coordKey, linkRangeM } from '../game/link-rules.js';
 import { esc } from '../ui/esc.js';
 import { ampsText, planArrows, planNumbers, troubled, wayText } from './draw-linkplan.js';
 import { edgesOf, dropArrows, dropOrder, keepOrder, priceOf, returnLinks, rolesOf, setEdge, setRaze, setRole, skipLinks, turnLink } from './plan-edits.js';
@@ -24,6 +24,8 @@ import { option, razePick, razeText, razeValue, soonerText } from './plan-raze.j
 import { createEditor } from './plan-undo.js';
 import { traceLine } from './plan-trace.js';
 import { linksText, plural } from './plan-format.js';
+import { recipeOf } from './plan-recipe.js';
+import { calcOf } from './plan-route.js';
 
 const RING = '#ff8c1a';
 const ROWS = 5; // of one kind shown at once
@@ -37,6 +39,15 @@ const btn = (act, text, more = '') => `<button type="button" class="ui-btn" data
 const go = (p) => `<button type="button" class="pg-to" data-act="portal" data-p="${esc(p.key)}" title="Показать портал">${esc(nameOf(p))}</button>`;
 const stepId = (s) => (s.stop ? 'stop ' : '') + s.portal.key + ' ' + (s.links[0]?.id ?? '');
 const sideText = { mine: 'наш', neu: 'серый', enemy: 'под противником' };
+
+// Whether a new calculation would build the plan from the portal: a fan goes from any, a nest from its
+// anchors, and this one doesn't yet, or not without a loss. after: the steps with it said, diff: the
+// fields that has cost, below zero
+export function worthAnew(plan, key, after, diff) {
+  if (after.steps.find((s) => s.todo.length)?.portal.key === key && !after.total.bad.length && diff >= 0) return false;
+  const recipe = plan && calcOf(plan.shapes) && recipeOf(plan), base = recipe?.base.some((p) => coordKey(p) === key);
+  return !!recipe && (recipe.type === 'nest' ? base : recipe.way === 'fan' && !base);
+}
 
 // plans; dock; goTo(place); card(portal), cardBeside(portal): its card; onKeys(): the inventory asked
 // again; onCheck(): the check asked for; onReset(): the marks taken off;
@@ -78,14 +89,15 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
   function move(s, at) {
     const to = it.now.places(s).find((p) => p.at === at);
     if (!to) return;
-    edit(keepOrder(input(), to.steps), () => `Шаг перенесён. ${signed(to.path)[0].toUpperCase()}${signed(to.path).slice(1)}, ${changeText(to.fields)}`);
+    edit(keepOrder(input(), to.steps, { set: s.links }), () => `Шаг перенесён. ${signed(to.path)[0].toUpperCase()}${signed(to.path).slice(1)}, ${changeText(to.fields)}`);
   }
   // with a list of the player's the ends are moved in it
   function edge(which, key) {
     const { now } = it;
     if (!now.own) {
       const p = key ? portalOf(key) : null, change = setEdge(input(), which, p), kept = edgesOf(change.route);
-      edit(change, (after) => rebuilt(after) + (key && kept[which] !== key ? '. Начало и конец на одном портале: конец выбирает приложение' : ''));
+      edit(change, (after) => rebuilt(after) + (key && kept[which] !== key ? '. Начало и конец на одном портале: конец выбирает приложение' : '') +
+        (which === 'start' && key && worthAnew(plans.active(), key, after, diff(after)) ? '. Чтобы построить план от этого портала, нажмите «Пересчитать» в «Параметрах»' : ''));
       return;
     }
     const to = endPlace(which, key);
@@ -102,7 +114,7 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
     edit(setRaze(input(), hurdles, p), (after) => razeText(after, hurdles, p) + besides(after));
   }
   function skip(ids) {
-    const auto = !it.now.own, change = skipLinks(input(), it.now, ids), cost = priceOf(input(), it.now, change);
+    const change = skipLinks(input(), it.now, ids), auto = !it.now.own && !!change.route?.steps, cost = priceOf(input(), it.now, change);
     edit(change, () => `Пропущено: ${linksText(ids.length)}${costs(cost)}${auto ? '. Порядок закреплён' : ''}`);
   }
   function giveBack(ids) {

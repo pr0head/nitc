@@ -54,7 +54,7 @@ export function putOff(input, now, s, e) {
   const got = best(now, rest, { portal: s.portal, links: [e], bad: null, lost: [] }, first);
   if (got.bad.length > now.total.bad.length) return hindrance(now, got.bad, e);
   const behind = rest.slice(got.i).some((x) => !idle(x)) ? rest[got.i - 1] : null;
-  return { ...result(input, now, keepOrder(input, got.steps)), behind: behind && (now.steps.find((x) => x === behind) ?? s) };
+  return { ...result(input, now, keepOrder(input, got.steps, { app: true, late: e })), behind: behind && (now.steps.find((x) => x === behind) ?? s) };
 }
 
 // Throw e made from its other end, no sooner than step s: {change, fields} or {why}
@@ -80,7 +80,7 @@ export function throwBack(input, now, s, e) {
     if (last && kin(last) && kin(t) && (has(last, e) || has(t, e))) steps[steps.length - 1] = { ...last, links: [...last.links, ...t.links] };
     else steps.push(t);
   }
-  return result(input, now, keepOrder(turned, steps));
+  return result(input, now, keepOrder(turned, steps, { app: true }));
 }
 
 // Throw e left out of the plan
@@ -123,7 +123,7 @@ export function goRound(input, now, data, h = null) {
   for (const s of route.steps) steps.push({ portal: s.portal, links: s.links });
   let first = true;
   for (const { e } of late) { if (first) steps.push({ portal: e.from, links: [e] }); else put(e); first = false; }
-  const got = result(input, now, keepOrder(input, steps), clear(input, now, h));
+  const got = result(input, now, keepOrder(input, steps, { app: true }), clear(input, now, h));
   if (!h) {
     const worse = got.after.total.bad.length - now.total.bad.length || now.total.fields - got.after.total.fields;
     if (worse >= 0) return { why: 'same' };
@@ -136,7 +136,7 @@ export function goRound(input, now, data, h = null) {
 // moreFields fields (those with a side in the plan are in the price), far: p lies outside it, so there may be more}
 export function flip(input, now, data, h, p) {
   const said = { ...input, ...setRaze(input, [h], p) };
-  const got = result(input, now, keepOrder(said, planSteps(said).steps), clear(input, now, h));
+  const got = result(input, now, keepOrder(said, planSteps(said).steps, { app: true }), clear(input, now, h));
   const at = (id) => id.split('|').includes(p.key), known = new Set([...now.plan.links.map((e) => e.id), h.id]), more = new Set();
   const see = (a, b, faction) => { if (validPoint(a) && validPoint(b) && faction === now.faction && !known.has(linkKey(a, b)) && at(linkKey(a, b))) more.add(linkKey(a, b)); };
   for (const l of data.links) see(l.a, l.b, l.faction);

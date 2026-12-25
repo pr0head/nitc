@@ -6,6 +6,7 @@
   background: var(--panel); border: 1px solid var(--line); border-radius: 6px; color: var(--text); cursor: pointer;
 }
 .draw-btn:not(:disabled):hover { background: var(--hover); }
+.draw-btn[hidden] { display: none; }
 .draw-btn:disabled { opacity: 0.45; cursor: default; }
 .draw-btn.on { border-color: var(--accent); color: var(--accent); }
 
@@ -79,6 +80,9 @@
   .plan-tools { flex-direction: row; justify-content: space-between; padding: 7px 10px 9px; }
   .draw-btn { width: 42px; }
 }
+
+/* the drawing of before, while another one is worked out or waits for the answer */
+.draw-pale { opacity: 0.35; }
 
 .draw-flash { animation: dx-pulse 0.8s ease-in-out infinite; }
 
@@ -199,7 +203,6 @@ button.pg-far:hover { color: var(--accent); text-decoration: underline; }
 .pg-part { padding: 0 0 8px 14px; }
 .pg-go { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
 .pg-go .primary { flex: 1; }
-.pg-body .dx-area { margin-top: 12px; padding: 9px 0 0; border-top: 1px solid var(--line); border-bottom: 0; }
 @media (pointer: coarse) {
   .pg-body :is(.pg-to, .pg-far, .pg-fold, .pg-role button) { min-height: 36px; }
   span.pg-far { line-height: 36px; }
@@ -268,27 +271,11 @@ button.pg-far:hover { color: var(--accent); text-decoration: underline; }
 .lr-beside { display: flex; align-items: center; gap: 8px; }
 .lr-beside p { flex: 1; min-width: 0; }
 .lr-beside .ui-btn { flex: none; }
-.draw-nest[hidden] { display: none; }
-.draw-nest .dn-h { display: block; margin-bottom: 4px; color: var(--text); font-weight: 600; }
-.dn-opt { display: flex; align-items: flex-start; gap: 8px; min-height: 36px; padding: 4px 0; cursor: pointer; }
-.dn-opt input { margin: 2px 0 0; accent-color: var(--accent); }
-.dn-opt b { color: var(--text); }
-.dn-btns { display: flex; gap: 6px; margin-top: 6px; }
-.dn-btns button {
-  flex: 1; min-height: 36px; background: var(--input); border: 1px solid var(--line); border-radius: 6px;
-  color: var(--text); font: 600 12px var(--font); cursor: pointer;
-}
-.dn-btns .dn-ok { border-color: var(--accent); }
-.dn-btns button:disabled { opacity: 0.5; cursor: default; }
-
 :root { --draw-area-outline: #20262b; }
 .draw-area-outline { stroke: var(--draw-area-outline); }
 .draw-area-start path {
   fill: #ffc16e; stroke: var(--draw-area-outline); stroke-width: 2px; stroke-linejoin: round;
 }
-.lr-area { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
-
-.lr-area[hidden] { display: none; }
 .draw-area-handle { background: none; border: 0; cursor: grab; touch-action: none; user-select: none; }
 .draw-area-handle::after { content: ''; position: absolute; inset: 0; margin: auto; width: 9px; height: 9px; box-sizing: border-box; border: 2px solid #ffc16e; border-radius: 50%; background: var(--panel); box-shadow: 0 0 0 2px var(--draw-area-outline); }
 .draw-area-handle.on::after, .draw-area-handle:focus-visible::after { background: #ffc16e; box-shadow: 0 0 0 3px #ffc16e55; }

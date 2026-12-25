@@ -212,11 +212,12 @@ export function planSteps(input) {
   const todo = new Set(throws.map((e) => e.id));
   // what stands without a mark gets one as soon as the linking opens: the order is the same before that
   const up = [...new Set([...marked, ...seenLinks.map((q) => q.key)])].filter((id) => ids.has(id) && !todo.has(id));
-  const order = orderSteps(plan, after, up, { start: open.start, end: open.end });
-  const world = linkWorld(plan, after);
+  const world = linkWorld(plan, after), order = orderSteps(plan, after, up, { start: open.start, end: open.end, calc: list.calc, world });
   const standing = new Set(plan.links.filter((e) => !todo.has(e.id)).map((e) => e.id));
 
   // ---- who needs what ----
+  const byEnd = new Map(); // portal → the throws from it and to it
+  for (const e of throws) for (const { key } of [e.from, e.to]) { if (!byEnd.has(key)) byEnd.set(key, []); byEnd.get(key).push(e.id); }
   const touching = (keys) => throws.filter((e) => keys.has(e.from.key) || keys.has(e.to.key)).map((e) => e.id);
   const needs = new Map(); // portal key → {portal, tasks, ids: the throws that need it}
   const need = (portal, task, of) => {
@@ -235,7 +236,7 @@ export function planSteps(input) {
       need(portal, { kind: 'virus', fall: going.length }, [...touching(new Set([key, ...beside])), ...throws.filter((e) => lids.some((over) => over(e.from))).map((e) => e.id)]);
     }
     for (const p of plan.portals) {
-      const of = touching(new Set([p.key])), s = side(p);
+      const of = byEnd.get(p.key) ?? [], s = side(p);
       if (!of.length) continue;
       if (s === 'neu' || s === 'enemy') need(p, { kind: 'own', enemy: s === 'enemy', capture: true, deploy: true }, of);
       else if (s === 'mine' && p.resos != null && p.resos < 8) need(p, { kind: 'own', enemy: false, capture: false, deploy: true, resos: p.resos }, of);
@@ -585,12 +586,12 @@ export function planSteps(input) {
 
 // ---- how many fields a drawing comes to ----
 // With nothing on the map in the way, from the first throw on: by the player's order and
-// directions, or by the app's own if more close so. A link left out counts. One
+// directions, or by those it was worked out with, or the app's own, if more close so. A link left out counts. One
 // number for the plan wherever it is named: the drawing alone sets it, not the map
 const NOTHING = { portals: [], corners: [], fields: [] }, counted = new Map(), KEPT = 1000;
 function drawingKey(shapes, route) {
   const sides = [];
-  eachSide(shapes, (id, s, i) => sides.push(id, s.nitc?.dir?.[i] ?? '', coordKey(s.latLngs[i]), s.nitc?.step?.[i] ?? '', s.nitc?.seq?.[i] ?? '', s.nitc?.live?.[i] ? 1 : ''));
+  eachSide(shapes, (id, s, i) => sides.push(id, s.nitc?.dir?.[i] ?? '', coordKey(s.latLngs[i]), s.nitc?.step?.[i] ?? '', s.nitc?.seq?.[i] ?? '', s.nitc?.live?.[i] ? 1 : '', s.nitc?.calc?.[i] ?? '', s.nitc?.pin?.[i] ?? ''));
   return hashOf(sides.join() + JSON.stringify(route ?? null));
 }
 // known: only what has been counted already, else null
@@ -611,7 +612,7 @@ export function fieldsOf(shapes, route = null, { known = false } = {}) {
     got = count(without('step', 'seq'), changeRoute(all, (o) => { o.steps = null; o.start = o.end = null; }));
     most = Math.max(most, got.fields);
   }
-  if (!got.clean && (open.roles.size || shapes.some((s) => s.nitc?.dir))) most = Math.max(most, count(without('step', 'seq', 'dir'), null).fields);
+  if (!got.clean && (open.roles.size || shapes.some((s) => s.nitc?.dir))) most = Math.max(most, count(without('step', 'seq', 'dir', 'pin'), null).fields);
   counted.set(key, most);
   if (counted.size > KEPT) counted.delete(counted.keys().next().value);
   return most;
