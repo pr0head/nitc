@@ -97,6 +97,7 @@ function loadFilters(s, d) {
 }
 
 let state = load();
+try { if (localStorage.getItem(PLACE) == null) localStorage.setItem(PLACE, state.planPlace); } catch { /* ignore */ }
 
 export const prefs = {
   get all() { return state; },
