@@ -2,7 +2,9 @@
 // and the note are not undone. Only user edits push a step. An entry holds the
 // shapes before the edit and, as `after`, right after it: what differs from
 // those by the time of the undo was changed elsewhere and stays (draw-links.js);
-// `route` holds the player's steps before the edit and after it (draw-route.js).
+// `route` holds the player's steps before the edit and after it (draw-route.js), `area` and
+// `name` the plan's parameters and name (draw-book.js).
+import { moveBase } from './plan-recipe.js';
 import { moveRoute } from './plan-route.js';
 
 export function createDrawHistory(keyOf, limit = 50) {
@@ -33,6 +35,7 @@ export function createDrawHistory(keyOf, limit = 50) {
       if (entries.length > limit) entries.shift();
     },
     pop: () => entries.pop(),
+    get last() { return entries.at(-1) ?? null; },
     get available() { return entries.length > 0; },
     clear() { entries.length = 0; },
     // A portal becoming visible is not a user edit. Carry its snap forward
@@ -58,6 +61,7 @@ export function createDrawHistory(keyOf, limit = 50) {
       for (const entry of entries) {
         const { after = [], moved, route } = entry;
         if (route) entry.route = { ...route, now: moveRoute(route.now, key, portal) };
+        if (entry.area) entry.area = { was: moveBase(entry.area.was, key, portal), now: moveBase(entry.area.now, key, portal) };
         for (const { latLngs } of after) {
           const i = latLngs.findIndex((point) => keyOf(point) === key);
           if (i >= 0 && !latLngs.some((point) => keyOf(point) === snapped)) latLngs[i] = { lat: portal.lat, lng: portal.lng };

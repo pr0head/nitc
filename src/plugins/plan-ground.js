@@ -13,7 +13,7 @@
 import L from 'leaflet';
 import { GAME, MAP } from '../config.js';
 import { distanceM } from '../map/geo.js';
-import { linkRangeM } from '../game/link-rules.js';
+import { coordKey, linkRangeM } from '../game/link-rules.js';
 import { esc } from '../ui/esc.js';
 import { ampsText, planArrows, planNumbers, troubled, wayText } from './draw-linkplan.js';
 import { edgesOf, dropArrows, dropOrder, keepOrder, priceOf, returnLinks, rolesOf, setEdge, setRaze, setRole, skipLinks, turnLink } from './plan-edits.js';
@@ -24,6 +24,8 @@ import { option, razePick, razeText, razeValue, soonerText } from './plan-raze.j
 import { createEditor } from './plan-undo.js';
 import { traceLine } from './plan-trace.js';
 import { linksText, plural } from './plan-format.js';
+import { recipeOf } from './plan-recipe.js';
+import { calcOf } from './plan-route.js';
 
 const RING = '#ff8c1a';
 const ROWS = 5; // of one kind shown at once
@@ -85,11 +87,17 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
     const { now } = it;
     if (!now.own) {
       const p = key ? portalOf(key) : null, change = setEdge(input(), which, p), kept = edgesOf(change.route);
-      edit(change, (after) => rebuilt(after) + (key && kept[which] !== key ? '. Начало и конец на одном портале: конец выбирает приложение' : ''));
+      edit(change, (after) => rebuilt(after) + (key && kept[which] !== key ? '. Начало и конец на одном портале: конец выбирает приложение' : '') +
+        (which === 'start' && key && builtFrom(key) ? '. Чтобы построить план от этого портала, нажмите «Пересчитать» в «Параметрах»' : ''));
       return;
     }
     const to = endPlace(which, key);
     if (to) move(to.step, to.at);
+  }
+  // a new calculation could go from the portal: a fan from any, a nest from its anchors
+  function builtFrom(key) {
+    const plan = plans.active(), recipe = plan && calcOf(plan.shapes) && recipeOf(plan), base = recipe?.base.some((p) => coordKey(p) === key);
+    return !!recipe && (recipe.type === 'nest' ? base : recipe.way === 'fan' && !base);
   }
   // in a list of the player's: the first or the last place its step can go to
   function endPlace(which, key) {

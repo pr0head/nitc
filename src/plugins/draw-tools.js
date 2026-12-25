@@ -41,13 +41,12 @@ import { createCrossCheck } from './draw-crosses.js';
 import { createDrawColor } from './draw-color.js';
 import { DEF_COLOR, fullName, linkCount } from './plan-format.js';
 import { createLengths } from './draw-lengths.js';
-import { createSnap, keyOf } from './draw-snap.js';
+import { createSnap } from './draw-snap.js';
 import { loadAreaDraft, normalizeArea } from './area-session.js';
-import { createDrawHistory } from './draw-history.js';
-import { addShapes, paintLinks, restore } from './draw-links.js';
+import { createDrawBook } from './draw-book.js';
+import { addShapes, paintLinks } from './draw-links.js';
 import { createRender } from './draw-render.js';
-import { editRoute, undoRoute } from './draw-route.js';
-import { moveRoute, openRoute } from './plan-route.js';
+import { openRoute } from './plan-route.js';
 
 const coarse = matchMedia('(pointer: coarse)');
 const touch = () => coarse.matches;
@@ -79,48 +78,36 @@ export function mountDrawTools(container, engine, menu) {
   const SHAPE_OV = vectors('nitcDrawShapesGeo', 639);
 
   let active = false, tool = null, color = DEF_COLOR;
-  let model = [];           // the shapes of the open plan
-  const loose = new Set();  // free vertices (keys) put this session, waiting for the portals
   let counts = { own: 0, sky: 0 }, watch = null; // what crosses the plan; its own crossings before an edit
 
   const snap = createSnap({ map, engine });
   const names = createPortalNames(engine);
-  const history = createDrawHistory(keyOf);
-  const save = () => bus.emit('drawChanged', model);
-  // the drawing with the player's steps as they are after an edit; the next save keeps both
-  function put({ shapes, route }) {
-    plans.setRoute(route, { save: false });
-    model = shapes;
-  }
-  // one edit of the drawing: the shapes it leaves, and the way back; moved: as in draw-history.js
+  const book = createDrawBook({ plans, at: (p) => names.at(p), portals: () => engine.getData()?.portals ?? [],
+    save: (shapes) => bus.emit('drawChanged', shapes), settled: (shapes) => bus.emit('drawSettled', shapes) });
+  const { loose } = book;
+  // one edit of the drawing: the shapes it leaves; moved: as in draw-history.js
   function edit(message, next, moved) {
     watch = crosses.own.length;
     dock.retract();
-    const done = editRoute(plans.active()?.route, next, moved);
-    history.record(model, loose, message, done.shapes, moved, done.kept);
-    put(done); save(); redraw();
+    book.edit(message, next, moved); redraw();
   }
   function undo() {
     if (!active || select.dragging || !pen.undo()) return;
-    const entry = history.pop();
-    if (!entry) { pen.cancel(); hint(); return; }
     select.nest.close();
-    put(undoRoute(entry, plans.active()?.route, restore(entry, model)));
-    history.release(entry, loose, pen.points);
-    save();
+    const message = book.undo(pen.points);
+    if (message == null) { pen.cancel(); hint(); return; }
     settleLoose();
     redraw(); pen.draw(); pen.list.render();
-    flash(entry.message, { err: false });
+    flash(message, { err: false });
   }
   // a plan switch (or its new version) replaces the model wholesale
   bus.on('drawLoad', (arr) => {
-    model = Array.isArray(arr) ? arr : [];
-    history.clear(); loose.clear();
+    book.load(Array.isArray(arr) ? arr : []);
     setTool(null); redraw();
     screen.go({ type: 'loaded', id: plans.active()?.id ?? null });
   });
 
-  bus.on('routeChanged', () => { model = plans.active()?.shapes ?? []; redraw(); });
+  bus.on('routeChanged', () => { book.take(plans.active()?.shapes ?? []); redraw(); });
 
   // ---- the panels ----
   const dock = createPlanDock({ container, map });
@@ -136,9 +123,9 @@ export function mountDrawTools(container, engine, menu) {
 
   // the strip and the undo, after anything that changes what they say
   function hint() {
-    undoBtn.disabled = select.dragging || !(history.available || pen.half);
+    undoBtn.disabled = select.dragging || !(book.available || pen.half);
     strip.set(!active || tool === 'params' ? null : DRAW.includes(tool) ? pen.say() : tool ? select.say()
-      : restText({ empty: !model.length, ...counts }, { onShow: showOwn, onSky: () => goTo('sky') }));
+      : restText({ empty: !book.shapes.length, ...counts }, { onShow: showOwn, onSky: () => goTo('sky') }));
   }
   bus.on('mapData', () => { settleLoose(); if (active) hint(); }); // the names may have come
 
@@ -169,9 +156,9 @@ export function mountDrawTools(container, engine, menu) {
   });
 
   // ---- the tools ----
-  const shared = { map, ov: OV, marks: PANE, dock, snap, names, loose, shapes: () => model, flash, changed: () => hint() };
+  const shared = { map, ov: OV, marks: PANE, dock, snap, names, loose, shapes: () => book.shapes, flash, changed: () => hint() };
   const pen = createPen({ ...shared, reach: () => (touch() ? 22 : 10), color: () => color,
-    add: (shape, message) => edit(message, addShapes(model, [shape])) });
+    add: (shape, message) => edit(message, addShapes(book.shapes, [shape])) });
   const select = createSelect({ ...shared, strip, touch, edit, carry, undo, repaint: () => palette.open() });
 
   // pressing the lit-up tool again puts it away
@@ -192,7 +179,7 @@ export function mountDrawTools(container, engine, menu) {
   const palette = createDrawColor({ container, button: button('color', 'Цвет', () => palette.toggle(), ''), onApply(value) {
     color = value;
     palette.set(value);
-    if (select.links.size) edit('Цвет возвращён', paintLinks(model, new Set(select.links), value)); else pen.draw();
+    if (select.links.size) edit('Цвет возвращён', paintLinks(book.shapes, new Set(select.links), value)); else pen.draw();
   } });
   palette.set(color);
   const lengths = createLengths({ map, pane: SHAPES_PANE });
@@ -258,7 +245,7 @@ export function mountDrawTools(container, engine, menu) {
     },
     // the map to the plan; not whole: unless a portal of it is in sight already
     look(whole) {
-      const all = model.flatMap((s) => s.latLngs);
+      const all = book.shapes.flatMap((s) => s.latLngs);
       if (whole || !all.some(dock.sees)) dock.fit(all);
     },
     layers: {
@@ -312,31 +299,14 @@ export function mountDrawTools(container, engine, menu) {
 
   // with the portals in full, a free vertex close to one takes it
   function settleLoose() {
-    if (!active || select.dragging || !loose.size) return;
-    const settled = new Set();
-    // vertex i of vs takes a portal close by, if it is free and there is one
-    const settle = (vs, i) => {
-      const k = keyOf(vs[i]);
-      if (!loose.has(k)) return false;
-      const p = snap.settle(vs[i], new Set(vs.filter((_, j) => j !== i).map(keyOf)));
-      if (!p) return false;
-      settled.add(k);
-      history.settle(k, p); select.settle(k, p);
-      plans.setRoute(moveRoute(plans.active()?.route, k, p), { save: false });
-      vs[i] = { lat: p.lat, lng: p.lng };
-      return true;
-    };
-    let shapes = false;
-    for (const sh of model) sh.latLngs.forEach((_, i) => { if (settle(sh.latLngs, i)) shapes = true; });
-    pen.settle(settle);
-    for (const key of settled) loose.delete(key);
-    if (shapes) { bus.emit('drawSettled', model); redraw(); }
+    if (active && !select.dragging && book.settle(snap.settle, { moved: select.settle, settle: pen.settle })) redraw();
   }
 
   // ---- render ----
   const render = createRender({ map, ov: SHAPE_OV, pane: SHAPES_PANE, loose });
   function redraw() {
-    render.draw(model, openRoute(plans.active()?.route).skip); lengths.update(model); select.sync(); crosses.update(model);
+    const { shapes } = book;
+    render.draw(shapes, openRoute(plans.active()?.route).skip); lengths.update(shapes); select.sync(); crosses.update(shapes);
     hint();
   }
   bus.on('highlightChanged', redraw);
@@ -350,14 +320,14 @@ export function mountDrawTools(container, engine, menu) {
 
   async function clearAll() {
     const p = plans.active();
-    if (!p || !model.length) return;
-    const msg = `Очистить рисунок? Из плана «${fullName(p)}» исчезнут все линки: ${linkCount(model)}. ` +
+    if (!p || !book.shapes.length) return;
+    const msg = `Очистить рисунок? Из плана «${fullName(p)}» исчезнут все линки: ${linkCount(book.shapes)}. ` +
       'Сам план, его параметры и заметка останутся.';
-    if (!(await confirmBox(msg, 'Очистить')) || !active || plans.active()?.id !== p.id || !model.length) return;
+    if (!(await confirmBox(msg, 'Очистить')) || !active || plans.active()?.id !== p.id || !book.shapes.length) return;
     pen.cancel();
     edit('Рисунок восстановлен', []);
   }
 
-  model = plans.active()?.shapes ?? [];
+  book.load(plans.active()?.shapes ?? []);
   screen.start();
 }

@@ -254,3 +254,13 @@ test('what is told of a plan: the numbers of «Земля», and whether it was 
   // what the older versions count is there too: a triangle for every field
   assert.equal(n.shapes.filter((s) => s.type === 'polygon').length, figures(steps(n), recipeOf(n)).fields);
 });
+
+test('Ф9: a star of old on 400 portals and 20 km: its steps are as they were, only a new calculation is refused, with the numbers', () => {
+  const d = district({ n: 400, side: 14000, seed: 3, neutral: 0 }), hub = middle(d), at = ({ lat, lng }) => ({ lat, lng });
+  const shapes = d.portals.filter((p) => p !== hub).map((p) => ({ type: 'polyline', color: '#a24ac3', latLngs: [at(p), at(hub)], nitc: { dir: [1] } }));
+  const p = { type: 'star', shapes, route: null, area: { ring: d.ring, mode: 'star', anchor: hub.id, capture: false, start: '' } };
+  assert.equal(outdated(p, recipeOf(p)), false, 'and there is nothing to say of it');
+  assert.equal(steps(p, [], d).plan.links.length, 399);
+  assert.deepEqual(again(p, {}, { data: d }).error, { code: 'many', n: 400, max: 300 });
+  assert.equal(again(p, { capture: true }, { data: d }).error.code, 'many');
+});
