@@ -12,3 +12,5 @@ export const askHtml = (e) => `<div class="lr-ask" role="status"><p>${esc(`Ли�
 export const emptyHtml = () => '<div class="plan-empty"><p>В плане пока нет линков.</p><button type="button" class="ui-btn">К рисунку</button></div>';
 export const brokenHtml = () => '<div class="plan-empty" role="alert"><p>Не получилось посчитать шаги. План и отметки на месте.</p><div class="pg-row">' +
   '<button type="button" class="ui-btn" data-broken="again">Посчитать ещё раз</button><button type="button" class="ui-btn">К рисунку</button></div></div>';
+// the steps are being counted; seen only if it takes long enough
+export const waitHtml = () => '<div class="plan-empty plan-waits" role="status"><p>Считаю план…</p></div>';

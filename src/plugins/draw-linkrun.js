@@ -39,7 +39,7 @@ import { distanceM, geodesicPath } from '../map/geo.js';
 import { planPause } from '../api/budget.js';
 import { myPosition } from '../ui/locate.js';
 import { esc } from '../ui/esc.js';
-import { planNumbers } from './draw-linkplan.js';
+import { numberPins } from './draw-linkplan.js';
 import { changeText, fieldsText, lostIn, nameOf, pathText, quoted, taskText } from './plan-steps.js';
 import { plural } from './plan-format.js';
 import { virusName } from './plan-problems.js';
@@ -48,7 +48,8 @@ import { ROUND_MOST, goRound } from './plan-ways.js';
 import { createWalk, readTasks, thrownOf } from './link-walk.js';
 import { createKeeper } from './walk-keeper.js';
 import { createActs } from './run-acts.js';
-import { askHtml, brokenHtml, btn, emptyHtml } from './run-html.js';
+import { askHtml, brokenHtml, btn, emptyHtml, waitHtml } from './run-html.js';
+import { mapPins } from './map-pins.js';
 import { createFail } from './run-fail.js';
 import { pauseHtml, pauseUntil, tickPauses } from './pause-line.js';
 import { traceLine, zoneOutlines } from './plan-trace.js';
@@ -69,10 +70,10 @@ export function resetDone() {
 // goTo(place): the player is sent to another place; zone(points, {refresh, signal}): the
 // loader of the plan's area, around(points): of what lies around these; items(),
 // askItems(): the inventory by kinds; onStep(), onCheck(): the player is at another step,
-// asks for the check; recount(): the steps anew; trouble(error): something couldn't be worked
+// asks for the check; recount(): the steps anew, now; news(): the same, but the player doesn't wait for it; trouble(error): something couldn't be worked
 // out, broken() of what is returned comes of it
-export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, around, items, askItems, onStep, onCheck, recount, trouble }) {
-  const layer = L.layerGroup();
+export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, around, items, askItems, onStep, onCheck, recount, news, trouble }) {
+  const layer = L.layerGroup(), numbers = mapPins({ pane: markerPane });
   const el = document.createElement('div'), head = document.createElement('div');
   el.className = 'lr-body'; head.className = 'lr-head';
   const walk = createWalk({ load: (id) => planMarks.get(id), loadTasks: (id) => planMarks.tasks(id), save: planMarks.save, loadHold: planMarks.hold, saveHold: planMarks.saveHold,
@@ -82,6 +83,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
   // counted from, lp: its links
   let shown = false, now = null, input = null, lp = null, idx = 0, checked = null;
   let reloading = false, edited = false, entering = false;
+  let behind = false; // the steps are those of before, the ones of now are being counted
   // the walk has just begun and the plan isn't checked yet: what the check brings may
   // put another step first. Over with the first mark or the player's own move
   let early = false, tapped = false, entered = null; // entered: the plan this place has been opened with
@@ -186,7 +188,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
     reloading = true; report = ''; mapless = false; paint();
     engine.load(); bus.emit('commPoll');
     const st = steps()[idx];
-    if (st && !inView(st.portal)) around([st.portal, ...st.links.map((e) => e.to)]).then(() => { if (shown) recount(); }, () => {});
+    if (st && !inView(st.portal)) around([st.portal, ...st.links.map((e) => e.to)]).then(() => { if (shown) news(); }, () => {});
     if (now?.throws.length) keys.ask();
     clearTimeout(patience);
     patience = setTimeout(() => { if (reloading) failed('Карта не отвечает. Попробуйте ещё раз'); }, 15000);
@@ -213,7 +215,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
     if (picking()) { late = true; return; }
     late = false;
     idx = Math.min(idx, s.length - 1);
-    walk.show(s, idx);
+    if (!behind) walk.show(s, idx);
     const st = s[idx], p = st.portal, done = walk.thrown;
     const nDone = lp.links.filter((e) => done.has(e.id)).length, count = `${nDone} из ${lp.links.length}`;
     const finished = !now.throws.length && s.every((x) => x.done);
@@ -312,7 +314,8 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
     zoneOutlines(zonesOf(planRecipe()), ov, layer, 'lr-area-outline');
     const line = (a, b, o) => L.polyline(geodesicPath([[a.lat, a.lng], [b.lat, b.lng]]), { interactive: false, ...ov, ...o }).addTo(layer);
     const ring = (p, o) => L.circleMarker([p.lat, p.lng], { color: RING, fill: false, interactive: false, ...ov, ...o }).addTo(layer);
-    for (const e of lp.links) if (walk.thrown.has(e.id)) line(e.from, e.to, { color: DONE, weight: 3, opacity: 0.9 });
+    const done = lp.links.filter((e) => walk.thrown.has(e.id));
+    if (done.length) L.polyline(done.map(({ from: a, to: b }) => geodesicPath([[a.lat, a.lng], [b.lat, b.lng]])), { color: DONE, weight: 3, opacity: 0.9, interactive: false, ...ov }).addTo(layer);
     for (const e of st.links) if (!walk.thrown.has(e.id)) line(e.from, e.to, { color: RING, weight: 4, opacity: 0.95, dashArray: '10,7' });
     // what falls with the portal, or is in the way of the throw in question
     for (const h of fail.isOpen ? fail.trace : st.tasks.flatMap((t) => t.ends ?? [])) {
@@ -320,7 +323,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
     }
     const next = steps()[nextOpen(idx + 1)];
     if (next && next !== st) ring(next.portal, { radius: 12, weight: 2, dashArray: '4,4' });
-    planNumbers(now, layer, markerPane);
+    numbers.set(numberPins(now));
     ring(st.portal, { radius: 16, weight: 4, className: 'dx-pulse' });
   }
   // The panel as last written: a recount that changes nothing leaves it alone. The list stays
@@ -339,11 +342,12 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
     // the button just pressed keeps the focus
     if (was?.act) [...el.querySelectorAll(`[data-act="${was.act}"]`)].find((b) => ['e', 't', 'v', 'p'].every((k) => b.dataset[k] === was[k]))?.focus({ preventScroll: true });
   }
-  function empty() {
-    layer.clearLayers();
+  function bare(html) {
+    layer.clearLayers(); numbers.set([]);
     head.innerHTML = '<b class="ui-title">Линковка</b>';
-    write(emptyHtml());
+    write(html);
   }
+  const empty = () => bare(emptyHtml());
 
   // ---- the map ----
   // every move of it for the linking: none while the place is not open
@@ -387,11 +391,14 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
     if (e.target.closest('[data-broken="again"]')) { recount(); return; }
     if (e.target.closest('.plan-empty button')) { goTo('draw'); return; }
     const b = e.target.closest('[data-act]');
+    // what is pressed is of the steps of now, but a number is of the list it stands in
+    if (b && behind && b.dataset.act !== 'to') recount();
     if (b && now && !fail.press(b.dataset.act, b.dataset)) ACTS[b.dataset.act]?.(b.dataset);
   }));
   el.addEventListener('change', guard((e) => {
     const s = e.target, { value } = s;
     s.blur();
+    if (behind) recount();
     if (s.dataset.raze != null) fail.raze(s.dataset.raze, value);
   }));
   el.addEventListener('focusout', () => setTimeout(() => { if (late && shown && lp) paint(); }));
@@ -418,9 +425,10 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
       const first = entered !== id || id == null;
       if (first) { entered = id; early = true; }
       tapped = tap;
-      shown = entering = true; layer.addTo(map);
-      return () => { // once it is here
+      shown = entering = true; layer.addTo(map); numbers.addTo(map);
+      return (moved = false) => { // once it is here; moved: the map, by the player since
         entering = false;
+        if (moved) return;
         const p = steps()[idx]?.portal;
         // the page reloaded: the map stays as it was, unless the panel lies over the portal
         if (!tap) { if (p && inView(p) && !dock.sees(p)) toStep(); return; }
@@ -434,9 +442,9 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
       if (!shown) return;
       strayId = null; // the map stays where it is
       fail.close();
-      shown = false; edited = false; reloading = false; working = false; report = ''; left = null;
+      shown = false; edited = behind = false; reloading = false; working = false; report = ''; left = null;
       settleDown(); request?.abort();
-      layer.clearLayers(); map.removeLayer(layer);
+      layer.clearLayers(); numbers.set([]); map.removeLayer(layer); map.removeLayer(numbers);
     },
     // a recount (a map load, a mark, an edit): the map's news first, they set the
     // order; then the plan anew, and the step the player was at
@@ -451,15 +459,23 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
     // The steps couldn't be worked out: nothing is lost, and the step on screen is found again
     // with the next recount that can
     broken() {
+      behind = false;
       settleDown(); now = input = lp = strayId = null; idx = 0; reloading = working = false; report = '';
-      fail.close(); layer.clearLayers();
-      head.innerHTML = '<b class="ui-title">Линковка</b>';
-      write(brokenHtml());
+      fail.close();
+      bare(brokenHtml());
+    },
+    // The steps are being counted. known: those of before are on screen, only the marks on them are of now
+    wait(known) {
+      behind = known;
+      if (known) { if (lp) paint(); return; }
+      settleDown(); fail.close(); now = input = lp = null; idx = 0;
+      bare(waitHtml());
     },
     status(status) { checked = status; if (shown && lp) paintCheck(); },
     update(next, status, from) {
       const was = steps()[idx]?.portal.key, off = left;
       if (walk.changed() && (walk.thrown.size || walk.tasks.size)) edited = true; // not begun yet, there is no rest of it
+      behind = false;
       now = next; input = from; lp = next?.plan ?? null; checked = status; left = null;
       if (!lp) { settleDown(); fail.close(); idx = 0; empty(); return; }
       const known = (p) => p.resos != null, s = steps();

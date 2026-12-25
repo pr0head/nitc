@@ -235,12 +235,13 @@ export function createWalk({ load, loadTasks = () => ({}), save, loadHold = () =
 
   const portalsOf = (news) => news.flatMap(([, l]) => l.ends);
 
-  // whether the open step's portal has been carried to this step's: the one is in
+  // → whether the open step's portal has been carried to a step's: the one is in
   // no link of the plan any more, the other was in none, and both link to the same
-  function isCarried(step) {
+  function carriedTo() {
     const ends = (ids) => new Set(ids.flatMap((id) => id.split('|')));
+    if (ends([...links.keys()]).has(open.key)) return () => false;
     const was = ends(list.flatMap((s) => s.ids)), to = ends(open.ids);
-    return !ends([...links.keys()]).has(open.key) && !was.has(step.portal.key) && step.links.some((e) => to.has(e.to.key));
+    return (step) => !was.has(step.portal.key) && step.links.some((e) => to.has(e.to.key));
   }
 
   const walk = {
@@ -550,7 +551,7 @@ export function createWalk({ load, loadTasks = () => ({}), save, loadHold = () =
         .reduce((best, i) => (best == null || common(i) > common(best) ? i : best), null);
       const same = (open.done ? most(steps.map((s, i) => i)) : null) ?? most(todo);
       if (same != null) return same;
-      const carried = todo.find((i) => isCarried(steps[i]));
+      const isCarried = carriedTo(), carried = todo.find((i) => isCarried(steps[i]));
       if (carried != null) return carried;
       if (!todo.length) return Math.max(0, Math.min(open.i, steps.length - 1));
       const tasksLeft = new Set(steps.flatMap((s) => (s.tasks ?? []).filter((t) => !t.mark).map((t) => t.key)));

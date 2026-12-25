@@ -8,7 +8,6 @@ import { me } from '../state/me.js';
 import { plural } from './plan-format.js';
 import { planLinks } from './link-plan.js';
 import { lostIn } from './plan-steps.js';
-import { mapPins } from './map-pins.js';
 export { pathText as fmtLen } from './plan-steps.js';
 
 // a plan with its order, as the area planner shows it before it is taken
@@ -43,19 +42,19 @@ export const wayText = (w) => `${plural(w.agents, 'агент', 'агента', 
 export const canTurn = (e) => !!(e.from.anchor && e.to.anchor && e.to.out < GAME.outLinks);
 // something in the step can't be done or comes to nothing. now: planSteps()
 export const troubled = (now, st) => !st.done && (!!st.bad || lostIn(now, st) > 0 || now.total.bad.some((b) => b.step === st));
-// the numbers of the steps by their portals, none for the finished ones; the portal the
+// the numbers of the steps by their portals (map-pins.js), none for the finished ones; the portal the
 // player comes back to has them all
-export function planNumbers(now, into, pane) {
+export function numberPins(now) {
   const at = new Map();
   for (const st of now.steps) if (!st.done) at.set(st.portal.key, [...(at.get(st.portal.key) ?? []), st]);
-  mapPins([...at.values()].map((list) => ({ at: [list[0].portal.lat, list[0].portal.lng],
-    cls: 'lp-num' + (list.some((st) => troubled(now, st)) ? ' bad' : ''), html: `<b>${list.map((st) => st.n).join(', ')}</b>` })), { pane }).addTo(into);
+  return [...at].map(([id, list]) => ({ id, at: [list[0].portal.lat, list[0].portal.lng],
+    cls: 'lp-num' + (list.some((st) => troubled(now, st)) ? ' bad' : ''), html: `<b>${list.map((st) => st.n).join(', ')}</b>` }));
 }
 // an arrow on every link just past the portal it is thrown from (clear of the
 // vertex handle), pointing the way it goes: standing at a portal, its own
 // links show what to throw from there; an anchor's incoming links leave it
 // bare. A link too short on screen for that gets the arrow midway. A tap
-// on an arrow turns its link (onFlip); a pinned one has a red outline.
+// on an arrow turns its link; a pinned one has a red outline.
 // An arrow keeps its angle on the map, not on the screen: a turn of the map
 // turns every arrow with one CSS variable on its container (--map-bearing),
 // in the same frame, without drawing them again.
@@ -64,13 +63,13 @@ const following = new WeakSet();
 function followBearing(map) {
   if (following.has(map)) return;
   following.add(map);
-  const set = () => map.getContainer().style.setProperty('--map-bearing', (map.getBearing?.() || 0) + 'deg');
+  const set = () => map.getContainer().style.setProperty('--map-bearing', map.getBearing() + 'deg');
   map.on('rotate', set);
-  set();
+  if (map.getBearing?.()) set();
 }
-export function planArrows(r, map, into, pane, onFlip) {
+export function arrowPins(r, map) {
   followBearing(map);
-  const bearing = map.getBearing?.() || 0, pins = [], links = [];
+  const bearing = map.getBearing?.() || 0, pins = [];
   for (const e of r.links) {
     const a = map.latLngToContainerPoint([e.from.lat, e.from.lng]), b = map.latLngToContainerPoint([e.to.lat, e.to.lng]);
     const d = a.distanceTo(b);
@@ -100,11 +99,10 @@ export function planArrows(r, map, into, pane, onFlip) {
       const k = pts.findIndex((q) => q.distanceTo(a) >= m.distanceTo(a));
       if (k > 0) dir = pts[k].subtract(pts[k - 1]);
     }
-    const deg = (Math.atan2(dir.y, dir.x) * 180) / Math.PI - bearing; // on the map, unturned
+    const deg = (Math.atan2(dir.y, dir.x) * 180) / Math.PI - bearing; // on the map, unturned; whole, to be the same at the next zoom
     const stroke = e.pin ? 'stroke="#ff2d2d" stroke-width="2.5"' : 'stroke="#000" stroke-width="1.5"';
-    links.push(e);
-    pins.push({ at, cls: 'lp-arrow',
-      html: `<svg width="16" height="16" viewBox="0 0 16 16" style="transform:rotate(calc(${deg.toFixed(2)}deg + var(--map-bearing)))"><path d="M3 2l11 6-11 6z" fill="#ffe14a" ${stroke} stroke-linejoin="round"/></svg>` });
+    pins.push({ id: e.id, at, cls: 'lp-arrow',
+      html: `<svg width="16" height="16" viewBox="0 0 16 16" style="transform:rotate(calc(${deg.toFixed(0)}deg + var(--map-bearing, 0deg)))"><path d="M3 2l11 6-11 6z" fill="#ffe14a" ${stroke} stroke-linejoin="round"/></svg>` });
   }
-  mapPins(pins, { pane, onClick: onFlip && ((i) => onFlip(links[i])) }).addTo(into);
+  return pins;
 }

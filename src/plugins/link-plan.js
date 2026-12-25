@@ -114,24 +114,38 @@ export function reach(p, len) {
 // portals seen in any load, by spot: a plan vertex keeps its name whatever the
 // map shows; whose it is and its level are what `data` says
 const known = new Map();
+function learn(data) {
+  for (const p of data.corners || []) if (Number.isFinite(p.lat) && !known.get(keyOf(p))?.name) known.set(keyOf(p), p);
+  for (const p of data.portals) if (Number.isFinite(p.lat)) known.set(keyOf(p), p);
+}
+// those of them this drawing stands on, with what the load has: → key → {id, name}, for a count in the worker
+export function seenOf(model, data) {
+  learn(data);
+  const out = new Map();
+  for (const { latLngs } of model) for (const v of latLngs) {
+    const key = keyOf(v), p = out.has(key) ? null : known.get(key);
+    if (p) out.set(key, { id: p.id, name: p.name });
+  }
+  return out;
+}
 // model: the draw tools' shapes; data: the loaded map; faction: the agent's.
 // hold: link → the portal it is thrown from, directions the linking goes by already
 // (link-walk.js); route: the player's steps (plan-route.js), with the links left
 // out: those are listed apart and take no part but in telling the busier ends;
-// stands(id): the link is up already, nothing to leave out
+// stands(id): the link is up already, nothing to leave out; seen: seenOf() of the page, where it isn't
+// this one that has the loads
 // → the plan's portals, directed links and fields; the order is draw-linkorder.js's
-export function planLinks(model, data, { faction = null, hold, route = null, stands = () => false } = {}) {
+export function planLinks(model, data, { faction = null, hold, route = null, stands = () => false, seen = null } = {}) {
   const { roles, skip: said } = openRoute(route), skip = new Set([...said].filter((id) => !stands(id)));
   const placed = orderOf(model, route).links;
-  for (const p of data.corners || []) if (Number.isFinite(p.lat) && !known.get(keyOf(p))?.name) known.set(keyOf(p), p);
-  for (const p of data.portals) if (Number.isFinite(p.lat)) known.set(keyOf(p), p);
+  if (!seen) learn(data);
 
   const observed = new Map([...(data.corners || []), ...data.portals].filter((p) => Number.isFinite(p.lat)).map((p) => [keyOf(p), p]));
   const portals = new Map();
   const portal = (v) => {
     const k = keyOf(v);
     if (!portals.has(k)) {
-      const p = known.get(k), now = observed.get(k);
+      const p = (seen ?? known).get(k), now = observed.get(k);
       portals.set(k, {
         key: k, lat: +v.lat, lng: +v.lng, id: p?.id, name: p?.name || '', faction: now?.faction,
 
@@ -187,7 +201,6 @@ export function planLinks(model, data, { faction = null, hold, route = null, sta
   const top = Math.max(0, ...list.map((p) => p.deg));
   for (const p of list) {
     p.anchor = p.deg >= 3 && p.deg * 2 >= top;
-    p.need = p.longest ? need(p.longest) : null;
     p.reach = p.longest ? reach(p, p.longest) : true;
   }
   const fieldList = [...fields.values()].filter((f) => !f.edges.some((id) => skip.has(id)));

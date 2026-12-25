@@ -7,7 +7,7 @@ import { recalc } from '../src/plugins/plan-recalc.js';
 import { cleanRecipe, emptyRecipe, recipeOf } from '../src/plugins/plan-recipe.js';
 import { changeRoute, openRoute } from '../src/plugins/plan-route.js';
 import { setEdge, setRole, skipLinks, turnLink } from '../src/plugins/plan-edits.js';
-import { planSteps } from '../src/plugins/plan-steps.js';
+import { planSteps, wrapSteps } from '../src/plugins/plan-steps.js';
 import { barredOf, compareWorth, worthOf } from '../src/plugins/plan-worth.js';
 import { at, district, KINDS, portalAt, square } from './fixtures/districts.js';
 import { middle } from './fixtures/calc-run.js';
@@ -346,36 +346,18 @@ test('arcs: the quick look at the sides changes no answer', () => {
   assert.ok(yes > 700);
 });
 
-test('the numbers of «Параметры» in the worker are those of the steps', async () => {
+test('the numbers of «Параметры» by the steps from the worker are those of the steps counted here', async () => {
   const p = plan('fan'), recipe = recipeOf(p), keys = new Map(D.portals.map((q) => [q.id, 1])), got = [];
-  const { packed } = await import('../src/plugins/plan-count.js');
+  const { packed } = await import('../src/plugins/plan-aside.js');
   globalThis.self = { postMessage: (m) => got.push(structuredClone(m)) };
   await import('../src/plugins/calc-worker.js');
-  const data = { ...D, names: new Map(), wholes: new Map([[coordKey(D.portals[0]), 5]]), sinces: new Map() };
-  self.onmessage({ data: structuredClone({ count: { ...input(p), thrown: [], tasks: new Map(), keys, recipe, data: packed(data) } }) });
-  assert.deepEqual(got, [{ numbers: numbersOf(steps(p, D, { stock: (id) => keys.get(id) ?? 0 }), recipe) }]);
+  const data = packed({ ...D, names: new Map(), wholes: new Map([[coordKey(D.portals[0]), 5]]), sinces: new Map() }), asked = { ...input(p), thrown: [], tasks: new Map(), keys, names: new Map(), data };
+  self.onmessage({ data: structuredClone({ aside: { input: asked } }) });
+  const numbers = numbersOf(wrapSteps(got[0].steps, asked), recipe);
+  assert.deepEqual(numbers, numbersOf(steps(p, D, { stock: (id) => keys.get(id) ?? 0 }), recipe));
+  assert.ok(numbers.used > 30);
   const error = console.error; console.error = () => {};
-  self.onmessage({ data: { count: { shapes: null } } });
+  self.onmessage({ data: { aside: { input: { shapes: null } } } });
   console.error = error;
-  assert.deepEqual(got[1], { numbers: null });
-  assert.ok(got[0].numbers.used > 30);
-});
-
-test('the numbers aside: the last asked is counted, a worker that fails is told of and another one takes over', async () => {
-  const { createPlanCounter } = await import('../src/plugins/plan-count.js');
-  const made = [], out = [];
-  const counter = createPlanCounter({ worker: () => { const w = { sent: [], dead: false, postMessage: (m) => w.sent.push(m.count), terminate() { w.dead = true; } }; made.push(w); return w; },
-    onDone: (n) => out.push(n), onFail: (input) => out.push(['fail', input]) });
-  for (const x of [1, 2, 3]) counter.ask(x);
-  assert.deepEqual(made.map((w) => w.sent), [[1]]);
-  made[0].onmessage({ data: { numbers: 'one' } });
-  assert.deepEqual([out, made[0].sent], [[], [1, 3]], 'of 1 nothing is told: there is a later one, 2 is let go');
-  made[0].onmessage({ data: { numbers: 'three' } });
-  assert.deepEqual(out, ['three']);
-  counter.ask(4); made[0].onmessage({ data: { numbers: null } });
-  assert.deepEqual([out.at(-1), made[0].dead], [['fail', 4], true]);
-  counter.ask(5);
-  assert.deepEqual(made[1].sent, [5]);
-  counter.stop(); made[1].onmessage({ data: { numbers: 'late' } });
-  assert.deepEqual([out.length, made[1].dead], [2, true]);
+  assert.deepEqual(got[1], { failed: true });
 });

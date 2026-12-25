@@ -137,7 +137,7 @@
 .pg-body { min-height: 0; padding: 9px 11px 11px; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent; line-height: 1.45; }
 .pg-body h4 { margin: 14px 0 4px; font-size: 13px; font-weight: 600; color: var(--muted); }
 .pg-body p { margin: 3px 0; overflow-wrap: anywhere; }
-.pg-sum, .pg-order > p, .pg-clear { color: var(--muted); }
+.pg-sum, .pg-top > p, .pg-clear { color: var(--muted); }
 .pg-check { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; margin-top: 7px; color: var(--muted); }
 .pg-check[hidden], .pg-body[hidden], .pg-body > [hidden] { display: none; }
 .pg-check > span { flex: 1 1 150px; }
@@ -160,11 +160,12 @@
 .pg-role { margin-top: 6px; }
 .pg-role button { flex: 1; }
 .pg-edges { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 8px 0; }
-.pg-edges label { display: grid; gap: 3px; font-size: 12px; color: var(--muted); }
+/* minmax: or a list of three hundred portals is measured whole for its width */
+.pg-edges label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; font-size: 12px; color: var(--muted); }
 .pg-edges select { width: 100%; }
 /* a step: its number, what is done there, «Перенести»; the list of places and the
    open row under it, all across */
-.pg-step { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; border-top: 1px solid var(--line); }
+.pg-step { /* a plan has hundreds: those out of sight are not laid out */ content-visibility: auto; contain-intrinsic-size: auto 60px; display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; border-top: 1px solid var(--line); }
 .pg-open {
   flex: 1; min-width: 0; min-height: 44px; display: flex; align-items: center; gap: 9px; padding: 5px 0; background: none; border: 0;
   color: var(--text); font: 13px/1.35 var(--font); text-align: left; cursor: pointer;
