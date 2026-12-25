@@ -298,9 +298,9 @@ test('В15 throwing in order never rearranges what is left', () => {
 const id = linkKey;
 // a walk that knows the agent's faction: each step → [changed, the marks]
 function ownRun(team, marks = []) {
-  let saved = marks, last = null;
+  let saved = marks, records = {}, last = null;
   const t = { team, link: (a, b, faction) => ({ a, b, faction }) };
-  const walk = createWalk({ load: () => saved, save: (_, ids) => { saved = ids; }, team: () => t.team });
+  const walk = createWalk({ load: () => saved, loadTasks: () => records, save: (_, ids, tasks) => { saved = ids; records = tasks; }, team: () => t.team });
   walk.start('a', PLAN(), 5);
   t.see = (observedAt, over) => { last = { observedAt, links: [], fields: [], ...over }; return t.again(); };
   t.again = () => { const { got } = walk.seeMap(last); return [got, saved]; };
@@ -318,8 +318,8 @@ test('Д8 another faction\'s link in the place of ours makes no mark, and takes 
   assert.deepEqual(t.comm(create(13, A, B), 'enl'), [false, []]);
   assert.deepEqual(t.comm(create(14, A, B), 'res'), [true, [id(A, B)]]);
   // a side of a field, ours and not
-  assert.deepEqual(t.see(20, { fields: [{ v: [A, B, P1], faction: 'enl' }] }), [true, []]);
-  assert.deepEqual(t.see(21, { fields: [{ v: [A, B, P1], faction: 'res' }] })[1].length, 3);
+  assert.deepEqual(t.see(40_000, { fields: [{ v: [A, B, P1], faction: 'enl' }] }), [true, []]);
+  assert.deepEqual(t.see(40_001, { fields: [{ v: [A, B, P1], faction: 'res' }] })[1].length, 3);
 });
 
 test('Д8 the portal of a link was taken: its mark goes, and an old word doesn\'t return it', () => {

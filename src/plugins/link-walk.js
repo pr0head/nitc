@@ -10,8 +10,9 @@
 // Only a link of the agent's own faction is a thrown one: another's in its place
 // makes no mark and takes away the one there was, and so does a portal of the
 // link that is not ours any more. Whose the agent is may not be known yet: then
-// nothing is marked. A link that a load should have shown and didn't has fallen;
-// only one COMM has just told of may be late there.
+// nothing is marked. A link that a load should have shown and didn't has fallen.
+// One COMM has told of may be late there: for LATE_MS after its word no load takes the mark
+// away, COMM alone does. The time of that word is kept with the mark, for a reload and another tab.
 //
 // The map is behind the player, too. A link of another faction that stood there before the
 // player's own mark is one the player has taken down: it says nothing against the mark, and is
@@ -35,16 +36,15 @@
 import { coordKey, linkKey, pointSetKey, validPoint } from '../game/link-rules.js';
 import { hashOf } from './plan-format.js';
 import { linksOf } from './draw-links.js';
-import { inside, showsLink } from './plan-sight.js';
-
-const LATE_MS = 30_000; // the map may be that much behind COMM, and behind the player
+import { LATE_MS, inside, showsLink } from './plan-sight.js';
 
 // A record: [when, state, its place: a link of the next step of throws and the number it
 // had, all the links and fields the map had of the portal, they fell with it (of a throw: its own
 // id, if another faction's link stood in its place), a link of the step it was a part of
 // or, of a stop, its tasks, what the task was]. Tasks by their keys, own:, raze: or keys:
 // and the portal's; throws by the link's id.
-// state: 'hand', marked by the player; 'sure', and said so when asked; 'map', seen done
+// state: 'hand', marked by the player; 'sure', and said so when asked; 'map', seen done; of a throw:
+// COMM has told of it then, and no load has shown it yet
 const pack = (r) => {
   const row = [r.at, r.state, r.spot ?? null, r.ends ?? null, r.step ?? null, r.info ?? null];
   while (row.at(-1) === null) row.pop();
@@ -69,7 +69,7 @@ const pointAt = (key) => { const [lat, lng] = key.split(',').map(Number); return
 // The thrown links of what is kept, ids: the list of them. An older version open beside writes its
 // own over ours and knows nothing of the marks by hand: a mark goes with its record, so where
 // there is a record the link is thrown
-export const thrownOf = (ids, tasks) => new Set([...ids, ...[...tasks].filter(([key, r]) => !key.includes(':') && r.state !== 'map').map(([id]) => id)]);
+export const thrownOf = (ids, tasks) => new Set([...ids, ...[...tasks].filter(([key, r]) => !key.includes(':')).map(([id]) => id)]);
 
 // The held directions as kept: [the hash of the links they are for, {link id: which of its two
 // ends throws, 0 or 1}]. → link id → the portal's key; null: none, or not readable
@@ -96,7 +96,6 @@ export function createWalk({ load, loadTasks = () => ({}), save, loadHold = () =
   let hold = new Map();         // link → the key of the portal it is thrown from
   let heard = new Map();        // the same as last heard from another tab
   const since = new Map();      // mark → the time of the last load or event that showed its link
-  const told = new Map();       // mark → when COMM told of its link, until a load shows it
   const lacked = new Set();     // links a load should have shown and didn't: seen later, they are thrown since
   let spent = [];               // the links thrown since asked, see spent()
   const dropped = new Map();    // link → when its mark was taken away: what is older doesn't return it
@@ -110,7 +109,7 @@ export function createWalk({ load, loadTasks = () => ({}), save, loadHold = () =
   let near = new Set(), judged = ''; // records whose hurdles the map still had at the last settling; the plan then
   // The plans walked before in this session: when each mark was seen or heard of, and the
   // rest a load is held against. Come back to, a plan has the load from before on screen
-  const BOOKS = { since, told, dropped, misses, fell, flips }, SETS = { lacked, refused }, past = new Map();
+  const BOOKS = { since, dropped, misses, fell, flips }, SETS = { lacked, refused }, past = new Map();
   const shelve = () => { if (planId != null) past.set(planId, { left: owed ? { thrown, tasks, known } : null, had: new Set(thrown), books: Object.entries(BOOKS).map(([k, m]) => [k, [...m]]), sets: Object.entries(SETS).map(([k, s]) => [k, [...s]]) }); };
   function unshelve(id) {
     for (const x of [...Object.values(BOOKS), ...Object.values(SETS)]) x.clear();
@@ -162,6 +161,10 @@ export function createWalk({ load, loadTasks = () => ({}), save, loadHold = () =
   const spotOf = (steps, s) => { const i = steps.indexOf(s); return [steps.slice(i + 1).find((x) => x.links.length)?.links[0].id ?? null, i + 1]; };
   const placeOf = (s) => (s.stop ? s.tasks.map((t) => t.key) : s.links[0]?.id ?? null);
   const forget = (id) => { tasks.delete(id); misses.delete(id); };
+  // when COMM told of the marked link, until a load shows it; whether a word of the map may be from before that
+  const told = (id) => (tasks.get(id)?.state === 'map' ? tasks.get(id).at : null);
+  const tell = (id, at) => { misses.delete(id); tasks.set(id, { at, state: 'map', spot: null, ends: null, step: null, info: null }); };
+  const early = (id, at) => told(id) != null && told(id) > at - LATE_MS;
   // marks in the order of the steps last shown, the links out of it at the end
   // at: the time of what shows the links
   function mark(found, at) {
@@ -182,8 +185,8 @@ export function createWalk({ load, loadTasks = () => ({}), save, loadHold = () =
     let n = 0;
     for (const id of thrown) {
       if ((since.get(id) ?? 0) >= at || !gone(id)) continue;
-      if (sure || !told.has(id)) falls(id);
-      thrown.delete(id); dropped.set(id, at); told.delete(id); forget(id); n++;
+      if (sure || told(id) == null) falls(id);
+      thrown.delete(id); dropped.set(id, at); forget(id); n++;
     }
     if (n) keep();
     return n > 0;
@@ -208,7 +211,9 @@ export function createWalk({ load, loadTasks = () => ({}), save, loadHold = () =
   // the throws marked by hand that are seen now → whether there are such
   function confirm(own) {
     let n = 0;
-    for (const id of own.keys()) if (tasks.has(id)) { forget(id); n++; }
+    const had = tasks.size;
+    for (const id of own.keys()) if (tasks.has(id)) { if (byHand(id)) n++; forget(id); }
+    if (tasks.size < had) keep();
     return n > 0;
   }
   // what stands, without what was there before a portal was flipped
@@ -338,8 +343,8 @@ export function createWalk({ load, loadTasks = () => ({}), save, loadHold = () =
       const before = new Set([...theirsNow.keys()].filter((id) => !all.has(id) && over(id)));
       // a side of a field may come with the field alone
       const missing = new Set(data.truncated?.fields ? [] : [...links.values()].filter((e) => !all.has(e.id) && showsLink(e, data)).map((e) => e.id));
-      let less = drop((id) => (wrong(id) && !before.has(id)) || (missing.has(id) && !byHand(id) && !(told.get(id) > at - LATE_MS)), at);
-      for (const id of thrown) if (own.has(id)) { since.set(id, at); told.delete(id); }
+      let less = drop((id) => !early(id, at) && ((wrong(id) && !before.has(id)) || (missing.has(id) && !byHand(id))), at);
+      for (const id of thrown) if (own.has(id)) since.set(id, at);
       let sure = confirm(own), gone = false;
       for (const e of links.values()) {
         if (theirsNow.has(e.id)) { foes.add(e.id); continue; }
@@ -372,10 +377,11 @@ export function createWalk({ load, loadTasks = () => ({}), save, loadHold = () =
       for (const id of standing(world, links, theirs).keys()) foes.add(id);
       // what this tab has seen before the player's word, given in another, doesn't bear it out
       let less = confirm(new Map([...own].filter(([id]) => !(world.seenAt?.(id) <= tasks.get(id)?.at))));
-      if (less) keep();
       for (const id of [...thrown]) {
         const by = byHand(id) ? null : wrong(id);
-        if (by) less = drop((x) => x === id, by === 'link' ? world.seenAt?.(id) || Math.max(...id.split('|').map(heardAt)) : Math.max(...by.map(heardAt))) || less;
+        if (!by) continue;
+        const when = by === 'link' ? world.seenAt?.(id) || Math.max(...id.split('|').map(heardAt)) : Math.max(...by.map(heardAt));
+        if (!early(id, when)) less = drop((x) => x === id, when) || less;
       }
       return mark(own, seenAt).length > 0 || less;
     },
@@ -398,9 +404,9 @@ export function createWalk({ load, loadTasks = () => ({}), save, loadHold = () =
         if (ev.kind === 'link_create' && ours(ev.faction)) {
           fallen.delete(id);
           // over another's link the map may show for a while yet: the player's word holds it till then
-          if (byHand(id) && !over(id) && !(dropped.get(id) >= ev.time)) { confirm(new Map([[id]])); told.set(id, ev.time); keep(); got = true; }
+          if (byHand(id) && !over(id) && !(dropped.get(id) >= ev.time)) { tell(id, ev.time); keep(); got = true; }
           const by = mark(new Map([[id, { ends: [a.id, b.id], to: b.id }]]), ev.time);
-          if (by.length) { got = true; news.push(...by); told.set(id, ev.time); spend(by); }
+          if (by.length) { got = true; news.push(...by); tell(id, ev.time); keep(); spend(by); }
         }
         // of what a portal was said to be taken down with, thrown again since: it is in the way again
         if (ev.kind === 'link_create' && theirs(ev.faction)) {
@@ -468,6 +474,8 @@ export function createWalk({ load, loadTasks = () => ({}), save, loadHold = () =
     refused: (key) => refused.has(key),
     // the throw to ask the player about, or null
     question() { return [...misses].find(([id, m]) => m.n > 1 && links.has(id) && thrown.has(id) && tasks.get(id)?.state === 'hand')?.[0] ?? null; },
+    // whether another faction's link stood in its place when that was last seen
+    foreign: (id) => foes.has(id),
     // → the throw noticed no more, see press(); null: it stays
     answer(id, yes, at) {
       if (!tasks.has(id)) return null;
