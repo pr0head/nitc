@@ -14,7 +14,7 @@ export function createStrip(dock) {
   el.innerHTML = '<div class="ps-say"><b></b><span></span></div><div class="ps-row"></div>';
   dock.strip.append(el);
   const [title, text] = el.querySelector('.ps-say').children, row = el.querySelector('.ps-row');
-  let acts = [], shown = '';
+  let acts = [], shown = null;
   row.addEventListener('click', (e) => {
     const i = [...row.children].indexOf(e.target.closest('button'));
     if (i >= 0) acts[i].onClick();
@@ -31,8 +31,8 @@ export function createStrip(dock) {
         row.innerHTML = acts.map((b) => `<button type="button" class="ui-btn${b.primary ? ' primary' : ''}"${b.on == null ? '' : ` aria-pressed="${b.on}"`}>${esc(b.label)}</button>`).join('');
         row.hidden = !acts.length;
         el.classList.toggle('still', !!what?.still);
+        dock.fill(!!what);
       }
-      dock.fill(!!what);
     },
   };
 }

@@ -234,3 +234,54 @@ test('«Взять ключи» marked, a link turned and turned back: still mar
     assert.equal(taskOf(g, 'keys').mark, loaded ? 'map' : 'hand');
   }
 });
+
+// ---- another faction's link in the place of a throw ----
+const LATE = 31_000, foes = (g, ...pairs) => { g.links = pairs.map(([a, b]) => ({ ...link(a, b), id: linkKey(a, b) })); };
+const lagging = (over = {}) => game({ portals: [A, B, C, X, Y], shapes: [line(A, B)], links: [link(A, B)], ...over });
+
+test('the player\'s mark over a link of the enemy that stood there: the map is behind, then the throw is asked about', () => {
+  for (const comm of [false, true]) {
+    const g = lagging(), id = linkKey(A, B);
+    g.press({ e: throwTo(g, A, B) }); g.turn();
+    assert.ok(g.steps().every((s) => s.done), 'the last throw: the plan is built');
+    if (comm) g.walk.seeComm([{ kind: 'link_create', time: ++g.clock, faction: 'res', portals: [A, B] }]);
+    const holds = (said) => { g.turn(g.load({ truncated: { links: comm } })); // cut or whole, the link is in it
+      assert.ok(g.walk.thrown.has(id) && g.steps().every((s) => s.done), said); };
+    holds('the first load after it'); assert.equal(g.walk.question(), null);
+    g.reopen(); g.turn(); holds('the page reloaded'); assert.equal(g.walk.question(), null);
+    g.clock += LATE; holds('30 s'); g.clock += LATE; holds('asked about');
+    assert.equal(g.walk.question(), id);
+    if (comm) { g.walk.answer(id, true, ++g.clock); g.clock += LATE; holds('it stands, says the player'); assert.equal(g.walk.question(), null); }
+    else { g.walk.answer(id, false, ++g.clock); g.turn(g.load()); assert.deepEqual([g.walk.thrown.size, g.steps().every((s) => s.done)], [0, false]); continue; }
+    // the map has it at last
+    g.links = [{ ...link(A, B, 'res'), id }]; holds('ours');
+    assert.equal(g.walk.tasks.size, 0);
+  }
+});
+
+test('a link of the enemy that has come after the player\'s mark takes it away at once, by the map or by COMM', () => {
+  const id = linkKey(A, B), foe = (time) => ({ kind: 'link_create', time, faction: 'enl', portals: [A, B] });
+  // there was none
+  const fresh = lagging({ links: [] });
+  fresh.press({ e: throwTo(fresh, A, B) }); fresh.turn(fresh.load()); foes(fresh, [A, B]); fresh.turn(fresh.load());
+  assert.equal(fresh.walk.thrown.has(id), false);
+  // it was there, the map has shown it gone, another stands
+  const again = lagging();
+  again.press({ e: throwTo(again, A, B) }); again.turn(again.load()); foes(again); again.turn(again.load());
+  assert.ok(again.walk.thrown.has(id));
+  again.reopen(); again.turn(); foes(again, [A, B]); again.turn(again.load());
+  assert.equal(again.walk.thrown.has(id), false);
+  // a load of a part, or without the short links, doesn't show it gone
+  const part = lagging();
+  part.press({ e: throwTo(part, A, B) }); foes(part); part.turn(part.load({ bbox: { w: 38, s: 56, e: 39, n: 57 } })); part.turn(part.load({ truncated: { links: true } }));
+  foes(part, [A, B]); part.turn(part.load());
+  assert.ok(part.walk.thrown.has(id));
+  // COMM: thrown after the mark, and one of before it
+  for (const [ms, stays] of [[5, false], [-5, true]]) {
+    const g = lagging({ clock: 2_000_000 });
+    g.clock += 100; g.press({ e: throwTo(g, A, B) }); g.turn(g.load());
+    const { at } = g.walk.tasks.get(id);
+    g.walk.seeComm([foe(at + ms)]);
+    assert.equal(g.walk.thrown.has(id), stays);
+  }
+});

@@ -15,15 +15,19 @@ import { GAME, MAP } from '../config.js';
 import { distanceM } from '../map/geo.js';
 import { coordKey, linkRangeM } from '../game/link-rules.js';
 import { esc } from '../ui/esc.js';
-import { ampsText, planArrows, planNumbers, troubled, wayText } from './draw-linkplan.js';
+import { ampsText, arrowPins, numberPins, troubled, wayText } from './draw-linkplan.js';
+import { need } from './link-plan.js';
 import { edgesOf, dropArrows, dropOrder, keepOrder, priceOf, returnLinks, rolesOf, setEdge, setRaze, setRole, skipLinks, turnLink } from './plan-edits.js';
 import { checkText, clearText } from './plan-check.js';
 import { cap, changeText, fieldsText, keysText, linkBlockText, linkName, nameOf, pathText, planSteps, quoted, shortText, taskText, thingsText } from './plan-steps.js';
 import { virusName } from './plan-problems.js';
+import { mapPins } from './map-pins.js';
+import { createRows } from './rows.js';
 import { option, razePick, razeText, razeValue, soonerText } from './plan-raze.js';
 import { createEditor } from './plan-undo.js';
 import { traceLine } from './plan-trace.js';
 import { linksText, plural } from './plan-format.js';
+import { endPlace } from './plan-prices.js';
 import { recipeOf } from './plan-recipe.js';
 import { calcOf } from './plan-route.js';
 
@@ -50,20 +54,23 @@ export function worthAnew(plan, key, after, diff) {
 }
 
 // plans; dock; goTo(place); card(portal), cardBeside(portal): its card; onKeys(): the inventory asked
-// again; onCheck(): the check asked for; onReset(): the marks taken off;
+// again; price(what, done(price, ms)): counted aside, see plan-prices.js; foresee(change, now): the steps with a change that is about to be made; onCheck(): the check asked for; onReset(): the marks taken off;
 // trouble(error): something couldn't be worked out; ov, pane: where it draws
-export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBeside, onKeys, onCheck, onReset, trouble }) {
+export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBeside, onKeys, onCheck, onReset, price, foresee, trouble }) {
   const el = document.createElement('div');
   el.className = 'pg-body';
-  const block = (cls) => { const b = document.createElement('div'); b.className = cls; el.append(b); return { el: b, html: null }; };
-  const blocks = { sum: block('pg-sum'), check: block('pg-check'), look: block('pg-look'), order: block('pg-order'), go: block('pg-go') };
+  const block = (cls, into = el) => { const b = document.createElement('div'); b.className = cls; into.append(b); return { el: b, html: null }; };
+  const blocks = { sum: block('pg-sum'), check: block('pg-check'), look: block('pg-look') }, order = block('pg-order').el;
+  Object.assign(blocks, { order: block('pg-top', order), list: block('pg-steps', order), rest: block('pg-rest', order), go: block('pg-go') });
+  const rows = createRows(blocks.list.el);
 
-  // it: {input, now, problems, status, keysState, progress: [marked, all], area}
-  let it = null, open = null, moving = null, trace = null, late = false, unseenAt = 0;
+  // lean: the panel has just opened, the long lists of «Начать с» come a frame later; it: {input, now, problems, status, keysState, progress: [marked, all], area}
+  let it = null, lean = 0, open = null, moving = null, trace = null, late = false, unseenAt = 0;
   const more = new Set(), folds = new Set(); // what is unfolded: kinds of problems, lists
-  let prices = new Map(), pricing = null, spent = 0; // of leaving links out and of the ends: counted one at a time, spent: ms of it
+  let prices = new Map(), pricing = null, spent = 0; // of leaving links out and of the ends; pricing: the one being counted, spent: ms on the ends
 
   const input = () => it.input;
+  const guard = (fn) => (...args) => { try { fn(...args); } catch (error) { trouble(error); } };
   const stepOf = (id) => it?.now.steps.find((s) => stepId(s) === id);
   const portalOf = (key) => it?.now.plan.portals.find((p) => p.key === key) ?? it?.now.steps.find((s) => s.portal.key === key)?.portal
     ?? it?.now.hurdles.flatMap((h) => h.ends).find((p) => p.key === key);
@@ -72,13 +79,31 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
   // say(after): what it came to, by the steps as they are then
   const editor = createEditor({ plans, dock });
   function edit(change, say) {
-    const text = say(planSteps({ ...input(), ...change }));
+    const after = planSteps({ ...input(), ...change }), text = say(after);
+    foresee(change, after);
     moving = null;
     editor(input().shapes, change, text);
   }
+  // Its button shows what is pressed at once; the count of the steps, that holds the page of a large plan,
+  // begins when that has been seen, and before anything else is pressed
+  let pending = null;
+  const BEFORE = ['pointerdown', 'click', 'keydown', 'change'];
+  function soon(what) {
+    const id = plans.active()?.id, does = () => { if (plans.active()?.id === id) what(); };
+    pending = does;
+    for (const type of BEFORE) addEventListener(type, doIt, true);
+    requestAnimationFrame(() => setTimeout(() => { if (pending === does) doIt(); }));
+  }
+  const doIt = guard(() => {
+    const does = pending;
+    pending = null;
+    for (const type of BEFORE) removeEventListener(type, doIt, true);
+    if (does && it) does();
+  });
   const diff = (after) => after.total.fields - it.now.total.fields;
   const besides = (after) => (diff(after) ? `, ${changeText(diff(after))}` : '');
   const costs = (fields) => (fields == null ? '' : `, ${changeText(fields)}`);
+  const turnById = (id) => { const e = it.now.plan.links.find((x) => x.id === id); if (e) turn(e); };
   const turn = (e) => edit(turnLink(input(), e), (after) => `Линк кинете с ${quoted(e.to, true)}${besides(after)}`);
   function role(p, value) {
     const change = setRole(input(), p, value === 'auto' ? null : value);
@@ -100,14 +125,8 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
         (which === 'start' && key && worthAnew(plans.active(), key, after, diff(after)) ? '. Чтобы построить план от этого портала, нажмите «Пересчитать» в «Параметрах»' : ''));
       return;
     }
-    const to = endPlace(which, key);
+    const to = endPlace(now, which, key);
     if (to) move(to.step, to.at);
-  }
-  // in a list of the player's: the first or the last place its step can go to
-  function endPlace(which, key) {
-    const mine = it.now.steps.filter((s) => s.portal.key === key && !s.done), s = which === 'start' ? mine[0] : mine.at(-1);
-    const all = s ? it.now.places(s) : [], to = which === 'start' ? all[0] : all.at(-1);
-    return to && { ...to, step: s };
   }
   function raze(hurdles, value) {
     const p = razeValue(hurdles, value);
@@ -131,6 +150,7 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
     open = id; trace = null; moving = null;
     paint(); it.draw();
     show(p);
+    rows.all();
     el.querySelector('.pg-step.on')?.scrollIntoView({ block: 'nearest' });
   }
   // the portal's own step, or its row among those without one
@@ -140,17 +160,23 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
     if (!s) folds.add('idle');
     pick(s ? stepId(s) : key, p);
   }
+  // the arrows of the links and the numbers of the steps
+  const arrows = mapPins({ pane, onClick: guard((id) => soon(() => turnById(id))) }), numbers = mapPins({ pane });
+  function sign(layer) {
+    arrows.set(arrowPins(it.now.plan, map)).addTo(layer);
+    numbers.set(numberPins(it.now)).addTo(layer);
+  }
+  // what is picked in the panel
   function draw(layer) {
-    planArrows(it.now.plan, map, layer, pane, guard((e) => { const l = it.now.plan.links.find((x) => x.id === e.id); if (l) turn(l); }));
-    planNumbers(it.now, layer, pane);
     const s = stepOf(open), p = s?.portal ?? portalOf(open);
     if (p) L.circleMarker([p.lat, p.lng], { radius: 16, color: RING, weight: 4, fill: false, interactive: false, className: 'dx-pulse', ...ov }).addTo(layer);
     for (const h of trace ? it.now.hurdles.filter((x) => trace.has(x.id)) : []) {
       traceLine(h.field ? [...h.ends, h.ends[0]] : h.ends, layer, { ov, pulse: true });
     }
   }
-  // what the drawing depends on
-  const drawn = () => [open, trace && [...trace].join(), it.now.plan.links.map((e) => e.id + '>' + e.from.key + (e.pin ? '!' : '')).join(),
+  // what the two depend on
+  const drawn = () => [open, trace && [...trace].join(), stepOf(open)?.portal.key].join(';');
+  const signature = () => [it.now.plan.links.map((e) => e.id + '>' + e.from.key + (e.pin ? '!' : '')).join(),
     it.now.steps.map((s) => (s.done ? '' : s.n) + '@' + s.portal.key + (troubled(it.now, s) ? '!' : '')).join()].join(';');
 
   // ---- the panel ----
@@ -159,6 +185,7 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
 
   function paint() {
     if (!it) return;
+    if (lean === null) lean = requestAnimationFrame(() => { lean = 0; paintPrices(); });
     if (busy()) { late = true; return; }
     late = false;
     // the open row follows its portal: a link turned makes it another step, or none
@@ -172,8 +199,18 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
     paintCheck();
     setBlock('look', lookHtml());
     setBlock('order', orderHtml());
+    rows.fill(it.now.steps.map((s) => [stepId(s), stepHtml(s)]));
+    setBlock('rest', restHtml());
     setBlock('go', goHtml());
-    price();
+    ask();
+  }
+  // where the prices are, nothing else has changed
+  function paintPrices() {
+    if (!it) return;
+    if (busy()) { late = true; return; }
+    setBlock('look', lookHtml());
+    setBlock('order', orderHtml());
+    ask();
   }
   function paintCheck() {
     const s = it.status;
@@ -293,12 +330,15 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
       .sort((a, b) => nameOf(a).localeCompare(nameOf(b), 'ru'));
     const cost = (which, p) => { const c = spent <= ENDS_MS && prices.get(which + ' ' + p.key); return c ? ` · ${signed(c.path)}${c.fields ? `, ${changeText(c.fields)}` : ''}` : ''; };
     const edges = (which, text, value, off) => `<label><span>${text}</span><select class="ui-select" data-edge="${which}"${off ? ' disabled title="Линковка уже начата"' : ''}>` +
-      (now.own ? '' : option('', 'Авто', !value)) + of.map((p) => option(p.key, nameOf(p) + (p.key === value ? '' : cost(which, p)), p.key === value)).join('') + '</select></label>';
+      (now.own ? '' : option('', 'Авто', !value)) + (lean ? of.filter((p) => p.key === value) : of).map((p) => option(p.key, nameOf(p) + (p.key === value ? '' : cost(which, p)), p.key === value)).join('') + '</select></label>';
     if (throwing.length) parts.push(`<div class="pg-edges">${edges('start', 'Начать с', start, begun && !now.own)}${edges('end', 'Закончить на', end)}</div>`);
     const first = throwing[0];
     if (!now.own && start && !begun && first?.stop && first.portal.key !== start) parts.push(line(esc(`Сначала остановка: ${first.tasks.map(taskText).join(', ')} ${quoted(first.portal)}`)));
 
-    parts.push(`<div class="pg-steps">${steps.map(stepHtml).join('')}</div>`);
+    return parts.join('');
+  }
+  function restHtml() {
+    const { now } = it, { plan, steps } = now, parts = [];
     const own = new Set(steps.map((s) => s.portal.key)), idle = plan.portals.filter((p) => p.inc && !own.has(p.key));
     parts.push(fold('idle', `Без своих шагов: ${idle.length}`, idle.length, () => idle.map((p) => {
       const side = now.side(p), on = open === p.key;
@@ -344,7 +384,7 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
     const facts = [], st = it.stock;
     if (p.inc) facts.push(`Ключей нужно ${p.inc}` + (st && p.id ? `, есть ${st.left(p.id)}` : ''));
     facts.push(`Исходящих ${p.out} из ${GAME.outLinks}`);
-    const n = p.need;
+    const n = p.longest ? need(p.longest) : null;
     if (n) {
       const what = n.mean == null
         ? (n.unreachable ? 'дальности P8 со всеми модами не хватает' : `P8, 8 агентов L8 + ${n.amps ? ampsText(n.amps) : `усиление ×${n.boost.toFixed(1)}`}`)
@@ -362,34 +402,19 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
   // The prices, one after another: the panel is there already. First those of the links
   // left out, then of every portal to begin and to finish at, shown all at once; of a
   // plan too long to count they are left out
-  function price() {
-    clearTimeout(pricing);
+  function ask() {
+    if (pricing) return;
     const left = it.problems.filter((p) => p.hurdles).flatMap((p) => p.hurdles.filter((h) => !h.field && (p.hurdles.length === 1 || folds.has(h.id))))
       .map((h) => h.over).find((ids) => !prices.has(ids.join(' ')));
-    if (left) {
-      pricing = setTimeout(() => {
-        prices.set(left.join(' '), priced(() => priceOf(input(), it.now, skipLinks(input(), it.now, left))));
-        paint();
-      }, 30);
-      return;
-    }
-    const ends = [...el.querySelectorAll('[data-edge]:not(:disabled)')].flatMap((s) => [...s.options].filter((o) => o.value && !o.selected).map((o) => [s.dataset.edge, o.value]))
-      .filter((x) => !prices.has(x.join(' ')));
-    if (ends.length && spent <= ENDS_MS) pricing = setTimeout(() => countEnds(ends), 30);
+    if (left) { count(left.join(' '), { skip: left }, paintPrices); return; }
+    const end = spent <= ENDS_MS && [...el.querySelectorAll('[data-edge]:not(:disabled)')].flatMap((s) => [...s.options].filter((o) => o.value && !o.selected).map((o) => [s.dataset.edge, o.value]))
+      .find((x) => !prices.has(x.join(' ')));
+    if (end) count(end.join(' '), { edge: end[0], portal: portalOf(end[1]) }, (ms) => { spent += ms; if (spent <= ENDS_MS) ask(); if (!pricing) paintPrices(); });
   }
-  // a price that can't be worked out is not shown; the press itself tells of the error
-  function priced(count) { try { return count(); } catch (error) { console.error(error); return null; } }
-  function countEnds([[which, key], ...rest]) {
-    const t = performance.now();
-    prices.set(which + ' ' + key, priced(() => endPrice(which, key)));
-    spent += performance.now() - t;
-    if (spent > ENDS_MS) return;
-    if (rest.length) pricing = setTimeout(() => countEnds(rest)); else paint();
-  }
-  function endPrice(which, key) {
-    if (it.now.own) { const to = endPlace(which, key); return to && { path: to.path, fields: to.fields }; }
-    const { total } = planSteps({ ...input(), ...setEdge(input(), which, portalOf(key)) });
-    return { path: total.path - it.now.total.path, fields: total.fields - it.now.total.fields };
+  // one that can't be worked out is null and is not shown; the press itself tells of the error
+  function count(key, what, then) {
+    const mine = pricing = {}, of = prices;
+    price(what, guard((got, ms) => { if (of === prices) of.set(key, got); if (pricing !== mine) return; pricing = null; then(ms); }));
   }
 
   // ---- what is pressed ----
@@ -407,8 +432,13 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
     },
     card: (d) => { const p = portalOf(d.p); if (p?.id) card(p); },
     move: (d) => { moving = d.s; paint(); el.querySelector('.pg-places')?.scrollIntoView({ block: 'nearest' }); },
-    role: (d) => { const p = portalOf(d.p); if (p && (rolesOf(input().route).get(p.key) ?? 'auto') !== d.role) role(p, d.role); },
-    turn: (d) => { const e = it.now.plan.links.find((x) => x.id === d.e); if (e) turn(e); },
+    role: (d, b) => {
+      const other = () => { const p = portalOf(d.p); return p && (rolesOf(input().route).get(p.key) ?? 'auto') !== d.role ? p : null; };
+      if (!other()) return;
+      for (const x of b.parentElement.children) { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', String(x === b)); }
+      soon(() => { const p = other(); if (p) role(p, d.role); });
+    },
+    turn: (d) => soon(() => turnById(d.e)),
     trace: (d) => { const hs = hurdlesOf(d.h); if (!hs.length) return; trace = new Set(hs.map((h) => h.id)); open = null; paint(); it.draw(); dock.fit(hs.flatMap((h) => h.ends), { maxZoom: Math.max(map.getZoom(), MAP.minPortalZoom) }); },
     skip: (d) => skip(d.ids.split(' ')),
     back: (d) => giveBack(d.ids.split(' ')),
@@ -417,10 +447,9 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
     // one after another, near enough for the map to show them
     unseen: () => { const { portals } = it.problems.find((p) => p.code === 'unseen'); show(portals[unseenAt++ % portals.length]); },
   };
-  const guard = (fn) => (e) => { try { fn(e); } catch (error) { trouble(error); } };
   el.addEventListener('click', guard((e) => {
     const b = e.target.closest('[data-act]');
-    if (b && it) ACTS[b.dataset.act](b.dataset);
+    if (b && it) ACTS[b.dataset.act](b.dataset, b);
   }));
   el.addEventListener('change', guard((e) => {
     const s = e.target, d = s.dataset, { value } = s;
@@ -434,15 +463,16 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
   el.addEventListener('focusout', () => setTimeout(() => { if (late) paint(); }));
 
   return {
-    el, draw, drawn,
+    el, sign, signature, draw, drawn,
     // a recount: what there is to show, see `it`
     update(next) {
-      if (it?.now !== next.now) { prices = new Map(); spent = 0; }
+      if (it?.now !== next.now) { prices = new Map(); spent = 0; pricing = null; }
+      if (!it) lean = null;
       it = next;
       paint();
     },
     status(status) { if (it) { it.status = status; if (busy()) { late = true; return; } paintCheck(); setBlock('look', lookHtml()); } },
-    leave() { open = moving = trace = it = null; more.clear(); folds.clear(); clearTimeout(pricing); },
+    leave() { doIt(); cancelAnimationFrame(lean); lean = 0; arrows.set([]); numbers.set([]); open = moving = trace = it = null; more.clear(); folds.clear(); pricing = null; },
     top() { el.scrollTop = 0; },
   };
 }

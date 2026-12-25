@@ -110,9 +110,14 @@
 .draw-x--focus { z-index: 10000 !important; }
 .draw-x--focus svg { transform: scale(1.45); transform-origin: 50% 50%; }
 /* the links and the steps on the map (draw-linkplan.js) */
-.lp-arrow { display: flex; align-items: center; justify-content: center; background: none; border: 0; pointer-events: none; }
+/* one layer of many (map-pins.js): they stand among the other marks of the pane, as if by themselves */
+.map-pins { display: contents; }
+/* a finger-sized target around the small arrow */
+.lp-arrow { width: 32px; height: 32px; margin: -16px 0 0 -16px; display: flex; align-items: center; justify-content: center; background: none; border: 0; pointer-events: none; }
 .lp-arrow.leaflet-interactive { pointer-events: auto; cursor: pointer; }
 .lp-arrow svg { display: block; }
+/* it is being turned: the other way at once, to its place once the steps are counted */
+.lp-arrow.pressed svg { scale: -1; }
 /* over the link it sits on, wherever the map is panned (see .map-lbl) */
 .leaflet-marker-icon.lp-arrow { z-index: 1000000000 !important; }
 .lp-to {
@@ -120,7 +125,7 @@
   text-decoration: underline dotted; text-underline-offset: 3px;
 }
 .lp-to:hover { color: var(--accent); }
-.lp-num { background: none; border: 0; pointer-events: none; }
+.lp-num { width: 0; height: 0; background: none; border: 0; pointer-events: none; }
 .lp-num b {
   position: absolute; left: 1px; bottom: 1px; min-width: 16px; padding: 0 3px; border-radius: 8px 8px 8px 2px; white-space: nowrap;
   background: #ffe14a; color: #000; font: 700 11px/16px var(--font); text-align: center; box-shadow: 0 0 0 1.5px #000;
@@ -134,7 +139,7 @@
 .pg-body { min-height: 0; padding: 9px 11px 11px; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent; line-height: 1.45; }
 .pg-body h4 { margin: 14px 0 4px; font-size: 13px; font-weight: 600; color: var(--muted); }
 .pg-body p { margin: 3px 0; overflow-wrap: anywhere; }
-.pg-sum, .pg-order > p, .pg-clear { color: var(--muted); }
+.pg-sum, .pg-top > p, .pg-clear { color: var(--muted); }
 .pg-check { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; margin-top: 7px; color: var(--muted); }
 .pg-check[hidden], .pg-body[hidden], .pg-body > [hidden] { display: none; }
 .pg-check > span { flex: 1 1 150px; }
@@ -157,11 +162,12 @@
 .pg-role { margin-top: 6px; }
 .pg-role button { flex: 1; }
 .pg-edges { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 8px 0; }
-.pg-edges label { display: grid; gap: 3px; font-size: 12px; color: var(--muted); }
+/* minmax: or a list of three hundred portals is measured whole for its width */
+.pg-edges label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; font-size: 12px; color: var(--muted); }
 .pg-edges select { width: 100%; }
 /* a step: its number, what is done there, «Перенести»; the list of places and the
    open row under it, all across */
-.pg-step { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; border-top: 1px solid var(--line); }
+.pg-step { /* a plan has hundreds: those out of sight are not laid out */ content-visibility: auto; contain-intrinsic-size: auto 60px; display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; border-top: 1px solid var(--line); }
 .pg-open {
   flex: 1; min-width: 0; min-height: 44px; display: flex; align-items: center; gap: 9px; padding: 5px 0; background: none; border: 0;
   color: var(--text); font: 13px/1.35 var(--font); text-align: left; cursor: pointer;
@@ -254,6 +260,10 @@ button.pg-far:hover { color: var(--accent); text-decoration: underline; }
 .lr-what > * { display: block; overflow-wrap: anywhere; }
 .lr-what > small { color: var(--muted); font-size: 11px; }
 .lr-what > .bad { color: var(--danger); }
+.lr-body, .lr-nav { position: relative; }
+/* over the end of the list: the rows must not move under the finger */
+.lr-slow { position: absolute; left: 0; right: 0; bottom: 100%; margin: 0; padding: 6px 11px; background: var(--panel); border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; pointer-events: none; }
+.lr-body > .lr-slow { bottom: 0; border-radius: 0 0 9px 9px; }
 .lr-nav { flex: none; display: flex; gap: 6px; padding: 6px; border-top: 1px solid var(--line); }
 .lr-nav .ui-btn { min-width: 48px; min-height: 38px; font-size: 13px; }
 .lr-nav .ui-btn:not(.lr-reload) { font-size: 18px; }

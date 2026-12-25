@@ -30,7 +30,8 @@ export function jobWords(t, now, virus = 'вирус', refused = false) {
   if (t.mark) return { text, sub: t.mark === 'map' ? (t.kind === 'keys' ? 'есть в инвентаре' : 'видно на карте') : t.kind === 'keys' ? 'отмечено вами, ждём инвентарь' : 'отмечено вами, ждём карту' };
   if (refused) return { text, sub: 'Отметка снята: в инвентаре ключей не хватает', bad: true };
   if (t.kind === 'keys') {
-    const at = now.steps.filter((s) => s.todo.some((e) => t.ids.has(e.id))).map((s) => s.n);
+    const ids = t.ids ?? new Set(t.of); // a done one just taken back, not counted yet, has its record alone
+    const at = now.steps.filter((s) => s.todo.some((e) => ids.has(e.id))).map((s) => s.n);
     return { text, sub: at.length ? `${t.count === 1 ? 'Пригодится' : 'Пригодятся'} на ${at.length > 1 ? 'шагах' : 'шаге'} ${at.join(', ')}` : '' };
   }
   return { text, sub: [t.fall && `Упадёт линков плана: ${t.fall}, их кинете заново`, fallText(t.ends)].filter(Boolean).join('. ') };

@@ -36,12 +36,11 @@ const pointAt = (key) => { const [lat, lng] = key.split(',').map(Number); return
 
 // ---- what is on the map ------------------------------------------------------
 // the links of a load as arcs, each once; the sides of a field are links too
-const linksOf = new WeakMap();
+const linksOf = new WeakMap(); // the links of a load → {fields: of the same load, out}
 export function mapLinks(data) {
-  let out = linksOf.get(data);
-  if (out) return out;
-  const seen = new Set();
-  out = [];
+  const had = linksOf.get(data.links);
+  if (had?.fields === data.fields) return had.out;
+  const seen = new Set(), out = [];
   const add = (a, b, faction, sent = false) => { // sent: from a, a side of a field doesn't tell
     if (!validPoint(a) || !validPoint(b)) return;
     const key = linkKey(a, b);
@@ -51,7 +50,7 @@ export function mapLinks(data) {
   };
   for (const l of data.links) add(l.a, l.b, l.faction, true);
   for (const f of data.fields) if (f.v.length === 3) f.v.forEach((v, i) => add(v, f.v[(i + 1) % 3], f.faction));
-  linksOf.set(data, out);
+  linksOf.set(data.links, { fields: data.fields, out });
   return out;
 }
 
@@ -111,17 +110,22 @@ export function coverOf(things, cost) {
 // the marks; hold: directions the linking goes by; faction: the agent's, null: not
 // known, then no tasks; data: the map (plan-sight.js); stock(id): the keys of a portal in
 // hand, null: not known; naming(portal): its name, if neither the plan nor the map has it.
-// tasks: what is marked besides, key → record (link-walk.js)
+// tasks: what is marked besides, key → record (link-walk.js).
+// What goes to the worker (plan-aside.js) has no functions in it: keys, portal's id → how many, and
+// names, portal → its name, stand for stock and naming, seen for the portals the app has seen (link-plan.js),
+// and in data wholes and sinces for whole and since
 // → {plan, steps, hurdles, standing, total, own, …}, see the end of it
 export function planSteps(input) {
-  const { shapes, route = null, thrown = [], tasks = new Map(), hold, faction = null, data, stock = () => null, naming = () => '' } = input;
+  const { shapes, route = null, thrown = [], tasks = new Map(), hold, faction = null, data: known, keys = null, names = null, seen } = input;
+  const { stock = keys ? (id) => keys.get(id) ?? 0 : () => null, naming = names ? (p) => names.get(coordKey(p)) ?? '' : () => '' } = input;
+  const { wholes, sinces, whole = wholes && ((key) => wholes.get(key) ?? 0), since = sinces && ((id) => sinces.get(id) ?? 0) } = known, data = { ...known, whole, since };
   const open = openRoute(route), list = orderOf(shapes, route);
   const seenLinks = mapLinks(data), at = new Map(seenLinks.map((q) => [q.key, q]));
   // what the player has marked and the map doesn't show yet: a portal down, or flipped
   const byHand = (key) => ['hand', 'sure'].includes(tasks.get(key)?.state);
   const down = new Map(), turned = new Set(); // portal → what fell with it
   for (const [key, { state, ends, info }] of tasks) {
-    if (state !== 'hand' || !ends?.length) continue;
+    if (state !== 'hand' || !ends?.length || !key.includes(':')) continue; // of a throw: link-walk.js
     const p = key.slice(key.indexOf(':') + 1);
     down.set(p, new Set([...(down.get(p) ?? []), ...ends]));
     if (info?.kind === 'virus') turned.add(p);
@@ -133,7 +137,7 @@ export function planSteps(input) {
   const isUp = (id) => marks.has(id) || (at.has(id) && !alien(id) && !touches(id, turned));
   // on the map it goes the way it was thrown, whatever the plan says
   const sent = (id) => { const q = at.get(id); return q?.sent && isUp(id) && (!faction || q.faction === faction) ? coordKey(q.a) : null; };
-  const plan = planLinks(shapes, data, { faction, hold, route, stands: isUp, sent });
+  const plan = planLinks(shapes, data, { faction, hold, route, stands: isUp, sent, seen });
   const wanting = new Map(); // portal → how many keys to it are missing
   const portals = new Map(plan.portals.map((p) => [p.key, p])), ids = new Set(plan.links.map((e) => e.id));
   const nameAt = (key, p) => portals.get(key)?.name || data.names?.get(key) || open.points.get(key)?.name || naming(p) || '';
@@ -153,10 +157,6 @@ export function planSteps(input) {
     if (over.length) add({ id: q.key, field: false, faction: q.faction, ends: [q.a, q.b].map(place), over });
   }
   const drawn = new Set([...ids, ...plan.skipped.map((e) => e.id)]);
-  // the fields of the map → whether they are the plan's
-  let shut = null;
-  const closed = () => shut ??= new Map(data.fields.filter((f) => f.v?.length === 3 && f.v.every(validPoint))
-    .map((f) => [pointSetKey(f.v), f.faction === faction && f.v.every((v, i) => drawn.has(linkKey(v, f.v[(i + 1) % 3])))]));
   for (const f of data.fields) {
     if (f.v?.length !== 3 || !f.v.every(validPoint)) continue;
     if (f.faction === faction && f.v.every((v, i) => drawn.has(linkKey(v, f.v[(i + 1) % 3])))) continue;
@@ -178,7 +178,7 @@ export function planSteps(input) {
     for (const h of hurdles) if (h.mine && h.said) virus.add(h.said);
     grown = virus.size > before;
   }
-  const side = (p) => (virus.has(p.key) || turned.has(p.key) ? 'enemy' : holdOf(p, faction));
+  const flipped = new Set([...virus, ...turned]), side = (p) => sideOf(p, flipped, faction);
   const targets = plan.capture.filter(validPoint).map((c) => {
     const now = [...data.portals, ...(data.corners || [])].find((p) => validPoint(p) && coordKey(p) === coordKey(c));
     return { portal: { ...place(c), id: c.id, name: nameAt(coordKey(c), c) || c.name }, side: turned.has(coordKey(c)) ? 'enemy' : holdOf({ onPortal: true, faction: now?.faction }, faction) };
@@ -451,13 +451,15 @@ export function planSteps(input) {
 
   // ---- what comes of it ----
   const byLink = fieldsByLink(world.fields);
-  for (const f of world.fields) { f.size = fieldSize(f.ps); f.banks = new Map(); }
+  const banks = new Map(world.fields.map((f) => [f, new Map()])); // field → its side by each of its links
+  for (const f of world.fields) f.size = fieldSize(f.ps);
   // as closedFields in game/link-rules.js, each side of each field worked out once
   function close(e, fresh) {
     const top = new Map();
     for (const f of fresh) {
-      if (!f.banks.has(e.id)) { const p = f.ps.find((v) => v.key !== e.from.key && v.key !== e.to.key); f.banks.set(e.id, p ? fieldBank(e.from, e.to, p) : 0); }
-      const bank = f.banks.get(e.id);
+      const by = banks.get(f);
+      if (!by.has(e.id)) { const p = f.ps.find((v) => v.key !== e.from.key && v.key !== e.to.key); by.set(e.id, p ? fieldBank(e.from, e.to, p) : 0); }
+      const bank = by.get(e.id);
       if (bank && (!top.has(bank) || f.size > top.get(bank).size)) top.set(bank, f);
     }
     return [...top.values()];
@@ -562,7 +564,7 @@ export function planSteps(input) {
   let most = null;
   const clean = !sum.bad.length && !sum.lost && !plan.skipped.length;
   const failed = new Set(sum.bad.map(({ e }) => e.id)), made = plan.links.length - failed.size;
-  return {
+  return wrapSteps({
     plan, steps, hurdles, standing,
     throws,                       // the links still to throw
     own: list.own,                // is the order the player's
@@ -570,19 +572,46 @@ export function planSteps(input) {
     // fields: that close, drawn as triangles or not; of: with nothing in the way, worked out
     // when it is asked for
     total: { fields: sum.fields, get of() { return most ??= clean && !went.length ? sum.fields : Math.max(sum.fields, fieldsOf(shapes, route)); }, clean, path: sum.path, bad: sum.bad, ap: made * GAME.apMake.link + sum.fields * GAME.apMake.field },
-    barred, waits, side, places, reorder, goes, faction, covered,
+    barred, waits, faction, covered,
+    // what the functions of wrapSteps() answer from
+    facts: { flipped, going: new Set([...leaving, ...razed, ...virus, ...down.keys()]), targets: new Map([...targets].reverse().map((t) => [t.portal.key, t.side])), gains: sum.gains, wanting },
+  }, input, { places, reorder });
+}
+const sideOf = (p, flipped, faction) => (flipped.has(p.key) ? 'enemy' : holdOf(p, faction));
+
+// The steps as every place has them: what is counted, and the functions that answer from it. data: of
+// planSteps() or its copy that has come from the worker; input: what it was counted from. moves:
+// where a step can go, for a copy worked out here when it is first asked for
+export function wrapSteps(data, input, moves = null) {
+  const { plan, steps, facts: { flipped, going, targets, gains, wanting }, faction } = data;
+  let ids = null, up = null, closed = null, portals = null, here = null;
+  const own = () => ids ??= new Set(plan.links.map((e) => e.id)), at = () => up ??= new Set(mapLinks(input.data).map((q) => q.key));
+  // the fields of the map → whether they are the plan's
+  const fields = () => {
+    if (closed) return closed;
+    const drawn = new Set([...plan.links, ...plan.skipped].map((e) => e.id));
+    return closed = new Map(input.data.fields.filter((f) => f.v?.length === 3 && f.v.every(validPoint))
+      .map((f) => [pointSetKey(f.v), f.faction === faction && f.v.every((v, i) => drawn.has(linkKey(v, f.v[(i + 1) % 3])))]));
+  };
+  const side = (p) => sideOf(p, flipped, faction), counted = () => here ??= planSteps(input);
+  return {
+    ...data, side,
+    places: moves?.places ?? ((s) => { const now = counted(); return now.places(now.steps[steps.indexOf(s)]).map((to) => ({ ...to, after: to.after && steps[now.steps.indexOf(to.after)] })); }),
+    reorder: moves?.reorder ?? ((all) => counted().reorder(all)),
+    // whether a portal goes: taken down, taken over or flipped
+    goes: (key) => going.has(key),
     // the portals whose tasks step s waits for in other steps: [{step, tasks}]
     before: (s) => steps.filter((x) => x !== s && x.ids && s.todo.some((e) => x.ids.has(e.id)))
       .map((x) => ({ step: x, tasks: x.tasks.filter((t) => !t.mark && (t.kind !== 'keys' || s.todo.some((e) => t.ids.has(e.id)))) })).filter((x) => x.tasks.length),
     // whether a link or a field is on the map; all of a portal there but the plan's own, in
     // the way or not: that is what falls with it; the fields throw id closes; the keys
     // missing to a portal
-    onMap: (id) => at.has(id) || closed().has(id),
-    thingsOf: (key) => [...[...at.keys()].filter((id) => !ids.has(id)), ...[...closed()].filter(([, own]) => !own).map(([id]) => id)].filter((id) => id.split('|').includes(key)),
-    gain: (id) => sum.gains.get(id) ?? 0,
+    onMap: (id) => at().has(id) || fields().has(id),
+    thingsOf: (key) => [...[...at()].filter((id) => !own().has(id)), ...[...fields()].filter(([, ours]) => !ours).map(([id]) => id)].filter((id) => id.split('|').includes(key)),
+    gain: (id) => gains.get(id) ?? 0,
     lacks: (key) => wanting.get(key) ?? 0,
     // and how a portal stands: {side, resos}
-    stand: (key) => { const p = portals.get(key); return { side: p ? side(p) : targets.find((t) => t.portal.key === key)?.side ?? null, resos: p?.resos ?? null }; },
+    stand: (key) => { const p = (portals ??= new Map(plan.portals.map((q) => [q.key, q]))).get(key); return { side: p ? side(p) : targets.get(key) ?? null, resos: p?.resos ?? null }; },
   };
 }
 
@@ -595,6 +624,12 @@ function drawingKey(shapes, route) {
   const sides = [];
   eachSide(shapes, (id, s, i) => sides.push(id, s.nitc?.dir?.[i] ?? '', coordKey(s.latLngs[i]), s.nitc?.step?.[i] ?? '', s.nitc?.seq?.[i] ?? '', s.nitc?.live?.[i] ? 1 : '', s.nitc?.calc?.[i] ?? '', s.nitc?.pin?.[i] ?? ''));
   return hashOf(sides.join() + JSON.stringify(route ?? null));
+}
+// n: as the worker has counted it
+export function knowFields(shapes, route, n) { keep(drawingKey(shapes, route ?? null), n); }
+function keep(key, n) {
+  counted.set(key, n);
+  if (counted.size > KEPT) counted.delete(counted.keys().next().value);
 }
 // known: only what has been counted already, else null
 export function fieldsOf(shapes, route = null, { known = false } = {}) {
@@ -615,8 +650,7 @@ export function fieldsOf(shapes, route = null, { known = false } = {}) {
     most = Math.max(most, got.fields);
   }
   if (!got.clean && (open.roles.size || shapes.some((s) => s.nitc?.dir))) most = Math.max(most, count(without('step', 'seq', 'dir', 'pin'), null).fields);
-  counted.set(key, most);
-  if (counted.size > KEPT) counted.delete(counted.keys().next().value);
+  keep(key, most);
   return most;
 }
 

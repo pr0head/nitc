@@ -74,7 +74,7 @@ function acting(g) {
   const plans = { active: () => plan, setRoute(route, { shapes }) { Object.assign(plan, { route, shapes }); g.setRoute(route, shapes); } };
   const dock = { say: (slot, what) => { t.flash = what; }, retract() { t.retracted++; t.flash = null; } };
   const keys = { notice: (l) => t.noticed.push(...l.map(([id]) => id)), unnotice: (l) => t.back.push(...l), ask() {} };
-  return Object.assign(t, { acts: createActs({ walk: g.walk, plans, dock, keys, recount: () => g.turn() }) });
+  return Object.assign(t, { acts: createActs({ walk: g.walk, plans, dock, keys, recount: () => g.turn(), after: (does) => { does?.(); g.turn(); } }) });
 }
 
 test('an edit made at the linking is no news to it; taken back, it is at the step it was', () => {

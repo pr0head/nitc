@@ -127,3 +127,6 @@
 /* a plan without links has nothing for the place */
 .plan-empty { padding: 14px 11px; color: var(--muted); }
 .plan-empty p { margin: 0 0 8px; }
+/* what is ready in no time doesn't flicker */
+.plan-waits { animation: plan-waits 0.15s 0.15s both; }
+@keyframes plan-waits { from { opacity: 0; } }
