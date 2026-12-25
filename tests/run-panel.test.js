@@ -61,6 +61,8 @@ test('the pause is counted down where it stands, then the button works again', (
 });
 
 test('the question about a throw: a portal\'s name is text', () => {
+  assert.match(askHtml({ id: 'x', to: { name: 'Альфа' } }), /Линк на «Альфа» не виден на карте\. Кинули\?/);
+  assert.match(askHtml({ id: 'x', to: { name: 'Альфа' } }, true), /Линк на «Альфа»: на карте там чужой линк\. Кинули свой\?.*Да, линк есть.*Нет, снять отметку/);
   const html = askHtml({ id: 'x|"y', to: { name: BAD } });
   assert.ok(!html.includes('<img') && html.includes('&lt;img src=x onerror=alert(1)&gt;'));
   assert.ok(html.includes('data-e="x|&quot;y"'));
