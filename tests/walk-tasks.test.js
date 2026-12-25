@@ -146,7 +146,7 @@ test('Д5 a mark by hand: pressed again it is off, seen on the map it stays', ()
   // COMM tells it as well
   const next = g.now.throws[0], tell = (kind, time) => ({ kind, time, faction: 'res', portals: [next.from, next.to].map((p) => ({ ...g.land.get(p.key) })) });
   g.press({ e: next }); g.walk.seeComm([tell('link_create', ++g.clock)]);
-  assert.equal(g.walk.tasks.size, 0);
+  assert.equal(g.walk.tasks.get(next.id).state, 'map');
   assert.ok(g.walk.thrown.has(next.id));
 });
 

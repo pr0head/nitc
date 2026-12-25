@@ -9,11 +9,15 @@
 // counts: a load older than the event doesn't bring the object back, an event
 // older than the load that showed it doesn't take it away. A load without the object
 // takes it away only if it should have shown it (canShow).
+//
+// The map answers from before for a while, and a load just made may be older than what COMM has
+// told: for LATE_MS after COMM's word of a portal a load that has it as it was before says nothing of it.
 import { arcsCross, distanceM, greatArc } from '../map/geo.js';
 import { coordKey, fieldTest, latLng, linkKey, pointSetKey, validPoint } from '../game/link-rules.js';
 import { areaCovered } from './area-snapshot.js';
 import { eachSide } from './plan-format.js';
 
+export const LATE_MS = 30_000; // the map may be that much behind COMM, and behind the player
 const LOADS = 8; // recent loads, looked through again when the plan gets new links
 const arcOf = (a, b) => greatArc(latLng(a), latLng(b));
 export const inside = (p, b) => p.lat >= b.s && p.lat <= b.n && p.lng >= b.w && p.lng <= b.e;
@@ -23,7 +27,7 @@ export const showsLink = (e, data) => hasLinksOf(e, data) && [e.a, e.b].some((p)
 
 export function createSight() {
   let planId = null, drawn = '', arcs = [], own = new Set(); // the plan's links and portals (keys)
-  let portals = new Map(), links = new Map(), fields = new Map(); // key → {it, at}
+  let portals = new Map(), links = new Map(), fields = new Map(); // key → {it, at}, of a portal by COMM's word before: whose it had been, till a load has it anew
   let gone = new Map(), taken = new Map(); // link or field, portal → the time COMM saw it go
   let loads = [], crossings = new Map();   // link → its crossings with the plan, [lat, lng]
   let zone = null;                         // the last load of all the plan's surroundings: looked through whatever has come since
@@ -45,6 +49,12 @@ export function createSight() {
   const ended = (key, ps, at) => (gone.get(key) ?? 0) > at || ps.some((p) => (taken.get(coordKey(p)) ?? 0) > at);
   // a portal at its end is another's by a later word: a cut load may have the portal and not the link
   const passed = (ps, { it, at }) => !!it.faction && ps.some((p) => { const now = portals.get(coordKey(p)); return !!now?.it.faction && now.at > at && now.it.faction !== it.faction; });
+  // a load of this time that has the portal as this faction's, or with so many resonators, may be from before COMM's word
+  const outdated = (p, { faction, resoCount = null }, at) => {
+    const now = portals.get(coordKey(p));
+    if (!now?.before || now.at <= at - LATE_MS) return false;
+    return faction === now.it.faction ? resoCount != null && resoCount < now.it.resoCount : now.before.has(faction);
+  };
   // the link is no more: neither are the fields on it
   function dropLink(key, at) {
     links.delete(key);
@@ -58,7 +68,8 @@ export function createSight() {
     for (const p of [...(data.corners || []), ...(data.portals || [])]) {
       if (!validPoint(p) || !own.has(coordKey(p))) continue;
       const key = coordKey(p), was = portals.get(key);
-      if (was && was.at > at) { if (p.name) was.it = { ...p, faction: was.it.faction, level: was.it.level, resoCount: was.it.resoCount }; continue; }
+      if (was && was.at > at) { was.before?.add(p.faction); if (p.name) was.it = { ...p, faction: was.it.faction, level: was.it.level, resoCount: was.it.resoCount }; continue; }
+      if (outdated(p, p, at)) { if (p.name) was.it = { ...was.it, name: p.name }; continue; }
       const same = was?.it.faction === p.faction && p.resoCount == null;
       portals.set(key, { it: same ? was.it : { ...(p.name == null && was && { name: was.it.name }), ...p }, at });
     }
@@ -68,14 +79,14 @@ export function createSight() {
       if (!validPoint(l.a) || !validPoint(l.b)) continue;
       const key = linkKey(l.a, l.b);
       shown.add(key);
-      if (at < (links.get(key)?.at ?? 0) || ended(key, [l.a, l.b], at) || !near(l.a, l.b)) continue;
+      if (at < (links.get(key)?.at ?? 0) || ended(key, [l.a, l.b], at) || [l.a, l.b].some((p) => outdated(p, { faction: l.faction }, at)) || !near(l.a, l.b)) continue;
       links.set(key, { it: l, at, since: links.get(key)?.since ?? at });
     }
     for (const f of data.fields || []) {
       if (f.v?.length !== 3 || !f.v.every(validPoint)) continue;
       const key = pointSetKey(f.v), edges = sides(f.v);
       closed.add(key);
-      if (at < (fields.get(key)?.at ?? 0) || ended(key, f.v, at) || edges.some(([a, b]) => (gone.get(linkKey(a, b)) ?? 0) > at)) continue;
+      if (at < (fields.get(key)?.at ?? 0) || ended(key, f.v, at) || f.v.some((p) => outdated(p, { faction: f.faction }, at)) || edges.some(([a, b]) => (gone.get(linkKey(a, b)) ?? 0) > at)) continue;
       if (!edges.some(([a, b]) => near(a, b)) && !over(f.v).length) continue;
       fields.set(key, { it: f, at });
     }
@@ -137,7 +148,7 @@ export function createSight() {
         const portal = (p, facts) => {
           const key = coordKey(p), was = portals.get(key);
           if (!own.has(key) || (was && was.at >= time)) return;
-          portals.set(key, { it: { id: p.id, name: p.name, lat: p.lat, lng: p.lng, ...was?.it, ...facts }, at: time });
+          portals.set(key, { it: { id: p.id, name: p.name, lat: p.lat, lng: p.lng, ...was?.it, ...facts }, at: time, before: new Set([...(was?.before ?? []), ...(was ? [was.it.faction] : [])]) });
           news = true;
         };
         if ((kind === 'capture' || kind === 'neutralize') && told.length) {

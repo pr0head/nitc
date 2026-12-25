@@ -98,6 +98,27 @@ test('the later word counts, whichever comes first', () => {
   assert.deepEqual(ids(s)[0], ['xy']);
 });
 
+test('for 30 s after COMM\'s word a load that has the portal as it was before says nothing of it', () => {
+  const s = open(), known = () => s.world().portals.filter((q) => q.id === 'b').map((q) => [q.faction, q.resoCount]), old = { links: [link(B, Z)], fields: [field(X, Y, B)], portals: [portal(B, 'enl', 6)] };
+  s.take(load(1000, old));
+  assert.deepEqual([ids(s), known()], [[['bz'], ['xyb']], [['enl', 6]]]);
+  s.hear([event('capture', 2000, 'res', B)]);
+  s.take(load(3000, old));
+  assert.deepEqual([ids(s), known()], [[[], []], [['res', 1]]]);
+  // what is new in it counts: more resonators, a link of the new owner
+  s.take(load(4000, { portals: [portal(B, 'res', 5)] }));
+  assert.deepEqual(known(), [['res', 5]]);
+  s.hear([event('link_create', 5000, 'res', A, B)]);
+  s.take(load(6000, { links: [link(B, Z, 'res')], portals: [portal(B, 'res', 5)] }));
+  assert.deepEqual([ids(s)[0], known()], [['bz'], [['res', 8]]]);
+  // the load of after 30 s is believed whatever it says, and one that bears COMM out ends the waiting
+  s.take(load(36_000, old));
+  assert.deepEqual([ids(s), known()], [[['bz'], ['xyb']], [['enl', 6]]]);
+  s.hear([event('capture', 40_000, 'res', B)]);
+  s.take(load(41_000, { portals: [portal(B, 'res', 8)] })); s.take(load(42_000, old));
+  assert.deepEqual(known(), [['enl', 6]]);
+});
+
 test('a field that fell does not come back with an older load', () => {
   const s = open(), f = field(X, Y, B);
   s.hear([event('capture', 12, 'res', X)]);
