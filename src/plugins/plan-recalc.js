@@ -74,7 +74,9 @@ function draw({ recipe, ground, start, was, round, rebased: moved, progress }) {
   }
   const at = (key) => g.index.get(key) ?? -1, from = start ? at(start) : -1;
   if (type === 'nest') {
-    made = nest(g, { tie: recipe.tie, start: from, was: new Set(was.map(at)) });
+    // the vertices of before for as many fields, not for fewer
+    const [kept, any] = [new Set(was.map(at)), undefined].map((old) => { const it = nest(g, { tie: recipe.tie, start: from, was: old }); return it && full(g, it); });
+    made = any?.fields.length > kept?.fields.length ? any : kept;
     if (!made) refuse(g.base.length === 2 && !g.up(...g.base) && !g.can(...g.base, false) && !g.can(...[...g.base].reverse(), false) ? 'base' : 'layers');
   } else {
     const rays = raysOf(g).length;
@@ -82,6 +84,7 @@ function draw({ recipe, ground, start, was, round, rebased: moved, progress }) {
     const now = recipe.way === 'fan' && round(g.list[g.base[0]].key)?.map(at);
     made = recipe.way === 'fan' ? fan(g, { start: from, now: now && now.every((i) => i >= 0) ? [now[0], turnOf(g, ...now)] : null }) : wheel(g);
     if (!made?.fields.length) refuse('rays', { n: rays });
+    made = full(g, made);
   }
   if (g.thrown.length && moved(recipe)) made = fitting(g, made);
   if (!made.throws.length) refuse(type === 'nest' ? 'layers' : 'rays', { n: raysOf(g).length });
@@ -131,7 +134,7 @@ function work({ recipe, plan, data, faction, thrown = [], hold, tasks = new Map(
   // ---- the plan of a drawing ----
   const ink = new Map();
   eachSide(shapes, (id, s, i) => { if (s.nitc?.ink?.[i]) ink.set(id, s.nitc.ink[i]); });
-  const worth = (it, now) => worthOf(count, whole(it), raze, now);
+  const worth = (it, now) => worthOf(count, whole(it), raze, now, openRoute(it.route).skip);
   // how much of what the player asked for the steps have; what is thrown has begun without it
   const heed = (now) => {
     const list = now.steps.filter((s) => s.todo.length);
@@ -179,19 +182,20 @@ function work({ recipe, plan, data, faction, thrown = [], hold, tasks = new Map(
     value ??= worth(next);
     return { next, value: { ...value, heed: heed(value.now) }, lost, ids, pins, portals, stopped: !!made.stopped };
   }
-  // What can still be built of the drawing there is, in the order of its steps, without the links that close
-  // nothing then
-  function rest(now) {
-    const at = (p) => g.index.get(p.key) ?? -1, key = (i, j) => (i < j ? i + '|' + j : j + '|' + i);
-    let throws = now.steps.flatMap((s) => s.todo).map((e) => [at(e.from), at(e.to)]).filter(([i, j]) => i >= 0 && j >= 0), made = null;
-    for (let n = -1; n !== throws.length;) {
-      n = throws.length;
-      made = g.run(throws, { sure: true });
-      const sides = new Set(made.fields.flatMap(([a, b, c]) => [key(a, b), key(b, c), key(c, a)]));
-      throws = made.throws.slice(g.thrown.length).filter((t) => sides.has(key(...t)));
+  // What can still be built of the drawing there is, by its throws in their order, and is still of its type
+  // (typed). Where a throw left out makes another one impossible, that one goes too, and so on. stays: the
+  // order is as it is said. → dress(), or null: no field is left
+  function rest(throws, stays) {
+    const at = (p) => g.index.get(p.key) ?? -1;
+    for (;;) {
+      const made = typed(g, throws.map((e) => [at(e.from), at(e.to)]).filter(([i, j]) => i >= 0 && j >= 0), { sure: true, bare: true });
+      if (!made.fields.length) return null;
+      const got = dress(made, stays), next = todoOf(got.value.now);
+      if (!got.value.bars.size || next.length >= throws.length) return got;
+      throws = next;
     }
-    return made.fields.length ? made : null;
   }
+  const todoOf = (now) => now.steps.flatMap((s) => s.todo);
 
   let best = dress(fresh.made);
   progress?.(0.85);
@@ -200,8 +204,11 @@ function work({ recipe, plan, data, faction, thrown = [], hold, tasks = new Map(
   const better = !had || compareWorth(best.value, had) < 0, plain = !!present && !edits && plan.area.made[1] === recipeHash(recipe);
   let same = plain && !better;
   if (plain && had.bars.size) {
-    const made = rest(had.now), less = made && dress(made, true);
-    if (less && compareWorth(less.value, best.value) < 0 && compareWorth(less.value, had) < 0) { best = less; same = false; }
+    const tries = [rest(todoOf(had.now), true)];
+    // a throw the order alone is in the way of may be made from the other end or in another order
+    const every = open.skip.size ? count(whole(plan)) : present, late = new Set(every.total.bad.filter(({ by }) => by.cover).map(({ e }) => e.id));
+    if (late.size) tries.push(rest(todoOf(every).filter((e) => late.has(e.id) || !had.bars.has(e.id)), false));
+    for (const less of tries) if (less && compareWorth(less.value, best.value) < 0 && compareWorth(less.value, had) < 0) { best = less; same = false; }
   }
   const { next, ids, pins, portals, lost: gone } = best;
   const area = (list) => cleanRecipe({ ...recipe, ...(type === 'star' && { anchor: recipe.base[0].id ?? '' }), made: [linksHash(list), ...recipeHashes(recipe)] });
@@ -239,12 +246,35 @@ function mostOf(shapes) {
   for (const { color } of shapes) if (color) n.set(color, (n.get(color) ?? 0) + 1);
   return [...n].reduce((a, b) => (b[1] > (a?.[1] ?? 0) ? b : a), null)?.[0];
 }
+const sideOf = (i, j) => (i < j ? i + '|' + j : j + '|' + i), sidesOf = ([a, b, c]) => [sideOf(a, b), sideOf(b, c), sideOf(c, a)];
+// The throws as a figure of their type: in a star every portal has its link to the anchor, in a nest to
+// both; one without it is out with all of its links but the thrown. bare: without the links that close
+// nothing, too. → run() of calc-base.js
+function typed(g, throws, { bare = false, ...how }) {
+  const own = (p) => g.base.includes(p);
+  for (;;) {
+    const made = g.run(throws, how), there = new Set(made.throws.map((t) => sideOf(...t))), was = throws.length;
+    const held = (p) => own(p) || g.base.every((q) => there.has(sideOf(p, q)) || g.up(p, q));
+    throws = made.throws.slice(g.thrown.length).filter((t) => t.every(held));
+    if (bare) {
+      const sides = new Set(made.fields.flatMap(sidesOf)), closes = (t) => sides.has(sideOf(...t)), used = new Set(throws.filter(closes).flat());
+      // a link to the anchor stays for the others of its portal
+      throws = throws.filter((t) => closes(t) || t.every(own) || (t.some(own) && t.some((p) => !own(p) && used.has(p))));
+    }
+    if (throws.length === was) return made;
+  }
+}
+// A throw of a new drawing that has come to nothing may leave its portal without the anchor
+function full(g, made) {
+  const kept = typed(g, made.throws.slice(g.thrown.length), { arrows: made.arrows !== false });
+  return kept.throws.length < made.throws.length ? { ...made, ...kept } : made;
+}
 // The anchor or the base is another one now: of the thrown links those stay that join portals of the
 // new drawing or are a side of its fields, the rest are the map's
 function fitting(g, made) {
-  const own = new Set(g.base), key = (i, j) => (i < j ? i + '|' + j : j + '|' + i), old = new Set(g.thrown.map((t) => key(...t)));
+  const own = new Set(g.base), key = sideOf, old = new Set(g.thrown.map((t) => key(...t)));
   for (const [i, j] of made.throws) if (!old.has(key(i, j))) { own.add(i); own.add(j); }
-  const sides = ([a, b, c]) => [key(a, b), key(b, c), key(c, a)], needed = new Set(made.fields.slice(made.early).flatMap(sides));
+  const sides = sidesOf, needed = new Set(made.fields.slice(made.early).flatMap(sides));
   const out = new Set(g.thrown.filter(([i, j]) => !(own.has(i) && own.has(j)) && !needed.has(key(i, j))).map((t) => key(...t)));
   // a field that closed before with one of those isn't the plan's
   return { ...made, throws: made.throws.filter((t) => !out.has(key(...t))), fields: made.fields.filter((v, k) => k >= made.early || !sides(v).some((id) => out.has(id))) };

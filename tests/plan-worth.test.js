@@ -9,7 +9,7 @@ import { changeRoute, openRoute } from '../src/plugins/plan-route.js';
 import { setEdge, setRole, skipLinks } from '../src/plugins/plan-edits.js';
 import { planSteps } from '../src/plugins/plan-steps.js';
 import { barredOf, compareWorth, worthOf } from '../src/plugins/plan-worth.js';
-import { at, district, KINDS, portalAt } from './fixtures/districts.js';
+import { at, district, KINDS, portalAt, square } from './fixtures/districts.js';
 import { middle } from './fixtures/calc-run.js';
 import { rng } from './fixtures/random-plans.js';
 
@@ -34,10 +34,17 @@ function crossed(data, y, id = 'x') {
   return { ...data, portals: [...data.portals, a, b], links: [...data.links, { id, a, b, faction: 'enl' }] };
 }
 const captured = (data, p) => ({ ...data, portals: data.portals.map((q) => (coordKey(q) === coordKey(p) ? { ...q, faction: 'enl' } : q)) });
+// the portals of links yet to be thrown without a link of the plan or of the map to the anchor, in a nest to both
+function scraps(p, data, thrown = []) {
+  const now = steps(p, data, { thrown }), base = p.area.base.map(coordKey), key = (a, b) => (a < b ? a + '|' + b : b + '|' + a);
+  const there = new Set([...now.plan.links.map((e) => key(e.a.key, e.b.key)), ...data.links.map((l) => key(coordKey(l.a), coordKey(l.b)))]), done = new Set(thrown);
+  const ends = new Set(now.plan.links.filter((e) => !done.has(e.id) && !data.links.some((l) => key(coordKey(l.a), coordKey(l.b)) === key(e.a.key, e.b.key))).flatMap((e) => [e.a.key, e.b.key]));
+  return [...ends].filter((k) => !base.includes(k) && !base.every((q) => there.has(key(k, q))));
+}
 // a portal of the plan that is no anchor
 const vertexOf = (p) => { const base = p.area.base.map(coordKey), ends = new Set(p.shapes.flatMap((s) => s.latLngs.map(coordKey))); return D.portals.find((q) => ends.has(coordKey(q)) && !base.includes(coordKey(q))); };
 
-test('«Обходить»: a new link or a captured portal in the way, and «Пересчитать» goes round it with no fewer fields than could be built', () => {
+test('«Обходить»: a new link or a captured portal in the way, and «Пересчитать» goes round it, still a star or a nest, with no fewer fields than a new plan has', () => {
   for (const what of TYPES) {
     const p = plan(what), nest = what === 'nest';
     // across the nest close to its base, across the star beside its anchor
@@ -53,7 +60,8 @@ test('«Обходить»: a new link or a captured portal in the way, and «П
       assert.equal(after.bars.size, 0, `${what}: every throw can be made`);
       assert.equal(now.hurdles.length, 0);
       assert.ok(!now.steps.some((s) => s.tasks.some((t) => t.enemy)), 'nothing is to be taken from the other faction');
-      assert.ok(after.fields >= was.fields, `${what}: ${was.fields} → ${after.fields}`);
+      assert.deepEqual(scraps(got.next, data), [], `${what}: nothing is cut off from the anchor`);
+      assert.ok(after.fields >= again({ type: p.type, shapes: [], route: null, area: p.area }, data).stats.fields, `${what}: ${after.fields}`);
       assert.equal(again({ type: p.type, ...got.next }, data).same, true, 'and then there is nothing better');
     }
   }
@@ -148,7 +156,7 @@ test('two drawings: fewer impossible throws, then more fields, then what the pla
   assert.equal(compareWorth(w(0, 5, 0, 100), w(0, 5, 0, 100.3)), 0);
 });
 
-test('random: obstacles come up between the calculations; no impossible throw is left and no buildable field is lost', () => {
+test('random: obstacles come up between the calculations; no impossible throw is left, nothing is cut off from the anchor, and a new plan has no more fields', () => {
   let hit = 0, runs = 0;
   for (let seed = 1; seed <= 60; seed++) {
     const r = rng(seed * 53), what = TYPES[seed % 3], raze = seed % 2 === 0;
@@ -167,11 +175,104 @@ test('random: obstacles come up between the calculations; no impossible throw is
       const now = of(got.next);
       if (was.bars.size) hit++;
       assert.equal(now.bars.size, 0, `seed ${seed}.${k} ${what} ${raze}`);
-      assert.ok(now.fields >= was.fields, `seed ${seed}.${k} ${what} ${raze}: ${was.fields} → ${now.fields}`);
+      assert.deepEqual(scraps(got.next, d), [], `seed ${seed}.${k} ${what} ${raze}`);
+      const fresh = recalc({ recipe: recipeOf(p), plan: { shapes: [], route: null, area: null }, data: d, faction: 'res' }).next;
+      assert.ok(!fresh || now.fields >= of(fresh).fields, `seed ${seed}.${k} ${what} ${raze}: ${now.fields}`);
       p = { type: p.type, ...got.next };
     }
   }
   assert.ok(hit > 25 && runs > 80, `${hit} of ${runs}`);
+});
+
+test('a throw that can no longer be made takes others with it: all of them are left out, until none is impossible', () => {
+  for (const [seed, capture] of [[1502, true], [1579, true], [267, false], [2084, true]]) {
+    const r = rng(seed * 53), d = district({ n: 14 + r.int(22), side: 1500, seed, neutral: 0.1, enemy: 0.1, links: 3 });
+    const none = { shapes: [], route: null, area: null }, first = recalc({ recipe: emptyRecipe('nest', { ring: d.ring, capture }), plan: none, data: d, faction: 'res' });
+    let p = { type: 'nest', ...first.next };
+    if (r.chance(0.7)) {
+      const it = input(p, d, { thrown: [] }), all = planSteps(it).plan.portals;
+      for (let q = 1 + r.int(3); q > 0; q--) { const c = setRole({ ...it, shapes: p.shapes, route: p.route }, r.pick(all), r.pick(['in', 'out'])); if (c) p = { ...p, shapes: c.shapes ?? p.shapes, route: c.route }; }
+    }
+    const thrown = [], count = (x) => planSteps(input(x, d, { thrown }));
+    // links thrown here and there, not in the order of the steps
+    for (let k = 0; k < 2 + r.int(8); k++) {
+      const n = count(p), bad = new Set(n.total.bad.map((b) => b.e.id)), can = n.steps.flatMap((s) => s.todo).filter((e) => !bad.has(e.id));
+      if (!can.length) break;
+      thrown.push((r.chance(0.2) ? can[0] : r.pick(can)).id);
+    }
+    const was = worthOf(count, p, capture), got = again(p, d, { thrown }), now = worthOf(count, got.next, capture);
+    assert.ok(was.bars.size > 0, `seed ${seed}`);
+    assert.equal(now.bars.size, 0, `seed ${seed}`);
+    assert.ok(now.fields >= was.fields, `seed ${seed}: ${was.fields} → ${now.fields}`);
+    assert.deepEqual(scraps(got.next, d, thrown), [], `seed ${seed}`);
+    const kept = new Set(count(got.next).plan.links.map((e) => e.id));
+    assert.ok(thrown.every((id) => kept.has(id)), `seed ${seed}: what is thrown stays`);
+  }
+});
+
+test('«Планировать снос» and a link of the others across the base of a nest: it is planned to be taken down', () => {
+  const p = plan('nest'), [a, b] = p.area.base, own = D.portals.filter((q) => p.area.base.some((x) => coordKey(x) === coordKey(q)));
+  // through the middle of the base, square to it, with both ends far from the zone
+  const [mx, my] = [(own[0].x + own[1].x) / 2, (own[0].y + own[1].y) / 2], [dx, dy] = [own[1].y - own[0].y, own[0].x - own[1].x], k = 4000 / Math.hypot(dx, dy);
+  const across = (faction) => { const [u, v] = [portalAt('u', mx + dx * k, my + dy * k, { faction }), portalAt('v', mx - dx * k, my - dy * k, { faction })]; return { ...D, portals: [...D.portals, u, v], links: [...D.links, { id: 'uv', a: u, b: v, faction }] }; };
+  const enemy = across('enl');
+  assert.ok([...worth(p, enemy).bars.values()].some((e) => [e.a.key, e.b.key].includes(coordKey(a)) && [e.a.key, e.b.key].includes(coordKey(b))), 'it lies across the base');
+  const no = again(p, enemy);
+  assert.deepEqual([no.error?.code, no.error?.helps], ['base', true], '«Обходить» has nothing to go round by, and says what helps');
+  const got = again(p, enemy, { change: { capture: true } });
+  assert.ok(got.next, JSON.stringify(got.error));
+  assert.equal(worth(got.next, enemy, true).bars.size, 0);
+  assert.ok(steps(got.next, enemy).hurdles.length > 0, '«Земля» has it taken down');
+  assert.ok(got.stats.fields > 0);
+  // a field of theirs with that link for a side goes with it
+  const w = portalAt('w', mx + 9000, my + 9000, { faction: 'enl' }), [u, v] = enemy.portals.slice(-2);
+  assert.ok(again(p, { ...enemy, portals: [...enemy.portals, w], links: [...enemy.links, { id: 'vw', a: v, b: w, faction: 'enl' }, { id: 'wu', a: w, b: u, faction: 'enl' }], fields: [{ id: 'f', v: [u, v, w], faction: 'enl' }] }, { change: { capture: true } }).next);
+  // one's own is taken down by nobody
+  assert.equal(again(p, across('res'), { change: { capture: true } }).error?.code, 'base');
+});
+
+test('a portal for whose link to the anchor there is no room is not in a new plan either', () => {
+  // the anchor throws all of its links itself: eight, and there are more portals than that
+  const plans = (d, type, base, said) => {
+    const recipe = emptyRecipe(type, { ring: d.ring, base, ...said }), first = recalc({ recipe, plan: { shapes: [], route: null, area: null }, data: d, faction: 'res' });
+    const p = { type, ...first.next }, change = setRole(input(p, d), steps(p, d).plan.portals.find((q) => q.key === coordKey(base[0])), 'out');
+    return recalc({ recipe, plan: { shapes: [], route: change.route, area: null }, data: d, faction: 'res' }).next;
+  };
+  let none = 0;
+  for (let seed = 1; seed <= 12; seed++) {
+    const d = district({ n: 10 + (seed % 3), side: 1000, seed, neutral: 0 });
+    for (const [type, base, said] of [['star', [middle(d)], { way: 'fan' }], ['star', [middle(d)], { way: 'wheel' }], ['nest', d.portals.slice(0, 2), {}]]) {
+      const next = plans(d, type, base, said);
+      if (!next) { none++; continue; }
+      assert.deepEqual(scraps(next, d), [], `seed ${seed} ${type} ${said.way}`);
+      assert.equal(worth(next, d).bars.size, 0);
+    }
+  }
+  // a nest of nine: seven or eight portals whole, not nine
+  const a = portalAt('a', 0, 0), b = portalAt('b', 1000, 0), tops = Array.from({ length: 9 }, (_, i) => portalAt('t' + i, 500, 100 + i * 90)), d = { portals: [a, b, ...tops], links: [], fields: [], corners: [], truncated: {}, side: 1000, ring: square(-10, -10, 1010, 1010) };
+  assert.deepEqual(scraps(plans(d, 'nest', [a, b], {}), d), []);
+  assert.ok(none < 6, `${none}`);
+});
+
+test('the vertices of before are kept for as many fields, not for fewer; and what is left out costs no fields', () => {
+  for (const [seed, what, fields] of [[82, 'nest', 26], [187, 'nest', 8], [6, 'fan', 24], [28, 'nest', 27]]) {
+    const r = rng(seed * 53), d = district({ n: 14 + r.int(22), side: 1500, seed, neutral: 0.1, enemy: 0.1, links: 3 + r.int(6) }), p = plan(what, {}, d);
+    const now = steps(p, d), one = r.pick(now.plan.links), change = skipLinks(input(p, d), now, [one.id]);
+    // a link of the others comes up across the one that is left out
+    const { a, b } = one, lat = (a.lat + b.lat) / 2, lng = (a.lng + b.lng) / 2, dx = (b.lng - a.lng) * 0.084, dy = (b.lat - a.lat) * 0.1485, put = (k) => ({ lat: +(lat + dx * k).toFixed(6), lng: +(lng - dy * k).toFixed(6) });
+    const data = { ...d, links: [...d.links, { id: 'x', faction: 'enl', a: put(1), b: put(-1) }] };
+    const got = again({ ...p, shapes: change.shapes ?? p.shapes, route: change.route }, data);
+    assert.equal(got.stats.barred, 0);
+    assert.ok(got.stats.fields >= fields, `seed ${seed} ${what}: ${got.stats.fields}`);
+  }
+});
+
+test('a link the player has left out is no impossible throw, whatever lies across it', () => {
+  const p = plan('fan'), data = crossed(D, middle(D).y + 130), bad = [...worth(p, data).bars.keys()];
+  assert.ok(bad.length > 0);
+  const count = (it) => planSteps(input(it, data));
+  assert.equal(worthOf(count, p, false, undefined, new Set(bad)).bars.size, 0);
+  assert.equal(worthOf(count, p, false, undefined, new Set(bad.slice(1))).bars.size, 1);
 });
 
 test('arcs: the quick look at the sides changes no answer', () => {

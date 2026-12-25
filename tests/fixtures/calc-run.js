@@ -61,6 +61,7 @@ export function walk(shapes, data, { thrown = [], left = () => true, said = '' }
   }
   return fields;
 }
-// with «Планировать снос» what has an end in the zone goes
-export const razed = (g) => (ends, it) => it.faction === 'res' || !g.raze || !ends.some((p) => { const q = g.list[g.index.get(coordKey(p))]; return q?.zone || inside(g, p); });
+// with «Планировать снос» what has an end in the zone goes, and what lies across the base of a nest
+export const razed = (g) => (ends, it) => it.faction === 'res' || !g.raze || !(over(g, ends) || ends.some((p) => { const q = g.list[g.index.get(coordKey(p))]; return q?.zone || inside(g, p); }));
+const over = (g, v) => g.recipe.type === 'nest' && g.base.length === 2 && v.some((p, i) => arcsCross(arcOf(p, v[(i + 1) % v.length]), arcOf(...g.base.map((k) => g.list[k]))));
 const inside = (g, p) => { const v = g.recipe.ring; const lat = v.map((q) => q.lat), lng = v.map((q) => q.lng); return p.lat >= Math.min(...lat) && p.lat <= Math.max(...lat) && p.lng >= Math.min(...lng) && p.lng <= Math.max(...lng); };

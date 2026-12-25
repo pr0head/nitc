@@ -10,7 +10,8 @@
 // faction's portals are not taken; or planned to be taken down — a link of theirs with an end
 // in the zone may be crossed and a field with a corner there covers nothing. What exactly
 // to take down, and when, is not said here: only planSteps() works that out. A link that
-// only passes through, and all of one's own, stay in either case.
+// only passes through stays, unless it lies across the base of a nest: without the base there is
+// nothing to build. One's own stay in either case.
 //
 // A link of the plan thrown already stands: it is an obstacle and a ready side, its fields
 // cover, and it stays in the plan wherever its portals are now. A portal left out or outside
@@ -111,11 +112,15 @@ export function calcGround({ type, recipe, data, faction = null, roles = new Map
   // ---- what stands ----
   const falls = (p) => raze && (inZone(p) || (theirs(known.get(coordKey(p))?.faction) && base.includes(coordKey(p))));
   const ours = new Set(thrown.map(([a, b]) => linkKey(a, b))), lines = [], standing = [], left = { links: 0 };
-  const seen = mapLinks(data);
+  const seen = mapLinks(data), across = new Set(); // across: those of the other factions over the base
+  if (raze && type === 'nest' && base.length === 2) {
+    const [a, b] = base.map((k) => flat(ps.get(k)));
+    for (const q of seen) if (q.faction !== faction && crosses(flat(q.a), flat(q.b), a, b)) across.add(q.key);
+  }
   for (const q of seen) {
     if (ours.has(q.key)) continue;
     if (theirs(q.faction) && [q.a, q.b].some(inZone)) left.links++;
-    if (q.faction !== faction && (falls(q.a) || falls(q.b))) continue;
+    if (q.faction !== faction && (falls(q.a) || falls(q.b) || across.has(q.key))) continue;
     if (faction && q.faction === faction && (at(q.a) >= 0 || at(q.b) >= 0)) {
       // the far end of a ready side may be anywhere
       for (const p of [q.a, q.b]) if (at(p) < 0) { index.set(coordKey(p), list.length); list.push({ key: coordKey(p), lat: +(+p.lat).toFixed(7), lng: +(+p.lng).toFixed(7), far: true, mine: true, cap: 0 }); }
@@ -133,7 +138,7 @@ export function calcGround({ type, recipe, data, faction = null, roles = new Map
   // the fields that stay; one made of the thrown links is met again when they are thrown in turn
   const under = new Uint8Array(N), stays = [];
   for (const f of data.fields ?? []) {
-    if (f.v?.length !== 3 || !f.v.every(validPoint) || (f.faction !== faction && f.v.some(falls))) continue;
+    if (f.v?.length !== 3 || !f.v.every(validPoint) || (f.faction !== faction && f.v.some((v, i) => falls(v) || across.has(linkKey(v, f.v[(i + 1) % 3]))))) continue;
     if (f.faction === faction && f.v.some((v, i) => ours.has(linkKey(v, f.v[(i + 1) % 3])))) continue;
     stays.push(f);
     const over = fieldTest(f.v);

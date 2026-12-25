@@ -18,9 +18,11 @@ export function barredOf(now, raze) {
   return out;
 }
 
-// count(it): planSteps() of {shapes, route}; now: of this one, if it is there already.
+// count(it): planSteps() of {shapes, route}; now: of this one, if it is there already; left: the links the
+// player has left out, which are counted with the others where they can be thrown: where one can't, nothing
+// is wrong with the plan, it isn't to be thrown anyway.
 // → {bars: the links that can't be thrown, fields, path: of what can be, now: its steps}
-export function worthOf(count, it, raze, now = count(it)) {
+export function worthOf(count, it, raze, now = count(it), left = new Set()) {
   const bars = barredOf(now, raze);
   // without some of them others may be barred: of the fields in one place only the largest closes
   for (let k = 0, more = bars.size > 0; more && k < 8; k++) {
@@ -29,6 +31,7 @@ export function worthOf(count, it, raze, now = count(it)) {
     for (const [id, e] of barredOf(now, raze)) bars.set(id, e);
     more = bars.size > was;
   }
+  for (const id of left) bars.delete(id);
   return { bars, fields: now.total.fields, path: now.total.path, now };
 }
 
