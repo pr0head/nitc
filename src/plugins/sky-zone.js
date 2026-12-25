@@ -137,6 +137,8 @@ export function createSkyZone() {
     // ---- what is known ----
     // whether the links along these lines (all: null) were seen since; the portals
     links(since = 1, ids = null) { return [...lines].every(([key, l]) => (ids && !ids.has(key)) || l.parts.every((p) => p.at >= since)); },
+    // the lines all seen since, but those in had
+    whole(since, had) { return [...lines].filter(([key, l]) => !had.has(key) && l.parts.every((p) => p.at >= since)).map(([key]) => key); },
     // whether any of them, a part of one will do; and as of when all of them are known, 0: not all are
     some() { for (const l of lines.values()) if (l.parts.some((p) => p.at)) return true; return false; },
     asOf(ids = null) { let at = Infinity; for (const [key, l] of lines) if (!ids || ids.has(key)) for (const p of l.parts) if (p.at < at) at = p.at; return at === Infinity ? 0 : at; },

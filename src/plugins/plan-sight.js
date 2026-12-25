@@ -176,6 +176,8 @@ export function createSight() {
       return news;
     },
 
+    // where a link {a, b} crosses the plan's: [[lat, lng]]
+    crossed,
     // whether the load should have shown the link {a, b} or the field {v}
     canShow(it, data) {
       const box = data.bbox;
