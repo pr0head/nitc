@@ -3,7 +3,9 @@
 // crossings of the plan with itself, what there is in all, what is answered, what has been looked at.
 //
 // Who falls, which step it is and what it costs are the steps' (plan-steps.js), the choices and the edits those of «Земля»
-// (plan-hurdles.js): an answer here is the same edit of the plan. «Понятно» is not one, it is kept on the device.
+// (plan-hurdles.js): an answer here is the same edit of the plan. «Понятно» is not one, it is kept on the device. Nor is
+// «Оставить», that stands in its place at what is of the player's own faction: that stays, and costs throws, till a virus
+// is picked, «Перекрасить».
 //
 // A question pressed is the focus: its portal pulses on the map while the others fade, its links are traced and
 // their crosses enlarged. Pressed again it lets go.
@@ -15,9 +17,9 @@ import { narrow } from '../ui/phone.js';
 import { X_LINK, X_SELF } from './plan-crosses.js';
 import { VIRUS, virusText } from './plan-problems.js';
 import { btn, createEdits, createPrices, hurdlesOf, idsAttr, line, partsHtml, row, skipBtn } from './plan-hurdles.js';
-import { razePick } from './plan-raze.js';
+import { razePick, UNPICKED } from './plan-raze.js';
 import { traceLine } from './plan-trace.js';
-import { adviceText, againText, calmText, checkedText, groupsOf, inWayText, overText, stateText, sumOf, titleText, toDoText } from './sky-words.js';
+import { adviceText, againText, calmText, checkedText, groupsOf, inWayText, overText, priceText, stateText, sumOf, titleText, toDoText } from './sky-words.js';
 import { checkText } from './plan-check.js';
 
 const BLOCKS = 5, SELF_ROWS = 30;
@@ -45,7 +47,7 @@ export function createSky({ dock, plans, ov, marks, ask, goTo, bringIn, cardBesi
   const isOpen = (h) => ask.isOpen(h);
   const questions = () => groupsOf(it.now, it.now.hurdles.filter(isOpen), ask.why);
   const answered = () => groupsOf(it.now, it.now.hurdles.filter((h) => !isOpen(h)));
-  const targetOf = (h) => (h.others ? null : h.portal ?? h.advice ?? null);
+  const targetOf = (h) => (h.others || ask.isKept(h) ? null : h.portal ?? h.advice ?? null);
   // the portals to take down and to flip
   function targets() {
     const out = new Map();
@@ -105,28 +107,34 @@ export function createSky({ dock, plans, ov, marks, ask, goTo, bringIn, cardBesi
     setBlock('rest', (checked ? `<h4>Что проверено</h4>${line(esc(checked))}` : '') + (nameless ? line('Названия части порталов ещё не загружены. Нажмите «Показать», чтобы увидеть место на карте.') : ''));
   }
 
+  // the answers in one press
+  function answers(hurdles) {
+    const [h] = hurdles, to = targetOf(h);
+    if (!h.mine) return [btn('ok', 'Понятно', idsAttr(hurdles))];
+    return [to && btn('flip', 'Перекрасить', `${idsAttr(hurdles)} data-p="${esc(to.key)}"`), h.others && btn('ok', 'Снимут другие', idsAttr(hurdles)), btn('keep', 'Оставить', idsAttr(hurdles))];
+  }
   // several: with a way to answer each apart
   function moreHtml({ hurdles, portal }, open) {
-    const { now } = it;
-    if (hurdles.length === 1) return line(esc(overText(now, hurdles[0]))) + razePick(now, hurdles) + row(skipBtn(hurdles[0], prices));
-    return razePick(now, hurdles) + partsHtml(hurdles, { by: portal, folds, acts: (h) => line(esc(overText(now, h))) + razePick(now, [h]) + row(open && btn('ok', 'Понятно', idsAttr([h])), btn('trace', 'Показать', idsAttr([h])), skipBtn(h, prices)) });
+    const { now } = it, pick = (hs) => razePick(now, hs, open && hs[0].mine && hs.every((h) => h.said === undefined));
+    if (hurdles.length === 1) return line(esc(overText(now, hurdles[0]))) + pick(hurdles) + row(skipBtn(hurdles[0], prices));
+    return pick(hurdles) + partsHtml(hurdles, { by: portal, folds, acts: (h) => line(esc(overText(now, h))) + pick([h]) + row(...(open ? answers([h]) : []), btn('trace', 'Показать', idsAttr([h])), skipBtn(h, prices)) });
   }
   function groupHtml(g, open) {
-    const { now } = it, { hurdles } = g, on = isOn(hurdles), more = folds.has(g.key), advice = adviceText(now, g), again = open && againText(g, ask.why);
+    const { now } = it, { hurdles } = g, on = isOn(hurdles), more = folds.has(g.key), advice = adviceText(now, g, !open && hurdles.every(ask.isKept)), mine = open && now.faction && hurdles[0].mine, again = open && againText(g, ask.why);
     return `<div class="pg-item sky-q${on ? ' on' : ''}"><button type="button" class="sky-title" data-act="trace"${idsAttr(hurdles)}>${esc(titleText(now, g))}</button>` +
-      (again ? line(esc(again), 'pg-warn') : '') + (advice ? line(esc(advice)) : '') +
-      row(open && now.faction && btn('ok', 'Понятно', idsAttr(hurdles)), btn('trace', 'Показать', `${idsAttr(hurdles)} aria-pressed="${on}"`),
+      (again ? line(esc(again), 'pg-warn') : '') + (advice ? `<p${mine ? ` class="sky-advice" title="${esc(advice)}"` : ''}>${esc(advice)}</p>` : '') + (mine ? line(esc(priceText(g))) : '') +
+      row(...(open && now.faction ? answers(hurdles) : []), btn('trace', 'Показать', `${idsAttr(hurdles)} aria-pressed="${on}"`),
         now.faction && btn('fold', `Ещё ${more ? '▴' : '▾'}`, ` data-fold="${esc(g.key)}" aria-expanded="${more}"`)) +
       (more ? `<div class="pg-part">${moreHtml(g, open)}</div>` : '') + '</div>';
   }
   function askHtml(groups) {
-    const { now } = it, parts = [], n = ask.count(now), sum = sumOf(now);
+    const { now } = it, parts = [], n = ask.count(now), sum = sumOf(now, ask.isKept);
     if (!now.faction) {
       parts.push(line('Не знаем вашу фракцию: что снести, а что перекрасить, не посчитать', 'pg-warn') +
         (it.status.who ? line('Загружаем ваш профиль…') : row(btn(it.status.state === 'busy' ? 'who' : 'check', 'Повторить', it.status.wait ? ' disabled' : ''))));
     }
-    if (!n) return parts.join('') + `<p class="${it.seen && !it.asOf ? 'pg-fine' : 'sky-calm'}">${esc(calmText(sum, it))}</p>`;
-    const shown = all ? groups : groups.slice(0, BLOCKS), old = now.hurdles.filter((h) => isOpen(h) && !ask.why(h));
+    if (!n) return parts.join('') + `<p class="${it.seen && !it.asOf && !sum.lost ? 'pg-fine' : 'sky-calm'}">${esc(calmText(sum, it))}</p>`;
+    const shown = all ? groups : groups.slice(0, BLOCKS), old = now.hurdles.filter((h) => isOpen(h) && !h.mine && !ask.why(h));
     parts.push(`<h4>Требует решения: ${n}</h4>`, ...shown.map((g) => groupHtml(g, true)));
     parts.push(row(groups.length > shown.length && btn('all', `Ещё ${groups.length - shown.length}`), now.faction && old.length > 1 && btn('ok', `Отметить все понятными (${old.length})`, idsAttr(old))));
     return parts.join('');
@@ -139,7 +147,7 @@ export function createSky({ dock, plans, ov, marks, ask, goTo, bringIn, cardBesi
       (n > SELF_ROWS ? line(`…и ещё ${n - SELF_ROWS}`) : '');
   }
   function sumHtml() {
-    const { now, items, itemsState } = it, sum = sumOf(now), { faction } = now;
+    const { now, items, itemsState } = it, sum = sumOf(now, ask.isKept), { faction } = now;
     if (!now.hurdles.length) return '';
     const by = Object.entries(sum.by).map(([f, n]) => `<span style="color:${(FACTION[f] ?? FACTION.neu).color}">${esc(FACTION[f]?.name ?? f)} ${n}</span>`).join(' · ');
     const have = items && VIRUS[faction] ? items.get(VIRUS[faction].kind) || 0 : null, short = have != null && have < sum.flip;
@@ -159,17 +167,38 @@ export function createSky({ dock, plans, ov, marks, ask, goTo, bringIn, cardBesi
   }
 
   // ---- what is pressed ----
+  // the questions these were are not there any more
+  function letGo(hs) {
+    for (const g of questions()) if (g.hurdles.every((h) => hs.includes(h))) folds.delete(g.key);
+    if (hs.some((h) => focus?.ids?.has(h.id))) focus = null;
+  }
+  // value: of razePick()
+  function pick(hs, value) {
+    if (!hs.length || value === UNPICKED) return;
+    if (value || !hs[0].mine) { raze(hs, value); return; }
+    const said = hs.some((h) => h.said !== undefined);
+    letGo(hs);
+    ask.accept(hs, Date.now(), { leave: true });
+    if (said) raze(hs, value); else { onAnswer(); it.draw(); }
+  }
   const ACTS = {
     refresh: onRefresh, check: onCheck, who: onWho, draw: () => goTo('draw'),
     all() { all = true; paint(); },
     fold(d) { if (!folds.delete(d.fold)) folds.add(d.fold); paint(); },
+    keep(d) { pick(hurdlesOf(it.now, d.h), ''); paint(); },
     ok(d) {
       const hs = hurdlesOf(it.now, d.h);
       if (!hs.length) return;
-      for (const g of questions()) if (g.hurdles.every((h) => hs.includes(h))) folds.delete(g.key);
+      letGo(hs);
       ask.accept(hs, Date.now());
-      if (hs.some((h) => focus?.ids?.has(h.id))) focus = null;
       onAnswer(); paint(); it.draw();
+    },
+    flip(d) {
+      const hs = hurdlesOf(it.now, d.h);
+      if (!hs.length) return;
+      // asked again about what the plan has already
+      if (hs.every((h) => h.said === d.p)) { ACTS.ok(d); return; }
+      letGo(hs); raze(hs, d.p);
     },
     trace(d) {
       const hs = hurdlesOf(it.now, d.h);
@@ -191,7 +220,7 @@ export function createSky({ dock, plans, ov, marks, ask, goTo, bringIn, cardBesi
   el.addEventListener('change', guard((e) => {
     const { dataset: { raze: ids }, value } = e.target;
     e.target.blur();
-    if (it && ids != null) raze(hurdlesOf(it.now, ids), value);
+    if (it && ids != null) pick(hurdlesOf(it.now, ids), value);
     paint();
   }));
   el.addEventListener('focusout', () => setTimeout(() => { if (late) paint(); }));

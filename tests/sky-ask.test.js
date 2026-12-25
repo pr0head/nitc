@@ -317,6 +317,20 @@ test('an answer kept in the plan closes the question; only the thing itself open
   assert.deepEqual(it.open(), []);
 });
 
+test('«Оставить» about a link of the player\'s own holds and opens again as «Понятно» does, and is no part of the plan', () => {
+  const S = portalAt('S', 300, 1000), T = portalAt('T', 320, 200), l = link(S, T, 'res');
+  const kept = () => { const it = app({ links: [l], portals: [S, T] }), rev = revOf(it); it.told('link_create', MIN, S, T); it.load(); it.ask.accept([it.of(S, T)], it.time); it.load(); assert.equal(revOf(it), rev); assert.ok(it.ask.isKept(it.of(S, T))); return it; };
+  const opens = (it, why) => { assert.deepEqual([it.open(), it.ask.why(it.of(S, T)), it.ask.isKept(it.of(S, T))], [['ST'], why, false]); };
+  let it = kept(); it.reload(); it.load(); assert.ok(it.ask.isKept(it.of(S, T)), 'after a reload');
+  it.event('link_create', S, T); it.load(); opens(it, 'made');
+  it = kept(); it.links = []; it.load(); it.load(11 * MIN); it.links = [l]; it.load(); opens(it, 'back');
+  it = kept(); it.shapes = [...it.shapes, { type: 'polyline', color: '#a24ac3', latLngs: [G, H].map(({ lat, lng }) => ({ lat, lng })) }]; it.load(); opens(it, 'throws');
+  // a virus is picked, and it is left after all: the answer comes before the edit
+  it = kept(); it.raze(it.of(S, T), it.of(S, T).ends[0]); it.load(); assert.equal(it.ask.isKept(it.of(S, T)), false);
+  it.reload(); it.load(); it.ask.accept([it.of(S, T)], it.time, { leave: true }); it.load(); assert.deepEqual(it.open(), []);
+  it.raze(it.of(S, T), undefined); it.load(); assert.ok(it.ask.isKept(it.of(S, T)));
+});
+
 test('no answer yet: away and back it is open as it was', () => {
   const it = app(), [l] = it.links;
   it.links = []; it.load(); it.load(2 * MIN); it.links = [l]; it.load();

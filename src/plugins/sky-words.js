@@ -30,8 +30,13 @@ export function titleText(now, { hurdles, portal }) {
   const link = h.ends.map((p) => endText(now, p)).join(' – ');
   return h.mine ? `Линк вашей фракции ${link} пересекает план: ${over}` : `Линк ${link} пересёк план: ${over}`;
 }
-// what the app advises about it, or the player has picked
-export function adviceText(now, { hurdles }) {
+// how many throws of the plan these hurdles are in the way of
+const throwsOf = (hurdles) => new Set(hurdles.flatMap((h) => h.over)).size;
+// one of the player's own faction, before the choice
+export const priceText = ({ hurdles }) => `Если оставить, не кинуть ${linksText(throwsOf(hurdles))}`;
+// what the app advises about it, or the player has picked; kept: that is to leave it
+export function adviceText(now, { hurdles }, kept = false) {
+  if (kept) return `Остаётся: ${linksText(throwsOf(hurdles))} плана не кинуть`;
   const named = (p) => quoted(p) + (p.name ? '' : ` (${awayText(now, p)})`);
   const [h] = hurdles, mine = hurdles.every((x) => x.said !== undefined) ? ', как вы выбрали' : '';
   if (h.others) return `${h.mine ? 'Снимут' : 'Снесут'} другие${mine}`;
@@ -47,13 +52,22 @@ export function overText(now, h) {
   return all.length ? `${h.field ? 'Не кинуть' : 'Пересекает'}: ${all.slice(0, FEW).join(', ')}${all.length > FEW ? ` и ещё ${all.length - FEW}` : ''}` : '';
 }
 
-// what there is in all: {links, fields, by: faction → how many, raze, flip: portals, others: links and fields left to others}
-export function sumOf(now) {
-  const { hurdles } = now, by = {}, portals = (mine) => new Set(hurdles.filter((h) => h.mine === mine && !h.others).map((h) => (h.portal ?? h.advice)?.key).filter(Boolean)).size;
+// what there is in all: {links, fields, by: faction → how many, raze, flip: portals, others: links and fields left to others,
+// lost: see lostOf()}; isKept(h): left standing by the player's word, there is nothing to flip for it
+export function sumOf(now, isKept = () => false) {
+  const { hurdles } = now, by = {}, portals = (mine) => new Set(hurdles.filter((h) => h.mine === mine && !h.others && !isKept(h)).map((h) => (h.portal ?? h.advice)?.key).filter(Boolean)).size;
   for (const h of hurdles) by[h.faction] = (by[h.faction] || 0) + 1;
   const fields = hurdles.filter((h) => h.field).length;
-  return { links: hurdles.length - fields, fields, by, raze: portals(false), flip: portals(true), others: hurdles.filter((h) => h.others) };
+  return { links: hurdles.length - fields, fields, by, raze: portals(false), flip: portals(true), others: hurdles.filter((h) => h.others), lost: lostOf(now, isKept) };
 }
+// what the kept ones cost: {throws: of the plan that can't be made, links, fields: how many are kept}, null: none are
+export function lostOf(now, isKept) {
+  const kept = now.hurdles.filter(isKept), fields = kept.filter((h) => h.field).length;
+  return kept.length ? { throws: throwsOf(kept), links: kept.length - fields, fields } : null;
+}
+const lostText = ({ throws, links, fields }) => `Из-за ваших ${[links && 'линков', fields && 'полей'].filter(Boolean).join(' и ')} не кинуть линков плана: ${throws}`;
+// nothing is asked, but it isn't all solved
+const keptText = (lost, { partly, asOf }) => [asOf ? `На ${clock(asOf)} вопросов нет` : partly ? 'По найденному вопросов нет. Проверено не всё' : 'Вопросов нет', lostText(lost)].join('. ');
 const both = (links, fields) => [links && linksText(links), fields && fieldsText(fields)].filter(Boolean).join(' и ');
 export const inWayText = ({ links, fields }) => `${links + fields === 1 ? 'Мешает' : 'Мешают'} ${both(links, fields)}`;
 export function toDoText({ raze, flip, others }) {
@@ -63,14 +77,16 @@ export function toDoText({ raze, flip, others }) {
 
 // No question is open. seen: all the links of the plan's place have been; some: any of them; asOf: when, if that is too long ago
 // to say so of now, or the last check has failed
-export function calmText({ links, fields }, { seen, some, asOf }) {
+export function calmText({ links, fields, lost }, { seen, some, asOf }) {
+  if (lost) return `${keptText(lost, { partly: !seen, asOf: seen && asOf })}.`;
   const n = [links && `Мешающих линков: ${links}`, fields && `мешающих полей: ${fields}`].filter(Boolean).join(', ').replace(/^м/, 'М');
   if (!seen) return n ? 'Из найденного всё решено. Проверено не всё.' : some ? 'Среди проверенного помех нет.' : 'План ещё не проверен.';
   if (asOf) return n ? `На ${clock(asOf)} всё решено. ${n}.` : `На ${clock(asOf)} помех не было.`;
   return n ? `Всё решено. ${n}.` : 'Плану ничего не мешает.';
 }
 // at the places' buttons. open: null, not counted yet
-export function placeNote({ open, links, fields, unchecked, asOf }) {
+export function placeNote({ open, links, fields, lost, unchecked, asOf }) {
+  if (lost && open === 0) return keptText(lost, { partly: unchecked, asOf: unchecked && asOf });
   const solved = links + fields > 0 && open != null, was = unchecked && asOf, now = !unchecked || was;
   const what = open ? `Ждут решения: ${open}` : links + fields && !solved ? `План пересекают линки на карте: ${links}` : solved ? (now ? 'Всё решено' : 'Из найденного всё решено') : now ? 'Плану ничего не мешает' : '';
   if (was) return open || !what ? [what, `Проверено в ${clock(asOf)}`].filter(Boolean).join('. ') : solved ? `На ${clock(asOf)} всё решено` : `На ${clock(asOf)} помех не было`;

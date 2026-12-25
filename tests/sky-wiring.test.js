@@ -107,6 +107,20 @@ test('what was seen long ago is told of as of then, and there is «?»; so it is
   assert.equal(app.counts.unchecked, true, 'left while it waits, it has failed all the same');
 });
 
+test('a link of the player\'s own left standing: the place and the strip are told of it at once', async () => {
+  const S = portal('S', 300, 1000), T = portal('T', 320, 200);
+  await start({ links: [{ ...link(S, T), faction: 'res' }], portals: [S, T] });
+  await go('sky'); await wait(2000);
+  assert.deepEqual([app.counts.open, app.counts.lost], [1, null]);
+  await press('keep');
+  assert.deepEqual([app.counts.open, app.counts.lost], [0, { throws: 1, links: 1, fields: 0 }]);
+  assert.match(text(), /Вопросов нет\. Из-за ваших линков не кинуть линков плана: 1\./);
+  await leave(); await go('sky'); await wait(1000);
+  assert.deepEqual(app.counts.lost, { throws: 1, links: 1, fields: 0 });
+  await openPlan([tri(A, B, Z)]);
+  assert.equal(app.counts.lost, null, 'of the plan that is open');
+});
+
 test('all that was found is answered, but not all is checked', async () => {
   const far = [tri(portal('a', 0, 0), portal('b', 30_000, 0), portal('c', 15_000, 25_000))], cut = Array.from({ length: 60 }, (_, i) => { const p = at(500 * i, 40); return { id: 's' + i, a: { id: 'p' + i, ...p }, b: { id: 'q' + i, lat: p.lat - 0.0001, lng: p.lng + 0.001 }, faction: 'res' }; });
   for (const l of cut.splice(0, 2) && cut) for (const p of [l.a, l.b]) p.lat += 0.002; // inside the plan, across nothing

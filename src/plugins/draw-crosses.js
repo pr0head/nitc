@@ -40,6 +40,7 @@ import { createGround } from './plan-ground.js';
 import { createPlanCheck, KEYS_MS, MOST, STOCK_MS } from './plan-check.js';
 import { createSkyZone } from './sky-zone.js';
 import { createSky } from './sky-panel.js';
+import { lostOf } from './sky-words.js';
 import { createAsk, SKY_KEY } from './sky-ask.js';
 import { createCrosses, linkCrossings, planArcs, selfCrossings } from './plan-crosses.js';
 import { cardsWanted, planProblems, wantsItems } from './plan-problems.js';
@@ -55,8 +56,8 @@ const KNOWN_MS = 600_000; // so long what is known of the map is told of as of n
 // names: portal-names.js; ov: {pane, renderer}; dock (plan-dock.js) stands the panel; goTo(place): the player
 // is sent to another place;
 // recipe(): the parameters of the plan; onParams(): the numbers or the marks are others now, while «Параметры» are open;
-// onCounts({own, links, fields, open, unchecked, asOf, empty}): after a recount, own: crossings of the plan with itself; links and fields in
-// the way; open: how many wait for an answer, null: not counted yet; unchecked: not all of the plan's place has been seen, or, with asOf,
+// onCounts({own, links, fields, open, lost, unchecked, asOf, empty}): after a recount, own: crossings of the plan with itself; links and fields in
+// the way; open: how many wait for an answer, null: not counted yet; lost: see lostOf() of sky-words.js; unchecked: not all of the plan's place has been seen, or, with asOf,
 // only then
 export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goTo, recipe, onParams, onCounts }) {
   const crosses = createCrosses({ map, pane: markerPane });
@@ -158,7 +159,7 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
     if (key !== selfKey) { selfKey = key; selfCache = selfCrossings(plan); }
     crosses.draw(points, selfCache);
     empty = !plan.length;
-    if (counted.id !== id) counted = { id, links: 0, fields: 0, open: null, near: null };
+    if (counted.id !== id) counted = { id, links: 0, fields: 0, open: null, lost: null, near: null };
     count();
 
     clearTimeout(warming);
@@ -189,7 +190,7 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
   }
 
   // ---- what waits for the player ----
-  let counted = { id: null, links: 0, fields: 0, open: null, near: null }; // of the last steps; near: the links of the nearest ones
+  let counted = { id: null, links: 0, fields: 0, open: null, lost: null, near: null }; // of the last steps; near: the links of the nearest ones
   // the questions by the steps on screen
   function weigh() {
     const { now, input } = steps, id = plans.active()?.id ?? null;
@@ -198,7 +199,7 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
   }
   function answer(id, now) {
     const fields = now.hurdles.filter((h) => h.field).length;
-    counted = { id, links: now.hurdles.length - fields, fields, open: ask.count(now), near: new Set(now.steps.filter((s) => !s.done).slice(0, NEAR).flatMap((s) => s.links.map((e) => e.id))) };
+    counted = { id, links: now.hurdles.length - fields, fields, open: ask.count(now), lost: lostOf(now, ask.isKept), near: new Set(now.steps.filter((s) => !s.done).slice(0, NEAR).flatMap((s) => s.links.map((e) => e.id))) };
     count(true);
   }
   // as of when all the links along these lines (null: all) are known, if that is too long ago or a request for the map has failed since;
@@ -217,7 +218,7 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
   // fresh: by the steps of now, else the links in the way are those the crosses are of
   function count(fresh = false) {
     told = { fresh, ...seenNow() };
-    onCounts({ own: selfCache.length, links: fresh ? counted.links : blocking, fields: empty ? 0 : counted.fields, open: empty ? 0 : counted.open, unchecked: told.unchecked, asOf: told.asOf, empty });
+    onCounts({ own: selfCache.length, links: fresh ? counted.links : blocking, fields: empty ? 0 : counted.fields, open: empty ? 0 : counted.open, lost: empty ? null : counted.lost, unchecked: told.unchecked, asOf: told.asOf, empty });
   }
   // the map has shown more, a request has failed, or what is known has got old → whether there is anything new to say
   function retell() {

@@ -40,11 +40,11 @@ export function createStrip(dock) {
 
 // no tool in hand: what is the matter with the plan. own: crossings of its links
 // with each other; links, fields: of the map in its way; open: how many of them wait for an answer, null: not counted yet;
-// unchecked, asOf: see placeNote()
-export function restText({ empty, own, links, fields, open, unchecked, asOf }, { onShow, onSky }) {
+// lost: see lostOf(); unchecked, asOf: see placeNote()
+export function restText({ empty, own, links, fields, open, lost, unchecked, asOf }, { onShow, onSky }) {
   if (empty) return { title: 'В плане пока нет линков', text: 'Включите «Линию» или «Треугольник».' };
   if (own) return { title: `Линки плана пересекают друг друга: ${own}`, text: 'На месте жёлтого креста построится только один из двух.', buttons: [{ label: 'Показать', onClick: onShow }] };
-  const solved = !unchecked ? 'всё решено' : asOf ? `на ${clock(asOf)} всё решено` : 'всё решено, проверено не всё';
+  const solved = lost ? `не кинуть линков плана: ${lost.throws}${!unchecked ? '' : asOf ? `, проверено в ${clock(asOf)}` : ', проверено не всё'}` : !unchecked ? 'всё решено' : asOf ? `на ${clock(asOf)} всё решено` : 'всё решено, проверено не всё';
   if (links + fields) return { title: `Мешают ${[links && `линки: ${links}`, fields && `поля: ${fields}`, open == null ? '' : open ? `ждут решения: ${open}` : solved].filter(Boolean).join(', ')}`, text: 'Их нужно убрать или обойти.', buttons: [{ label: 'Что делать', onClick: onSky }] };
   return null;
 }

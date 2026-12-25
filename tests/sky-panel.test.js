@@ -24,7 +24,7 @@ const { createAsk, createSkyMarks } = await import('../src/plugins/sky-ask.js');
 const { planProblems } = await import('../src/plugins/plan-problems.js');
 const { planSteps } = await import('../src/plugins/plan-steps.js');
 const { priceFor } = await import('../src/plugins/plan-prices.js');
-const { calmText, checkedText, groupsOf, placeNote, stateText, sumOf, titleText, toDoText } = await import('../src/plugins/sky-words.js');
+const { adviceText, calmText, checkedText, groupsOf, lostOf, placeNote, priceText, stateText, sumOf, titleText, toDoText } = await import('../src/plugins/sky-words.js');
 const { restText } = await import('../src/plugins/draw-strip.js');
 const { coordKey, linkKey } = await import('../src/game/link-rules.js');
 const { randomWar, rng, withStray } = await import('./fixtures/random-plans.js');
@@ -58,7 +58,15 @@ function sky(input, more = {}) {
   const it = createSky({ ...h, ov: {}, marks: (pts) => drawn.push(pts), ask, goTo() {}, bringIn: (p) => h.moves.push(p), cardBeside: (p) => cards.push(p), onRefresh() {}, onCheck() {}, onAnswer() {}, foresee() {} });
   ask.update({ id: 'p', now, plan: 'x', data: input.data, at: 1e12 });
   it.update({ input: { ...input, advise: true }, now, status: FULL, load: {}, items: null, itemsState: 'idle', points: [], self: [], seen: true, some: true, draw() {}, ...more.show });
-  return { ...h, ...presses(it.el), it, now, ask, cards, drawn };
+  const p = { ...h, ...presses(it.el), it, now, ask, cards, drawn,
+    // the plan is as the last edit has left it
+    follow() {
+      const [route] = JSON.parse(h.routes.at(-1)), next = { ...input, route };
+      p.now = planSteps({ ...next, advise: true });
+      ask.update({ id: 'p', now: p.now, plan: JSON.stringify(route), data: input.data, at: 1e12 });
+      it.update({ input: { ...next, advise: true }, now: p.now, status: FULL, load: {}, items: null, itemsState: 'idle', points: [], self: [], seen: true, some: true, draw() {}, ...more.show });
+    } };
+  return p;
 }
 function ground(input) {
   const h = host(input), now = planSteps({ ...input, advise: true });
@@ -118,27 +126,27 @@ const isAct = (act) => (d) => d.act === act;
 
 test('«Понятно» answers its own question or the whole block, the plan is not touched; answered ones can be answered otherwise', () => {
   const p = sky(input([[X, Y], [Z, Y], [S, T, 'res']]));
-  assert.match(p.html(), /Требует решения: 3<.*Линк вашей фракции S – T пересекает план: 1 линк.*Советуем вирус на «[ST]».*Через «Y» мешают 2 линка.*Снести «Y»: шаг 1.*Отметить все понятными \(3\)/s);
+  assert.match(p.html(), /Требует решения: 3<.*Линк вашей фракции S – T пересекает план: 1 линк.*Советуем вирус на «[ST]».*Через «Y» мешают 2 линка.*Снести «Y»: шаг 1.*Отметить все понятными \(2\)/s);
   assert.ok(!/<select/.test(p.html()), 'the choices are folded');
   p.press((d) => d.act === 'fold' && d.fold.includes('step')); p.press((d) => d.act === 'fold' && d.fold === linkKey(X, Y));
   p.press((d) => d.act === 'ok' && d.h === linkKey(X, Y));
   assert.equal(p.ask.count(p.now), 2);
   assert.match(p.html(), /Линк Z – Y пересёк план: 1 линк|Линк Y – Z пересёк план: 1 линк/);
-  p.press(isAct('ok'), 1);
-  assert.equal(p.ask.count(p.now), 1);
   assert.ok(!/Отметить все/.test(p.html()), 'of one there is no «все»');
   p.press(isAct('ok'));
-  assert.match(p.html(), /Всё решено\. Мешающих линков: 3\./);
+  assert.equal(p.ask.count(p.now), 1);
+  p.press(isAct('keep'));
+  assert.match(p.html(), /Вопросов нет\. Из-за ваших линков не кинуть линков плана: 1\./);
   assert.match(p.html(), /▸ Решено: 3</);
   p.press((d) => d.act === 'fold' && d.fold === 'done');
-  assert.ok(!/data-act="ok"/.test(p.html()));
+  assert.ok(!/data-act="(ok|keep|flip)"/.test(p.html()));
   p.press((d) => d.act === 'fold' && d.fold.includes('step'));
   assert.match(p.html(), /<select/, 'answered, it folds; it can be opened there');
   assert.equal(p.routes.length, 0);
 });
 
 test('«Отметить все понятными» is of those that were there, not of the ones open again; these stand first', () => {
-  const it = input([[X, Y], [S, T, 'res'], [Z, C]]), store = createSkyMarks({ storage: createStorage().openTab().storage, bus: createBus() }), ask = createAsk({ store });
+  const it = input([[X, Y], [S, T, 'res'], [Z, C], [Z, foe('W', 720, 300)]]), store = createSkyMarks({ storage: createStorage().openTab().storage, bus: createBus() }), ask = createAsk({ store });
   const now = planSteps(it), xy = now.hurdles.find((h) => h.id === linkKey(X, Y));
   ask.hear([{ kind: 'link_create', time: 5, portals: [X, Y] }]);
   ask.update({ id: 'p', now, plan: 'x', data: it.data, at: 1e12 }); ask.accept([xy], 1e12);
@@ -147,7 +155,7 @@ test('«Отметить все понятными» is of those that were there
   assert.equal(ask.count(p.now), p.now.hurdles.length);
   assert.match(p.html(), /Требует решения: \d<\/h4><div class="pg-item sky-q"><button[^>]*>Линк X – Y пересёк план: 1 линк<\/button><p class="pg-warn">Линк кинули заново</);
   p.press((d) => d.act === 'ok' && d.h.includes(' ') && !d.h.includes(xy.id));
-  assert.deepEqual(p.now.hurdles.filter(ask.isOpen).map((h) => h.id), [xy.id]);
+  assert.deepEqual(p.now.hurdles.filter(ask.isOpen).map((h) => h.id).sort(), [xy.id, linkKey(S, T)].sort());
 });
 
 test('more than five blocks wait behind «Ещё»', () => {
@@ -208,6 +216,133 @@ test('in all: how many and whose, what is to be done, the viruses against the in
   assert.equal(titleText(then, groupsOf(then, then.hurdles)[0]), 'Линк X – Y пересёк план: 1 линк');
 });
 
+// ---- what is of the player's own faction ----
+const labels = (html) => [...html.matchAll(/<div class="pg-row">(.*?)<\/div>/g)].map(([, r]) => [...r.matchAll(/<button[^>]*>([^<]*)</g)].map(([, t]) => t));
+const st = linkKey(S, T), others = { T2: own('T2', 700, 250), S2: own('S2', 250, 1000), P1: own('P1', 200, -500), P2: own('P2', 900, -500), P3: own('P3', 500, 1700) };
+
+test('a link of the player\'s own: «Перекрасить» and «Оставить» in place of «Понятно», what it costs to leave it is in sight', () => {
+  const p = sky(input([[S, T, 'res'], [X, Y]]));
+  const rows = labels(p.html());
+  assert.deepEqual(rows.slice(0, 2), [['Перекрасить', 'Оставить', 'Показать', 'Ещё ▾'], ['Понятно', 'Показать', 'Ещё ▾']]);
+  assert.match(p.html(), /Советуем вирус на «[ST]»<\/p><p>Если оставить, не кинуть 1 линк</);
+  assert.equal(p.html().match(/Если оставить/g).length, 1, 'of enemies nothing is said');
+  // with nothing advised there is nothing to press it for
+  const bare = planSteps({ ...input([[S, T, 'res']]), advise: false });
+  p.it.update({ input: input([[S, T, 'res']]), now: bare, status: FULL, load: {}, items: null, itemsState: 'idle', points: [], self: [], seen: true, some: true, draw() {} });
+  assert.deepEqual(labels(p.html())[0], ['Оставить', 'Показать', 'Ещё ▾']);
+});
+
+test('«Перекрасить» leaves the plan as the same choice at «Земля» does, of a whole block too; «Оставить» leaves it as it is', () => {
+  let flips = 0, blocks = 0, keeps = 0, fields = 0;
+  for (let seed = 1; seed < 500 && (flips < 60 || blocks < 8 || fields < 4); seed++) {
+    const given = war(seed), now = planSteps({ ...given, advise: true });
+    for (const g of groupsOf(now, now.hurdles).filter((g) => g.hurdles[0].mine).slice(0, 2)) {
+      const ids = g.hurdles.map((h) => h.id).join(' '), ofIt = (act) => (d) => d.act === act && d.h === ids;
+      const a = sky(given), b = ground(given), k = sky(given);
+      if (!a.html().includes(`data-act="flip" data-h="${ids}"`)) { a.press(isAct('all')); k.press(isAct('all')); }
+      a.press(ofIt('flip')); b.pick(ids, g.portal.key);
+      assert.equal(a.routes.length, 1);
+      assert.deepEqual([a.routes, a.said.map((s) => s.text)], [b.routes, b.said.map((s) => s.text)], `seed ${seed}`);
+      a.follow();
+      assert.ok(g.hurdles.every((h) => !a.ask.isOpen(h)) && a.now.hurdles.filter((h) => ids.split(' ').includes(h.id)).every((h) => h.portal && h.step), 'the virus is a step now');
+      k.press(ofIt('keep')); keeps++;
+      assert.deepEqual([k.routes, k.said], [[], []], 'nothing of the plan');
+      assert.deepEqual(k.now.hurdles.filter(k.ask.isKept).map((h) => h.id).sort(), ids.split(' ').sort(), 'all of the block');
+      flips++; if (g.hurdles.length > 1) blocks++; if (g.hurdles.some((h) => h.field)) fields++;
+    }
+  }
+  assert.ok(flips >= 60 && blocks >= 8 && keeps === flips, [flips, blocks, fields].join());
+});
+
+test('several of one\'s own by one portal: the throws are counted once, each can be answered apart', () => {
+  const p = sky(input([[T, S, 'res'], [T, others.S2, 'res'], [T, others.P1, 'res']], Object.values(others)));
+  const mine = p.now.hurdles, all = new Set(mine.flatMap((h) => h.over)).size, sum = mine.reduce((s, h) => s + h.over.length, 0);
+  assert.ok(all < sum, 'some of them are in the way of the same');
+  assert.match(p.html(), new RegExp(`Через «T» мешают 3 линка вашей фракции.*Если оставить, не кинуть ${all} линка?<`, 's'));
+  p.press((d) => d.act === 'fold' && d.fold.includes('mine')); p.press((d) => d.act === 'fold' && d.fold === st);
+  p.press((d) => d.act === 'keep' && d.h === st);
+  assert.deepEqual(mine.filter(p.ask.isKept).map((h) => h.id), [st]);
+  // the rest go with the virus, the one kept goes with them: it is no question, and costs nothing
+  p.press(isAct('flip')); p.follow();
+  assert.equal(p.ask.count(p.now), 0);
+  assert.match(p.html(), /pg-fine">Всё решено\. Мешающих линков: 3\./);
+  assert.equal(p.now.hurdles.filter(p.ask.isKept).length, 0);
+});
+
+test('one that falls with the virus picked for another is no question', () => {
+  const given = input([[T, S, 'res'], [T, others.P1, 'res']], Object.values(others)), p = sky(given), one = p.now.hurdles.find((h) => h.id === st);
+  assert.equal(p.ask.count(p.now), 2);
+  p.pick(one.id, coordKey(T)); p.follow();
+  assert.equal(p.ask.count(p.now), 0);
+  assert.ok(!/Если оставить|data-act="keep"/.test(p.html()));
+  assert.equal(sumOf(p.now, p.ask.isKept).flip, 1);
+});
+
+test('left standing it is told of as that: no «Всё решено», no virus for it, no ring', () => {
+  const p = sky(input([[S, T, 'res'], [X, Y]]), { show: { items: new Map() } }), rings = () => p.it.targets().map(({ p: q, own: mine }) => q.id + mine).sort();
+  assert.match(p.html(), /перекрасить: 1\..*Нужно JARVIS Virus/s, 'the advice counts while it is open');
+  assert.equal(rings().length, 2);
+  p.press(isAct('keep')); p.press(isAct('ok'));
+  assert.match(p.html(), /<p class="sky-calm">Вопросов нет\. Из-за ваших линков не кинуть линков плана: 1\.</);
+  assert.ok(!/Всё решено|pg-fine|перекрасить|JARVIS/.test(p.html()), p.html());
+  assert.match(p.html(), /Снести порталов: 1\./);
+  assert.equal(rings().length, 1); assert.match(rings()[0], /false$/);
+  p.press((d) => d.fold === 'done');
+  assert.match(p.html(), /Остаётся: 1 линк плана не кинуть/);
+  assert.ok(!/Советуем вирус/.test(p.html()));
+  p.press(isAct('trace')); // what is shown is the link itself
+  assert.deepEqual([p.moves.at(-1).length, p.cards.length], [2, 0]);
+});
+
+test('the choice is changed in «Решено», and back', () => {
+  const p = sky(input([[S, T, 'res']])), key = p.now.hurdles[0].advice.key, more = () => { if (!p.html().includes('data-raze')) p.press((d) => d.act === 'fold' && d.fold.includes('mine')); };
+  // still to be chosen: the list doesn't say it is
+  more();
+  assert.match(p.html(), /<option value="ask" selected>Не выбрано<\/option><option value="">Оставить</);
+  p.pick(st, 'ask');
+  assert.deepEqual([p.ask.count(p.now), p.routes.length], [1, 0]);
+  p.pick(st, '');
+  assert.deepEqual([p.ask.count(p.now), p.routes.length], [0, 0], '«Оставить» in the list is the same answer');
+  p.press((d) => d.fold === 'done'); more();
+  assert.match(p.html(), /<option value="" selected>Оставить</); assert.ok(!/Не выбрано/.test(p.html()));
+  p.pick(st, key); p.follow();
+  assert.match(p.html(), /pg-fine">Всё решено.*Вирус на «[ST]».*: шаг \d/s);
+  p.pick(st, ''); p.follow();
+  assert.deepEqual([p.ask.count(p.now), p.now.hurdles[0].said, p.ask.isKept(p.now.hurdles[0])], [0, undefined, true], 'it is not asked about again');
+  assert.match(p.html(), /Вопросов нет\./);
+});
+
+test('asked again about what the plan has already: each answer closes it', () => {
+  for (const [value, act, kept, edits] of [['T', 'flip', false, 1], ['others', 'ok', false, 1], ['T', 'keep', true, 2], ['others', 'keep', true, 2]]) {
+    const p = sky(input([[S, T, 'res']]));
+    p.pick(st, value === 'T' ? coordKey(T) : value); p.follow();
+    p.ask.hear([{ kind: 'link_create', time: 5, portals: [S, T] }]); p.follow(); p.ask.hear([{ kind: 'link_create', time: 9, portals: [S, T] }]); p.follow();
+    assert.deepEqual([p.ask.count(p.now), p.ask.why(p.now.hurdles[0])], [1, 'made']);
+    assert.deepEqual(labels(p.html())[0].slice(0, 2), [value === 'T' ? 'Перекрасить' : 'Снимут другие', 'Оставить']);
+    p.press(isAct(act)); if (p.routes.length > 1) p.follow();
+    assert.deepEqual([p.ask.count(p.now), !!p.ask.isKept(p.now.hurdles[0]), p.routes.length], [0, kept, edits], value + act);
+  }
+});
+
+test('the throws it is in the way of are left out: it costs nothing any more', () => {
+  const p = sky(input([[S, T, 'res']]));
+  p.press(isAct('keep'));
+  assert.equal(lostOf(p.now, p.ask.isKept).throws, 1);
+  p.press((d) => d.fold === 'done'); p.press((d) => d.act === 'fold' && d.fold.includes('mine')); p.press(isAct('skip')); p.follow();
+  assert.deepEqual([p.now.hurdles.length, lostOf(p.now, p.ask.isKept)], [0, null]);
+  assert.match(p.html(), /Плану ничего не мешает/);
+});
+
+test('a field of one\'s own left standing', () => {
+  const wide = [own('W1', -900, -300), own('W2', 1900, -300), own('W3', 500, 2500)], given = input([]); given.data.fields = [{ id: 'f', faction: 'res', v: wide }]; given.data.portals.push(...wide);
+  const p = sky(given), [h] = p.now.hurdles;
+  assert.ok(h?.field && h.mine);
+  assert.equal(priceText({ hurdles: [h] }), `Если оставить, не кинуть ${h.over.length} линка`);
+  p.press(isAct('keep'));
+  assert.match(p.html(), new RegExp(`Из-за ваших полей не кинуть линков плана: ${h.over.length}\\.`));
+  assert.equal(adviceText(p.now, { hurdles: [h] }, true), `Остаётся: ${h.over.length} линка плана не кинуть`);
+});
+
 // ---- the words ----
 const THEN = new Date(2026, 11, 25, 13, 55).getTime();
 test('empty, solved and not looked at are told apart', () => {
@@ -227,6 +362,17 @@ test('the count at the place and the strip of «Рисунок»', () => {
   assert.deepEqual([title({ open: 0 }), title({ open: 0, asOf: THEN })], ['Мешают линки: 7, всё решено, проверено не всё', 'Мешают линки: 7, на 13:55 всё решено']);
   assert.deepEqual([title(), title({ open: 0, unchecked: false }), title({ open: null }), title({ links: 0, fields: 1, open: 1 }), title({ links: 0, open: 0 })],
     ['Мешают линки: 7, ждут решения: 2', 'Мешают линки: 7, всё решено', 'Мешают линки: 7', 'Мешают поля: 1, ждут решения: 1', undefined]);
+});
+test('no question is open, but links of one\'s own stay: said on top, at the place and on the strip', () => {
+  const lost = { throws: 3, links: 2, fields: 0 }, n = { open: 0, links: 7, fields: 0, lost }, all = 'Из-за ваших линков не кинуть линков плана: 3';
+  assert.deepEqual([calmText(n, { seen: true, some: true }), calmText(n, { some: true }), calmText(n, { seen: true, asOf: THEN })],
+    [`Вопросов нет. ${all}.`, `По найденному вопросов нет. Проверено не всё. ${all}.`, `На 13:55 вопросов нет. ${all}.`]);
+  assert.deepEqual([n, { ...n, unchecked: true }, { ...n, unchecked: true, asOf: THEN }, { ...n, open: 2 }].map(placeNote),
+    [`Вопросов нет. ${all}`, `По найденному вопросов нет. Проверено не всё. ${all}`, `На 13:55 вопросов нет. ${all}`, 'Ждут решения: 2']);
+  const title = (more) => restText({ empty: false, own: 0, ...n, ...more }, {}).title;
+  assert.deepEqual([title(), title({ unchecked: true }), title({ unchecked: true, asOf: THEN }), title({ open: 2 })],
+    ['Мешают линки: 7, не кинуть линков плана: 3', 'Мешают линки: 7, не кинуть линков плана: 3, проверено не всё', 'Мешают линки: 7, не кинуть линков плана: 3, проверено в 13:55', 'Мешают линки: 7, ждут решения: 2']);
+  assert.match(calmText({ ...n, lost: { throws: 3, links: 1, fields: 1 } }, { seen: true }), /ваших линков и полей/);
 });
 test('the state in one line: short, whatever has happened', () => {
   const t = 1e12, texts = [[FULL], [{ ...FULL, state: 'part' }], [{ ...FULL, state: 'links' }], [{ ...FULL, state: 'busy', progress: { done: 12, of: 22 } }], [{ ...FULL, state: 'busy', wait: 25_000, why: 'limit' }], [{ ...FULL, state: 'none' }],

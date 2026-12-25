@@ -16,3 +16,10 @@
 @media (pointer: coarse) { .sky-title { min-height: 36px; } }
 .sky-title:hover, .sky-q.on .sky-title, .sky-self .pg-thing.on { color: var(--accent); }
 .sky-ask > .pg-row:last-child, .sky-self .pg-row { margin-bottom: 6px; }
+/* a phone on its side: four buttons in one row, and no scrolling to those of the first question. The portal advised is
+   one of the two in the title over it */
+@media (max-height: 500px) and (min-width: 561px) {
+  .sky-q .pg-row { gap: 5px; }
+  .sky-q .pg-row > .ui-btn { padding-left: 7px; padding-right: 7px; }
+  .sky-advice { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
