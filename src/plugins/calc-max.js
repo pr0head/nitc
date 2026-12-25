@@ -169,12 +169,13 @@ export function maximum(g, { from = null, fresh = !from, stock = null, progress 
   const P = pairsOf(g, keys ? (i, j) => keys[j] > 0 && g.can(i, j) : g.can), starts = [...(from ? [{ ...PRESENT, from: from.map(P.pair) }] : []), ...(fresh ? Array.from({ length: g.n <= SMALL ? GOES : 1 }, (_, k) => ({ ...FRESH, seed: k + 1 })) : [])]
     .map((x) => ({ ...x, moves: Math.ceil(x.moves * effort) }));
   const all = starts.reduce((s, x) => s + x.moves, 0);
-  let best = null, done = 0;
+  let best = null, whole = false, done = 0;
   for (const { moves, heat, from, seed } of starts) {
-    if (best && (late() || (seed > 1 && best.whole))) break;
+    if (best && (late() || (seed > 1 && whole))) break;
     const mesh = meshOf(P, { from }), share = moves / all, at = (x) => progress(done + share * x);
     mesh.anneal({ moves, heat, seed, tick: (x) => { at(x * 0.6); return late(); } });
     const got = settle(g, P, mesh, keys, late, (x) => at(0.6 + 0.4 * x));
+    whole = got.whole;
     if (better(got, best)) best = got;
     done += share;
   }
