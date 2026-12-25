@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createDrawBook } from '../src/plugins/draw-book.js';
-import { removeLinks } from '../src/plugins/draw-links.js';
+import { movePortal, removeLinks } from '../src/plugins/draw-links.js';
 import { keepOrder, setEdge, setRole, skipLinks, turnLink } from '../src/plugins/plan-edits.js';
 import { handEdits, outdated } from '../src/plugins/plan-figures.js';
 import { recalc } from '../src/plugins/plan-recalc.js';
-import { cleanRecipe, emptyRecipe, recipeOf } from '../src/plugins/plan-recipe.js';
+import { cleanRecipe, emptyRecipe, rebased, recipeOf } from '../src/plugins/plan-recipe.js';
 import { openRoute } from '../src/plugins/plan-route.js';
 import { putOff } from '../src/plugins/plan-ways.js';
 import { planSteps } from '../src/plugins/plan-steps.js';
@@ -164,4 +164,37 @@ test('Ф6: the parameters changed in one tab, the drawing in another: two plans,
   const list = u.world.stored();
   assert.equal(list.length, 2);
   assert.deepEqual(list.map((p) => p.area.out?.length ?? 0).sort(), [0, 1]);
+});
+
+test('a plan of before: its first changed parameter is noted with what the drawing was made by, so it is out of date after a reload too; undone, the plan is as it was', () => {
+  const u = open(), area = cleanRecipe({ ...u.plan.area, made: null });
+  u.plans.setRecipe(area); // as if of 1.8.0
+  const first = u.all();
+  assert.deepEqual([handEdits(u.plan), outdated(u.plan, u.recipe)], ['old', false]);
+  u.book.change('Способ прежний', { ...u.recipe, way: 'wheel' });
+  u.book.change('Портал возвращён', { ...u.recipe, out: [others(u)[0]] });
+  const again = u.world.openNew().plans.active();
+  assert.deepEqual([handEdits(again), outdated(again, recipeOf(again, D.portals))], ['old', true]);
+  assert.equal(outdated(again, { ...recipeOf(again, D.portals), way: 'fan', out: [] }), false, 'back to the first parameters');
+  u.book.undo(); u.book.undo();
+  assert.deepEqual(u.all(), first);
+});
+
+test('the name given by the player after a parameter was changed stays when the change is undone', () => {
+  const u = open();
+  u.book.change('Опора прежняя', { ...u.recipe, base: [others(u)[3]] });
+  u.count();
+  u.plans.setText(u.plan.id, { name: 'Мой план' });
+  u.book.undo();
+  assert.equal(u.plan.name, 'Мой план');
+});
+
+test('the anchor carried to another portal: the drawing goes with it, the parameters say so', () => {
+  const u = open(), from = u.recipe.base[0], to = others(u)[2];
+  u.book.edit('Портал на прежнем месте', movePortal(u.plan.shapes, coordKey(from), to), { from, to });
+  assert.equal(coordKey(u.recipe.base[0]), coordKey(to));
+  assert.equal(rebased(u.plan.area, u.recipe), false);
+  u.book.undo();
+  assert.equal(rebased(u.plan.area, u.recipe), false);
+  assert.equal(rebased(u.plan.area, { ...u.recipe, base: [to] }), true);
 });

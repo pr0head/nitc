@@ -132,6 +132,13 @@ test('З5: anchors far away: a short link of the other faction halfway is found,
   assert.ok(part.next);
 });
 
+test('З1: three zones, each cut into parts: the twelve are for all of them together', async () => {
+  const parts = [0, 9000, 18000].map((x, k) => district({ n: 90, side: 3000, seed: 30 + k, kind: 'even' }).portals.map((p, i) => ({ ...portalAt(`z${k}-${i}`, x + p.x, p.y), faction: 'res', level: 8, resoCount: 8 }))), ringAt = (x) => square(x, 0, x + 3000, 3000);
+  const s = server({ portals: parts.flat(), links: [], fields: [] }, { cap: 40 });
+  const got = await calcOn(s).start({ recipe: emptyRecipe('nest', { ring: ringAt(0), rings: [ringAt(9000), ringAt(18000)], base: [parts[0][0], parts[2][0]] }), plan: EMPTY });
+  assert.deepEqual([s.calls.length, got.error], [12, { code: 'cut' }]);
+});
+
 test('what is loaded: all at once while it is no wider than 5 km, else by parts', () => {
   const ring = square(0, 0, 1000, 1000), of = (more) => partsOf(emptyRecipe('nest', { ring, ...more }));
   assert.deepEqual(of({}), { areas: [ring], between: null });

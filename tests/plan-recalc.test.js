@@ -191,6 +191,26 @@ test('П12: another anchor in the middle of the linking: it asks, with the numbe
   assert.ok(marks > 50);
 });
 
+test('П6: a link put off that has no place later any more is back in the common order, and it is said', () => {
+  let back = 0;
+  for (const what of TYPES) for (let seed = 1; seed <= 5; seed++) {
+    const d = district({ n: 18, side: 1300, seed, neutral: 0 });
+    let p = plan(what, what === 'nest' ? { base: d.portals.slice(0, 2) } : {}, d);
+    if (!p) continue;
+    // it has waited for the others of its portal alone, and those are left out
+    const now = steps(p, [], d), s = now.steps.find((x, k) => k > 2 && x.todo.length > 1), [e, ...rest] = s?.todo ?? [], got = e && putOff(input(p, [], d), now, s, e);
+    if (!got?.change) continue;
+    p = { ...p, ...got.change };
+    p = { ...p, ...skipLinks(input(p, [], d), steps(p, [], d), rest.map((x) => x.id)) };
+    const next = again(p, { capture: true, out: [d.portals[7 + seed]] }, { data: d });
+    if (!next.next || next.same) continue;
+    const ids = idsOf(next.next), was = [...openRoute(p.route).late].filter((id) => ids.has(id)).length, is = openRoute(next.next.route).late.size;
+    assert.equal(next.lost.late, was - is, `${what} ${seed}`);
+    back += was - is;
+  }
+  assert.ok(back > 0);
+});
+
 test('«Начать с» and «Закончить на» together leave no throw that can\'t be made: what spoils the plan is given up and told of', () => {
   const given = new Set();
   for (const what of ['wheel', 'nest']) for (let seed = 1; seed <= 6; seed++) {
