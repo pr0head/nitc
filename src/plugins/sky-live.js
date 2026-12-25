@@ -70,7 +70,9 @@ export function createLive({ parts, sight, ask, load, checking, steps, open, han
   const write = (key, x) => { try { if (x == null) sessionStorage.removeItem(key); else sessionStorage.setItem(key, JSON.stringify(x)); } catch { /* it goes on without */ } };
   // how: 'here', the page is in sight; 'hidden'; 'left', it is being loaded anew or closed
   function remember(how) { wrote = Date.now(); if (watch.on) write(WATCH, { ...watch.record(), how, wrote }); }
-  addEventListener('pagehide', () => { if (watch.on) { remember('left'); news.keep(); } });
+  // a page on its way out is told to be hidden as well, after that: it has left all the same
+  let leaving = false;
+  addEventListener('pagehide', () => { leaving = true; if (watch.on) { remember('left'); news.keep(); } });
   function resume() {
     begun = true;
     const was = read(WATCH), kept = cleanRecord(was), t = Date.now();
@@ -149,8 +151,8 @@ export function createLive({ parts, sight, ask, load, checking, steps, open, han
     if (watch.on) repaint(true);
   }
   setInterval(tick, 1000);
-  document.addEventListener('visibilitychange', () => { tick(); remember(document.hidden ? 'hidden' : 'here'); });
-  addEventListener('pageshow', () => { if (!document.hidden) remember('here'); });
+  document.addEventListener('visibilitychange', () => { leaving &&= document.hidden; tick(); remember(leaving ? 'left' : document.hidden ? 'hidden' : 'here'); });
+  addEventListener('pageshow', () => { leaving = false; if (!document.hidden) remember('here'); });
   for (const what of ['click', 'keydown', 'touchend']) addEventListener(what, () => { if (watch.on && chime.asleep) { chime.wake(); repaint(true); } }, true);
   addEventListener('online', () => watch.retry());
   bus.on('planForked', ({ from, to, moved }) => { if (moved) { watch.rename(from, to); news.rename(from, to); } });

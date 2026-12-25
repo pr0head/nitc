@@ -84,9 +84,10 @@ const { session } = await import('../../src/state/session.js');
 const { plans } = await import('../../src/plugins/plans.js');
 export async function stopWatching() { if (!plans.active()) return; await go('sky'); if (/title="Остановить/.test(html())) await press('watch'); }
 // The page is loaded anew: what its tab and the device keep is all that is left. how(): what happens to the page on its way; ms: so long there is none
-export async function reload(how = () => page.tell('pagehide'), ms = 1000) {
+export async function reload(how = () => { page.tell('pagehide'); hide(true); }, ms = 1000) {
   how();
   const was = [...kept.data], place = app.place;
+  if (document.hidden) hide(false);
   await stopWatching();
   await go(null); cross.hide(); await settle();
   // the page before lets go of the plan's marks
