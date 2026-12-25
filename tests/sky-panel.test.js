@@ -324,6 +324,25 @@ test('asked again about what the plan has already: each answer closes it', () =>
   }
 });
 
+test('it is of another faction now: the answer to the other question doesn\'t hold, the panel says why', () => {
+  const store = createSkyMarks({ storage: createStorage().openTab().storage, bus: createBus() }), ask = createAsk({ store }), foes = input([[S, T, 'enl']]), ours = input([[S, T, 'res']]);
+  let p = sky(foes, { ask }); p.press(isAct('ok'));
+  p = sky(ours, { ask });
+  assert.match(p.html(), /Требует решения: 1<.*Линк вашей фракции S – T.*pg-warn">Линк теперь вашей фракции<.*Советуем вирус/s);
+  assert.deepEqual(labels(p.html())[0], ['Перекрасить', 'Оставить', 'Показать', 'Ещё ▾']);
+  p.press(isAct('keep'));
+  p = sky(foes, { ask });
+  assert.match(p.html(), /Требует решения: 1<.*pg-warn">Линк теперь другой фракции<.*Снести «[ST]»: шаг/s);
+  // one picked for the plan: it is in it still, and that is what is asked about
+  p.pick(st, coordKey(S)); p.follow();
+  assert.equal(ask.count(p.now), 0);
+  p = sky({ ...ours, route: JSON.parse(p.routes[0])[0] }, { ask });
+  assert.match(p.html(), /Линк теперь вашей фракции<.*Вирус на «S»: шаг \d</s);
+  assert.ok(!/как вы выбрали/.test(p.html()));
+  p.press(isAct('flip'));
+  assert.deepEqual([ask.count(p.now), p.routes.length], [0, 0]);
+});
+
 test('the throws it is in the way of are left out: it costs nothing any more', () => {
   const p = sky(input([[S, T, 'res']]));
   p.press(isAct('keep'));
@@ -340,7 +359,7 @@ test('a field of one\'s own left standing', () => {
   assert.equal(priceText({ hurdles: [h] }), `Если оставить, не кинуть ${h.over.length} линка`);
   p.press(isAct('keep'));
   assert.match(p.html(), new RegExp(`Из-за ваших полей не кинуть линков плана: ${h.over.length}\\.`));
-  assert.equal(adviceText(p.now, { hurdles: [h] }, true), `Остаётся: ${h.over.length} линка плана не кинуть`);
+  assert.equal(adviceText(p.now, { hurdles: [h] }, { kept: true }), `Остаётся: ${h.over.length} линка плана не кинуть`);
 });
 
 // ---- the words ----

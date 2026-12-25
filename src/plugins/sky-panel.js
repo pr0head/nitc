@@ -120,7 +120,7 @@ export function createSky({ dock, plans, ov, marks, ask, goTo, bringIn, cardBesi
     return pick(hurdles) + partsHtml(hurdles, { by: portal, folds, acts: (h) => line(esc(overText(now, h))) + pick([h]) + row(...(open ? answers([h]) : []), btn('trace', 'Показать', idsAttr([h])), skipBtn(h, prices)) });
   }
   function groupHtml(g, open) {
-    const { now } = it, { hurdles } = g, on = isOn(hurdles), more = folds.has(g.key), advice = adviceText(now, g, !open && hurdles.every(ask.isKept)), mine = open && now.faction && hurdles[0].mine, again = open && againText(g, ask.why);
+    const { now } = it, { hurdles } = g, on = isOn(hurdles), more = folds.has(g.key), advice = adviceText(now, g, { kept: !open && hurdles.every(ask.isKept), turned: open && hurdles.some((h) => ask.why(h) === 'side') }), mine = open && now.faction && hurdles[0].mine, again = open && againText(g, ask.why);
     return `<div class="pg-item sky-q${on ? ' on' : ''}"><button type="button" class="sky-title" data-act="trace"${idsAttr(hurdles)}>${esc(titleText(now, g))}</button>` +
       (again ? line(esc(again), 'pg-warn') : '') + (advice ? `<p${mine ? ` class="sky-advice" title="${esc(advice)}"` : ''}>${esc(advice)}</p>` : '') + (mine ? line(esc(priceText(g))) : '') +
       row(...(open && now.faction ? answers(hurdles) : []), btn('trace', 'Показать', `${idsAttr(hurdles)} aria-pressed="${on}"`),

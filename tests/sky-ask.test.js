@@ -367,7 +367,7 @@ test('two tabs answer different questions: both are kept; an answer lives throug
 
 test('what can\'t be read is thrown away, the rest is used', () => {
   const good = [T0, 0, 1, null, [], 0, T0], id = linkKey(E, F);
-  for (const text of ['{', 'null', '[]', '7', JSON.stringify({ p: 1 }), JSON.stringify({ p: { marks: [good] } }), JSON.stringify({ p: { marks: { [id]: 'x' } } }), ...[[], [1], good.slice(0, 6), [-1, 0, 1, null, [], 0, 1], ['1', 0, 1, null, [], 0, 1], [1, 0, 1, 5, [], 0, 1], [1, 0, 1, null, 'x', 0, 1], [1, 0, 1, null, [1], 0, 1], [1, 0, 1, null, [], 3, 1], [1, 0, 1, null, [], 0, 'x']].map((m) => JSON.stringify({ p: { marks: { [id]: m } } }))]) {
+  for (const text of ['{', 'null', '[]', '7', JSON.stringify({ p: 1 }), JSON.stringify({ p: { marks: [good] } }), JSON.stringify({ p: { marks: { [id]: 'x' } } }), ...[[], [1], good.slice(0, 6), [...good.slice(0, 7), 5], [...good.slice(0, 7), null, 1], [-1, 0, 1, null, [], 0, 1], ['1', 0, 1, null, [], 0, 1], [1, 0, 1, 5, [], 0, 1], [1, 0, 1, null, 'x', 0, 1], [1, 0, 1, null, [1], 0, 1], [1, 0, 1, null, [], 3, 1], [1, 0, 1, null, [], 0, 'x']].map((m) => JSON.stringify({ p: { marks: { [id]: m } } }))]) {
     const disk = createStorage(), tab = disk.openTab();
     tab.storage.setItem(SKY_KEY, text);
     const it = app({ tab });
@@ -378,6 +378,34 @@ test('what can\'t be read is thrown away, the rest is used', () => {
   const tab = createStorage().openTab();
   tab.storage.setItem(SKY_KEY, JSON.stringify({ p: { marks: { [id]: [T0 * 2, 0, Math.floor(T0 / DAY), null, [], 0, T0], bad: 5 } } }));
   assert.equal(createSkyMarks({ storage: tab.storage, bus: createBus() }).get('p').size, 1);
+});
+
+test('a mark of before whose the link was is kept with it: it holds, and knows that from then on', () => {
+  const tab = createStorage().openTab(), first = app({ tab }), read = () => JSON.parse(tab.storage.getItem(SKY_KEY)).p.marks[linkKey(E, F)];
+  first.ask.accept(first.now.hurdles, first.time);
+  assert.equal(read().length, 8);
+  tab.storage.setItem(SKY_KEY, JSON.stringify({ p: { at: 1, marks: { [linkKey(E, F)]: read().slice(0, 7) } } }));
+  const it = app({ tab });
+  assert.deepEqual([it.open(), read()[7]], [[], 'enl']);
+  it.links = [link(E, F, 'res')]; it.load();
+  assert.deepEqual([it.open(), it.ask.why(it.of(E, F))], [['EF'], 'side']);
+});
+
+test('the link is of the other faction: no answer goes over to it, whatever it was, with or without COMM, after a reload', () => {
+  const turned = [link(E, F, 'res')];
+  for (const [say, answer] of Object.entries({ 'Понятно': (it) => it.ask.accept([it.of(E, F)], it.time), 'Снести': (it) => it.raze(it.of(E, F), it.of(E, F).ends[0]), 'Снесут другие': (it) => it.raze(it.of(E, F), null) })) for (const away of [false, true]) {
+    const it = app(), foes = it.links, asks = (why) => assert.deepEqual([it.open(), it.ask.why(it.of(E, F)), it.ask.isKept(it.of(E, F))], [['EF'], why, false], say);
+    answer(it); it.load(); it.load(); assert.deepEqual(it.open(), [], say);
+    if (away) { it.reload(); it.load(9 * 60 * MIN); }
+    it.links = turned; it.load(); asks('side');
+    it.load(); asks('side');
+    // and back again: an answer about the one's own doesn't either
+    it.ask.accept([it.of(E, F)], it.time); it.load(); assert.deepEqual(it.open(), [], say);
+    it.links = foes; it.load(); asks('side');
+  }
+  // the player is of the other faction
+  const it = app(); it.ask.accept([it.of(E, F)], it.time); it.faction = 'enl'; it.load();
+  assert.deepEqual([it.open(), it.ask.why(it.of(E, F))], [['EF'], 'side']);
 });
 
 test('no room, or no storage at all: the answers hold while the page is open, nobody is told, and are written once there is', () => {

@@ -5,9 +5,9 @@
 // stay as they are. One of the player's own faction is left standing with that («Оставить»), and has no question
 // while it falls with the virus picked for another.
 //
-// It opens again when something has happened to the thing itself: COMM tells it was made anew, it was away from the map for
+// It opens again when something has happened to the thing itself: it is of another faction, COMM tells it was made anew, it was away from the map for
 // ten minutes, it is in the way of a throw it wasn't in the way of, or the map, not the player, has changed the advice. Of
-// one with an answer picked only the first two count. Times are compared with times of the same clock:
+// one with an answer picked only the first three count. Times are compared with times of the same clock:
 // of an event with those of events, of a load with those of loads. No DOM here.
 //
 // COMM is read for the place on screen alone, so what it tells first of a link that stands may be long past: that is when
@@ -25,12 +25,13 @@ const AWAY_MS = 600_000;       // so long away from the map, it is another one
 const EVENTS = 4000;           // the last things made COMM has told of
 
 // ---- what is kept ----
-// plan id → {at: when it was last written, marks: {id → [made, gone, day, advice, throws, how, at]}}. made: when it was thrown,
+// plan id → {at: when it was last written, marks: {id → [made, gone, day, advice, throws, how, at, side]}}. made: when it was thrown,
 // as COMM told, 0: it hasn't; gone: the load since which it is away, less than 0: it was away and is back, with nothing heard of
 // it, 0: neither; day: the last one it was on the map; advice: the portal; throws: those it was in the way of, as
-// short hashes; how: 0 «Понятно», 1 an answer is in the plan, 2 the same, but the question is open again; at: the answer
-const MADE = 0, GONE = 1, DAY_OF = 2, ADVICE = 3, THROWS = 4, HOW = 5, AT = 6;
-const isMark = (m) => Array.isArray(m) && m.length === 7 && [MADE, GONE, DAY_OF, AT].every((i) => Number.isFinite(m[i]) && (i === GONE || m[i] >= 0)) && (m[ADVICE] === null || typeof m[ADVICE] === 'string')
+// short hashes; how: 0 «Понятно», 1 an answer is in the plan, 2 the same, but the question is open again; at: the answer;
+// side: whose it was then, see sideOf(), null: not known, a mark of before that was kept
+const MADE = 0, GONE = 1, DAY_OF = 2, ADVICE = 3, THROWS = 4, HOW = 5, AT = 6, SIDE = 7;
+const isMark = (m) => Array.isArray(m) && (m.length === 7 || (m.length === 8 && (m[SIDE] === null || typeof m[SIDE] === 'string'))) && [MADE, GONE, DAY_OF, AT].every((i) => Number.isFinite(m[i]) && (i === GONE || m[i] >= 0)) && (m[ADVICE] === null || typeof m[ADVICE] === 'string')
   && Array.isArray(m[THROWS]) && m[THROWS].every((x) => typeof x === 'string') && [0, 1, 2].includes(m[HOW]);
 const isRecord = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
 
@@ -40,7 +41,7 @@ export function createSkyMarks({ storage = browserStorage, bus = appBus, now = (
   }
   const pick = (plans, id) => {
     const p = Object.hasOwn(plans, id) ? plans[id] : null;
-    return new Map(isRecord(p) && isRecord(p.marks) ? Object.entries(p.marks).filter(([, m]) => isMark(m)) : []);
+    return new Map(isRecord(p) && isRecord(p.marks) ? Object.entries(p.marks).filter(([, m]) => isMark(m)).map(([key, m]) => [key, m.length > SIDE ? m : [...m, null]]) : []);
   };
   function write(plans) {
     const kept = Object.entries(plans).filter(([, p]) => isRecord(p)).sort(([, a], [, b]) => (b.at || 0) - (a.at || 0)).slice(0, PLANS);
@@ -74,11 +75,13 @@ export const SKY_KEY = KEY;
 // ---- the questions of the open plan ----
 const adviceOf = (h) => h.portal?.key ?? h.advice?.key ?? null;
 const throwsOf = (h) => h.over.map(hashOf);
+// whose it is, to the player too: one answers otherwise about one's own
+const sideOf = (h) => h.faction + (h.mine ? ' mine' : '');
 
 export function createAsk({ store = skyMarks, clock = () => Date.now() } = {}) {
   let planId = null, marks = new Map(), changes = new Map(); // marks: id → mark as it is kept; changes: those of this look
   let last = null;                       // {now, plan, whole, falls: hurdle → fallOf() then}: the steps looked at before
-  let again = new Map();                 // open again → why: 'made', 'back', 'throws' or 'advice'
+  let again = new Map();                 // open again → why: 'side', 'made', 'back', 'throws' or 'advice'
   let stirred = false;                   // COMM has told something since
   // link, field or portal → the time of the newest event: it was made; it fell, or was taken, and all that stood on it with it
   const made = new Map(), fell = new Map();
@@ -87,7 +90,7 @@ export function createAsk({ store = skyMarks, clock = () => Date.now() } = {}) {
 
   const set = (id, m) => { if (m) marks.set(id, m); else marks.delete(id); changes.set(id, m); };
   const flush = () => { store.save(planId, changes); changes = new Map(); };
-  const markOf = (h, at, how) => [throwOf(h), 0, Math.floor(at / DAY), adviceOf(h), throwsOf(h), how, clock()];
+  const markOf = (h, at, how) => [throwOf(h), 0, Math.floor(at / DAY), adviceOf(h), throwsOf(h), how, clock(), sideOf(h)];
   const but = (m, what) => m.map((x, i) => (i in what ? what[i] : x));
   const goesAlong = (h) => h.mine && h.said === undefined && !!h.portal;
   const isOpen = (h) => { const m = marks.get(h.id); return !goesAlong(h) && (m ? m[HOW] === 2 : h.said === undefined); };
@@ -147,6 +150,7 @@ export function createAsk({ store = skyMarks, clock = () => Date.now() } = {}) {
         } else if (m && m[HOW]) { set(h.id, null); continue; } // taken back: a question as it was
         if (!m || m[HOW] === 2) continue;
         const since = data?.sinces?.get(h.id) ?? at, away = m[GONE] > 0 && since > m[GONE] ? since - m[GONE] : 0;
+        if (m[SIDE] !== null && m[SIDE] !== sideOf(h)) { open(h, 'side'); continue; }
         if (madeAnew(h, m)) { open(h, 'made'); continue; }
         if (away >= AWAY_MS) { open(h, 'back'); continue; }
         const over = throwsOf(h), advice = adviceOf(h);
@@ -154,7 +158,7 @@ export function createAsk({ store = skyMarks, clock = () => Date.now() } = {}) {
           if (over.some((x) => !m[THROWS].includes(x))) { open(h, 'throws'); continue; }
           if (advice !== m[ADVICE] && byMap) { open(h, 'advice'); continue; }
         }
-        const next = but(m, { [MADE]: Math.max(m[MADE], throwOf(h)), [GONE]: -Math.abs(m[GONE]) || 0, [DAY_OF]: day, [ADVICE]: advice, [THROWS]: h.said === undefined ? m[THROWS] : [...new Set([...m[THROWS], ...over])] });
+        const next = but(m, { [MADE]: Math.max(m[MADE], throwOf(h)), [GONE]: -Math.abs(m[GONE]) || 0, [DAY_OF]: day, [ADVICE]: advice, [THROWS]: h.said === undefined ? m[THROWS] : [...new Set([...m[THROWS], ...over])], [SIDE]: sideOf(h) });
         if (JSON.stringify(next) !== JSON.stringify(m)) set(h.id, next);
       }
       // those that are not in the way now: away from the map, if it was there before the eyes of this tab

@@ -34,17 +34,18 @@ export function titleText(now, { hurdles, portal }) {
 const throwsOf = (hurdles) => new Set(hurdles.flatMap((h) => h.over)).size;
 // one of the player's own faction, before the choice
 export const priceText = ({ hurdles }) => `Если оставить, не кинуть ${linksText(throwsOf(hurdles))}`;
-// what the app advises about it, or the player has picked; kept: that is to leave it
-export function adviceText(now, { hurdles }, kept = false) {
+// what the app advises about it, or the player has picked; kept: that is to leave it; turned: it was of another faction when
+// the player picked, and no word was given about this one
+export function adviceText(now, { hurdles }, { kept = false, turned = false } = {}) {
   if (kept) return `Остаётся: ${linksText(throwsOf(hurdles))} плана не кинуть`;
   const named = (p) => quoted(p) + (p.name ? '' : ` (${awayText(now, p)})`);
-  const [h] = hurdles, mine = hurdles.every((x) => x.said !== undefined) ? ', как вы выбрали' : '';
+  const [h] = hurdles, mine = !turned && hurdles.every((x) => x.said !== undefined) ? ', как вы выбрали' : '';
   if (h.others) return `${h.mine ? 'Снимут' : 'Снесут'} другие${mine}`;
   if (h.portal) return `${h.mine ? 'Вирус на' : 'Снести'} ${named(h.portal)}${h.step ? `: шаг ${h.step.n}` : ''}${h.said === h.portal.key ? mine : ''}`;
   return h.advice ? `Советуем вирус на ${named(h.advice)}` : '';
 }
 const AGAIN = { made: ['Линк кинули заново', 'Поле поставили заново'], back: ['Линк снова на карте', 'Поле снова на карте'], throws: ['Теперь мешает и другим линкам плана'], advice: ['Совет изменился'] };
-export const againText = ({ hurdles }, again) => [...new Set(hurdles.map((h) => { const [link, field = link] = AGAIN[again(h)] ?? []; return h.field ? field : link; }))].filter(Boolean).join('. ');
+export const againText = ({ hurdles }, again) => [...new Set(hurdles.map((h) => { const why = again(h), whose = h.mine ? 'вашей' : 'другой', [link, field = link] = why === 'side' ? [`Линк теперь ${whose} фракции`, `Поле теперь ${whose} фракции`] : AGAIN[why] ?? []; return h.field ? field : link; }))].filter(Boolean).join('. ');
 // the links of the plan it is across of
 const FEW = 5;
 export function overText(now, h) {
