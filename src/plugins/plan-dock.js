@@ -38,9 +38,11 @@ export function createPlanDock({ container, map }) {
   const head = dock.querySelector('.ui-head'), title = dock.querySelector('.ui-title'), body = dock.querySelector('.plan-dock-body');
   const fold = dock.querySelector('.ui-fold');
 
-  // key → {el, title, head, onFold}: the tools and «Параметры», which come later, at least by name
+  // key → {el, title, head, onFold}: the tools and «Параметры», which come later, at least by name;
+  // 'area' is the area editor's. 'make', the steps of a new plan, has the strip alone
   const bare = document.createElement('div');
-  const contents = new Map([['draw', { el: bare, title: 'Рисунок' }], ['params', { el: bare, title: 'Параметры' }]]);
+  const contents = new Map([['draw', { el: bare, title: 'Рисунок' }], ['params', { el: bare, title: 'Параметры' }], ['area', { el: bare, title: 'Параметры' }]]);
+  const beside = () => key === 'params' || key === 'area'; // it stands by the tools
   let key = null, filled = false, shut = () => {};
   const folded = new Set();
   try { if (localStorage.getItem(FOLD) === '1') folded.add('run'); } catch {}
@@ -70,7 +72,7 @@ export function createPlanDock({ container, map }) {
     fold.title = shutFold ? 'Развернуть' : 'Свернуть';
     fold.setAttribute('aria-label', fold.title);
     fold.setAttribute('aria-expanded', String(!shutFold));
-    dock.querySelector('.plan-dock-x').hidden = key !== 'params' || !narrow.matches;
+    dock.querySelector('.plan-dock-x').hidden = !beside() || !narrow.matches;
   }
 
   // ---- what is said ----
@@ -134,22 +136,22 @@ export function createPlanDock({ container, map }) {
     hold = true;
     const upright = narrow.matches, card = cardLeft();
     if (upright !== (tools.parentNode === body)) { if (upright) body.append(tools); else container.append(tools); paint(); }
-    tools.hidden = key !== 'draw' && (key !== 'params' || upright);
-    const beside = upright ? 0 : right(tools) + GAP, left = key === 'params' && !upright ? beside : EDGE;
-    const room = roomBy({ narrow: upright, card, width: container.clientWidth, dock: left + dockWidth(), strip: beside, most: low.matches && !tall() ? Infinity : undefined });
-    dock.hidden = key == null || (key === 'draw' && !upright) || !room.dock || (typing && upright);
+    tools.hidden = key !== 'draw' && (!beside() || upright);
+    const past = upright ? 0 : tools.hidden ? EDGE : right(tools) + GAP, left = beside() && !upright ? past : EDGE;
+    const room = roomBy({ narrow: upright, card, width: container.clientWidth, dock: left + dockWidth(), strip: past, most: low.matches && !tall() ? Infinity : undefined });
+    dock.hidden = key == null || key === 'make' || (key === 'draw' && !upright) || !room.dock || (typing && upright);
     dock.style.left = upright ? '' : left + 'px';
     const talk = !!(said.notice || said.flash);
-    strip.hidden = key !== 'draw' || !room.strip || !(filled || talk);
-    strip.style.left = upright ? '' : beside + 'px';
+    strip.hidden = (key !== 'draw' && key !== 'make') || !room.strip || !(filled || talk);
+    strip.style.left = upright ? '' : past + 'px';
     strip.style.maxWidth = upright ? '' : room.strip + 'px';
-    const where = key != null && room.dock && key !== 'draw' ? dock : strip.hidden ? note : strip;
+    const where = key != null && room.dock && key !== 'draw' && key !== 'make' ? dock : strip.hidden ? note : strip;
     speak(where);
     note.hidden = where !== note || !talk;
     const chip = container.querySelector('.trk-chip:not([hidden])');
     // beside the tools, if they stand there, up to the card
-    note.style.left = tools.hidden || upright ? '' : beside + 'px';
-    note.style.maxWidth = tools.hidden || upright || card == null ? '' : card - beside - GAP + 'px';
+    note.style.left = tools.hidden || upright ? '' : past + 'px';
+    note.style.maxWidth = tools.hidden || upright || card == null ? '' : card - past - GAP + 'px';
     note.style.top = !note.hidden && chip?.offsetTop < 120 ? chip.offsetTop + chip.offsetHeight + GAP + 'px' : '';
     dock.classList.toggle('no-card', !fitsCard());
     keyboard();
@@ -207,9 +209,9 @@ export function createPlanDock({ container, map }) {
       if (content.el.parentNode !== body) body.append(content.el);
       if (name === key) paint();
     },
-    // what is open: a key, 'draw' for the tools, null with the plan hidden
+    // what is open: a key, 'draw' for the tools, 'make', null with the plan hidden
     open(name) {
-      if (name !== key && name === 'params') folded.delete(name);
+      if (name !== key && (name === 'params' || name === 'area')) folded.delete(name);
       key = name; paint(); place();
     },
     // the places in the head of the sheet
@@ -222,6 +224,7 @@ export function createPlanDock({ container, map }) {
     typing(on) { typing = on && touch.matches; place(); },
     say, retract, place, free, fit, setFold,
     get cardFits() { return fitsCard(); },
+    get folded() { return folded.has(key); },
     // a point into the middle of the free part, whichever way the map is turned
     center({ lat, lng }, zoom = map.getZoom()) {
       const f = free(), size = map.getSize(), mid = size.divideBy(2);

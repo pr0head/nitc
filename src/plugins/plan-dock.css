@@ -31,7 +31,7 @@
 .plan-strip { top: var(--plan-top); z-index: 991; width: max-content; max-width: 340px; }
 .plan-note { top: var(--plan-top); left: 10px; z-index: 1001; width: max-content; max-width: min(340px, calc(100% - 20px)); }
 .plan-note p { flex-wrap: wrap; }
-.plan-strip :is(button, input, .ps-list, .draw-nest), .plan-said button { pointer-events: auto; }
+.plan-strip :is(button, input, .ps-list), .plan-said button { pointer-events: auto; }
 .ps-text[hidden], .ps-list[hidden], .ps-row[hidden] { display: none; }
 .ps-say b { display: block; color: var(--text); font-size: 13px; }
 .ps-say { overflow-wrap: anywhere; }

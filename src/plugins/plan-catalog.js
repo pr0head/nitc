@@ -21,9 +21,12 @@ let drawColor; // the draw tools' colour, for a plan that comes without its own
 
 export function openPlans({ color } = {}) { drawColor = color; renderList(); modal.open(); }
 
-// the ways to make a plan, a card each
+// the ways to make a plan, a card each. The steps of a type are over the map (plan-create.js)
 const CARDS = [
   { type: 'own', about: 'Рисуете линки сами', icon: '<path d="M4 32L16 8 30 24 42 6"/>', make: () => { plans.start(); bus.emit('planShow', { id: plans.active().id, made: true }); } },
+  { type: 'star', about: 'Поля вокруг одной опоры', icon: '<path d="M22 18L4 5M22 18L16 2M22 18L31 3M22 18L42 11M22 18L41 27M22 18L28 34M22 18L13 33M22 18L3 22"/><circle cx="22" cy="18" r="3.2" fill="currentColor"/>' },
+  { type: 'nest', about: 'Вложенные поля на двух опорниках', icon: '<path d="M4 33H40L22 3zM4 33L22 13 40 33M4 33L22 23 40 33"/>' },
+  { type: 'max', about: 'Как можно больше полей в зоне', icon: '<path d="M4 33L4 4 40 3 40 33zM4 4L22 14 40 3M4 33L22 14 40 33M4 33L23 25 40 33M22 14L23 25"/>' },
 ];
 export async function newPlan() {
   const make = await choiceBox({
@@ -36,7 +39,7 @@ export async function newPlan() {
         b.type = 'button'; b.className = 'plan-type';
         b.innerHTML = '<svg viewBox="0 0 44 36" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">' +
           `${c.icon}</svg><b>${TYPES[c.type]}</b><span>${c.about}</span>`;
-        b.addEventListener('click', () => done(c.make));
+        b.addEventListener('click', () => done(c.make ?? (() => bus.emit('planMake', { type: c.type }))));
         cards.append(b);
       }
       body.append(cards);

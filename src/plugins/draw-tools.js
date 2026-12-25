@@ -1,6 +1,6 @@
 // «Рисунок», the drawing of the plan: its shapes on the map, the buttons of the
 // tools and what they do to the plan. The tools: «Выбрать» (draw-select.js), «Линия»
-// and «Треугольник» (draw-pen.js), «Параметры» (the area editor, draw-area.js); what is
+// and «Треугольник» (draw-pen.js), «Параметры» (draw-params.js); what is
 // shown when, the plate and the other places are plan-screen.js's. With no tool in
 // hand the map is as usual and the plan can't be touched.
 //
@@ -42,8 +42,8 @@ import { createDrawColor } from './draw-color.js';
 import { DEF_COLOR, fullName, linkCount } from './plan-format.js';
 import { createLengths } from './draw-lengths.js';
 import { createSnap } from './draw-snap.js';
-import { loadAreaDraft, normalizeArea } from './area-session.js';
 import { createDrawBook } from './draw-book.js';
+import { createParamsHost } from './draw-params.js';
 import { addShapes, paintLinks } from './draw-links.js';
 import { createRender } from './draw-render.js';
 import { openRoute } from './plan-route.js';
@@ -92,8 +92,7 @@ export function mountDrawTools(container, engine, menu) {
     book.edit(message, next, moved); redraw();
   }
   function undo() {
-    if (!active || select.dragging || !pen.undo()) return;
-    select.nest.close();
+    if (!active || select.dragging || !pen.undo() || params.undo()) return;
     const message = book.undo(pen.points);
     if (message == null) { pen.cancel(); hint(); return; }
     settleLoose();
@@ -124,10 +123,11 @@ export function mountDrawTools(container, engine, menu) {
   // the strip and the undo, after anything that changes what they say
   function hint() {
     undoBtn.disabled = select.dragging || !(book.available || pen.half);
-    strip.set(!active || tool === 'params' ? null : DRAW.includes(tool) ? pen.say() : tool ? select.say()
+    lit.params.hidden = plans.active()?.type === 'own';
+    strip.set(screen.state.make ? params.say() : !active || tool === 'params' ? null : DRAW.includes(tool) ? pen.say() : tool ? select.say()
       : restText({ empty: !book.shapes.length, ...counts }, { onShow: showOwn, onSky: () => goTo('sky') }));
   }
-  bus.on('mapData', () => { settleLoose(); if (active) hint(); }); // the names may have come
+  bus.on('mapData', () => { settleLoose(); if (active || screen.state.make) hint(); if (tool === 'params') params.update(); }); // the names may have come
 
   // a pair of links of the plan that cross, the next one at each press
   let ownAt = 0, ownMark = null;
@@ -147,12 +147,7 @@ export function mountDrawTools(container, engine, menu) {
       if (watch != null && n.own > watch && screen.state.place === 'draw') flash('Линки плана пересеклись: построится только один', { button: { label: 'Отменить', onClick: undo } });
       watch = null;
     },
-    onArea(action) {
-      const area = action === 'restore' ? loadAreaDraft() : action === 'create' ? null : normalizeArea(plans.active()?.area);
-      if (area || action === 'create') screen.go({ type: 'params', options: {
-        area, fromRoute: true, savedPlan: action === 'edit' || action === 'recalculate', recalculate: action === 'recalculate',
-      } });
-    },
+    onParams: () => params.update(),
   });
 
   // ---- the tools ----
@@ -187,48 +182,21 @@ export function mountDrawTools(container, engine, menu) {
   const lenBtn = button('len', 'Длины', () => press(lenBtn, lengths.toggle()));
   const undoBtn = button('undo', 'Отменить', undo);
   undoBtn.setAttribute('aria-keyshortcuts', 'Control+Z Meta+Z');
-  lit.params = button('params', 'Параметры', () => {
-    if (tool === 'params') { screen.go({ type: 'home' }); return; }
-    const area = normalizeArea(plans.active()?.area); // none: the last contour drawn
-    screen.go({ type: 'params', options: area ? { area, savedPlan: true } : undefined });
-  });
+  lit.params = button('params', 'Параметры', () => screen.go({ type: tool === 'params' ? 'home' : 'params' }));
   function press(b, on) { b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
   press(lenBtn, lengths.on);
 
-  let area = null, areaLoad = null, areaRequest = null;
-  function openArea(options) {
-    if (area) { area.show(options); return; }
-    const request = areaRequest = { options, taps: [] };
-    areaLoad ||= import('./draw-area.js').catch((err) => { areaLoad = null; throw err; });
-    // Не открываем редактор, если за время загрузки уже закрыли или сменили инструмент.
-    areaLoad.then(({ createAreaTool }) => {
-      if (areaRequest !== request) return;
-      area = createAreaTool({
-        map, engine, dock, ov: OV, markerPane: PANE, getColor: () => color,
-        apply: (shapes, anchor, area, replacement, snapshot) => {
-          plans.addCalculated(shapes, area, anchor);
-          screen.go({ type: 'made', place: replacement ? 'run' : 'ground', data: snapshot, tap: true });
-        },
-      });
-      areaRequest = null;
-      const fitted = area.show(request.options);
-      // Taps made while loading belong to the old viewport.
-      if (!fitted) for (const at of request.taps) area.tap(at);
-    }, () => {
-      if (areaRequest !== request) return;
-      screen.go({ type: 'home' });
-      flash('Не удалось загрузить планировщик. Обновите страницу или повторите попытку.');
-    });
-  }
+  // the panes of the drawing while another one is worked out
+  const pale = (on) => { for (const name of [SHAPES_PANE, SHAPE_OV.pane]) map.getPane(name).classList.toggle('draw-pale', on); };
+  const params = createParamsHost({ map, engine, dock, plans, book, crosses, snap, ov: OV, pane: PANE, color: () => color, undo, redraw, pale, flash,
+    go: (ev) => screen.go(ev), hint: () => hint() });
 
   function setTool(t, options) {
-    areaRequest = null;
-    area?.hide();
+    params.hide();
     tool = t;
     for (const [k, b] of Object.entries(lit)) press(b, k === t);
     pen.use(t); select.use(t === 'sel', onTap); palette.close();
-    map.getContainer().style.cursor = DRAW.includes(t) || t === 'params' ? 'crosshair' : '';
-    if (t === 'params') openArea(options);
+    if (t === 'params') params.open(options);
     hint();
   }
 
@@ -237,10 +205,14 @@ export function mountDrawTools(container, engine, menu) {
     container, menu, dock, undo, clear: clearAll, getColor: () => color,
     onState(state, was, { type, tap, data, options }) {
       if (!state.shown || state.place !== was.place || type === 'loaded') dock.retract();
-      if (state.shown !== was.shown) (state.shown ? attach : detach)();
-      dock.open(!state.shown ? null : state.tool === 'params' ? 'params' : state.place);
+      const { make } = state, there = state.shown && !(make && !make.change); // of a plan about to be made nothing is there yet
+      if (there !== active) (there ? attach : detach)();
+      const place = state.tool === 'params' ? params.key : state.place;
+      dock.open(!state.shown ? null : make ? 'make' : place);
+      if (make || was.make) params.make(make);
       if (state.tool !== tool || options) setTool(state.tool, options);
-      crosses.open(state.shown && state.place !== 'draw' ? state.place : null, { tap, data });
+      crosses.open(there && !make && place !== 'draw' && place !== 'area' ? place : null, { tap, data });
+      map.getContainer().style.cursor = make || DRAW.includes(tool) || tool === 'params' ? 'crosshair' : '';
       hint();
     },
     // the map to the plan; not whole: unless a portal of it is in sight already
@@ -250,10 +222,10 @@ export function mountDrawTools(container, engine, menu) {
     },
     layers: {
       color: { open: () => palette.isOpen, close: () => palette.close() },
-      nest: { open: () => select.nest.isOpen, close: () => select.nest.close() },
       favorites: { open: () => pen.list.isOpen, close: () => pen.list.close() },
       half: { open: () => pen.half, close: () => { pen.cancel(); hint(); } },
       selection: { open: () => select.any, close: () => select.clear() },
+      point: params.point,
       fail: { open: () => crosses.fail.isOpen, close: () => crosses.fail.close() },
     },
   });
@@ -285,9 +257,7 @@ export function mountDrawTools(container, engine, menu) {
   }
   const at = (e) => (e.originalEvent ? map.mouseEventToLatLng(e.originalEvent) : e.latlng);
   map.on('click', (e) => {
-    if (active && tool === 'params') {
-      if (area) area.tap(at(e)); else areaRequest?.taps.push(at(e));
-    } else onTap(at(e));
+    if (screen.state.make || (active && tool === 'params')) params.tap(at(e)); else onTap(at(e));
   });
   bus.on('portalClick', (p) => { if (p) onTap(L.latLng(p.lat, p.lng)); });
   // a mouse only: a finger is not over the map between taps

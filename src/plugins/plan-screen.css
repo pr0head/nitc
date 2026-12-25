@@ -24,6 +24,10 @@
 .pb-unsaved .pb-caret { position: relative; }
 .pb-unsaved .pb-caret::after { content: ''; position: absolute; top: -5px; right: -5px; width: 7px; height: 7px; border-radius: 50%; background: var(--danger); }
 .pb-x { flex: none; }
+/* the steps of a new plan: the plate alone */
+.pb-make .pb-caret, .pb-make .plan-places { display: none; }
+.pb-make .pb-name:hover { background: none; }
+.pb-make .pb-name { cursor: default; }
 .plan-menu { min-width: min(230px, 100%); }
 .plan-menu .menu-item { min-height: 34px; }
 .plan-menu .menu-item:disabled { opacity: 0.45; cursor: default; }

@@ -1,4 +1,4 @@
-// Хранение черновика области в браузере и кнопки работы с ним. В localStorage
+// Хранение черновика области в браузере. В localStorage
 // остаются только вершины и параметры поиска; полноту карты проверяем по bbox и LOD.
 const KEY = 'nitc.area.draft';
 
@@ -34,14 +34,6 @@ export function saveAreaDraft(value, { fromSavedPlan = false } = {}) {
 
 export function shouldFitArea(ring, bounds, { recalculate = false } = {}) {
   return !recalculate && ring.some((p) => !bounds.contains(p));
-}
-
-export function areaButtons(area, draft) {
-  const button = (action, label) => '<button type="button" class="ui-btn' + (action === 'recalculate' ? ' primary' : '') +
-    ' lr-area-' + action + '" data-area-action="' + action + '">' + label + '</button>';
-  return area
-    ? button('fit','Вся область') + button('edit','Изменить область') + button('recalculate','Пересчитать область')
-    : button('create','Задать область') + (draft ? button('restore','Последний контур') : '');
 }
 
 // Не считаем область загруженной, если API проредил или обрезал данные:
