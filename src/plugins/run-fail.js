@@ -13,7 +13,7 @@ import { setRaze } from './plan-edits.js';
 import { VIRUS, virusName } from './plan-problems.js';
 import { pauseHtml, waitAttr } from './pause-line.js';
 import { btn } from './run-html.js';
-import { isAdvised, isAsked, leftAlone, razePick, razeText, razeValue, tollsHtml } from './plan-raze.js';
+import { alongText, isAdvised, isAsked, leftAlone, razePick, razeText, razeValue, tollsHtml } from './plan-raze.js';
 import { planSteps, cap, changeText, linkName, pathText, quoted } from './plan-steps.js';
 import { linksText } from './plan-format.js';
 import { ROUND_NO, backWords, badOf, badText, flipWords, lateText, offWords, thingName } from './run-words.js';
@@ -72,7 +72,7 @@ export function createFail({ edit, look, items, askItems, refresh, keep, onChang
     if (!hs.length && by) return beside(cap(badText(by)), btn('round', 'Пересчитать остаток'), 'pg-warn') + off() + out();
     if (!hs.length) return beside('На карте помехи не видно', btn('refresh', 'Обновить')) + off() + out();
     const what = (h) => cap(h.mine ? `${h.field ? 'ваше' : 'ваш'} ${thingName(h)}` : thingName(h));
-    return shown.map((h) => (h.mine && !h.field && h.said === undefined ? beside(what(h), btn('wrong', 'Что делать'), 'pg-warn')
+    return shown.map((h) => (h.mine && !h.field && h.said === undefined ? beside(what(h), btn('wrong', 'Что делать'), 'pg-warn') + (alongText(now, [h]) && say(alongText(now, [h])))
       : say(what(h), 'pg-warn') + (now.faction ? razePick(now, [h], isAsked([h])) : ''))).join('') +
       (hs.length > shown.length ? btn('all', `Ещё ${hs.length - shown.length}`) : '') + off() + out();
   }

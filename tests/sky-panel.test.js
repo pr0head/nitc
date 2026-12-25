@@ -343,7 +343,19 @@ test('one that falls with the virus picked for another is no question', () => {
   // the list tells what it falls with, not that it stays
   const other = p.now.hurdles.find((h) => h.id !== st);
   p.press((d) => d.fold === 'done'); p.press((d) => d.act === 'fold' && d.fold.includes('mine')); p.press((d) => d.act === 'fold' && d.fold === other.id);
-  assert.match(p.html().split(`data-raze="${other.id}"`)[1], /^><option value="">Оставить<\/option>.*?<option value="[^"]*" selected>Вирус на «T»</);
+  // it can't be left to stand by itself: which link the virus is for is told, here and at «Земля»
+  const goes = /^><option value="[^"]*" selected>Вирус на «T»<(?:(?!Оставить).)*?<\/label><p>Уйдёт с вирусом для линка (S – T|T – S)<\/p>/s, at = (html, id) => html.split(`data-raze="${id}"`)[1];
+  assert.match(at(p.html(), other.id), goes);
+  const [route] = JSON.parse(p.routes.at(-1)), g = ground({ ...given, route });
+  for (const id of [st, other.id]) if (!g.html().includes(`data-raze="${id}"`)) g.press((d) => d.act === 'fold' && d.fold === id);
+  assert.match(at(g.html(), other.id), goes);
+  // the one it is for, and all of them together, can be
+  for (const it of [p, g]) {
+    if (!it.html().includes(`data-raze="${st}"`)) it.press((d) => d.act === 'fold' && d.fold === st);
+    assert.match(at(it.html(), st).split('</label>')[0], />Оставить</);
+  }
+  const [both] = [...g.html().matchAll(/data-raze="([^"]* [^"]*)"/g)].map((m) => m[1]);
+  assert.match(at(g.html(), both).split('</label>')[0], />Оставить</);
   assert.equal(sumOf(p.now, p.ask.isKept).flip, 1);
 });
 

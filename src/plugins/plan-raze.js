@@ -28,6 +28,15 @@ const tollMark = (hs) => (!hs.length ? '' : hs.length > 1 ? ' · уйдут и �
 export const tollsHtml = (now, ends, hurdles, but = null) => ends.filter((q) => q.key !== but?.key).map((q) => [q, tollText(now, q, hurdles)]).filter(([, text]) => text)
   .map(([q, text]) => `<p class="pg-warn">${esc(`Вирус на ${quoted(q)}. ${text}`)}</p>`).join('');
 
+// These of the player's own go with a virus that is not theirs to take back: «Оставить» would change nothing, and which
+// virus it is for is told instead. '': they don't, or not all of them
+export function alongText(now, hurdles) {
+  const held = (h, among) => among.find((x) => x.mine && x.said && h.ends.some((p) => p.key === x.said)), others = now.hurdles.filter((x) => !hurdles.includes(x));
+  if (!hurdles.every((h) => h.mine && h.portal && (held(h, others) || (h.said === undefined && !held(h, hurdles))))) return '';
+  const by = held(hurdles[0], others);
+  return `${hurdles.length > 1 ? 'Уйдут' : 'Уйдёт'} с вирусом ${by ? `для ${by.field ? 'поля' : 'линка'} ${by.ends.map((p) => endText(now, p)).join(' – ')}` : `на ${quoted(hurdles[0].portal)}`}`;
+}
+
 // whether a virus on portal q is what the app advises about a hurdle of the player's own faction
 export const isAdvised = (h, q) => h.advice?.key === q.key;
 // one choice for all these hurdles: the ends they share. now: planSteps(); asked: it is still to be chosen, for
@@ -43,13 +52,13 @@ export function leftAlone(hurdles, value, keep) {
   return alone;
 }
 export function razePick(now, hurdles, asked = false, told = null) {
-  const [h] = hurdles, own = h.mine, ends = h.ends.filter((q) => hurdles.every((x) => x.ends.some((v) => v.key === q.key)));
+  const [h] = hurdles, own = h.mine, along = alongText(now, hurdles), ends = h.ends.filter((q) => hurdles.every((x) => x.ends.some((v) => v.key === q.key)));
   const advised = hurdles.every((x) => x.said === undefined), value = advised ? (own && hurdles.every((x) => x.portal && x.portal.key === h.portal.key) ? h.portal.key : '') : hurdles.every((x) => x.said === h.said) ? h.said ?? 'others' : h.portal.key;
   const options = own
-    ? [asked && option(UNPICKED, 'Не выбрано', true), option('', 'Оставить', !value && !asked), ...ends.map((q) => option(q.key, `Вирус на ${quoted(q)}${apart(now, q)}${isAdvised(h, q) ? ' · советуем' : ''}${tollMark(goesToo(now, q, hurdles))}`, value === q.key)), option('others', 'Снимут другие', value === 'others')]
+    ? [asked && option(UNPICKED, 'Не выбрано', true), !along && option('', 'Оставить', !value && !asked), ...ends.map((q) => option(q.key, `Вирус на ${quoted(q)}${apart(now, q)}${isAdvised(h, q) ? ' · советуем' : ''}${tollMark(goesToo(now, q, hurdles))}`, value === q.key)), option('others', 'Снимут другие', value === 'others')]
     : [option('', advised ? `${nameOf(h.portal)} · советуем` : 'Как советует приложение', advised),
       ...ends.filter((q) => !advised || q.key !== h.portal.key).map((q) => option(q.key, nameOf(q) + apart(now, q), value === q.key)), option('others', 'Снесут другие', value === 'others')];
-  return `<label class="pg-pick"><span>${own ? 'Что сделать' : 'Снести'}</span><select class="ui-select" data-raze="${esc(hurdles.map((x) => x.id).join(' '))}">${options.filter(Boolean).join('')}</select></label>${own ? tollsHtml(now, ends, hurdles, told) : ''}`;
+  return `<label class="pg-pick"><span>${own ? 'Что сделать' : 'Снести'}</span><select class="ui-select" data-raze="${esc(hurdles.map((x) => x.id).join(' '))}">${options.filter(Boolean).join('')}</select></label>${along ? `<p>${esc(along)}</p>` : ''}${own ? tollsHtml(now, ends, hurdles, told) : ''}`;
 }
 // the value picked → as setRaze() of plan-edits.js takes it
 export const razeValue = (hurdles, value) => (value === '' ? undefined : value === 'others' ? null : hurdles.flatMap((h) => h.ends).find((p) => p.key === value));
