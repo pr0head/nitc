@@ -49,6 +49,21 @@ test('thrown to the wrong portal: the link on the map, the virus by its name, th
   assert.equal(virusName(null), 'вирус');
 });
 
+test('thrown to the wrong portal: a virus that takes down a link the player keeps says so by its button', async () => {
+  const S = at('S', 4, -4), T = at('T', 4, 14), K = at('K', 8, -4, 'res', BAD), g = game({ portals: [A, B, C, S, T, K], links: [{ a: S, b: T, faction: 'res' }, { a: T, b: K, faction: 'res' }] });
+  const s = g.steps().find((x) => x.todo.length), e = s.todo.find((x) => g.now.hurdles.some((h) => h.over.includes(x.id))) ?? s.todo[0], fail = createFail({ edit() {}, look: async () => ({}), items: () => new Map(), askItems: async () => {}, refresh() {}, onChange() {} });
+  const kept = g.now.hurdles.find((h) => h.id === linkKey(T, K));
+  assert.ok(kept);
+  const show = (now) => fail.html({ input: g.input, now, s, e }), turn = (on) => ({ ...g.now, hurdles: g.now.hurdles.map((h) => (on && h.id === kept.id ? { ...h, kept: true } : h)).sort((h) => (h.id === kept.id ? 1 : -1)) });
+  fail.open(g.now, e); show(turn(false)); fail.press('wrong', {}); await null; await null;
+  assert.ok(!/который вы оставили/.test(show(turn(false))));
+  const html = show(turn(true));
+  assert.equal(fail.stray.id, linkKey(S, T));
+  assert.match(html, /<p class="pg-warn">Вирус на «T»\. С ним уйдёт линк, который вы оставили: [^<]*&lt;img[^<]*<\/p>/);
+  assert.equal(html.match(/который вы оставили/g).length, 1);
+  assert.ok(!html.includes('<img'));
+});
+
 test('the pause is counted down where it stands, then the button works again', () => {
   const p = pauseUntil({ why: 'server', wait: 5000 }, 1000);
   assert.deepEqual([pauseNow(p, 1000), pauseNow(p, 5500), pauseNow(p, 6000)], ['Ошибка сервера. Повторить можно через 5 с', 'Ошибка сервера. Повторить можно через 1 с', 'Можно повторить']);

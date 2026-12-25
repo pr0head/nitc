@@ -13,7 +13,7 @@ import { setRaze } from './plan-edits.js';
 import { VIRUS, virusName } from './plan-problems.js';
 import { pauseHtml, waitAttr } from './pause-line.js';
 import { btn } from './run-html.js';
-import { isAdvised, razePick, razeText, razeValue } from './plan-raze.js';
+import { isAdvised, razePick, razeText, razeValue, tollsHtml } from './plan-raze.js';
 import { planSteps, cap, changeText, linkName, pathText, quoted } from './plan-steps.js';
 import { linksText } from './plan-format.js';
 import { ROUND_NO, backWords, badOf, badText, flipWords, lateText, offWords, thingName } from './run-words.js';
@@ -89,7 +89,7 @@ export function createFail({ edit, look, items, askItems, refresh, onChange }) {
     const [a, b] = h.ends, data = zone?.data ?? input.data, v = VIRUS[now.faction], have = items()?.get(v?.kind);
     const flips = h.ends.map((p) => ({ p, got: once(`flip ${h.id} ${p.key}`, () => flip(input, now, data, h, p)) }));
     return beside(`${cap(linkName(h.ends))}, ${pathText(distanceM([a.lat, a.lng], [b.lat, b.lng]))}. Пересекает ${linksText(h.over.length)} плана`, hs.length > 1 ? btn('next', 'Следующий') : '') + sorry + (zone?.data ? round(h) : '') +
-      flips.map(({ p, got }) => way('flip', flipWords(got, p, isAdvised(h, p)), ` data-p="${esc(p.key)}"`)).join('') +
+      flips.map(({ p, got }) => way('flip', flipWords(got, p, isAdvised(h, p)), ` data-p="${esc(p.key)}"`)).join('') + tollsHtml(now, h.ends, [h]) +
       flips.filter(({ got }) => got.more).map(({ p, got }) => say(`С порталом ${quoted(p)} упадут и ваши линки не из плана: ${got.more}${got.moreFields ? `, полей: ${got.moreFields}` : ''}`)).join('') +
       (zone?.data ? flips.filter(({ got }) => got.far).map(({ p }) => say(`Портал ${quoted(p)} вне области плана: какие ещё линки с ним упадут, не видно`)).join('') : '') +
       say(`После вируса портал чужой: снести и захватить заново. Нужен ${virusName(now.faction)}` + (have == null && !items() ? '' : `, в инвентаре ${have || 'нет'}`));

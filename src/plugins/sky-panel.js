@@ -17,7 +17,7 @@ import { narrow } from '../ui/phone.js';
 import { X_LINK, X_SELF } from './plan-crosses.js';
 import { VIRUS, virusText } from './plan-problems.js';
 import { btn, createEdits, createPrices, hurdlesOf, idsAttr, line, partsHtml, row, skipBtn } from './plan-hurdles.js';
-import { razePick, UNPICKED } from './plan-raze.js';
+import { razePick, tollText, UNPICKED } from './plan-raze.js';
 import { traceLine } from './plan-trace.js';
 import { adviceText, againText, calmText, checkedText, groupsOf, inWayText, overText, priceText, stateText, sumOf, titleText, toDoText } from './sky-words.js';
 import { checkText } from './plan-check.js';
@@ -115,14 +115,14 @@ export function createSky({ dock, plans, ov, marks, ask, goTo, bringIn, cardBesi
   }
   // several: with a way to answer each apart
   function moreHtml({ hurdles, portal }, open) {
-    const { now } = it, pick = (hs) => razePick(now, hs, open && hs[0].mine && hs.every((h) => h.said === undefined));
+    const { now } = it, pick = (hs) => razePick(now, hs, open && hs[0].mine && hs.every((h) => h.said === undefined), open ? portal : null);
     if (hurdles.length === 1) return line(esc(overText(now, hurdles[0]))) + pick(hurdles) + row(skipBtn(hurdles[0], prices));
     return pick(hurdles) + partsHtml(hurdles, { by: portal, folds, acts: (h) => line(esc(overText(now, h))) + pick([h]) + row(...(open ? answers([h]) : []), btn('trace', 'Показать', idsAttr([h])), skipBtn(h, prices)) });
   }
   function groupHtml(g, open) {
-    const { now } = it, { hurdles } = g, on = isOn(hurdles), more = folds.has(g.key), advice = adviceText(now, g, { kept: !open && hurdles.every(ask.isKept), turned: open && hurdles.some((h) => ask.why(h) === 'side') }), mine = open && now.faction && hurdles[0].mine, again = open && againText(g, ask.why);
+    const { now } = it, { hurdles, portal } = g, on = isOn(hurdles), more = folds.has(g.key), advice = adviceText(now, g, { kept: !open && hurdles.every(ask.isKept), turned: open && hurdles.some((h) => ask.why(h) === 'side') }), mine = open && now.faction && hurdles[0].mine, again = open && againText(g, ask.why), toll = mine && portal ? tollText(now, portal, hurdles) : '';
     return `<div class="pg-item sky-q${on ? ' on' : ''}"><button type="button" class="sky-title" data-act="trace"${idsAttr(hurdles)}>${esc(titleText(now, g))}</button>` +
-      (again ? line(esc(again), 'pg-warn') : '') + (advice ? `<p${mine ? ` class="sky-advice" title="${esc(advice)}"` : ''}>${esc(advice)}</p>` : '') + (mine ? line(esc(priceText(g))) : '') +
+      (again ? line(esc(again), 'pg-warn') : '') + (advice ? `<p${mine ? ` class="sky-advice" title="${esc(advice)}"` : ''}>${esc(advice)}</p>` : '') + (toll ? line(esc(toll), 'pg-warn') : '') + (mine ? line(esc(priceText(now, g))) : '') +
       row(...(open && now.faction ? answers(hurdles) : []), btn('trace', 'Показать', `${idsAttr(hurdles)} aria-pressed="${on}"`),
         now.faction && btn('fold', `Ещё ${more ? '▴' : '▾'}`, ` data-fold="${esc(g.key)}" aria-expanded="${more}"`)) +
       (more ? `<div class="pg-part">${moreHtml(g, open)}</div>` : '') + '</div>';

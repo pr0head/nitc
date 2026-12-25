@@ -21,6 +21,7 @@ L.LayerGroup.include({ addTo() { return this; }, addLayer(l) { this._layers[L.st
 const { createSky } = await import('../src/plugins/sky-panel.js');
 const { createGround } = await import('../src/plugins/plan-ground.js');
 const { createAsk, createSkyMarks } = await import('../src/plugins/sky-ask.js');
+const { tollText } = await import('../src/plugins/plan-raze.js');
 const { planProblems } = await import('../src/plugins/plan-problems.js');
 const { planSteps } = await import('../src/plugins/plan-steps.js');
 const { priceFor } = await import('../src/plugins/plan-prices.js');
@@ -54,22 +55,22 @@ const presses = (box) => ({
   pick: (ids, value) => box.on.change({ target: { dataset: { raze: ids }, value, blur() {} } }),
 });
 function sky(input, more = {}) {
-  const h = host(input), now = planSteps({ ...input, advise: true }), ask = more.ask ?? createAsk({ store: createSkyMarks({ storage: createStorage().openTab().storage, bus: createBus() }) }), cards = [], drawn = [];
-  const it = createSky({ ...h, ov: {}, marks: (pts) => drawn.push(pts), ask, goTo() {}, bringIn: (p) => h.moves.push(p), cardBeside: (p) => cards.push(p), onRefresh() {}, onCheck() {}, onAnswer() {}, foresee() {} });
+  const h = host(input), ask = more.ask ?? createAsk({ store: createSkyMarks({ storage: createStorage().openTab().storage, bus: createBus() }) }), cards = [], drawn = [], kept = () => ask.kept('p'), now = planSteps({ ...input, kept: kept(), advise: true });
+  const it = createSky({ ...h, ov: {}, marks: (pts) => drawn.push(pts), ask, goTo() {}, bringIn: (p) => h.moves.push(p), cardBeside: (p) => cards.push(p), onRefresh() {}, onCheck() {}, onAnswer: () => p.follow(), foresee() {} });
   ask.update({ id: 'p', now, plan: 'x', data: input.data, at: 1e12 });
   it.update({ input: { ...input, advise: true }, now, status: FULL, load: {}, items: null, itemsState: 'idle', points: [], self: [], seen: true, some: true, draw() {}, ...more.show });
   const p = { ...h, ...presses(it.el), it, now, ask, cards, drawn,
     // the plan is as the last edit has left it
     follow() {
-      const [route] = JSON.parse(h.routes.at(-1)), next = { ...input, route };
-      p.now = planSteps({ ...next, advise: true });
+      const [route] = h.routes.length ? JSON.parse(h.routes.at(-1)) : [input.route], next = { ...input, route };
+      p.now = planSteps({ ...next, kept: kept(), advise: true });
       ask.update({ id: 'p', now: p.now, plan: JSON.stringify(route), data: input.data, at: 1e12 });
       it.update({ input: { ...next, advise: true }, now: p.now, status: FULL, load: {}, items: null, itemsState: 'idle', points: [], self: [], seen: true, some: true, draw() {}, ...more.show });
     } };
   return p;
 }
-function ground(input) {
-  const h = host(input), now = planSteps({ ...input, advise: true });
+function ground(input, kept = []) {
+  const h = host(input), now = planSteps({ ...input, kept, advise: true });
   const it = createGround({ ...h, map: { getZoom: () => 15, on() {} }, ov: {}, pane: 'p', goTo() {}, card() {}, cardBeside() {}, onKeys() {}, onCheck() {}, onReset() {}, foresee() {} });
   it.update({ input: { ...input, advise: true }, now, problems: planProblems({ now, data: input.data, level: 8 }), status: FULL, items: null, keysState: 'ready', stock: null, level: 8, progress: [0, 1], draw() {} });
   return { ...h, ...presses(it.el), it, now };
@@ -262,11 +263,63 @@ test('several of one\'s own by one portal: the throws are counted once, each can
   p.press((d) => d.act === 'fold' && d.fold.includes('mine')); p.press((d) => d.act === 'fold' && d.fold === st);
   p.press((d) => d.act === 'keep' && d.h === st);
   assert.deepEqual(mine.filter(p.ask.isKept).map((h) => h.id), [st]);
-  // the rest go with the virus, the one kept goes with them: it is no question, and costs nothing
-  p.press(isAct('flip')); p.follow();
+  // the rest go with the virus picked, the one kept goes with them: it is no question, and costs nothing
+  p.pick(mine.filter((h) => h.id !== st).map((h) => h.id).join(' '), coordKey(T)); p.follow();
   assert.equal(p.ask.count(p.now), 0);
   assert.match(p.html(), /pg-fine">Всё решено\. Мешающих линков: 3\./);
   assert.equal(p.now.hurdles.filter(p.ask.isKept).length, 0);
+});
+
+test('a virus that takes down what the player keeps: told before it is picked, at the advice and at the choice, here and at «Земля»', () => {
+  // T is an end of both; the other end of the second is one of a third too, so there is no way round
+  const [D, E, F] = [own('D', 100, -900), own('E', 700, -700), own('F', 400, -1200)], { P1 } = others, tp = linkKey(T, P1), pf = linkKey(P1, F);
+  const given = input([[T, S, 'res'], [T, P1, 'res'], [P1, F, 'res']], [P1, D, E, F]); given.shapes.push({ type: 'polyline', color: '#a24ac3', latLngs: [D, E].map(({ lat, lng }) => ({ lat, lng })) });
+  const p = sky(given), of = (id) => p.now.hurdles.find((h) => h.id === id), more = () => p.press((d) => d.act === 'fold' && d.fold.includes('mine'));
+  assert.ok(!/который вы оставили/.test(p.html()));
+  p.pick(st, '');
+  assert.equal(of(tp).advice.id, 'P1');
+  assert.ok(!/С ним уйд/.test(p.html()), 'the advice spares it');
+  more(); p.press((d) => d.act === 'fold' && d.fold === tp);
+  assert.match(p.html(), /<option value="[^"]*">Вирус на «T» · уйдёт и оставленный линк<.*<p class="pg-warn">Вирус на «T»\. С ним уйдёт линк, который вы оставили: (S – T|T – S)</s);
+  assert.ok(!/«P1»[^<]* · уйдёт/.test(p.html()));
+  p.pick(pf, '');
+  if (!p.html().includes('data-raze')) more();
+  const at = of(tp).advice.id, text = p.html();
+  assert.match(text, new RegExp(`Вирус на «${at === 'T' ? 'P1' : 'T'}»\\. С ним`), 'the other end at the choice');
+  assert.match(text, new RegExp(`Советуем вирус на «${at}»</p><p class="pg-warn">С ним уйдёт линк, который вы оставили: `));
+  assert.ok(!new RegExp(`Вирус на «${at}»\\. С ним`).test(text), 'once');
+  // «Земля» with the same steps
+  const g = ground(given, p.ask.kept('p'));
+  assert.equal(g.html().match(/Вирус на «(T|P1)»\. С ним уйдёт линк, который вы оставили: /g).length, 2);
+  // picked all the same: it is told of as falling, not as kept
+  p.pick(tp, coordKey(T)); p.follow();
+  assert.deepEqual([p.ask.count(p.now), p.ask.isKept(of(st)), lostOf(p.now, p.ask.isKept).links], [0, false, 1]);
+  assert.equal(tollText(p.now, of(st).portal, []), '');
+  // several of them, a field among them
+  const now = { plan: p.now.plan, hurdles: ['1', '2', '3', '4'].map((id) => ({ id, kept: true, portal: null, field: false, ends: [of(tp).ends[0], { key: id, name: id }] })) }, q = of(tp).ends[0];
+  assert.equal(tollText(now, q, []), `С ним уйдут линки, которые вы оставили: ${['1', '2', '3'].map((n) => `${q.name} – ${n}`).join(', ')} и ещё 1`);
+  now.hurdles[1].field = true; assert.match(tollText(now, q, []), /^С ним уйдут линки и поля, которые вы оставили: /);
+  now.hurdles = [now.hurdles[1]]; assert.match(tollText(now, q, []), /^С ним уйдёт поле, которое вы оставили: /);
+  assert.equal(tollText(now, q, now.hurdles), '', 'what the virus is for itself');
+});
+
+test('all its throws can\'t be made for a link kept: that is said in place of the price, and nothing is advised', () => {
+  // S2 – T is in the way of the throw S – T is, P1 – T of another one
+  const p = sky(input([[T, S, 'res'], [T, others.S2, 'res'], [T, others.P1, 'res']], Object.values(others))), s2 = p.now.hurdles.find((h) => h.id === linkKey(T, others.S2)), tp = p.now.hurdles.find((h) => h.id === linkKey(T, others.P1));
+  const price = (...hs) => priceText(p.now, { hurdles: hs.map((x) => p.now.hurdles.find((h) => h.id === x.id)) });
+  assert.deepEqual(s2.over, p.now.hurdles.find((h) => h.id === st).over);
+  p.pick(st, '');
+  assert.equal(price(s2), 'Этот линк и так не кинуть: мешает линк, который вы оставили');
+  assert.match(p.html(), /<p>Этот линк и так не кинуть: мешает линк, который вы оставили</);
+  assert.equal(price(tp), `Если оставить, не кинуть ${tp.over.length} ${tp.over.length > 1 ? 'линка' : 'линк'}`);
+  assert.equal(price(s2, tp), price(tp), 'only what it costs besides');
+  const row = labels(p.html()).find((r) => !r.includes('Перекрасить'));
+  assert.deepEqual(row, ['Оставить', 'Показать', 'Ещё ▾']);
+  const words = (kept, ...over) => priceText({ hurdles: kept }, { hurdles: [{ over }] }), k = (field, ...over) => ({ kept: true, portal: null, field, over });
+  assert.equal(words([k(false, 'a', 'b', 'c')], 'a', 'b', 'c'), 'Эти 3 линка и так не кинуть: мешает линк, который вы оставили');
+  assert.equal(words([k(false, 'a'), k(false, 'b'), k(true, 'x')], 'a', 'b'), 'Эти 2 линка и так не кинуть: мешают линки, которые вы оставили');
+  assert.equal(words([k(true, 'a')], 'a'), 'Этот линк и так не кинуть: мешает поле, которое вы оставили');
+  assert.equal(words([{ ...k(false, 'a'), portal: {} }], 'a'), 'Если оставить, не кинуть 1 линк', 'one that falls is in the way of nothing');
 });
 
 test('one that falls with the virus picked for another is no question', () => {
@@ -356,7 +409,7 @@ test('a field of one\'s own left standing', () => {
   const wide = [own('W1', -900, -300), own('W2', 1900, -300), own('W3', 500, 2500)], given = input([]); given.data.fields = [{ id: 'f', faction: 'res', v: wide }]; given.data.portals.push(...wide);
   const p = sky(given), [h] = p.now.hurdles;
   assert.ok(h?.field && h.mine);
-  assert.equal(priceText({ hurdles: [h] }), `Если оставить, не кинуть ${h.over.length} линка`);
+  assert.equal(priceText(p.now, { hurdles: [h] }), `Если оставить, не кинуть ${h.over.length} линка`);
   p.press(isAct('keep'));
   assert.match(p.html(), new RegExp(`Из-за ваших полей не кинуть линков плана: ${h.over.length}\\.`));
   assert.equal(adviceText(p.now, { hurdles: [h] }, { kept: true }), `Остаётся: ${h.over.length} линка плана не кинуть`);

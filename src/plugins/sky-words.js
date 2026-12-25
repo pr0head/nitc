@@ -2,8 +2,8 @@
 // the panel escapes it. No DOM here.
 import { linksText, plural } from './plan-format.js';
 import { checkText, clock, inText, lackText, piecesText, WHY } from './plan-check.js';
-import { awayText } from './plan-raze.js';
-import { fieldsText, quoted, thingsText } from './plan-steps.js';
+import { awayText, endText, keptWords } from './plan-raze.js';
+import { fieldsText, isKept as stays, quoted, thingsText } from './plan-steps.js';
 
 // The hurdles as they stand in the panel: those that fall with one portal together, asked again before the rest, then what
 // stays, then in the order of the steps. again(h): why the question is open once more, or null
@@ -19,7 +19,6 @@ export function groupsOf(now, hurdles, again = () => null) {
   return [...out.values()].sort((x, y) => y.again - x.again || at(x) - at(y));
 }
 
-const endText = (now, p) => p.name || `без имени (${awayText(now, p)})`;
 export function titleText(now, { hurdles, portal }) {
   const [h] = hurdles, over = linksText(h.over.length);
   if (hurdles.length > 1) return `Через ${quoted(portal)} мешают ${thingsText(hurdles)}${h.mine ? ' вашей фракции' : ''}`;
@@ -32,8 +31,15 @@ export function titleText(now, { hurdles, portal }) {
 }
 // how many throws of the plan these hurdles are in the way of
 const throwsOf = (hurdles) => new Set(hurdles.flatMap((h) => h.over)).size;
-// one of the player's own faction, before the choice
-export const priceText = ({ hurdles }) => `Если оставить, не кинуть ${linksText(throwsOf(hurdles))}`;
+// One of the player's own faction, before the choice: what it costs to leave it. Throws that what the player keeps is in the way
+// of already are no part of that; are they all such, a virus is of no use
+export function priceText(now, { hurdles }) {
+  const kept = now.hurdles.filter((h) => stays(h) && !hurdles.includes(h)), lost = new Set(kept.flatMap((h) => h.over)), all = throwsOf(hurdles);
+  const over = new Set(hurdles.flatMap((h) => h.over).filter((id) => !lost.has(id)));
+  if (over.size) return `Если оставить, не кинуть ${linksText(over.size)}`;
+  const by = kept.filter((h) => h.over.some((id) => hurdles.some((x) => x.over.includes(id))));
+  return `${all > 1 ? `Эти ${linksText(all)}` : 'Этот линк'} и так не кинуть: ${by.length > 1 ? 'мешают' : 'мешает'} ${keptWords(by)}`;
+}
 // what the app advises about it, or the player has picked; kept: that is to leave it; turned: it was of another faction when
 // the player picked, and no word was given about this one
 export function adviceText(now, { hurdles }, { kept = false, turned = false } = {}) {
