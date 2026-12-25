@@ -7,7 +7,7 @@ import { coordKey, latLng, validPoint } from '../game/link-rules.js';
 export const RING_MIN = 3, RING_MAX = 40;
 const EPS = 1e-10, LAT_MAX = 80;
 
-export const mercator = ({ lat, lng }) => [lng, Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360)) * 180 / Math.PI];
+const mercator = ({ lat, lng }) => [lng, Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360)) * 180 / Math.PI];
 export const turn = (a, b, p) => (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
 export const between = (p, a, b) => Math.abs(turn(a, b, p)) <= EPS
   && p.every((v, i) => v >= Math.min(a[i], b[i]) - EPS && v <= Math.max(a[i], b[i]) + EPS);
@@ -17,7 +17,7 @@ const meet = ([a, b], [c, d]) => (apart(turn(a, b, c), turn(a, b, d)) && apart(t
   || between(a, c, d) || between(b, c, d) || between(c, a, b) || between(d, a, b);
 
 // p and the contour as mercator() gives them; the line itself is inside
-export function insideFlat(p, ring) {
+function insideFlat(p, ring) {
   let yes = false;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
     const a = ring[j], b = ring[i];
@@ -50,7 +50,7 @@ function segmentInside(a, b, ring) {
   });
 }
 // the link a–b, points, whole inside the contour (flat)
-export function edgeInside(a, b, ring) {
+function edgeInside(a, b, ring) {
   const path = geodesicPath([latLng(a), latLng(b)]).map(([lat, lng]) => mercator({ lat, lng }));
   return path.slice(1).every((p, i) => segmentInside(path[i], p, ring));
 }
@@ -68,7 +68,7 @@ export function ringSize(ring) {
 }
 
 // does the closed contour meet itself, or have no area
-export function crossesSelf(ring) {
+function crossesSelf(ring) {
   if (new Set(ring.map(coordKey)).size !== ring.length) return true;
   const r = ring.map(mercator), sides = r.map((a, i) => [a, r[(i + 1) % r.length]]);
   for (let i = 0; i < sides.length; i++) for (let j = i + 2; j < sides.length; j++) {
