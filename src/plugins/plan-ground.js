@@ -84,9 +84,26 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
     moving = null;
     editor(input().shapes, change, text);
   }
+  // Its button shows what is pressed at once; the count of the steps, that holds the page of a large plan,
+  // begins when that has been seen, and before anything else is pressed
+  let pending = null;
+  const BEFORE = ['pointerdown', 'click', 'keydown', 'change'];
+  function soon(what) {
+    const id = plans.active()?.id, does = () => { if (plans.active()?.id === id) what(); };
+    pending = does;
+    for (const type of BEFORE) addEventListener(type, doIt, true);
+    requestAnimationFrame(() => setTimeout(() => { if (pending === does) doIt(); }));
+  }
+  const doIt = guard(() => {
+    const does = pending;
+    pending = null;
+    for (const type of BEFORE) removeEventListener(type, doIt, true);
+    if (does && it) does();
+  });
   const diff = (after) => after.total.fields - it.now.total.fields;
   const besides = (after) => (diff(after) ? `, ${changeText(diff(after))}` : '');
   const costs = (fields) => (fields == null ? '' : `, ${changeText(fields)}`);
+  const turnById = (id) => { const e = it.now.plan.links.find((x) => x.id === id); if (e) turn(e); };
   const turn = (e) => edit(turnLink(input(), e), (after) => `Линк кинете с ${quoted(e.to, true)}${besides(after)}`);
   function role(p, value) {
     const change = setRole(input(), p, value === 'auto' ? null : value);
@@ -144,7 +161,7 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
     pick(s ? stepId(s) : key, p);
   }
   // the arrows of the links and the numbers of the steps
-  const arrows = mapPins({ pane, onClick: guard((id) => { const e = it?.now.plan.links.find((x) => x.id === id); if (e) turn(e); }) }), numbers = mapPins({ pane });
+  const arrows = mapPins({ pane, onClick: guard((id) => soon(() => turnById(id))) }), numbers = mapPins({ pane });
   function sign(layer) {
     arrows.set(arrowPins(it.now.plan, map)).addTo(layer);
     numbers.set(numberPins(it.now)).addTo(layer);
@@ -415,8 +432,13 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
     },
     card: (d) => { const p = portalOf(d.p); if (p?.id) card(p); },
     move: (d) => { moving = d.s; paint(); el.querySelector('.pg-places')?.scrollIntoView({ block: 'nearest' }); },
-    role: (d) => { const p = portalOf(d.p); if (p && (rolesOf(input().route).get(p.key) ?? 'auto') !== d.role) role(p, d.role); },
-    turn: (d) => { const e = it.now.plan.links.find((x) => x.id === d.e); if (e) turn(e); },
+    role: (d, b) => {
+      const other = () => { const p = portalOf(d.p); return p && (rolesOf(input().route).get(p.key) ?? 'auto') !== d.role ? p : null; };
+      if (!other()) return;
+      for (const x of b.parentElement.children) { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', String(x === b)); }
+      soon(() => { const p = other(); if (p) role(p, d.role); });
+    },
+    turn: (d) => soon(() => turnById(d.e)),
     trace: (d) => { const hs = hurdlesOf(d.h); if (!hs.length) return; trace = new Set(hs.map((h) => h.id)); open = null; paint(); it.draw(); dock.fit(hs.flatMap((h) => h.ends), { maxZoom: Math.max(map.getZoom(), MAP.minPortalZoom) }); },
     skip: (d) => skip(d.ids.split(' ')),
     back: (d) => giveBack(d.ids.split(' ')),
@@ -427,7 +449,7 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
   };
   el.addEventListener('click', guard((e) => {
     const b = e.target.closest('[data-act]');
-    if (b && it) ACTS[b.dataset.act](b.dataset);
+    if (b && it) ACTS[b.dataset.act](b.dataset, b);
   }));
   el.addEventListener('change', guard((e) => {
     const s = e.target, d = s.dataset, { value } = s;
@@ -450,7 +472,7 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
       paint();
     },
     status(status) { if (it) { it.status = status; if (busy()) { late = true; return; } paintCheck(); setBlock('look', lookHtml()); } },
-    leave() { cancelAnimationFrame(lean); lean = 0; arrows.set([]); numbers.set([]); open = moving = trace = it = null; more.clear(); folds.clear(); pricing = null; },
+    leave() { doIt(); cancelAnimationFrame(lean); lean = 0; arrows.set([]); numbers.set([]); open = moving = trace = it = null; more.clear(); folds.clear(); pricing = null; },
     top() { el.scrollTop = 0; },
   };
 }

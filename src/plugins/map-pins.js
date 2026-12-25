@@ -7,7 +7,7 @@ import L from 'leaflet';
 const PORTION = 150;
 
 const Pins = L.Layer.extend({
-  // onClick(id): of the one pressed
+  // onClick(id): of the one pressed, that has the class `pressed` till the next set()
   initialize({ pane, onClick } = {}) {
     L.setOptions(this, { pane });
     this._pins = new Map(); // id → {id, at, cls, html, el}
@@ -21,6 +21,7 @@ const Pins = L.Layer.extend({
       was.delete(id);
       next.set(id, pin);
       if (!pin.el) continue;
+      pin.el.classList.remove('pressed');
       if (old.cls !== cls) { pin.el.classList.remove(...old.cls.split(' ')); pin.el.classList.add(...cls.split(' ')); }
       if (old.html !== html) pin.el.innerHTML = html;
     }
@@ -43,7 +44,7 @@ const Pins = L.Layer.extend({
       L.DomEvent.on(el, 'click', (e) => {
         L.DomEvent.stop(e);
         const at = e.target.closest('.leaflet-marker-icon'), pin = at && [...this._pins.values()].find((p) => p.el === at);
-        if (pin && !this._map.dragging?.moved()) this._onClick(pin.id);
+        if (pin && !this._map.dragging?.moved()) { at.classList.add('pressed'); this._onClick(pin.id); }
       });
     }
     this.getPane().append(el);

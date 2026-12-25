@@ -116,6 +116,8 @@
 .lp-arrow { width: 32px; height: 32px; margin: -16px 0 0 -16px; display: flex; align-items: center; justify-content: center; background: none; border: 0; pointer-events: none; }
 .lp-arrow.leaflet-interactive { pointer-events: auto; cursor: pointer; }
 .lp-arrow svg { display: block; }
+/* it is being turned: the other way at once, to its place once the steps are counted */
+.lp-arrow.pressed svg { scale: -1; }
 /* over the link it sits on, wherever the map is panned (see .map-lbl) */
 .leaflet-marker-icon.lp-arrow { z-index: 1000000000 !important; }
 .lp-to {
