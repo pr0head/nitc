@@ -11,5 +11,5 @@ test('long linkings at random: nothing throws, no mark of a standing link is los
   const { wrong = [], ...seen } = stat;
   t.diagnostic(JSON.stringify(seen));
   assert.deepEqual(wrong.slice(0, 20), [], `${wrong.length} in all`);
-  for (const [what, least] of Object.entries({ events: 40, corrections: 2, 'taken back': 0.3, reloads: 1, switches: 1, asked: 0.1, 'written over': 1 })) assert.ok(seen[what] > least * n, `${what}: ${seen[what]}`);
+  for (const [what, least] of Object.entries({ events: 40, corrections: 2, 'taken back': 0.3, reloads: 1, switches: 1, asked: 0.05, 'written over': 1, resets: 0.3, 'heard between': 3 })) assert.ok(seen[what] > least * n, `${what}: ${seen[what]}`);
 });

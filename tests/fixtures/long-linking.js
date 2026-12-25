@@ -1,6 +1,7 @@
 // A long linking at random on a random war (random-plans.js): the player plays the steps, marks
 // ahead of the map or by mistake, corrects the plan and takes corrections back, goes to
-// another plan and back, reloads the page, has a second tab open; the others throw links and
+// another plan and back, resets the progress, reloads the page, has a second tab open, which may
+// hear of a write before the next one is made, or late; the others throw links and
 // fields across the plan, take portals, cut links; the map answers in part, from afar or cut.
 //
 // Told in `stat` is what must not be: a mark lost of a link that stands, a fallen link still
@@ -24,7 +25,7 @@ const arc = (a, b) => greatArc([a.lat, a.lng], [b.lat, b.lng]);
 const sidesOf = (v) => v.map((p, i) => linkKey(p, v[(i + 1) % v.length]));
 const LATE_MS = 31_000;
 const DECK = ['load', 'load', 'load', 'load', 'comm', 'comm', 'play', 'play', 'play', 'play', 'mark', 'mark', 'mark', 'go', 'enemy', 'enemy', 'take', 'cut',
-  'correct', 'correct', 'correct', 'reload', 'swap', 'stock', 'answer', 'answer', 'draw', 'older'];
+  'correct', 'correct', 'correct', 'reload', 'swap', 'stock', 'answer', 'answer', 'draw', 'older', 'reset'];
 
 export function playLong(seed, stat = {}) {
   const r = rng(seed), war = randomWar(r), bump = (what) => { stat[what] = (stat[what] ?? 0) + 1; };
@@ -80,10 +81,12 @@ export function playLong(seed, stat = {}) {
   }
 
   // ---- a tab, led as draw-crosses.js and draw-linkrun.js lead it ----
-  const disk = createStorage();
+  const disk = createStorage({ lag: true });
   function openTab() {
-    const t = { st: disk.openTab(), spent: [], heard: events.length };
-    const marks = createPlanMarks({ storage: t.st.storage, bus: createBus() });
+    const t = { st: disk.openTab(), spent: [], heard: events.length, busy: false }, { storage } = t.st;
+    // the others may be told between two writes, and write themselves
+    const after = (fn) => (...args) => { fn(...args); for (const x of tabs) if (x !== t && !x.busy && x.st.way.length && r.chance(0.4)) { hears(x, 1 + r.int(3)); bump('heard between'); } };
+    const marks = t.marks = createPlanMarks({ storage: { getItem: storage.getItem, setItem: after(storage.setItem), removeItem: after(storage.removeItem) }, bus: createBus() });
     t.boot = () => {
       Object.assign(t, { sight: createSight(), i: 0, now: null, observed: null, stock: null, spent: [], was: null });
       t.walk = createWalk({ load: marks.get, loadTasks: marks.tasks, save: marks.save, loadHold: marks.hold, saveHold: marks.saveHold, team: () => 'res' });
@@ -123,9 +126,22 @@ export function playLong(seed, stat = {}) {
       for (const e of s.links) words.throwWords(e, now, walk.thrown.has(e.id), walk.tasks.get(e.id)?.state);
     }
   }
-  const tabs = [openTab()];
+  const tabs = [];
+  // n: of the writes on their way to it so many have come, and it goes on by itself meanwhile:
+  // it reads the marks anew when all are here, as draw-linkrun.js does
+  function hears(t, n = Infinity) {
+    t.st.arrive(n);
+    if (!t.st.events.length) return;
+    const { busy } = t;
+    if (t.id !== 'a') return;
+    t.busy = true;
+    if (!t.st.way.length) { t.st.events.length = 0; t.walk.sync(++clock); } else if (r.chance(0.5)) t.observed = load('full');
+    t.recount(); t.busy = busy;
+  }
+  tabs.push(openTab());
   if (r.chance(0.5)) tabs.push(openTab());
-  const deliver = () => { for (const t of tabs) if (t.st.events.length) { t.st.events.length = 0; if (t.id === 'a') { t.walk.sync(++clock); t.recount(); } } };
+  // late: some of it may be on its way still
+  const deliver = (late = false) => { for (const t of tabs) if (!late || r.chance(0.8)) hears(t, late && r.chance(0.3) ? 1 + r.int(3) : Infinity); };
 
   // ---- what must hold ----
   const byHand = (t, id) => ['hand', 'sure'].includes(t.walk.tasks.get(id)?.state);
@@ -134,16 +150,19 @@ export function playLong(seed, stat = {}) {
   function check(t, what, { full = false, off = new Set() } = {}) {
     if (t.id !== 'a') return;
     const up = new Map(links.filter((l) => l.faction === 'res').map((l) => [l.id, l.born])), ids = planIds();
-    for (const [id, born] of t.was ?? []) if (up.has(id) && up.get(id) === born && ids.has(id) && !t.walk.thrown.has(id) && !off.has(id)) wrong(`the mark of ${id} lost after ${what}`);
+    for (const [id, born] of t.was ?? []) if (up.has(id) && up.get(id) === born && ids.has(id) && !t.walk.thrown.has(id) && !off.has(id) && !back.has(id)) wrong(`the mark of ${id} lost after ${what}`);
     t.was = new Map([...t.walk.thrown].filter((id) => up.has(id)).map((id) => [id, up.get(id)]));
+    if (!t.st.events.length) for (const id of t.walk.thrown) back.delete(id);
     if (!full) return;
     for (const id of ids) if (up.has(id) && !t.walk.thrown.has(id) && !flipped(t, id)) wrong(`${id} stands without a mark`);
     const told = new Set(events.filter((e) => e.kind === 'link_create' && e.time > clock - LATE_MS).map((e) => linkKey(...e.portals)));
     for (const id of t.walk.thrown) if (ids.has(id) && !up.has(id) && !byHand(t, id) && !told.has(id)) wrong(`${id} has fallen and is marked`);
   }
-  // taken back in one tab, it is so in the others
+  // taken back in one tab, it is so in the others; one that has not heard of it yet has it still
+  const back = new Set();
   function takenBack(was, t) {
     const off = new Set([...was].filter((id) => !t.walk.thrown.has(id)));
+    for (const id of off) back.add(id);
     for (const x of tabs) for (const id of off) x.was?.delete(id);
     return off;
   }
@@ -248,16 +267,34 @@ export function playLong(seed, stat = {}) {
       if (said.some((id) => !t.walk.thrown.has(id) && !links.some((l) => l.id === id && l.faction === 'enl'))) wrong('a mark by hand lost to an older version');
       bump('written over');
     },
+    // whatever the other tab reads and writes meanwhile, nothing said by hand comes back
+    reset(t) {
+      if (t.id !== 'a') return;
+      const said = new Set(tabs.flatMap((x) => (x.id === 'a' ? [...x.walk.thrown].filter((id) => byHand(x, id)) : [])));
+      t.marks.forget('a'); t.walk.reset(); t.recount();
+      for (const id of t.walk.thrown) said.delete(id); // the map has it standing
+      deliver();
+      const up = new Set(links.map((l) => l.id));
+      for (const x of tabs) {
+        x.was = null;
+        if (x.id === 'a' && ([...x.walk.tasks.values()].some((y) => y.state !== 'map') || [...x.walk.thrown].some((id) => said.has(id) && !up.has(id)))) wrong('marks come back after a reset');
+      }
+      if (Object.values(t.marks.tasks('a')).some((y) => y[1] !== 'map')) wrong('records come back after a reset');
+      if (said.size) bump('resets');
+    },
   };
   for (const t of tabs) { t.observed = load('full'); t.recount(); }
   for (let k = 30 + r.int(40); k > 0; k--) {
     clock += r.pick([500, 3000, 15000, 40000]);
     const name = r.pick(DECK);
-    try { ACTS[name](r.pick(tabs)); deliver(); } catch (error) { error.message = `seed ${seed}, ${name}: ${error.message}`; throw error; }
+    const t = r.pick(tabs);
+    try { if (!['load', 'comm', 'stock'].includes(name)) deliver(); // the player is not that quick
+      t.busy = true; t.st.arrive(); ACTS[name](t); t.busy = false; deliver(true); } catch (error) { error.message = `seed ${seed}, ${name}: ${error.message}`; throw error; }
     bump('events');
   }
 
   // ---- every step can be left: all that is to do pressed by hand, with no load ----
+  deliver();
   const [t] = tabs;
   tabs.length = 1;
   if (t.id !== 'a') t.follow('a');
