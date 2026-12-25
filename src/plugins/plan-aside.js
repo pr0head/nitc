@@ -6,7 +6,7 @@
 import { fieldsOf, knowFields, planSteps, wrapSteps } from './plan-steps.js';
 import { priceFor } from './plan-prices.js';
 
-const PATIENCE_MS = 15_000; // no answer for so long: there will be none
+const PATIENCE_MS = 8_000;  // no answer for so long: there will be none
 const FAILS = 2;            // workers lost one after another: there are to be none
 
 // ---- what goes there and comes back ----
