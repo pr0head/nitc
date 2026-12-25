@@ -21,7 +21,8 @@ const STEP_MS = 600_000;                // at a step of the linking
 export const KEYS_MS = 120_000;                // the keys loaded that lately are not loaded again
 export const STOCK_MS = 600_000;        // the keys count that long
 const PIECE_MS = 600_000;               // so do the pieces and the frames of a large plan, FRESH_MS when asked by hand
-const PER_MINUTE = 6, MOST = 40;        // requests for those, at one check
+const PER_MINUTE = 6;                   // requests for those
+export const MOST = 40;                 // and at one check
 const FRAMES = 6;                       // as many are taken for all the portals at once
 const sleepFor = (ms, signal) => new Promise((done) => { const timer = setTimeout(done, ms); timer.unref?.(); signal.addEventListener('abort', () => { clearTimeout(timer); done(); }); });
 
@@ -209,14 +210,19 @@ export function createPlanCheck({ zone, recount, wants, keys, cards, items, paus
 }
 
 // ---- in words ----------------------------------------------------------------
-const clock = (at) => new Date(at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+export const clock = (at) => new Date(at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
 const LACK = { keys: 'об инвентаре', items: 'об инвентаре', cards: 'о порталах', faction: 'о вашей фракции', level: 'о вашем уровне' };
-const WHY = { limit: 'Лимит запросов', server: 'Ошибка сервера', network: 'Нет связи с сервером' };
+export const WHY = { limit: 'Лимит запросов', server: 'Ошибка сервера', network: 'Нет связи с сервером' };
 const HELD = { limit: 'лимит запросов. Продолжу', server: 'ошибка сервера. Повторю', network: 'нет связи. Повторю' };
-const inText = (ms) => (ms > 90_000 ? `${Math.ceil(ms / 60_000)} мин` : `${Math.ceil(ms / 1000)} с`);
+export const inText = (ms) => (ms > 90_000 ? `${Math.ceil(ms / 60_000)} мин` : `${Math.ceil(ms / 1000)} с`);
 // a request that can't be made now
 export const pauseText = ({ why, wait }) => `${WHY[why ?? 'limit']}. Повторить можно через ${inText(wait)}`;
 export const heldText = ({ why, wait }) => `Пауза: ${HELD[why ?? 'limit']} через ${inText(wait)}`;
+// what the check has no word about
+export function lackText(s) {
+  const lack = [...new Set(s.missing.map((m) => LACK[m]))];
+  return lack.length ? `нет данных ${lack.join(', ')}` : '';
+}
 export const piecesText = (n) => plural(n, 'участок', 'участка', 'участков');
 export function checkText(s) {
   switch (s.state) {
@@ -226,7 +232,7 @@ export function checkText(s) {
     case 'failed': return `${WHY[s.why] ?? 'Проверить не удалось'}.` + (s.shownAt ? ` Показаны данные на ${clock(s.shownAt)}` : '');
     case 'wait': return pauseText(s);
     default: {
-      const lack = [...new Set(s.missing.map((m) => LACK[m]))], no = lack.length ? `нет данных ${lack.join(', ')}` : '';
+      const no = lackText(s);
       if (s.state === 'links') return `Линки проверены${no && `, ${no}`}. Резонаторы дальних порталов посмотрим, когда до них дойдёт очередь`;
       if (s.pieces) return `Проверено не всё: ${[s.pieces.seen < s.pieces.of && `${piecesText(s.pieces.seen)} из ${s.pieces.of}`, no].filter(Boolean).join(', ')}`;
       if (s.seen === s.of) return `Проверено не всё: ${no}`;

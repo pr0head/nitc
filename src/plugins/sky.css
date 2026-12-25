@@ -1,0 +1,17 @@
+/* «Небо» (sky-panel.js): what is in it is dressed as «Земля», see .pg-* in draw-tools.css */
+.sky { display: flex; flex-direction: column; min-height: 0; }
+.sky[hidden], .sky-body > [hidden] { display: none; }
+/* one line, whatever it has to say: the buttons of the first question are to be in sight */
+.sky-state { flex: none; display: flex; align-items: center; gap: 8px; padding: 0 5px 0 11px; border-bottom: 1px solid var(--line); color: var(--muted); }
+.sky-state > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sky-state .ui-icon { flex: none; font-size: 16px; }
+.sky-state .ui-icon:disabled { opacity: 0.5; cursor: default; }
+.sky-ask > h4:first-child { margin-top: 0; }
+.sky-calm { color: var(--muted); }
+.sky-q.on { margin: 0 -11px; padding-left: 11px; padding-right: 11px; background: var(--accent-bg); box-shadow: inset 2px 0 0 var(--accent); }
+.sky-title {
+  display: block; width: 100%; padding: 0; background: none; border: 0; color: var(--text); font: 600 13px/1.4 var(--font); text-align: left;
+  overflow-wrap: anywhere; cursor: pointer;
+}
+.sky-title:hover, .sky-q.on .sky-title, .sky-self .pg-thing.on { color: var(--accent); }
+.sky-ask > .pg-row:last-child, .sky-self .pg-row { margin-bottom: 6px; }

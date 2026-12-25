@@ -93,15 +93,7 @@
   position: absolute; left: 11px; top: -7px; font: 700 10px var(--font); color: #fff;
   text-shadow: 0 0 2px #000, 0 0 2px #000, 0 0 2px #000;
 }
-/* the sky */
-.dx-sum { padding: 6px 9px 8px; line-height: 1.45; }
-.dx-sum-ok { color: var(--accent); }
-.dx-h { display: flex; align-items: center; gap: 7px; padding: 10px 9px 4px; font-weight: 700; color: var(--muted); }
-.dx-h i { width: 10px; height: 10px; border: 2px solid; border-radius: 50%; }
-.dx-price { padding: 0 9px 4px; font-size: 12px; color: var(--warn); }
-.dx-dot { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; vertical-align: 1px; }
-.dx-why { margin: 0; padding: 0 9px 0 27px; color: var(--warn); line-height: 1.45; }
-.dx-note { padding: 4px 9px 8px; color: var(--muted); line-height: 1.45; }
+/* the panel of «Небо» and «Земля» */
 .dx-panel { display: flex; flex-direction: column; }
 .dx-body { overflow: auto; padding: 6px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; overscroll-behavior: contain; }
 /* the row in focus: its ring pulses, its crossings stand out */
@@ -131,10 +123,6 @@
   background: #ffe14a; color: #000; font: 700 11px/16px var(--font); text-align: center; box-shadow: 0 0 0 1.5px #000;
 }
 .lp-num.bad b { background: #ff2d2d; color: #fff; }
-.dx-refresh { display: flex; align-items: center; gap: 10px; margin: 0 0 4px; }
-.dx-refresh .dx-reload { margin: 4px 0 4px 6px; color: var(--accent); }
-.dx-age { color: var(--dim); font-size: 11px; }
-.dx-age.bad { color: var(--warn); }
 /* the ground (plan-ground.js) */
 .pg-body { min-height: 0; padding: 9px 11px 11px; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent; line-height: 1.45; }
 .pg-body h4 { margin: 14px 0 4px; font-size: 13px; font-weight: 600; color: var(--muted); }

@@ -79,30 +79,33 @@ export function createAsk({ store = skyMarks } = {}) {
   // other faction's now. What comes while the place is still being looked at was there before
   function changedByMap(was, now, plan) {
     if (!was?.whole || was.plan !== plan) return false;
-    const foe = (it) => new Set(it.plan.portals.filter((p) => holdOf(p, it.faction) === 'enemy').map((p) => p.key));
     if (now.hurdles.some((h) => !was.now.onMap(h.id))) return true;
-    const before = foe(was.now);
-    return [...foe(now)].some((key) => !before.has(key));
+    const before = new Map(was.now.plan.portals.map((p) => [p.key, holdOf(p, was.now.faction)]));
+    return now.plan.portals.some((p) => holdOf(p, now.faction) === 'enemy' && ![null, undefined, 'enemy'].includes(before.get(p.key))); // whose it is was known
   }
 
   const ask = {
-    // Events of COMM: when a thing was made, by the server's clock. The first ones tell of what was before
+    // Events of COMM: when a thing was made, by the server's clock. The first ones tell of what was before. → whether
+    // one is about what has been answered
     hear(events) {
       const first = !heard;
+      let ours = false;
       for (const { kind, time, portals = [] } of events) {
         if (!(time > 0)) continue;
         heard = Math.max(heard, time);
         const id = !portals.every(validPoint) ? null : kind === 'link_create' && portals.length === 2 ? linkKey(...portals) : kind === 'field_create' && portals.length === 3 ? pointSetKey(portals) : null;
-        if (id && !(made.get(id) >= time)) { made.delete(id); made.set(id, time); stirred = true; if (made.size > EVENTS) made.delete(made.keys().next().value); }
+        if (id && !(made.get(id) >= time)) { made.delete(id); made.set(id, time); stirred = true; ours ||= marks.has(id); if (made.size > EVENTS) made.delete(made.keys().next().value); }
       }
       if (first && heard) for (const [id, m] of marks) if (!m[0]) set(id, [heard, ...m.slice(1)]);
       flush();
+      return ours && !first;
     },
     // The steps of now. plan: the drawing and its route as text; data: the map they are counted from; at: the time of the
     // last load; whole: all the links of the plan's place have been seen. → whether an answered question is open again
     update({ id, now, plan, data, at, whole = true }) {
       if (id !== planId) { flush(); planId = id; unsaved = new Map(); again = new Map(); last = null; read(); }
       if (last?.now === now && last.whole === whole && !stirred) return false;
+      if (!now.faction) return false; // nothing is advised yet
       stirred = false;
       const byMap = changedByMap(last, now, plan), said = new Map(last?.now.hurdles.map((h) => [h.id, h.said]) ?? []), day = Math.floor(at / DAY);
       const hurdles = new Map(now.hurdles.map((h) => [h.id, h])), was = again.size;

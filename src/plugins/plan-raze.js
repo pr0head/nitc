@@ -7,7 +7,8 @@ import { cap, nameOf, pathText, quoted } from './plan-steps.js';
 
 export const option = (value, text, on) => `<option value="${esc(value)}"${on ? ' selected' : ''}>${esc(text)}</option>`;
 // the ends without names are told apart by where they are
-const apart = (now, q) => (q.name ? '' : `, ${pathText(Math.min(...now.plan.portals.map((p) => distanceM([p.lat, p.lng], [q.lat, q.lng]))))} от плана`);
+export const awayText = (now, q) => `${pathText(Math.min(...now.plan.portals.map((p) => distanceM([p.lat, p.lng], [q.lat, q.lng]))))} от плана`;
+const apart = (now, q) => (q.name ? '' : `, ${awayText(now, q)}`);
 
 // whether a virus on portal q is what the app advises about a hurdle of the player's own faction
 export const isAdvised = (h, q) => h.advice?.key === q.key;
