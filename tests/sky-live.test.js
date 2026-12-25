@@ -167,7 +167,7 @@ test('a refusal of COMM or of the map: the pause is said at «Небо», and at
   server.fail = (path) => path === 'activity' && 429; await wait(MIN);
   assert.match(state(), /^Пауза: лимит запросов\. Продолжу через \d+ с$/);
   server.fail = () => 'network'; await go(null); await wait(4 * MIN);
-  assert.equal(app.told.filter((x) => /^Слежение: пауза: нет связи/.test(x)).length, 1, app.told.join('; '));
+  assert.equal(app.told.filter((x) => /^Слежение на паузе: нет связи/.test(x)).length, 1, app.told.join('; '));
 });
 
 test('К2: names and nicknames stay text in the questions, the losses, the feed and the message', async () => {
@@ -305,7 +305,7 @@ test('without a connection for long it is said once at another place, not every 
   await start(); await wait(11 * MIN); app.told = [];
   server.fail = () => 'network'; await wait(19 * MIN);
   assert.equal(app.told.length, 1, app.told.join('; '));
-  assert.match(app.told[0], /^Слежение: пауза: нет связи\. Повторю через/);
+  assert.match(app.told[0], /^Слежение на паузе: нет связи\. Повторю через/);
   await go('sky');
   assert.match(state(), /^Пауза: нет связи\. Повторю через/);
 });

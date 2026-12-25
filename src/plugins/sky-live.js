@@ -124,7 +124,7 @@ export function createLive({ parts, sight, ask, load, checking, steps, open, han
     if (s.state !== 'held') { if (s.at !== okAt) heldAt = 0; return; }
     okAt = s.at;
     heldAt ||= Date.now();
-    if (heldAt > 0 && Date.now() - heldAt >= HELD_MS && place() !== 'sky' && !gesture()) { heldAt = -1; say(`Слежение: ${watchText(s).replace(/^./, (c) => c.toLowerCase())}`, TOLD_MS); }
+    if (heldAt > 0 && Date.now() - heldAt >= HELD_MS && place() !== 'sky' && !gesture()) { heldAt = -1; say(watchText(s).replace(/^Пауза/, 'Слежение на паузе'), TOLD_MS); }
   }
 
   // whether it goes on is to be seen at every place: 'on', 'held' or null
