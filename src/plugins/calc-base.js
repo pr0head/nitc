@@ -111,7 +111,7 @@ export function calcGround({ type, recipe, data, faction = null, roles = new Map
   // ---- what stands ----
   const falls = (p) => raze && (inZone(p) || (theirs(known.get(coordKey(p))?.faction) && base.includes(coordKey(p))));
   const ours = new Set(thrown.map(([a, b]) => linkKey(a, b))), lines = [], standing = [], left = { links: 0 };
-  const seen = mapLinks(data);
+  const seen = [...mapLinks(data)].sort((a, b) => (a.key < b.key ? -1 : 1)); // their far ends are numbered in turn
   for (const q of seen) {
     if (ours.has(q.key)) continue;
     if (theirs(q.faction) && [q.a, q.b].some(inZone)) left.links++;

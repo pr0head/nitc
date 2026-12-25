@@ -45,9 +45,7 @@ export function pairsOf(g, may = g.can) {
     if (way[i * N + j] || way[j * N + i]) all.push(i * N + j);
   }
   all.sort((p, q) => len[p] - len[q] || p - q);
-  const pair = ([i, j]) => (i < j ? i * N + j : j * N + i), name = (p) => list[Math.floor(p / N)].key + list[p % N].key;
-  // the far ends come in the order the map has them
-  const fixed = [...new Set([...g.standing, ...g.thrown].map(pair))].map((p) => [name(p), p]).sort(([a], [b]) => (a < b ? -1 : 1)).map(([, p]) => p);
+  const pair = ([i, j]) => (i < j ? i * N + j : j * N + i), fixed = [...new Set([...g.standing, ...g.thrown].map(pair))];
   return { N, X, Y, len, way, fixed, pair, all: Int32Array.from(all), longest: Math.max(1, len[all.at(-1)] || 0), bar: new Int32Array(all.length).fill(-1) };
 }
 
