@@ -54,7 +54,7 @@ export function compareText({ better, was, stats, lost }, { raze = false } = {})
   };
 }
 
-// → {text, retry: the same may be tried again, pause: {why, wait}, raze: «Планировать снос» would do}; type: of the plan
+// → {text, retry: the same may be tried again, pause: {why, wait}, said after the text, raze: «Планировать снос» would do}; type: of the plan
 export function errorText(error, type) {
   const said = refusal(error, type);
   return error.helps ? { ...said, raze: true } : said;
@@ -77,6 +77,9 @@ function refusal(error, type) {
     case 'base': return { text: `Между опорниками не провести линк: ${helps ? 'мешают чужие линки' : 'мешают линки или не хватает дальности'}. ${or('выберите другие')}` };
     case 'layers': return { text: `Ни один портал зоны не достаёт до обоих опорников без помех. ${or('измените зону или основание')}` };
     case 'rays': return { text: `До опоры ${helps ? 'без сноса ' : ''}достают порталов: ${num(n)}. Нужно хотя бы два${helps ? '. Включите «Планировать снос» или измените зону' : ''}` };
+    case 'fields': return { text: `Ни одного поля построить нельзя: ${helps ? 'мешают чужие линки' : 'мешают линки или не хватает дальности'}. ${or('обведите другую зону')}` };
+    case 'keys': return { text: `С вашими ключами не построить ни одного поля. ${or('снимите ограничение')}` };
+    case 'stock': return { text: 'Не удалось узнать ваши ключи. Снимите ограничение или повторите', ...(error.wait > 0 && { pause: { why: error.why, wait: error.wait } }), retry: true };
     case 'faction': return { text: 'Не удалось узнать вашу фракцию. Повторите, когда загрузится профиль', retry: true };
     case 'cut': return { text: `Карта зоны загружена не полностью. ${wide}`, retry: true };
     case 'load': return error.wait > 0 ? { pause: { why: error.why, wait: error.wait }, retry: true } : { text: 'Не удалось загрузить карту зоны. Проверьте сеть и повторите', retry: true };
@@ -91,6 +94,7 @@ export function notesText({ partial, stats }) {
     partial && 'Проверено не всё: линки между зоной и опорниками видны не полностью',
     stats?.stopped && 'Расчёт остановлен по времени: план может быть не лучшим',
     stats?.more && 'С «Планировать снос» полей выйдет больше',
+    stats?.empty && 'Часть зоны пуста: мешают чужие линки. С «Планировать снос» полей может быть больше',
   ].filter(Boolean);
 }
 // under «Обходить»: what the plan goes round. zone: of the calculation

@@ -6,7 +6,7 @@ import { numbersOf } from '../src/plugins/plan-figures.js';
 import { recalc } from '../src/plugins/plan-recalc.js';
 import { cleanRecipe, emptyRecipe, recipeOf } from '../src/plugins/plan-recipe.js';
 import { changeRoute, openRoute } from '../src/plugins/plan-route.js';
-import { setEdge, setRole, skipLinks } from '../src/plugins/plan-edits.js';
+import { setEdge, setRole, skipLinks, turnLink } from '../src/plugins/plan-edits.js';
 import { planSteps } from '../src/plugins/plan-steps.js';
 import { barredOf, compareWorth, worthOf } from '../src/plugins/plan-worth.js';
 import { at, district, KINDS, portalAt, square } from './fixtures/districts.js';
@@ -85,10 +85,10 @@ test('nothing can be built any more without taking down: said so, and «План
   const got = again(p, data);
   assert.deepEqual([got.error.code, got.error.helps], ['enemy', true]);
   assert.ok(again(p, data, { change: { capture: true } }).next, 'and so it does');
-  // one's own field over the anchor is taken down by nobody
+  // one's own field over the whole zone is taken down by nobody
   const big = [at(-9000, -9000), at(9000, -9000), at(0, 12000)], under = { ...D, fields: [{ id: 'f', faction: 'res', v: big }] };
   const no = again(p, under);
-  assert.deepEqual([no.error.code, no.error.helps], ['under', false]);
+  assert.deepEqual([no.error.code, no.error.helps], ['covered', false]);
 });
 
 test('«Начать с» and «Пересчитать»: a fan is built from the portal, a nest from its other anchor', () => {
@@ -182,6 +182,55 @@ test('random: obstacles come up between the calculations; no impossible throw is
     }
   }
   assert.ok(hit > 25 && runs > 80, `${hit} of ${runs}`);
+});
+
+test('random, «Максимум полей»: a part is thrown, obstacles come up, a parameter or the keys change; no impossible throw is left, nothing is thrown without a key, none of it is worse', () => {
+  let hit = 0, runs = 0, short = 0;
+  for (const seed of [...Array.from({ length: 70 }, (_, i) => i + 1), 263]) {
+    const r = rng(seed * 53), raze = seed % 2 === 0;
+    let owned = false;
+    let d = district({ kind: r.pick(KINDS), n: 12 + r.int(20), side: 1500, seed, neutral: 0.1, links: r.int(4), enemy: 0.1 }), thrown = [], had = new Set();
+    let hand = new Map(d.portals.map((x) => [x.id, r.int(4)]));
+    const recipe = emptyRecipe('max', { ring: d.ring, capture: raze });
+    const count = (it) => planSteps(input(it, d, { thrown })), of = (it) => worthOf(count, { shapes: it.shapes, route: it.route }, raze);
+    const first = recalc({ recipe, plan: { shapes: [], route: null, area: null }, data: d, faction: 'res', keys: hand });
+    if (!first.next) continue;
+    let p = { type: 'max', ...first.next };
+    for (let k = 0; k < 3; k++) {
+      // the player's word on the way of the throws
+      for (let n = r.int(4); n > 0; n--) {
+        const { plan: { links, portals } } = count(p), it = input(p, d, { thrown }), to = [() => turnLink(it, r.pick(links)), () => setRole(it, r.pick(portals), r.pick(['in', 'out'])), () => setEdge(it, r.pick(['start', 'end']), r.pick(portals))][r.int(3)]();
+        if (to) p = { ...p, ...to };
+      }
+      // what is thrown spends a key; the map shows it
+      if (k) for (const e of count(p).steps.flatMap((s) => s.todo).slice(0, r.int(5))) {
+        if ([e.from, e.to].some((q) => d.portals.find((x) => coordKey(x) === q.key).faction !== 'res') || count(p).hurdles.some((h) => h.over.includes(e.id))) break;
+        thrown = [...thrown, e.id]; had.add(e.from.key).add(e.to.key);
+        const id = d.portals.find((x) => coordKey(x) === e.to.key).id;
+        hand = new Map(hand).set(id, Math.max(0, hand.get(id) - 1));
+        d = { ...d, links: [...d.links, { id: 't' + e.id, a: e.from, b: e.to, faction: 'res' }] };
+      }
+      if (r.chance(0.5)) { const q = r.pick(d.portals.filter((x) => x.faction === 'res' && !had.has(coordKey(x)))); if (q) { const kk = coordKey(q), on = (list) => list.some((x) => coordKey(x) === kk); d = { ...d, portals: d.portals.map((x) => (x === q ? { ...x, faction: 'enl' } : x)), links: d.links.filter((l) => !on([l.a, l.b])), fields: d.fields.filter((f) => !on(f.v)) }; } }
+      if (r.chance(0.7)) { const a = portalAt(`a${k}`, -700, r.next() * 1500, { faction: 'enl' }), b = portalAt(`b${k}`, 2200, r.next() * 1500, { faction: 'enl' }); d = { ...d, portals: [...d.portals, a, b], links: [...d.links, { id: `o${k}`, a, b, faction: 'enl' }] }; }
+      if (owned && r.chance(0.6)) hand = new Map([...hand].map(([id, n]) => [id, Math.max(0, n + r.int(3) - 1)]));
+      const said = `seed ${seed}.${k}`, change = r.chance(0.3) ? { out: [r.pick(d.portals.filter((x) => !had.has(coordKey(x))))] } : r.chance(0.4) ? { owned: owned = !owned } : {}, was = of(p), got = again(p, d, { change, thrown, keys: hand, anew: r.chance(0.5) });
+      runs++;
+      if (got.error) { assert.ok(['fields', 'keys', 'few'].includes(got.error.code), `${said}: ${got.error.code}`); break; }
+      const now = of(got.next), all = count(got.next), done = new Set(thrown), to = new Map();
+      if (was.bars.size) hit++;
+      assert.equal(now.bars.size, 0, said);
+      assert.equal(all.total.fields, got.stats.fields, said);
+      if (!change.out && !owned && !was.bars.size) assert.ok(now.fields >= was.fields, `${said}: ${was.fields} → ${now.fields}`);
+      for (const id of thrown) assert.ok(all.marks.includes(id), `${said}: the mark of a thrown link`);
+      for (const e of all.plan.links) if (!done.has(e.id)) {
+        to.set(e.to.id, (to.get(e.to.id) ?? 0) + 1);
+        assert.ok(!(got.next.area.out ?? []).some((o) => [e.a.key, e.b.key].includes(coordKey(o))), `${said}: a link of a portal left out`);
+      }
+      if (owned) for (const [id, n] of to) { assert.ok(n <= hand.get(id), `${said}: ${n} throws, ${hand.get(id)} keys`); short += n === hand.get(id); }
+      p = { type: 'max', ...got.next };
+    }
+  }
+  assert.ok(hit > 40 && runs > 200 && short > 50, `${hit} of ${runs}, ${short}`);
 });
 
 test('a throw that can no longer be made takes others with it: all of them are left out, until none is impossible', () => {

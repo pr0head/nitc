@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { calcGround } from '../../src/plugins/calc-base.js';
 import { calcShapes } from '../../src/plugins/calc-shapes.js';
+import { maximum } from '../../src/plugins/calc-max.js';
 import { fan, wheel } from '../../src/plugins/calc-star.js';
 import { nest, pickAnchors } from '../../src/plugins/calc-nest.js';
 import { emptyRecipe } from '../../src/plugins/plan-recipe.js';
@@ -16,9 +17,9 @@ const arcOf = (a, b) => greatArc([a.lat, a.lng], [b.lat, b.lng]);
 export const middle = (d, x = 0.5, y = 0.5, ok = (p) => p.faction !== 'enl') =>
   d.portals.filter(ok).reduce((a, b) => (Math.hypot(b.x - x * d.side, b.y - y * d.side) < Math.hypot(a.x - x * d.side, a.y - y * d.side) ? b : a));
 
-// what: 'fan', 'wheel' or 'nest'; thrown: [[from, to]]; → {g, made, shapes, now} or {g, made: null}
+// what: 'fan', 'wheel', 'nest' or 'max'; thrown: [[from, to]]; → {g, made, shapes, now} or {g, made: null}
 export function build(d, what, said = {}, { roles, arrows, thrown = [], data = d, ...more } = {}) {
-  const type = what === 'nest' ? 'nest' : 'star', take = { type, data, faction: 'res', roles, arrows, thrown };
+  const type = ['nest', 'max'].includes(what) ? what : 'star', take = { type, data, faction: 'res', roles, arrows, thrown };
   let recipe = emptyRecipe(type, { ring: d.ring, way: what, ...said }), g = calcGround({ ...take, recipe });
   if (type === 'nest' && recipe.base.length < 2) {
     const got = pickAnchors(g);
@@ -26,7 +27,7 @@ export function build(d, what, said = {}, { roles, arrows, thrown = [], data = d
     recipe = { ...recipe, base: got.map((i) => g.list[i]) };
     g = calcGround({ ...take, recipe });
   }
-  const made = what === 'nest' ? nest(g, { tie: recipe.tie, ...more }) : (what === 'fan' ? fan : wheel)(g, more);
+  const made = what === 'max' ? maximum(g, more) : what === 'nest' ? nest(g, { tie: recipe.tie, ...more }) : (what === 'fan' ? fan : wheel)(g, more);
   if (!made) return { g, made, recipe };
   const shapes = calcShapes(g, made, { color: '#a24ac3' }), ids = thrown.map(([a, b]) => linkKey(a, b));
   const route = roles?.size ? { at: [...roles.keys()].map(pointOf), roles: [...roles.values()].map((r, i) => [i, r]) } : null;

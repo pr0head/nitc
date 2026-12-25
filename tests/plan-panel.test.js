@@ -22,7 +22,7 @@ const L = (await import('leaflet')).default;
 // on the map: what has been drawn, its style and points
 const map = {
   layers: new Set(), view: 'here', addLayer(l) { map.layers.add(l); return map; }, removeLayer(l) { map.layers.delete(l); return map; }, hasLayer: (l) => map.layers.has(l), on() {},
-  getCenter: () => ({ toString: () => map.view }), getZoom: () => 15, getContainer: el, latLngToContainerPoint: () => ({ distanceTo: () => 0 }),
+  zoom: 15, getCenter: () => ({ toString: () => map.view }), getZoom: () => map.zoom, getContainer: el, latLngToContainerPoint: () => ({ distanceTo: () => 0 }),
 };
 L.LayerGroup.include({ addTo(m) { m.addLayer(this); return this; }, addLayer(l) { this._layers[L.stamp(l)] = l; return this; }, clearLayers() { this._layers = {}; return this; }, remove() { return this; } });
 L.Marker.include({ addTo(g) { g.addLayer(this); return this; }, getElement: () => el(), on() { return this; } });
@@ -85,6 +85,14 @@ test('a refusal that taking down would end has its button; the hint of two picke
   const [a, b] = D.portals, text = /приложение ищет внутри зоны/;
   assert.match(nest([{ ...a, auto: true }, { ...b, auto: true }]), text);
   assert.doesNotMatch(nest([a, { ...b, auto: true }]), text);
+});
+
+test('where the map shows no portals the panel asks to come closer, not to press them', () => {
+  const p = star(), hint = () => { const s = panel(p); s.it.hide(); return /Исключённые порталы<\/h4><p class="pp-hint">([^<]*)/.exec(s.body.innerHTML)[1]; };
+  assert.equal(hint(), 'Нет. Нажмите портал на карте, чтобы исключить его');
+  map.zoom = 13;
+  assert.equal(hint(), 'Нет. Чтобы исключить портал, приблизьте карту и нажмите его');
+  map.zoom = 15;
 });
 
 // ---- the steps of a new plan ----

@@ -1,8 +1,8 @@
 // A star: fields around one anchor. Two ways to build it, both on the ground of calc-base.js,
 // both → {throws, fields, …} as its run() gives them, or null: fewer than two portals reach
 // the anchor, or none can throw. No DOM and no map here.
-import { AREA_DEADLINE, starFields } from './area-fields.js';
-import { better } from './calc-base.js';
+import { ENOUGH, starFields } from './calc-wheel.js';
+import { better, openOnly } from './calc-base.js';
 import { GAME } from '../config.js';
 
 // Looks through the choices of the wheel: a number, not seconds, for the plan not to depend on how fast the phone is
@@ -25,7 +25,11 @@ export function raysOf(g) {
 // only the last one closes the ring with the first. start: the portal to begin at, by the
 // player; now: [portal, 1 or -1], where the plan begins and which way it goes: another way
 // round is taken only for more fields
-export function fan(g, { start = -1, now = null } = {}) {
+export function fan(g, how) {
+  const open = openOnly(g), [all, less] = [fanOf(g, how), open && fanOf(open, how)];
+  return less && (!all || less.fields.length > all.fields.length) ? less : all;
+}
+function fanOf(g, { start = -1, now = null } = {}) {
   const [hub] = g.base, o = g.xy[hub], rays = raysOf(g);
   if (rays.length < 2) return null;
   const angle = new Map(rays.map((i) => [i, Math.atan2(g.xy[i][1] - o[1], g.xy[i][0] - o[0])]));
@@ -89,7 +93,11 @@ const cut = (a, b, c, d) => {
 
 // The wheel: every portal to the anchor and to the next one, the order found by starFields().
 // → with stopped: true if it has had to stop looking; null, too, if no field comes of it
-export function wheel(g, { checks = WHEEL_CHECKS } = {}) {
+export function wheel(g, how) {
+  const open = openOnly(g), [all, less] = [wheelOf(g, how), open && wheelOf(open, how)];
+  return less && (!all || less.fields.length > all.fields.length) ? less : all;
+}
+function wheelOf(g, { checks = WHEEL_CHECKS } = {}) {
   const [hub] = g.base, { list } = g;
   if (raysOf(g).length < 2) return null;
   const spots = new Map(list.map((p, i) => [p, i])), i = (p) => spots.get(p);
@@ -99,13 +107,13 @@ export function wheel(g, { checks = WHEEL_CHECKS } = {}) {
     fields: [...g.data.fields, ...g.run([]).fields.map((v) => ({ v: v.map((k) => list[k]), faction: g.faction }))],
   };
   let left = checks, stopped = false, fields = [];
-  const checkpoint = () => { if (left-- <= 0) throw AREA_DEADLINE; };
+  const checkpoint = () => { if (left-- <= 0) throw ENOUGH; };
   const either = (a, b) => g.joins(i(a), i(b)) && (g.wanted(i(a), i(b), false) || g.wanted(i(b), i(a), false));
   try {
-    fields = starFields(list[hub], others.sort((a, b) => g.len(hub, i(a)) - g.len(hub, i(b)) || i(a) - i(b)), data, either, () => Infinity,
+    fields = starFields(list[hub], others.sort((a, b) => g.len(hub, i(a)) - g.len(hub, i(b)) || i(a) - i(b)), data, either,
       { ...GAME, faction: g.faction }, (a, b) => g.up(i(a), i(b)), checkpoint, (found) => { fields = found; });
   } catch (error) {
-    if (error !== AREA_DEADLINE) throw error;
+    if (error !== ENOUGH) throw error;
     stopped = true;
   }
   const steps = new Map();

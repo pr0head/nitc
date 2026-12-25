@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { crossesSelf, inRing, linkInRing, movedPoint, nextIssue, ringIssue, ringSize, sideMiddle, withoutPoint, withPoint } from '../src/plugins/ring.js';
-import { validateAreaRing } from '../src/plugins/area-planner.js';
+import { inRing, linkInRing, movedPoint, nextIssue, ringIssue, ringSize, sideMiddle, withoutPoint, withPoint } from '../src/plugins/ring.js';
 import { rng } from './fixtures/random-plans.js';
 
 const p = (lat, lng) => ({ lat, lng });
@@ -53,8 +52,7 @@ test('a contour drawn point by point with nothing wrong can be closed, unless it
     const cross = (a, b, c, d) => T(a, b, c) * T(a, b, d) < 0 && T(c, d, a) * T(c, d, b) < 0;
     const last = [ring.at(-1), ring[0]];
     const spoilt = ring.slice(1, -2).some((a, i) => cross(...last, a, ring[i + 2]));
-    assert.equal(crossesSelf(points), spoilt);
-    assert.equal(crossesSelf(points), validateAreaRing(points) === 'ring');
+    assert.equal(ringIssue(points), spoilt ? 'cross' : null);
     closed += !spoilt;
   }
   assert.ok(closed > 100);

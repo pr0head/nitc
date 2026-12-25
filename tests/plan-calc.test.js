@@ -109,6 +109,40 @@ test('stopped while it counts: the worker is ended', async () => {
   assert.deepEqual((await broken.start(star(s.d))).error, { code: 'worker' });
 });
 
+test('«Максимум полей»: one request, the keys go over to the worker, «Пересчитать» is told from a changed parameter; too wide a zone asks for nothing', async () => {
+  const d = district({ n: 25, side: 1200, seed: 1 }), s = server(d), log = [], keys = new Map(d.portals.map((p) => [p.id, 2])), calc = calcOn(s, { hand: async () => ({ keys }), worker: () => fakeWorker(log) }), recipe = emptyRecipe('max', { ring: d.ring });
+  const first = await calc.start({ recipe, plan: EMPTY });
+  assert.ok(first.stats.fields > 10);
+  const owned = await calc.start({ recipe: { ...recipe, owned: true }, plan: first.next, keys: new Map([['stale', 1]]) });
+  assert.ok(owned.stats.fields > 10);
+  assert.equal(s.calls.length, 1);
+  assert.equal((await calc.start({ recipe, plan: first.next, refresh: true })).same, true);
+  assert.deepEqual(log.map((x) => [x.anew, x.keys?.size]), [[false, undefined], [false, 25], [true, undefined]]);
+  assert.equal((await calc.start({ recipe: emptyRecipe('max', { ring: square(0, 0, 6000, 900) }), plan: EMPTY })).error.code, 'size');
+  assert.equal(s.calls.length, 2);
+});
+
+test('«Только с имеющимися ключами»: the keys are asked for once a calculation, only for it; not known: said so, with how long to wait, and the map is not loaded for nothing', async () => {
+  const d = district({ n: 25, side: 1200, seed: 1 }), s = server(d), phases = [], recipe = emptyRecipe('max', { ring: d.ring, owned: true });
+  let asked = 0, answer = { why: 'limit', wait: 9000 };
+  const calc = calcOn(s, { hand: async () => { asked++; return answer; }, onChange: () => { if (calc.state) phases.push(calc.state.phase); } });
+  assert.deepEqual((await calc.start({ recipe, plan: EMPTY })).error, { code: 'stock', why: 'limit', wait: 9000 });
+  answer = { wait: 0 };
+  assert.deepEqual((await calc.start({ recipe, plan: EMPTY })).error, { code: 'stock', why: null, wait: 0 });
+  assert.equal(s.calls.length, 0);
+  assert.ok((await calc.start({ recipe: { ...recipe, owned: false }, plan: EMPTY })).next);
+  assert.equal(asked, 2);
+  answer = { keys: new Map() }; phases.length = 0;
+  assert.deepEqual((await calc.start({ recipe, plan: EMPTY })).error, { code: 'keys', helps: false });
+  assert.deepEqual([...new Set(phases)], ['load', 'keys', 'count']);
+  // stopped while they come
+  let come;
+  const slow = calcOn(s, { hand: () => new Promise((done) => { come = done; }), worker: () => assert.fail('nothing is worked out') }), got = slow.start({ recipe, plan: EMPTY });
+  await new Promise((r) => setTimeout(r, 5));
+  slow.stop(); come({ keys: new Map() });
+  assert.deepEqual([await got, slow.state], [null, null]);
+});
+
 test('З5: anchors far away: a short link of the other faction halfway is found, in four requests', async () => {
   const [a, b] = [portalAt('a', 0, 0), portalAt('b', 14000, 0)], tops = [1, 2, 3, 4].map((i) => portalAt('t' + i, 7000 + i * 9, 300 * i)), ring = square(6500, 200, 7600, 1400);
   // across the way from t1 to a, 200 m long, three kilometres from anything

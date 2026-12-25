@@ -29,7 +29,7 @@ function player() {
 }
 function shared() {
   const a = player();
-  a.plans.addCalculated(structuredClone(OLD.star.shapes), OLD.star.area, 'Кафе');
+  a.t.calculated(structuredClone(OLD.star.shapes), OLD.star.area, 'Кафе');
   return { a, id: a.plans.active().id };
 }
 

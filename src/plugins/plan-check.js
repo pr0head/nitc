@@ -7,12 +7,12 @@
 // minutes, a failed one too. Whole is a check that got all it needed; fresh, one of
 // the last two minutes: only then "no problems" may be said for certain. A portal is
 // checked once it was in a load with nothing left out, whichever load that was.
-import { areaCovered } from './area-session.js';
+import { areaCovered } from './area-snapshot.js';
 import { plural } from './plan-format.js';
 
 export const FRESH_MS = 120_000;        // a check is fresh, and isn't repeated by itself
 const STEP_MS = 600_000;                // at a step of the linking
-const KEYS_MS = 120_000;                // the keys loaded that lately are not loaded again
+export const KEYS_MS = 120_000;                // the keys loaded that lately are not loaded again
 export const STOCK_MS = 600_000;        // the keys count that long
 
 // zone(points, {refresh, signal}) → as the loader of area-snapshot.js; recount(data):

@@ -1,5 +1,3 @@
-import { areaCovered } from './area-session.js';
-
 const DETAIL_ZOOM = 15;
 const LINKS_ZOOM = 13; // every link is here, but no portals
 const FRESH_MS = 20_000;
@@ -62,26 +60,31 @@ export function mergeTiles(tiles, bbox, observedAt) {
   };
 }
 
+// Не считаем область загруженной, если API проредил или обрезал данные: иначе при расчёте
+// можно пропустить мешающий линк или накрывающее поле
+export function areaCovered(ring, data) {
+  const b = data?.bbox;
+  return !!b && ring.every((p) => p.lat >= b.s && p.lat <= b.n && p.lng >= b.w && p.lng <= b.e)
+    && !data.portalsOmitted && data.lod?.has_portals !== false && !data.lod?.min_link_length_m && !isTruncated(data);
+}
+
 export function isCompleteAreaSnapshot(ring, data) {
   return fullLod(data) && areaCovered(ring, data);
 }
 
 export function createAreaSnapshotLoader({ readViewport, fetchDetail, cooldown, now = Date.now }) {
   let detailed = null, incompleteAt = -Infinity;
-  function bestSnapshot(ring, freshOnly, previous = null, maxAge = FRESH_MS) {
+  // загруженное не раньше maxAge, если оно накрывает контур
+  function peek(ring, maxAge = FRESH_MS) {
     const viewport = readViewport();
     const time = now();
     let best = null;
-    for (const candidate of [previous, viewport, detailed]) {
-      if (!candidate || (freshOnly && (candidate.at <= incompleteAt || time - candidate.at >= maxAge)) ||
-          !isCompleteAreaSnapshot(ring, candidate.data)) continue;
+    for (const candidate of [viewport, detailed]) {
+      if (!candidate || candidate.at <= incompleteAt || time - candidate.at >= maxAge || !isCompleteAreaSnapshot(ring, candidate.data)) continue;
       if (!best || candidate.at > best.at) best = candidate;
     }
     return best?.data ?? null;
   }
-
-  const peek = (ring, maxAge) => bestSnapshot(ring, true, null, maxAge);
-  const latest = (ring, previous) => bestSnapshot(ring, false, previous && { data: previous, at: previous.observedAt });
 
   // Пауза: по лимиту запросов или после сбоя (why: 'server' | 'network').
   function paused() {
@@ -163,5 +166,5 @@ export function createAreaSnapshotLoader({ readViewport, fetchDetail, cooldown, 
     try { return await fetchArea(boundsOf(points), now(), { signal, allowance, maxAge: Infinity, links: true }); } catch (e) { return failed(e, signal); }
   }
 
-  return { peek, latest, load, links };
+  return { peek, load, links };
 }

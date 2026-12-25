@@ -1,13 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { planArea } from '../src/plugins/area-planner.js';
 import { calcGround } from '../src/plugins/calc-base.js';
 import { fan, wheel } from '../src/plugins/calc-star.js';
 import { emptyRecipe } from '../src/plugins/plan-recipe.js';
 import { fieldsOf, planSteps } from '../src/plugins/plan-steps.js';
 import { calcOf } from '../src/plugins/plan-route.js';
+import { hashOf } from '../src/plugins/plan-text.js';
 import { linkInRing } from '../src/plugins/ring.js';
-import { GAME } from '../src/config.js';
 import { coordKey, linkKey } from '../src/game/link-rules.js';
 import { arcsCross, greatArc } from '../src/map/geo.js';
 import { at, district, KINDS, portalAt, square } from './fixtures/districts.js';
@@ -74,14 +73,16 @@ test('the way round the plan has stays until another one gives more fields', () 
   }
 });
 
-test('С3: the wheel is the one that starFields() finds', () => {
-  for (let seed = 1; seed <= 24; seed++) {
-    const d = district({ kind: KINDS[seed % 4], n: [12, 40, 90, 200][seed % 4], side: 2000, seed, neutral: 0, links: seed % 2 ? 6 : 0, enemy: seed % 2 ? 0.2 : 0 }), hub = middle(d);
-    const mine = d.portals.filter((p) => p.faction !== 'enl');
-    const was = planArea(d.ring, { ...d, portals: mine }, { mode: 'star', anchor: hub, rules: { ...GAME, faction: 'res' } }).candidates[0] ?? [], b = build(d, 'wheel', { base: [hub] });
-    const key = (v) => v.map(coordKey).sort().join('|');
-    assert.deepEqual((b.made?.fields ?? []).map((v) => key(v.map((i) => b.g.list[i]))).sort(), was.map((f) => key(f.points)).sort(), `seed ${seed}`);
-  }
+// the fields of the wheel before its search came here, of seeds 1 to 24: how many, and a hash of them all
+const WHEELS = [[23, '149syx1uoaw'], [89, '2gca5q20yaa'], [101, '1syutfqwipy'], [11, '22tazr3wnm6'], [26, '2dp56exyvjo'], [89, '7n50wpotob'], [107, '1j42txqufl4'], [11, '2d4p29omro1'],
+  [11, 'g5kzxe9ysc'], [89, '1572bj9ieb0'], [115, '1vrb1fexhsn'], [11, '1xpf7m6gp8w'], [12, '2fopxeanru'], [89, '26xcu5kf60b'], [136, 'xjkybc5378'], [11, '1uvw8i0isqn'],
+  [14, 'pi2nyle6m8'], [89, '1fu9691s6r'], [121, '7mdkcshaia'], [11, '1t081j35m5t'], [25, 'b4bucbd37h'], [89, '1sew8tj8h8r'], [116, '1cinhqvu488'], [11, '1wr6g55bxkq']];
+test('С3: the wheel is as it always was', () => {
+  WHEELS.forEach((was, i) => {
+    const seed = i + 1, d = district({ kind: KINDS[seed % 4], n: [12, 40, 90, 200][seed % 4], side: 2000, seed, neutral: 0, links: seed % 2 ? 6 : 0, enemy: seed % 2 ? 0.2 : 0 }), b = build(d, 'wheel', { base: [middle(d)] });
+    const fields = (b.made?.fields ?? []).map((v) => v.map((k) => b.g.list[k].key).sort().join('|')).sort();
+    assert.deepEqual([fields.length, hashOf(fields.join())], was, `seed ${seed}`);
+  });
 });
 
 test('С4: a field that stays over a part of the zone: nothing under it is in the plan, nothing is to be taken down', () => {
@@ -94,13 +95,32 @@ test('С4: a field that stays over a part of the zone: nothing under it is in th
       fine(b, data, `${what} ${seed}`);
       assert.ok(b.g.zoned.under > 0);
       assert.equal(b.now.hurdles.length, 0);
-      assert.ok(points(b).flat().every((p) => !b.g.under(b.g.index.get(p.key))));
-      const under = d.portals.find((p) => b.g.under(b.g.index.get(coordKey(p))));
+      assert.ok(points(b).flat().every((p) => !b.g.lost(b.g.index.get(p.key))));
+      const under = d.portals.find((p) => b.g.lost(b.g.index.get(coordKey(p))));
       const none = build(data, what, { base: [under], capture });
       assert.equal(none.made, null);
-      assert.ok(none.g.under(none.g.base[0]), 'and it is known why');
+      assert.ok(none.g.lost(none.g.base[0]), 'and it is known why');
     }
   }
+});
+
+test('under a field of one\'s own: portals the anchor or another corner throws to, and an anchor three corners throw to', () => {
+  let more = 0;
+  for (let seed = 1; seed <= 20; seed++) for (const what of WAYS) {
+    const d = district({ n: 30, side: 1500, seed, neutral: 0 }), v = [middle(d, 0.1, 0.1), middle(d, 0.9, 0.1), middle(d, 0.5, 0.9)];
+    const data = { ...d, links: v.map((a, i) => ({ id: 'o' + i, a, b: v[(i + 1) % 3], faction: 'res' })), fields: [{ id: 'own', v, faction: 'res' }] };
+    const b = build(data, what, { base: [v[0]] }), hub = coordKey(v[0]), covered = new Set(b.g.list.filter((_, i) => b.g.shut(i)).map((p) => p.key));
+    fine(b, data, `${what} ${seed}`);
+    const bare = build({ ...data, portals: d.portals.filter((p) => !covered.has(coordKey(p))) }, what, { base: [v[0]], ring: d.ring });
+    more += b.made.fields.length - (bare.made?.fields.length ?? 0);
+    assert.ok(b.made.fields.length >= (bare.made?.fields.length ?? 0), `${what} ${seed}`);
+    assert.ok(points(b).every(([p]) => !covered.has(p.key)));
+    const rays = new Set(points(b).filter((t) => t.some((p) => p.key === hub)).flat().map((p) => p.key)), stands = new Set(v.map(coordKey));
+    assert.ok(points(b).flat().every((p) => rays.has(p.key) || stands.has(p.key)), `each has its link to the anchor ${what} ${seed}`);
+    const inner = build(data, what, { base: [d.portals.find((p) => covered.has(coordKey(p)))] });
+    if (inner.made) { fine(inner, data, `anchor under it, ${what} ${seed}`); assert.ok(inner.made.fields.length <= 3); }
+  }
+  assert.ok(more > 100, `${more} fields more`);
 });
 
 test('С5: thrown links stay in the plan, whatever is left out, and those portals get no new ones', () => {
@@ -212,7 +232,9 @@ test('Р4: the number of fields of a plan of 300 portals takes no longer than it
   const d = district({ n: 300, side: 3000, seed: 4 }), { shapes } = build(d, 'fan', { base: [middle(d)] }), time = (fn) => { const t = performance.now(), got = fn(); return [got, performance.now() - t]; };
   const steps = () => planSteps({ shapes, faction: 'res', data: d }).total.fields;
   steps();
-  const [n, one] = time(steps), [m, of] = time(() => fieldsOf(shapes));
+  // the best of three: the machine may be busy with something else
+  const best = (fn) => [1, 2, 3].map(() => time(fn)).reduce((a, b) => (b[1] < a[1] ? b : a));
+  const [n, one] = best(steps), [m, of] = best(() => fieldsOf(shapes));
   assert.equal(m, n);
   assert.ok(of < one * 1.5 + 60, `${Math.round(of)} ms against ${Math.round(one)}`);
 });
