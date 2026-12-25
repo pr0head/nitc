@@ -19,9 +19,9 @@ const TYPE = { layers: 'nest', fields: 'max', star: 'star' };
 const plan = (extra) => ({ v: 2, id: 'pmbabcd1234', type: 'nest', name: 'Кафе', auto: false, note: '', created: NOW - 9, updated: NOW - 5,
   view: null, shapes: [tri(A, B, C), tri(A, B, D)], area: null, past: [], ...extra });
 const full = {
-  star: { ...emptyRecipe('star', { ring, base: [named(A, 'Кафе')], out: [named(D, 'Мост'), named(E, 'Парк')], capture: true }), made: ['abc1', 'def2'] },
-  nest: { ...emptyRecipe('nest', { ring, rings: [zone(0.05), zone(0.1)], base: [named(A, 'Вокзал'), named(B, 'Маяк', { auto: true })], out: [named(D, 'Мост')], tie: false }), made: ['abc1', 'def2'] },
-  max: { ...emptyRecipe('max', { ring, owned: true, out: [named(D, 'Мост')] }), made: ['abc1', 'def2'] },
+  star: { ...emptyRecipe('star', { ring, base: [named(A, 'Кафе')], out: [named(D, 'Мост'), named(E, 'Парк')], capture: true }), made: ['abc1', 'def2', 'aa3'] },
+  nest: { ...emptyRecipe('nest', { ring, rings: [zone(0.05), zone(0.1)], base: [named(A, 'Вокзал'), named(B, 'Маяк', { auto: true })], out: [named(D, 'Мост')], tie: false }), made: ['abc1', 'def2', 'aa3'] },
+  max: { ...emptyRecipe('max', { ring, owned: true, out: [named(D, 'Мост')] }), made: ['abc1', 'def2', 'aa3'] },
 };
 
 test('a plan of old keeps its revision, and opening it writes nothing', () => {
@@ -87,7 +87,7 @@ test('a recipe is the same after sending and reading, and written the same way a
     assert.equal(revOf(got), revOf(p), type);
     assert.deepEqual(Object.keys(got.area), Object.keys(kept));
     assert.equal(recipeHash(got.area), recipeHash(r), type);
-    assert.deepEqual(got.area.made, ['abc1', 'def2']);
+    assert.deepEqual(got.area.made, ['abc1', 'def2', 'aa3']);
     assert.equal(linksHash(got.shapes), linksHash(p.shapes));
     // what the released versions take of it
     assert.deepEqual(old180.normalizeArea(got.area), { ring, mode: kept.mode, ...(type === 'star' && { anchor: 'id-Кафе' }), capture: kept.capture, start: '' });
@@ -118,9 +118,9 @@ test('a broken recipe: what is broken goes, the rest stays', () => {
     assert.deepEqual(cleanRecipe(said), { ...plain, mode }, JSON.stringify([mode, v]));
   }
   const many = Array.from({ length: 400 }, (_, i) => ({ lat: 50 + i / 1000, lng: 30 }));
-  const got = cleanRecipe({ ...plain, rings: [zone(1), many, zone(2), zone(3)], out: many, base: many.slice(0, 3), made: ['a', 'b', 'c'] });
+  const got = cleanRecipe({ ...plain, rings: [zone(1), many, zone(2), zone(3)], out: many, base: many.slice(0, 3), made: ['a', 'b', 'c', 'd'] });
   assert.deepEqual([got.rings.length <= ZONES_MAX - 1, got.out.length, got.base.length, got.made], [true, OUT_MAX, 2, undefined]);
-  assert.equal(cleanRecipe({ ...plain, made: ['ok', '<b>'] }).made, undefined);
+  assert.equal(cleanRecipe({ ...plain, made: ['ok', 'b', '<b>'] }).made, undefined);
   const wild = cleanRecipe(JSON.parse(JSON.stringify({ ...plain, base: [{ ...A, id: 'x'.repeat(65), name: '<img src=x onerror=1>\n' + 'я'.repeat(300), evil: 1 }] })
     .replace('"evil"', '"__proto__"')));
   assert.deepEqual(Object.keys(wild.base[0]), ['lat', 'lng', 'name']);
@@ -165,10 +165,10 @@ test('an anchor carried to another portal', () => {
 
 test('two versions: a recipe worked out anew is no news, other parameters are', () => {
   const p = plan({ area: cleanRecipe(full.nest) }), words = (area) => diffLines(planDiff(p, plan({ area })), () => '');
-  assert.ok(sameRecipe(p.area, { ...p.area, made: ['x', 'y'] }));
-  assert.ok(!words({ ...p.area, made: ['x', 'y'] }).includes('Изменены область или параметры'));
+  assert.ok(sameRecipe(p.area, { ...p.area, made: ['x', 'y', 'z'] }));
+  assert.ok(!words({ ...p.area, made: ['x', 'y', 'z'] }).includes('Изменены область или параметры'));
   assert.deepEqual(words({ ...p.area, capture: true }), ['Изменены область или параметры']);
-  assert.equal(compareVersions(p, plan({ area: { ...p.area, made: ['x', 'y'] } })), 'apart');
+  assert.equal(compareVersions(p, plan({ area: { ...p.area, made: ['x', 'y', 'z'] } })), 'apart');
   // the portals of what came are ours, exactly
   const file = readPlan(writePlan(p)).plan;
   assert.notDeepEqual(file.area.out, p.area.out);

@@ -18,7 +18,8 @@
 //   way      a star's: 'fan'; absent — 'wheel'
 //   out      [{lat, lng, id, name}]: portals left out
 //   owned    only links whose keys are in hand
-//   made     [hash of the links, hash of the parameters] as the last calculation left them
+//   made     [hash of the links, of the parameters, of the base alone] as the last calculation left
+//            them; the first 'old': the plan is of before, its drawing goes with those parameters
 //
 // The five stand first and in this order, always: the revisions of old plans depend on it.
 // The value may be anybody's: it is checked field by field, and a broken new one takes
@@ -39,7 +40,7 @@ export const PICK_BOTH = 150; // portals in the zones for both anchors of a nest
 export const ZONES_MAX = 3, OUT_MAX = 300;
 export const MODE_OF = { star: 'star', nest: 'layers', max: 'fields' };
 export const TYPE_OF = { star: 'star', layers: 'nest', fields: 'max' };
-const ID_MAX = 64, NAME_MAX = 200, HASH = /^[a-z0-9]{1,16}$/;
+const OLD = 'old', ID_MAX = 64, NAME_MAX = 200, HASH = /^[a-z0-9]{1,16}$/;
 
 const cut = (n) => +n.toFixed(7);
 const bare = ({ lat, lng }) => ({ lat, lng });
@@ -79,7 +80,7 @@ export function cleanRecipe(value) {
     ...(star && value.way === 'fan' && { way: 'fan' }),
     ...(out.length && { out }),
     ...(mode === 'fields' && value.owned === true && { owned: true }),
-    ...(Array.isArray(value.made) && value.made.length === 2 && value.made.every((h) => typeof h === 'string' && HASH.test(h)) && { made: [...value.made] }),
+    ...(Array.isArray(value.made) && value.made.length === 3 && value.made.every((h) => typeof h === 'string' && HASH.test(h)) && { made: [...value.made] }),
   };
 }
 // the five that NITC up to 1.8.0 knows
@@ -108,6 +109,18 @@ export function recipeOf({ type, area, shapes }, portals = []) {
   if (type === 'star') out.base = hubOf(shapes, out.anchor, portals);
   else if (kept?.tie === undefined) out.base = sideOf(shapes);
   return out;
+}
+
+// recipeOf() of the open plan, read again only when it is another
+export function recipeReader(plan, portals = () => []) {
+  let of = null, got = null;
+  return () => {
+    const p = plan(), all = got?.base.length ? of.all : portals();
+    if (!of || of.p !== p || of.shapes !== p?.shapes || of.area !== p?.area || of.type !== p?.type || of.all !== all) {
+      of = { p, shapes: p?.shapes, area: p?.area, type: p?.type, all }; got = p ? recipeOf(p, all) : null;
+    }
+    return got;
+  };
 }
 
 const triangles = (shapes) => shapes.filter((s) => s.type === 'polygon' && s.latLngs.length === 3).map((s) => s.latLngs);
@@ -161,8 +174,9 @@ export function moveBase(recipe, key, to) {
   if (!recipe?.base?.some((p) => coordKey(p) === key)) return recipe;
   const next = { ...bare(to), ...(to.id && { id: to.id }), ...(to.name && { name: to.name }) };
   const base = recipe.base.map((p) => (coordKey(p) === key ? next : p));
-  // two anchors on one portal are one
-  return { ...recipe, base: base.filter((p, i) => base.findIndex((q) => coordKey(q) === coordKey(p)) === i), ...(recipe.mode === 'star' && { anchor: to.id ?? '' }) };
+  // two anchors on one portal are one; the drawing has moved with them
+  const one = base.filter((p, i) => base.findIndex((q) => coordKey(q) === coordKey(p)) === i), { made } = recipe;
+  return { ...recipe, base: one, ...(made && made[2] === baseHash(recipe.base) && { made: [made[0], made[1], baseHash(one)] }), ...(recipe.mode === 'star' && { anchor: to.id ?? '' }) };
 }
 
 // Where to begin was the recipe's before it was the route's. → {area, route}; find(id): the
@@ -176,6 +190,10 @@ export function moveStart(area, route, find) {
 // ---- told apart ----
 const spot = (p) => `${round6(p.lat)},${round6(p.lng)}`;
 const without = ({ made, ...rest }) => rest;
+// the drawing is a calculation's, whatever was done to it since
+export const workedOut = (area) => !!area?.made && area.made[0] !== OLD;
+// A plan of old whose parameters are about to change: with them it is noted what the drawing was made by
+export const notedOld = (next, recipe) => ({ ...next, made: [OLD, ...recipeHashes(recipe)] });
 export const sameRecipe = (a, b) => JSON.stringify(a && without(a)) === JSON.stringify(b && without(b));
 
 // What the drawing and the parameters were when the plan was last worked out, by the
@@ -195,3 +213,8 @@ export function recipeHash(recipe) {
   const type = TYPE_OF[recipe.mode], r = open(type, cleanRecipe(recipe) ?? {});
   return hashOf(JSON.stringify([type, zonesOf(r).map((z) => z.map(spot)), r.base.map(spot), r.capture, r.tie, r.way, r.out.map(spot).sort(), r.owned]));
 }
+const baseHash = (base) => hashOf(base.map(spot).sort().join());
+// the two of `made`
+export const recipeHashes = (recipe) => [recipeHash(recipe), baseHash(recipe.base)];
+// the drawing goes with another anchor or base than the parameters now
+export const rebased = (area, recipe) => !!area?.made && area.made[2] !== baseHash(recipe.base);

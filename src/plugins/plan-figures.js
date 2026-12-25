@@ -2,14 +2,14 @@
 // whether it was made by other parameters, and its numbers, read off the steps «Земля» has
 // (plan-steps.js). No DOM and no map here.
 import { coordKey } from '../game/link-rules.js';
-import { linksHash, recipeHash } from './plan-recipe.js';
+import { linksHash, recipeHash, workedOut } from './plan-recipe.js';
 import { openRoute } from './plan-route.js';
 
 // What of the plan is the player's own work, for it not to be worked out anew unasked: 'old':
 // a plan of before, there is no telling; 'links': the drawing was changed; 'order'; null: nothing
 export function handEdits({ shapes, route, area }) {
   if (!shapes.length) return null;
-  if (!area?.made) return 'old';
+  if (!workedOut(area)) return 'old';
   if (linksHash(shapes) !== area.made[0]) return 'links';
   const { steps, auto } = openRoute(route);
   return steps && !auto ? 'order' : null;

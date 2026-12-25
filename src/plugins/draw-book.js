@@ -9,7 +9,7 @@ import { coordKey } from '../game/link-rules.js';
 import { createDrawHistory } from './draw-history.js';
 import { restore } from './draw-links.js';
 import { editRoute, undoRoute } from './draw-route.js';
-import { cleanRecipe, moveBase, moveStart, recipeOf } from './plan-recipe.js';
+import { cleanRecipe, moveBase, moveStart, notedOld, recipeOf } from './plan-recipe.js';
 import { moveRoute } from './plan-route.js';
 
 // save(shapes): the edit goes to the storage with the shapes; settled(shapes): the same for free
@@ -61,7 +61,8 @@ export function createDrawBook({ plans, save, settled, portals = () => [], at = 
     // was looked at), one entry for them
     change(message, recipe, { join = false } = {}) {
       const was = state(), find = (id) => [...model.flatMap((s) => s.latLngs).map((p) => ({ ...p, ...said(at(p)) })), ...portals()].find((p) => p.id === id);
-      const { area, route } = moveStart(cleanRecipe(recipe), was.route, find);
+      const of = model.length && !was.area?.made && recipeOf(now(), portals());
+      const { area, route } = moveStart(cleanRecipe(of ? notedOld(recipe, of) : recipe), was.route, find);
       put({ shapes: model, route }, area);
       const done = state();
       if (join && asked && asked === history.last) {
@@ -76,7 +77,7 @@ export function createDrawBook({ plans, save, settled, portals = () => [], at = 
       put(next, next.area);
       const done = state(), entry = !message && asked === history.last ? asked : null;
       if (entry) Object.assign(entry, { after: structuredClone(done.shapes), route: { ...entry.route, now: done.route }, area: { ...entry.area, now: done.area }, name: { ...entry.name, now: done.name }, worked: true });
-      else record(message || 'План возвращён', was, done, undefined, { worked: true });
+      else record(message || (was.shapes.length ? 'План возвращён' : 'Рисунок убран'), was, done, undefined, { worked: true });
       asked = null;
       save(model);
     },
@@ -113,7 +114,8 @@ export function createDrawBook({ plans, save, settled, portals = () => [], at = 
       for (const s of model) s.latLngs.forEach((_, i) => { if (take(s.latLngs, i)) shapes = true; });
       others.settle(take);
       for (const k of done) loose.delete(k);
-      if (shapes) settled(model);
+      // a new list: who reads the plan goes by it
+      if (shapes) settled(model = [...model]);
       return shapes;
     },
   };

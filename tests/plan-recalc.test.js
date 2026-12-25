@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { figures, handEdits, outdated } from '../src/plugins/plan-figures.js';
 import { recalc } from '../src/plugins/plan-recalc.js';
-import { emptyRecipe, recipeOf } from '../src/plugins/plan-recipe.js';
+import { cleanRecipe, emptyRecipe, recipeOf } from '../src/plugins/plan-recipe.js';
 import { calcOf, changeRoute, openRoute, pinOrder } from '../src/plugins/plan-route.js';
 import { dropOrder, keepOrder, setEdge, setRaze, setRole, skipLinks, turnLink } from '../src/plugins/plan-edits.js';
 import { putOff } from '../src/plugins/plan-ways.js';
@@ -23,7 +23,11 @@ function plan(what, said = {}, d = D) {
   return got.next ? { type, ...got.next } : null;
 }
 // worked out again: change: of the parameters; marks: the links thrown, in their order
-const again = (p, change = {}, { thrown = [], data = D, ...more } = {}) => recalc({ recipe: { ...recipeOf(p), ...change }, plan: p, data, faction: 'res', thrown, ...more });
+// The plan has the new parameters by then, as the app keeps them, and what its drawing was made by
+const again = (p, change = {}, { thrown = [], data = D, ...more } = {}) => {
+  const recipe = { ...recipeOf(p), ...change };
+  return recalc({ recipe, plan: { ...p, area: cleanRecipe(recipe) }, data, faction: 'res', thrown, ...more });
+};
 const steps = (p, thrown = [], data = D) => planSteps({ shapes: p.shapes, route: p.route, faction: 'res', data, thrown });
 const input = (p, thrown = [], data = D) => ({ shapes: p.shapes, route: p.route, faction: 'res', data, thrown });
 const order = (p) => [...calcOf(p.shapes)].map(([id]) => id);
@@ -185,6 +189,25 @@ test('П12: another anchor in the middle of the linking: it asks, with the numbe
     assert.equal(steps(got.next, rest, d).total.fields, got.stats.fields);
   }
   assert.ok(marks > 50);
+});
+
+test('«Начать с» and «Закончить на» together leave no throw that can\'t be made: what spoils the plan is given up and told of', () => {
+  const given = new Set();
+  for (const what of ['wheel', 'nest']) for (let seed = 1; seed <= 6; seed++) {
+    const d = district({ n: 25, side: 1400, seed, neutral: 0 }), p = plan(what, what === 'nest' ? { base: d.portals.slice(0, 2) } : {}, d);
+    if (!p) continue;
+    const { portals } = steps(p, [], d).plan;
+    for (let i = 0; i < 4; i++) {
+      const a = portals[i * 2 % portals.length], b = portals[(i * 5 + 3) % portals.length];
+      if (a === b) continue;
+      let q = { ...p, ...setEdge(input(p, [], d), 'start', a) };
+      q = { ...q, ...setEdge(input(q, [], d), 'end', b) };
+      const got = again(q, { capture: true }, { data: d });
+      assert.equal(steps(got.next, [], d).total.bad.length, 0, `${what} ${seed} ${i}`);
+      if (got.lost?.edges.length) given.add(got.lost.edges.join());
+    }
+  }
+  assert.ok(given.has('start,end'), [...given].join(' '));
 });
 
 test('Р7: a part thrown, a portal left out: every throw can be made, whatever way the linking went by before', () => {
