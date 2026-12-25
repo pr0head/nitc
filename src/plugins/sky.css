@@ -3,7 +3,8 @@
 .sky[hidden], .sky-body > [hidden] { display: none; }
 /* one line, whatever it has to say: the buttons of the first question are to be in sight */
 .sky-state { flex: none; display: flex; align-items: center; gap: 8px; padding: 0 5px 0 11px; border-bottom: 1px solid var(--line); color: var(--muted); }
-.sky-say { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* a long state goes on to more lines: three of them are no higher than the buttons beside */
+.sky-say { flex: 1; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; font-size: 12px; line-height: 1.2; }
 .sky-acts { flex: none; display: flex; align-items: center; gap: 4px; padding: 4px 0; }
 .sky-state .ui-icon { flex: none; font-size: 16px; }
 .sky-state .ui-icon:disabled { opacity: 0.5; cursor: default; }

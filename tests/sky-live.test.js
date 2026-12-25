@@ -75,6 +75,14 @@ test('a new question at another place: one message for eight seconds with the wa
   assert.deepEqual([app.told, app.counts.open], [[], 2]);
 });
 
+test('a portal far off the map is told of by the name COMM has for it, with no card asked for', async () => {
+  const W = portal('W', 480, 9000, 'enl', 'Маяк');
+  await start({ portals: [{ ...W, name: '' }] });
+  server.world.links.push({ ...link(X, W), b: { ...W, name: '' } }); happens('link_create', 'enl', [X, W]); await until(() => app.told.length);
+  assert.deepEqual(app.told, ['Новая помеха: линк Почта – Маяк пересёк план']);
+  assert.equal(asks('portals/W'), 0);
+});
+
 test('several at once are one message; it waits while something is dragged; what is gone by then is not told of', async () => {
   await start();
   app.busy = true;

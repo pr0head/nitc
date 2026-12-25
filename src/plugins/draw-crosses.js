@@ -53,6 +53,7 @@ import { mapLinks } from './plan-steps.js';
 
 const ITEMS_MS = 60_000; // the items count that long
 const KNOWN_MS = 600_000; // so long what is known of the map is told of as of now
+const TOLD = 6000; // so many names are kept: two full answers of the map
 
 // names: portal-names.js; ov: {pane, renderer}; dock (plan-dock.js) stands the panel; goTo(place): the player
 // is sent to another place;
@@ -81,7 +82,10 @@ export function createCrossCheck({ container, map, engine, names, ov, markerPane
     const on = () => { if (document.hidden && !signal?.aborted) return; document.removeEventListener('visibilitychange', on); signal?.removeEventListener('abort', on); done(); };
     document.addEventListener('visibilitychange', on); signal?.addEventListener('abort', on);
   }));
-  const take = (data, around) => { sight.take(data, around); takenAt = Math.max(takenAt, data?.observedAt ?? 0); };
+  // the names the map and COMM have told lately: a link in the way is told of by them wherever the map is
+  const named = new Map(); // portal → its name
+  const learn = (portals) => { for (const p of portals) if (p.id && p.name) { named.delete(p.id); named.set(p.id, p.name); if (named.size > TOLD) named.delete(named.keys().next().value); } };
+  const take = (data, around) => { learn(data?.portals ?? []); sight.take(data, around); takenAt = Math.max(takenAt, data?.observedAt ?? 0); };
   // the area around the plan, read whole; each answer is of use, even when the rest fails
   async function fetchDetail(bbox, zoom, signal) {
     const data = await engine.loadDetail(bbox, zoom, signal);
@@ -321,7 +325,7 @@ export function createCrossCheck({ container, map, engine, names, ov, markerPane
   });
   // the portals to take down are often far off the map loaded, those of the player's own to flip too
   const ends = createEndNames({
-    known: [(p) => names.at(p)?.name, (p) => keys.get(p.id)?.name, (p) => cachedPortal(p.id, Infinity)?.data.name],
+    known: [(p) => names.at(p)?.name, (p) => named.get(p.id), (p) => keys.get(p.id)?.name, (p) => cachedPortal(p.id, Infinity)?.data.name],
     ask: cards.names, pause: planPause,
     onNews() { if (on) compute(); },
   });
@@ -500,7 +504,7 @@ export function createCrossCheck({ container, map, engine, names, ov, markerPane
   });
   setInterval(() => { if (place === 'sky' && refused?.until) showCheck(); }, 1000);
   bus.on('mapData', (data) => { loadedAt = Date.now(); reloading = false; refused = null; take(data); check.seen(data); live.watch.seen(data); if (on) compute(); });
-  bus.on('commEvents', (events) => { const answered = ask.hear(events), known = sight.hear(events); if ((live.hear(events) || known || answered) && on) soon(); });
+  bus.on('commEvents', (events) => { learn(events.flatMap((e) => e.portals)); const answered = ask.hear(events), known = sight.hear(events); if ((live.hear(events) || known || answered) && on) soon(); });
   // answered in another tab
   addEventListener('storage', (e) => { if ((e.key == null || e.key === SKY_KEY) && ask.sync() && on) asked(); });
   bus.on('modsLearned', () => { if (on) compute(); });
