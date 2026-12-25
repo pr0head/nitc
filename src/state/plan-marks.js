@@ -16,7 +16,7 @@
 import { bus as appBus } from './bus.js';
 import { browserStorage } from './plan-store.js';
 
-const KEY = 'nitc.lp.done', TASKS = 'nitc.lp.tasks', HOLD = 'nitc.lp.hold';
+const KEY = 'nitc.lp.done', TASKS = 'nitc.lp.tasks', HOLD = 'nitc.lp.hold', PROBE = 'nitc.lp.room';
 export const MARK_KEYS = [TASKS, KEY, HOLD]; // in the order they are written and go
 
 const isList = (x) => Array.isArray(x), isTasks = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
@@ -49,6 +49,10 @@ export function createPlanMarks({ storage = browserStorage, bus = appBus } = {})
       api.failed = !done || !rest;
       if (api.failed) bus.emit('planSaveFailed', { id }); else if (was) bus.emit('planMarksKept');
       return !api.failed;
+    },
+    // whether so many characters more would fit
+    room(n) {
+      try { storage.setItem(PROBE, '-'.repeat(n)); storage.removeItem(PROBE); return true; } catch { return false; }
     },
     hold: (id) => pick(all(HOLD), id, isList),
     saveHold: (id, record) => put(HOLD, id, record),

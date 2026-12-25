@@ -48,7 +48,7 @@ import { ROUND_MOST, goRound } from './plan-ways.js';
 import { createWalk, readTasks, thrownOf } from './link-walk.js';
 import { createKeeper } from './walk-keeper.js';
 import { createActs } from './run-acts.js';
-import { createPresses, findPressed, markOf } from './run-presses.js';
+import { createPresses, findPressed, findStep, markOf } from './run-presses.js';
 import { askHtml, brokenHtml, btn, emptyHtml, waitHtml } from './run-html.js';
 import { mapPins } from './map-pins.js';
 import { createFail } from './run-fail.js';
@@ -58,6 +58,7 @@ import { ROUND_NO, badOf, heldUp, jobWords, lateText, lostText, throwWords } fro
 
 const RING = '#ff8c1a', DONE = '#3fca4a';
 const WALK_M = 2000; // closer than this the route is on foot
+const RECORD = 100; // characters a mark takes in the storage, or more
 const SEEN_MS = 500; // a step is seen done that long
 
 // the done links of the plan on screen (for the steps list), and their reset
@@ -79,7 +80,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
   el.className = 'lr-body'; head.className = 'lr-head';
   const walk = createWalk({ load: (id) => planMarks.get(id), loadTasks: (id) => planMarks.tasks(id), save: planMarks.save, loadHold: planMarks.hold, saveHold: planMarks.saveHold,
     team: () => me.agent?.faction ?? null, owing: () => keeper.owing() });
-  const keeper = createKeeper({ walk, onNews: () => { if (shown && lp) paint(); bus.emit('linkRunProgress'); } });
+  const keeper = createKeeper({ walk, onNews: () => { if (walk.wiped) presses.clear(); if (shown && lp) paint(); bus.emit('linkRunProgress'); } });
   // now: the steps of the plan with their tasks (plan-steps.js), input: what they are
   // counted from, lp: its links
   let shown = false, now = null, input = null, lp = null, idx = 0, checked = null;
@@ -106,9 +107,9 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
   // A mark is shown at once, what comes of it once it is counted, after the page has shown the mark
   function after(does) {
     behind = true;
-    tick();
     const count = () => { does?.(); if (shown) news(); };
     if (document.hidden) setTimeout(count); else requestAnimationFrame(() => setTimeout(count));
+    tick();
   }
   const acts = createActs({ walk, plans, dock, keys, recount, after });
   function took({ got }) {
@@ -123,8 +124,8 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
   addEventListener('storage', (e) => { if (e.key == null || MARK_KEYS.includes(e.key)) keeper.soon(true); });
   // away, the page may have missed them
   addEventListener('pageshow', () => keeper.soon());
-  document.addEventListener('visibilitychange', () => { if (document.hidden) presses.flush(mark); else keeper.soon(); });
-  addEventListener('pagehide', () => { presses.flush(mark); keeper.flush(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) presses.flush(); else keeper.soon(); });
+  addEventListener('pagehide', () => { presses.flush(); keeper.flush(); });
   // there may be room now
   for (const freed of ['plansChanged', 'gpsTracksChanged']) bus.on(freed, () => { if (walk.full) keeper.soon(); });
   const redrawn = (shapes) => walk.edit(shapes, plans.active()?.route);
@@ -148,8 +149,12 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
 
   // ---- by the player's hand ----
   // What waits for the steps of now (run-presses.js): the marks and all that is counted by the steps
-  const presses = createPresses({ ready: () => !behind, act: guard((x) => { if (x.key != null) mark(x); else if (now) x.act(); }) });
-  // x: a task or a throw, {key, throws, on, when it was pressed}
+  const presses = createPresses({ ready: () => !behind, mark: guard(mark), act: guard((x) => { if (now) x.act(); }), recount,
+    mine: () => plans.active()?.id === walk.planId, slow(is) { slowNote.hidden = !is; } });
+  const slowNote = document.createElement('p');
+  slowNote.className = 'lr-slow'; slowNote.hidden = true; slowNote.textContent = 'Считаю план…';
+  slowNote.setAttribute('role', 'status');
+  // x: a task or a throw, {key, throws, on, when it was pressed, size: of its record}
   function mark(x) {
     const got = now && findPressed(steps(), walk, x);
     if (!got) { tick(); return; }
@@ -233,10 +238,11 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
     const st = s[idx], p = st.portal;
     const count = thrownText();
     const finished = !now.throws.length && s.every((x) => x.done);
+    noRoom = unkept();
     const stuck = st.todo.find((e) => e.id === fail.id), asked = walk.question(), warn = finished ? [] : warnings(st);
 
     head.innerHTML = `<b class="pg-n lr-n${st.done ? ' ok' : ''}">${finished ? '✓' : `${st.n}/${s.length}`}</b><b class="ui-title">${finished ? 'План построен' : esc(nameOf(p))}</b>` +
-      (warn.length || asked || walk.full ? '<b class="lr-dot" title="Есть предупреждения"></b>' : '') + `<span class="lr-count" title="Брошено линков">${count}</span>`;
+      (warn.length || asked || noRoom ? '<b class="lr-dot" title="Есть предупреждения"></b>' : '') + `<span class="lr-count" title="Брошено линков">${count}</span>`;
     const title = head.querySelector('.ui-title');
     if (!finished) title.title = nameOf(p);
     const cut = finished || title.scrollWidth > title.clientWidth;
@@ -251,7 +257,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
         (finished ? `<div class="lr-fin"><span>Все линки кинуты: ${lp.links.length}, полей:&nbsp;${now.total.fields}</span>${btn('reset', 'Сбросить прогресс')}</div>` : '<div class="lr-check pg-check"></div>') +
         metaHtml(st, cut, count) +
         (warn.length ? `<ul class="lr-warn">${warn.map((w) => `<li>${w}</li>`).join('')}</ul>` : '') + restHtml(st, finished) +
-        `<div class="lr-tasks">${rowsHtml(st)}</div>` +
+        rowsBox(rows = rowsHtml(st)) +
         (next && next !== st ? `<p class="lr-note">Дальше: ${esc(nameOf(next.portal))}, ${pathText(distanceM([p.lat, p.lng], [next.portal.lat, next.portal.lng]))}</p>` : '') + '</div>' +
         `<div class="lr-nav"><button type="button" class="ui-btn" data-act="prev" title="Предыдущий шаг" aria-label="Предыдущий шаг"${idx ? '' : ' disabled'}>‹</button>` +
         `<button type="button" class="ui-btn lr-reload" data-act="refresh" title="Загрузить карту и COMM сейчас"${reloading ? ' disabled' : ''}>${reloading ? 'Обновляется…' : '↻ Обновить'}</button>` +
@@ -275,7 +281,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
   }
   function metaHtml({ portal: p, fields, todo }, cut, count) {
     const from = myPosition(), away = from ? distanceM(from, [p.lat, p.lng]) : null, foot = away != null && away <= WALK_M;
-    const facts = [cut && `<b>${esc(nameOf(p))}</b>`, todo.length > 1 && fields.length && `шаг даст +${fieldsText(fields.length)}`, away != null && `${pathText(away)} от вас`, `<span class="lr-got">готово ${count}</span>`].filter(Boolean);
+    const facts = [cut && `<b>${esc(nameOf(p))}</b>`, todo.length > 1 && fields.length && `шаг даст +${fieldsText(fields.length)}`, away != null && `${pathText(away)} от вас`, gotHtml(got = count)].filter(Boolean);
     return `<div class="lr-meta"><span>${facts.join('<i> · </i>')}</span>` +
       `<a href="https://yandex.ru/maps/?rtext=~${p.lat.toFixed(6)},${p.lng.toFixed(6)}&rtt=${foot ? 'pd' : 'auto'}" target="_blank" rel="noopener">маршрут</a></div>`;
   }
@@ -286,15 +292,20 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
   }
   const thrownText = () => `${lp.links.filter((e) => shownMark({ e })).length} из ${lp.links.length}`;
   const rowsHtml = (st) => st.tasks.map((t) => rowHtml(st, null, t)).join('') + st.links.map((e) => rowHtml(st, e)).join('');
-  // the marks of the step on screen alone, as they are now
+  let rows = '', got = '';  // as last written
+  const rowsBox = (html) => `<div class="lr-tasks">${html}</div>`, gotHtml = (count) => `<span class="lr-got">готово ${count}</span>`;
+  // the marks of the step on screen alone, as they are now; what hasn't changed isn't touched: it may be under the finger
   function tick() {
-    const box = shown && lp && el.querySelector('.lr-tasks');
+    if (!shown || !lp) return;
+    if (unkept() !== noRoom) { paint(); return; }
+    const box = el.querySelector('.lr-tasks');
     if (!box) return;
-    keepFocus(() => { box.innerHTML = rowsHtml(steps()[idx]); });
-    written = '';
-    const count = thrownText(), got = el.querySelector('.lr-got');
+    const html = rowsHtml(steps()[idx]), count = thrownText();
+    if (html !== rows) { keepFocus(() => { box.innerHTML = html; }); written = written.replace(rowsBox(rows), () => rowsBox(html)); rows = html; }
+    if (count === got) return;
     head.querySelector('.lr-count').textContent = count;
-    if (got) got.textContent = `готово ${count}`;
+    el.querySelector('.lr-got').textContent = `готово ${count}`;
+    written = written.replace(gotHtml(got), () => gotHtml(count)); got = count;
   }
   // a task, or throw e; the first one not done stands out
   function rowHtml(st, e, t = null) {
@@ -308,7 +319,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
   // what the throws of the step need elsewhere, and what isn't known
   function warnings(st) {
     const warn = now.before(st).map(({ step, tasks }) =>
-      `Сначала: ${esc(tasks.map(taskText).join(', '))} <button type="button" class="lp-to" data-act="to" data-n="${step.n}">${esc(quoted(step.portal))}, шаг ${step.n}</button>`);
+      `Сначала: ${esc(tasks.map(taskText).join(', '))} <button type="button" class="lp-to" data-act="to" data-t="${esc(tasks[0].key)}" data-p="${esc(step.portal.key)}">${esc(quoted(step.portal))}, шаг ${step.n}</button>`);
     if (!st.todo.length) return warn;
     for (const q of new Set([st.portal, ...st.todo.map((e) => e.to)])) {
       if (now.faction && q.onPortal && now.side(q) == null) warn.push(esc(q.name ? `Портал «${q.name}» не проверен` : 'Портал без имени не проверен'));
@@ -326,7 +337,10 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
     return (helps || working ? `<div class="pg-row lr-rest"><button type="button" class="ui-btn" data-act="round"${working ? ' disabled' : ''}>${working ? 'Обновляю карту…' : 'Пересчитать остаток'}</button></div>` : '') +
       reportHtml();
   }
-  const unkeptHtml = () => (walk.full ? '<p class="pg-warn" role="alert">Отметки не сохранены: в браузере нет места. Не закрывайте страницу</p>' : '');
+  // the marks don't fit: those made, or those that wait; noRoom: what is said of it on screen
+  const unkept = () => walk.full || (tight && presses.size > 0);
+  let tight = false, noRoom = false;
+  const unkeptHtml = () => (noRoom ? '<p class="pg-warn" role="alert">Отметки не сохранены: в браузере нет места. Не закрывайте страницу</p>' : '');
   const reportHtml = () => (report ? `<p class="${mapless ? 'pg-warn' : 'lr-note'}" role="status">${report.until ? pauseHtml(report) : esc(report)}</p>` : '');
 
   // the check of the plan: nothing to say while a whole one is fresh
@@ -368,7 +382,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
     at = here; open = box;
     if (box) tops = { '': tops[''], [box]: tops[box] };
     const top = tops[box] ?? 0;
-    keepFocus(() => { el.innerHTML = written = html; if (top) el.querySelector('.lr-scroll').scrollTop = top; });
+    keepFocus(() => { el.innerHTML = written = html; (el.querySelector('.lr-nav') ?? el).append(slowNote); if (top) el.querySelector('.lr-scroll').scrollTop = top; });
   }
   // the button just pressed keeps the focus
   function keepFocus(rewrite) {
@@ -412,14 +426,16 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
       if (!x) return;
       if (throws) fail.close();
       presses.add({ key, throws, on: !shownMark(throws ? { e: x } : { t: x }), when: Date.now() });
-      if (presses.size) tick(); // else it is made, and shown
+      if (!presses.size) return; // it is made, and shown
+      tight = !walk.full && !planMarks.room(presses.size * RECORD);
+      tick();
     },
     fail(d) {
       const e = steps()[idx].todo.find((x) => x.id === d.e);
       if (fail.id === d.e) fail.close(); else if (e) fail.open(now, e);
     },
     yes: (d) => answer(d.e, true), no: (d) => answer(d.e, false),
-    to: (d) => { if (steps()[d.n - 1]) go(d.n - 1); },
+    to: (d) => { const i = findStep(steps(), d); if (i >= 0) go(i); },
     prev: () => go(Math.max(0, idx - 1)), next: () => go(Math.min(steps().length - 1, idx + 1)),
     round: recalculate, refresh, check: onCheck, reset: resetDone,
   };
@@ -442,7 +458,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
   el.addEventListener('focusout', () => setTimeout(() => { if (late && shown && lp) paint(); }));
 
   function stop() {
-    presses.flush(mark);
+    presses.flush();
     strayId = null; behind = false;
     settleDown(); fail.close(); request?.abort();
     walk.stop(); now = input = lp = null; idx = 0; entered = null; report = '';
@@ -479,7 +495,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
     // another place, or the plan hidden: marks only
     park() {
       if (!shown) return;
-      presses.flush((x) => { if (behind) recount(); mark(x); });
+      presses.flush({ anew: true });
       strayId = null; // the map stays where it is
       fail.close();
       shown = false; edited = behind = false; reloading = false; working = false; report = ''; left = null;
@@ -499,7 +515,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
     // The steps couldn't be worked out: nothing is lost, and the step on screen is found again
     // with the next recount that can
     broken() {
-      presses.flush(mark);
+      presses.flush();
       behind = false;
       settleDown(); now = input = lp = strayId = null; idx = 0; reloading = working = false; report = '';
       fail.close();
@@ -509,7 +525,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
     wait(known) {
       behind = known;
       if (known) { tick(); return; }
-      presses.flush(mark); behind = false;
+      presses.flush(); behind = false;
       settleDown(); fail.close(); now = input = lp = null; idx = 0;
       bare(waitHtml());
     },

@@ -9,6 +9,8 @@ import { randomWar, rng } from './fixtures/random-plans.js';
 import { stepsText } from './fixtures/same-steps.js';
 import { movingMap } from './fixtures/moving-map.js';
 import { createApp, createWorkers } from './fixtures/aside-app.js';
+import { createPresses, findStep } from '../src/plugins/run-presses.js';
+import { jobWords, throwWords } from '../src/plugins/run-words.js';
 import { emptyRecipe } from '../src/plugins/plan-recipe.js';
 import { recalc } from '../src/plugins/plan-recalc.js';
 import { district, KINDS } from './fixtures/districts.js';
@@ -150,6 +152,90 @@ test('a mark that waits and comes to what was pressed by itself is not pressed o
   assert.ok(met > 20, String(met));
 });
 
+test('every kind of done task and throw taken back, the steps not counted yet: its words are there at once, and those of keys are right', () => {
+  const met = {};
+  for (let seed = 1; seed <= 400; seed++) {
+    const r = rng(seed + 4000), war = anyWar(r, seed), moving = movingMap(r, war), app = createApp({ war, worker: createWorkers() }), { walk } = app, settled = () => { while (app.workers.deliver()); };
+    for (let k = 0; k < 3; k++) { app.news(moving.next()); settled(); }
+    const mine = app.now.now.hurdles.find((h) => h.mine);
+    if (mine) app.edit(setRaze(app.now.input, [mine], r.pick(mine.ends))); // a virus
+    // the inventory is long on its way
+    for (const { steps } of [app.now.now]) for (const s of steps) for (const t of s.tasks) if (!t.mark) walk.press({ t, s, now: app.now.now, at: ++app.time });
+    app.recount(true);
+    const { now } = app.now, done = now.steps.flatMap((s) => s.tasks.filter((t) => t.mark === 'hand').map((t) => [s, t]));
+    for (const [s, t] of done) {
+      const words = jobWords({ ...t, mark: null }, now, 'вирус');
+      assert.ok(words.text && !/undefined|NaN|null/.test(words.text + words.sub), `seed ${seed}, ${t.key}: ${JSON.stringify(words)}`);
+      met[t.kind] = (met[t.kind] ?? 0) + 1;
+    }
+    for (const [s, t] of done.filter(([, x]) => x.kind === 'keys').slice(0, 1)) {
+      const words = jobWords({ ...t, mark: null }, now);
+      walk.press({ t, s, now, at: ++app.time }); app.recount(true);
+      const again = app.now.now.steps.flatMap((q) => q.tasks).find((x) => x.key === t.key && !x.mark);
+      if (again && app.now.now.steps.length === now.steps.length) { assert.equal(words.sub.split(' ')[0], jobWords(again, app.now.now).sub.split(' ')[0], `seed ${seed}`); met.same = (met.same ?? 0) + 1; }
+    }
+    for (const s of now.steps) for (const e of s.links) assert.ok(!/undefined|NaN/.test(Object.values(throwWords(e, now, false, null)).join()));
+  }
+  for (const kind of ['keys', 'own', 'raze', 'virus', 'same']) assert.ok(met[kind] > (kind === 'virus' ? 3 : 10), JSON.stringify(met));
+});
+
+test('a mark that waits for a late worker is kept when another plan is opened, and none gets into that', () => {
+  let met = 0;
+  for (let seed = 1; seed <= 300; seed++) {
+    const r = rng(seed + 5000), war = randomWar(r), moving = movingMap(r, war), worker = createWorkers(), app = createApp({ war, worker }), settled = () => { while (worker.deliver()); };
+    app.news(moving.next()); settled();
+    const e = app.now.now.steps[app.i]?.todo[0];
+    if (!e) continue;
+    app.walk.press({ e, now: app.now.now, at: ++app.time }); app.recount(false); // counted by the worker, late
+    const next = app.now.now.steps[app.i].links.find((x) => x.id !== e.id && !app.walk.thrown.has(x.id));
+    if (!next || !app.now.waits) continue;
+    app.press({ e: next });
+    assert.equal(app.presses.size, 1);
+    app.plan('b', randomWar(rng(seed + 1e6)).input.shapes); app.now.clear(); app.recount(false); settled();
+    assert.deepEqual([app.presses.size, app.walk.planId, app.walk.thrown.has(next.id)], [0, 'b', false]);
+    app.plan('a', war.input.shapes, war.input.route); app.now.clear(); app.recount(false); settled();
+    assert.ok(app.walk.thrown.has(e.id) && app.walk.thrown.has(next.id), 'seed ' + seed);
+    met++;
+  }
+  assert.ok(met > 20, String(met));
+});
+
+test('the progress reset in another tab takes the marks that wait here along; another\'s mark does not', () => {
+  let met = 0;
+  for (let seed = 1; seed <= 60; seed++) {
+    const war = randomWar(rng(seed + 6000)), disk = new Map(), worker = createWorkers(), one = createApp({ war, worker, disk }), two = createApp({ war, disk }), settled = () => { while (worker.deliver()); };
+    one.recount(false); settled(); two.recount(true);
+    const todo = one.now.now.steps.flatMap((s) => s.todo);
+    if (todo.length < 4) continue;
+    const mark = (app, e) => { app.press({ e }); };
+    mark(one, todo[0]); settled(); two.sync();
+    mark(one, todo[1]); mark(one, todo[2]);                    // the first is being counted, the second waits
+    assert.equal(one.presses.size, 1);
+    two.sync(); two.walk.press({ e: todo[3], now: two.now.now, at: ++two.time }); one.sync();
+    assert.equal(one.presses.size, 1);
+    two.sync(); two.walk.reset(); one.sync(); settled();
+    assert.deepEqual([one.presses.size, one.walk.thrown.size, disk.get('a').ids], [0, 0, []], 'seed ' + seed);
+    met++;
+  }
+  assert.ok(met > 20, String(met));
+});
+
+test('what waits long is told of, once, till nothing waits; the step of «шаг N» is found by its task, whatever its number', async () => {
+  const told = [], done = [];
+  let ready = false;
+  const presses = createPresses({ ready: () => ready, mark: (x) => done.push(x.key), act: (x) => done.push(x.name), slow: (is) => told.push(is) });
+  presses.add({ key: 'a', on: true }); presses.add({ name: 'next' });
+  await wait(600); assert.deepEqual(told, []);
+  await wait(600); assert.deepEqual(told, [true]);
+  ready = true; presses.next();
+  assert.deepEqual([told, done], [[true, false], ['a', 'next']]);
+  ready = false; presses.add({ key: 'b', on: true }); presses.clear(); await wait(1100);
+  assert.deepEqual([told, done.length], [[true, false], 2]);
+  const step = (key, done, ...tasks) => ({ portal: { key }, done, tasks: tasks.map((t) => ({ key: t })) });
+  const steps = [step('p', true, 'own:p'), step('q', false), step('p', false), step('r', true)];
+  assert.deepEqual([{ t: 'own:p', p: 'p' }, { t: 'keys:p', p: 'p' }, { t: 'own:r', p: 'r' }, { t: 'own:s', p: 's' }].map((x) => findStep(steps, x)), [0, 2, 3, -1]);
+});
+
 test('what the steps on screen were counted from stays as it was when a load bears a mark out: they are of one count till the answer', () => {
   let met = 0;
   for (let seed = 1; seed <= 120; seed++) {
@@ -176,7 +262,7 @@ test('news, edits, presses, other plans at any time, a worker late, fallen, sile
   console.error = () => {};
   try {
     for (let seed = 1; seed <= 200; seed++) {
-      const r = rng(seed + 9000), war = anyWar(r, seed), moving = movingMap(r, war), worker = createWorkers(), app = createApp({ war, worker, patience: seed % 7 ? 1e9 : 3 });
+      const r = rng(seed + 9000), war = anyWar(r, seed), moving = movingMap(r, war), worker = createWorkers(), app = createApp({ war, worker, patience: seed % 7 ? 1e9 : 3, first: seed % 7 && seed % 11 ? 1e9 : 2 });
       if (seed % 5 === 0) worker.fail = () => r.chance(0.5);
       const other = randomWar(rng(seed + 1e6)).input.shapes, prices = [];
       for (let k = 0; k < 30; k++) {
@@ -213,9 +299,10 @@ test('news, edits, presses, other plans at any time, a worker late, fallen, sile
 const quietly = async (does) => { const error = console.error, told = []; console.error = (e) => told.push(e); try { await does(told); } finally { console.error = error; } };
 // a plan told from the others by its number, and a worker that says what it was sent and answers by hand
 const asked = (n) => { const r = rng(n), input = plain(randomWar(r), r); return { ...input, data: packed(input.data) }; };
-function hands(more = {}) {
+// mute: it says nothing by itself, not even its first word
+function hands({ mute = false, ...more } = {}) {
   const made = [], out = [];
-  const aside = createAside({ patience: 1e9, ...more, worker: more.worker ?? (() => { const w = { sent: [], dead: false, postMessage: (m) => w.sent.push(m.aside), terminate() { w.dead = true; } }; made.push(w); return w; }) });
+  const aside = createAside({ patience: 1e9, ...more, worker: more.worker ?? (() => { const w = { sent: [], dead: false, hello: () => w.onmessage({ data: { hello: true } }), postMessage({ aside: m }) { if (!m.hello) w.sent.push(m); else if (!mute) w.hello(); }, terminate() { w.dead = true; } }; made.push(w); return w; }) });
   const steps = (input, name) => aside.steps(input, { done: (now) => out.push([name, stepsText(now) === stepsText(planSteps(input))]), here: () => out.push([name, 'here']) });
   const price = (input, name) => aside.price(input, planSteps(input), { skip: [] }, (got) => out.push([name, got]));
   const count = createCounting(), answer = (w) => w.onmessage({ data: structuredClone(count(structuredClone(w.sent.at(-1)))) });
@@ -257,6 +344,45 @@ test('prices aside: one after another, after the steps, none lost, and let go wi
   price(a, 4); price(a, 5); aside.forgetPrices(); answer(made[0]);
   assert.deepEqual([out.length, sent().length], [4, 5]);
 });
+
+test('a worker whose file is long on its way: waited for once, a moment, then all is counted here till it is heard', () => quietly(async (told) => {
+  const { made, out, aside, steps, price, answer } = hands({ mute: true, first: 40 }), [a, b, c] = [31, 32, 33].map(asked);
+  aside.wake(); aside.wake();
+  assert.equal(made.length, 1);
+  steps(a, 'a'); await wait(10); steps(b, 'b'); await wait(5);
+  assert.deepEqual([out, made[0].sent, aside.works], [[], [], true]);
+  await wait(60);
+  assert.deepEqual([out, made[0].sent, aside.works], [[['b', 'here']], [], false], 'of the two only the last');
+  const right = priceFor(a, planSteps(a), { skip: [] }), at = performance.now();
+  price(a, 1); steps(c, 'c'); await wait(50);
+  assert.ok(performance.now() - at < 90);
+  assert.deepEqual([out.slice(1), made.length, made[0].dead], [[[1, right], ['c', 'here']], 1, false], 'no second worker, nor a second wait');
+  made[0].hello(); assert.equal(aside.works, true);
+  steps(a, 'a'); answer(made[0]);
+  assert.deepEqual([out.at(-1), told], [['a', true], []]);
+
+  // the word comes while a question waits for it
+  const late = hands({ mute: true, first: 1000 });
+  late.steps(a, 'a'); await wait(5); late.made[0].hello(); late.answer(late.made[0]);
+  assert.deepEqual(late.out, [['a', true]]);
+  // silent once heard: the next question doesn't wait for the next worker
+  const silent = hands({ patience: 30, first: 1000 });
+  silent.steps(a, 'a'); await wait(5); silent.steps(b, 'b'); await wait(60);
+  assert.deepEqual([silent.out, silent.made.length], [[['b', 'here']], 2]);
+}));
+
+test('a silent worker: the plan opens with what is counted here, and nothing is counted here for nobody', () => quietly(async () => {
+  const war = randomWar(rng(7)), worker = createWorkers(), app = createApp({ war, worker, first: 20 });
+  app.sight.watch('a', app.shapes); app.now.warm(); await wait(50);
+  assert.deepEqual([app.now.now, app.now.waits, app.shows], [null, false, 0]);
+  app.recount(false);
+  assert.equal(text(app.now.now), text(planSteps(app.ask().input())), 'at once: it has been waited for');
+  const other = createWorkers(), soon = createApp({ war, worker: other, first: 40 });
+  soon.sight.watch('a', soon.shapes); soon.now.warm(); await wait(15); soon.recount(false);
+  assert.equal(soon.now.now, null);
+  await wait(60);
+  assert.ok(soon.now.now && soon.shows === 1, 'the place has opened meanwhile');
+}));
 
 test('a worker that falls, is silent, gets it wrong or can not start: it is counted here, a new one takes over, after two in a row there is none', () => quietly(async (told) => {
   const { made, out, aside, steps, price, answer } = hands(), [a, b, c] = [21, 22, 23].map(asked);
