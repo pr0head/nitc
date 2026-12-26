@@ -10,7 +10,7 @@ const listeners = () => { const on = new Map(); return { addEventListener(type, 
 const made = [];
 const el = () => {
   const found = new Map(), kids = [], classes = new Set(), it = { ...listeners(), style: {}, dataset: {}, hidden: false, textContent: '', innerHTML: '', value: '', kids,
-    classList: { add: (c) => classes.add(c), remove: (c) => classes.delete(c), toggle() {}, contains: (c) => classes.has(c) }, append: (...k) => kids.push(...k), before: (x) => kids.push(x), after() {}, remove() {}, setAttribute() {}, focus() {}, contains: () => false,
+    classList: { add: (c) => classes.add(c), remove: (c) => classes.delete(c), toggle() {}, contains: (c) => classes.has(c) }, append: (...k) => kids.push(...k), before: (x) => kids.push(x), after() {}, remove() {}, setAttribute() {}, focus() {}, select() {}, contains: () => false,
     get firstChild() { return it.querySelector('first'); }, get lastChild() { return it.querySelector('last'); }, children: [], querySelector(s) { if (!found.has(s)) found.set(s, el()); return found.get(s); }, querySelectorAll: () => [] };
   made.push(it);
   return it;
@@ -42,7 +42,7 @@ const words = (x) => [x.textContent, ...x.kids.map(words), ...['.dlg-body', '.ui
 test('a name and a note of markup stay text in the catalog', () => {
   assert.equal(rows().length, 2);
   assert.ok(!html().includes('<img'), html());
-  assert.match(html(), /<b>&lt;img src=x onerror=alert\(1\)&gt;<\/b>/);
+  assert.match(html(), /<span class="plan-name">&lt;img src=x onerror=alert\(1\)&gt;<\/span>/);
 });
 
 test('a plan with a damaged part is in the catalog, and it says so', () => {
@@ -84,6 +84,31 @@ test('the copy of the old plans: offered to be freed when little room is left, a
   const broken = '{"active":null,"plans":[{"id"'; disk.data.set('nitc.plans', broken); page.tell('storage', { storageArea: localStorage, key: 'nitc.plans' });
   assert.deepEqual(said(), ['Планы из прежней версии не удалось прочитать. Они остались в браузере без изменений.', false]);
   assert.equal(disk.data.get('nitc.plans'), broken);
+});
+
+test('a name is changed in its row: kept by Enter, the tick, a tap elsewhere and the closing of the window, not by Escape', () => {
+  const id = 'pnaming0001', name = () => plans.get(id).name, key = (k, more) => ({ key: k, stopPropagation() {}, ...more });
+  put(plan(id, { name: 'Было', auto: true })); page.tell('storage', { storageArea: localStorage, key: 'nitc.plan.' + id });
+  const begin = (text) => {
+    const item = { ...el(), dataset: { id } };
+    list.tell('click', { target: { closest: (s) => (s === '.plan-ren' ? {} : s === '.lm-item' ? item : null) } });
+    const [field, tick] = item.kids.slice(-2);
+    assert.equal(field.value, name());
+    field.value = text;
+    return { field, tick };
+  };
+  begin('Не то').field.tell('keydown', key('Escape')); assert.equal(name(), 'Было');
+  let { field } = begin('Раз'); const before = html();
+  field.tell('keydown', key('Enter', { isComposing: true })); assert.equal(name(), 'Было');
+  bus.emit('plansChanged'); assert.equal(html(), before, 'the list is not drawn over the field');
+  field.tell('keydown', key('Enter')); assert.deepEqual([name(), plans.get(id).auto, html().includes('>Раз<')], ['Раз', false, true]);
+  field.value = 'Позже'; field.tell('blur'); assert.equal(name(), 'Раз');
+  begin('Два').tick.tell('click'); assert.equal(name(), 'Два');
+  ({ field } = begin('Три')); doc.activeElement = field; field.tell('blur'); assert.equal(name(), 'Два', 'the page itself is put aside');
+  doc.activeElement = null; field.tell('blur'); assert.equal(name(), 'Три');
+  begin('  ').field.tell('keydown', key('Enter')); assert.equal(name(), 'Три', 'an empty one is no name');
+  openPlans(); begin('Четыре'); doc.body.kids[0].querySelector('.lm-close').tell('click'); assert.equal(name(), 'Четыре');
+  openPlans();
 });
 
 test('a plan deleted takes the names of its portals with it, and those of the others stay', async () => {

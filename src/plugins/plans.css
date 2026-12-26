@@ -9,10 +9,21 @@
 .lm-plans .lm-close { width: 32px; height: 32px; padding: 0; margin: -4px -6px -4px 0; }
 .lm-plans .lm-list { flex: 0 1 auto; min-height: 0; }
 .lm-plans .lm-item + .lm-item { margin-top: 4px; }
-.plan-name { max-width: 100%; color: var(--muted); overflow-wrap: anywhere; }
-.plan-name b { color: var(--text); }
+.plan-name { max-width: 100%; font-weight: 700; overflow-wrap: anywhere; }
+.plan-kind { color: var(--muted); }
 .plan-bad { color: var(--danger); }
-.plan-send { flex: none; margin: 0 4px; }
+/* the name being changed in its row */
+.plan-rename {
+  flex: 1; min-width: 0; height: 32px; margin: 6px; padding: 0 8px; background: var(--input);
+  border: 1px solid var(--accent-dim); border-radius: 6px; color: var(--text); font: 700 13px var(--font);
+}
+.plan-rename:focus { outline: none; border-color: var(--accent); }
+.lm-item.naming > :not(.plan-rename):not(.plan-named) { display: none; }
+.plan-named { margin-right: 3px; color: var(--accent); }
+/* over the keyboard of a phone on its side there is room for that row alone */
+@media (max-height: 240px) {
+  .lm-plans.naming .lm-head, .lm-plans.naming .lm-foot, .lm-plans.naming .plan-room { display: none; }
+}
 .lm-foot { display: flex; flex: none; flex-wrap: wrap; gap: 6px; padding: 9px 11px; border-top: 1px solid var(--line); }
 
 /* a new plan: a card per type */
@@ -45,5 +56,6 @@
 
 @media (pointer: coarse) {
   .lm-plans .lm-close { width: 36px; height: 36px; }
+  .plan-rename { height: 38px; font-size: 16px; } /* smaller, an iPhone zooms the page in */
   .plan-noted { min-height: 36px; margin-top: -8px; }
 }

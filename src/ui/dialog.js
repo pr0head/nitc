@@ -122,17 +122,20 @@ export function createListModal(title, cls = '') {
 
   const close = () => {
     if (modal.hidden) return;
+    api.onClose?.();
     modal.hidden = true; backClosed(close);
   };
   modal.querySelector('.lm-close').addEventListener('click', close);
   modal.addEventListener('click', (e) => { if (e.target === modal) close(); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !modal.hidden) close(); });
-  return {
+  const api = {
     el: modal,
+    onClose: null, // called before it goes
     list: modal.querySelector('.lm-list'),
     open() { modal.hidden = false; backOpen(close); },
     close,
     get isOpen() { return !modal.hidden; },
     setTitle(text) { modal.querySelector('.lm-h').textContent = text; },
   };
+  return api;
 }

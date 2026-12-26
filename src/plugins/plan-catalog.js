@@ -17,7 +17,7 @@ import {
 import { fieldsOf, fieldsText } from './plan-steps.js';
 import { alertBox, choiceBox, createListModal, confirmBox } from '../ui/dialog.js';
 import { esc } from '../ui/esc.js';
-import { TRASH } from '../ui/icons.js';
+import { CHECK, PENCIL, SEND, TRASH } from '../ui/icons.js';
 
 let modal = null;
 let drawColor; // the draw tools' colour, for a plan that comes without its own
@@ -79,7 +79,7 @@ export async function editText(id, focus = 'name') {
       name.placeholder = p.name; // cleared, it stays as it was
       name.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); done(text()); } });
       const type = document.createElement('p');
-      type.className = 'dlg-text dlg-muted'; type.textContent = `Тип «${TYPES[p.type]}» показывается перед названием и не меняется.`;
+      type.className = 'dlg-text dlg-muted'; type.textContent = `Тип плана: «${TYPES[p.type]}». Он не меняется.`;
       body.append(type);
       note = field(body, 'textarea', 'Заметка для команды', p.note, NOTE_MAX);
       note.rows = 4;
@@ -184,7 +184,7 @@ function whenText(ts) {
 }
 // fields: null while they aren't counted, NaN: they can't be
 function metaHtml(p, unsaved, fields) {
-  return esc([p.shapes.length ? (fields == null ? '' : (Number.isNaN(fields) ? 'поля не посчитались' : fieldsText(fields)) + ', ') + linksText(linkCount(p.shapes)) : 'пусто', whenText(p.updated)].join(', ')) + (unsaved ? ', <b class="plan-bad">не сохранён</b>' : '') +
+  return `<span class="plan-kind">${TYPES[p.type]}</span>, ` + esc([p.shapes.length ? (fields == null ? '' : (Number.isNaN(fields) ? 'поля не посчитались' : fieldsText(fields)) + ', ') + linksText(linkCount(p.shapes)) : 'пусто', whenText(p.updated)].join(', ')) + (unsaved ? ', <b class="plan-bad">не сохранён</b>' : '') +
     (plans.isDamaged(p.id) ? ', <b class="plan-bad">часть плана повреждена</b>' : '');
 }
 // The fields of a plan come of the whole order of its throws, a part of a second for a big
@@ -210,18 +210,52 @@ function renderList() {
   room.firstChild.textContent = plans.waiting ? `Не поместились планы из прежней версии: ${plans.waiting}`
     : plans.oldUnread ? 'Планы из прежней версии не удалось прочитать. Они остались в браузере без изменений.'
       : 'В браузере мало места. Часть его занимает копия планов из прежней версии.';
+  if (naming) return; // the row being named stays under the player's hands, finish() draws the list
   if (!items.length) {
     modal.list.innerHTML = '<div class="lm-empty">Планов пока нет. Нажмите «Новый план» или «Импорт», чтобы добавить присланный.</div>';
     return;
   }
   const later = [], fields = (p) => fieldsOf(p.shapes, p.route, { known: true }) ?? (p.shapes.length && later.push(p), null);
   modal.list.innerHTML = items.map((p) => `<div class="lm-item${p.id === open ? ' on' : ''}" data-id="${esc(p.id)}">` +
-    `<div class="plan-cell"><button type="button" class="lm-row"><span class="plan-name">${TYPES[p.type]} · <b>${esc(p.name)}</b></span>` +
+    `<div class="plan-cell"><button type="button" class="lm-row"><span class="plan-name">${esc(p.name)}</span>` +
     `<span class="lm-meta">${metaHtml(p, unsaved.includes(p), fields(p))}</span></button>` +
     (p.note ? '<button type="button" class="plan-noted">Есть заметка</button>' : '') + '</div>' +
-    `<button type="button" class="ui-btn plan-send"${p.shapes.length ? '' : ' disabled'}>Отправить</button>` +
+    `<button type="button" class="lm-ic plan-ren" aria-label="Переименовать «${esc(p.name)}»" title="Переименовать">${PENCIL}</button>` +
+    `<button type="button" class="lm-ic plan-send" aria-label="Отправить «${esc(p.name)}»" title="Отправить"${p.shapes.length ? '' : ' disabled'}>${SEND}</button>` +
     `<button type="button" class="lm-del" aria-label="Удалить «${esc(fullName(p))}»" title="Удалить">${TRASH}</button></div>`).join('');
   countRest(later);
+}
+
+// The name is changed in its row: Enter, the tick and a tap elsewhere keep it, Escape doesn't
+let naming = null; // finish(keep, back): back — the focus returns to the row
+function startNaming(item, id) {
+  const now = plans.get(id);
+  if (!now) { renderList(); return; }
+  const was = { ...now }, box = modal.el.querySelector('.lm-box'), field = document.createElement('input'), tick = document.createElement('button');
+  field.type = 'text'; field.className = 'plan-rename'; field.value = was.name; field.maxLength = NAME_MAX;
+  field.enterKeyHint = 'done'; field.setAttribute('aria-label', 'Название плана');
+  tick.type = 'button'; tick.className = 'lm-ic plan-named'; tick.title = 'Сохранить'; tick.setAttribute('aria-label', 'Сохранить название'); tick.innerHTML = CHECK;
+  const finish = naming = (keep, back) => {
+    if (naming !== finish) return;
+    naming = null;
+    box.classList.remove('naming');
+    const name = cleanText(field.value, NAME_MAX);
+    if (keep && name && field.value !== was.name) plans.setText(id, { name }, was);
+    renderList();
+    if (back) [...modal.list.children].find((x) => x.dataset.id === id)?.querySelector('.plan-ren').focus();
+  };
+  field.addEventListener('keydown', (e) => {
+    e.stopPropagation(); // Escape is not of the window
+    if (e.isComposing) return;
+    if (e.key === 'Enter') finish(true, true); else if (e.key === 'Escape') finish(false, true);
+  });
+  // another app or tab in front takes the focus only for a time
+  field.addEventListener('blur', () => { if (document.activeElement !== field) finish(true); });
+  tick.addEventListener('mousedown', (e) => e.preventDefault()); // the field keeps the focus until the click
+  tick.addEventListener('click', () => finish(true, true));
+  item.classList.add('naming'); box.classList.add('naming');
+  item.append(field, tick);
+  field.focus(); field.select();
 }
 
 async function openNote(id) {
@@ -257,6 +291,7 @@ export function mountPlans(engine) {
   foot.firstChild.addEventListener('click', newPlan);
   foot.lastChild.addEventListener('click', () => receivePlan(engine, { color: drawColor, shown: modal.close }));
   modal.list.after(foot);
+  modal.onClose = () => naming?.(true);
   watchStorage();
   plans.attach(engine.map);
   bus.on('plansChanged', () => { if (modal.isOpen) renderList(); });
@@ -265,6 +300,7 @@ export function mountPlans(engine) {
     if (!id) return;
     if (e.target.closest('.lm-del')) deletePlan(id);
     else if (e.target.closest('.plan-send')) sendPlan(id);
+    else if (e.target.closest('.plan-ren')) startNaming(e.target.closest('.lm-item'), id);
     else if (e.target.closest('.plan-noted')) openNote(id);
     else if (e.target.closest('.lm-row')) { modal.close(); showPlan(id); }
   });

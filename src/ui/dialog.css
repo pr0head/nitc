@@ -32,10 +32,12 @@
 .lm-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 .lm-item.on .lm-name { color: var(--accent); }
 .lm-meta { font-size: 11px; color: var(--dim); }
-.lm-del {
+.lm-ic, .lm-del {
   flex: none; display: flex; align-items: center; justify-content: center;
   width: 28px; height: 28px; background: none; border: 0; border-radius: 6px; color: var(--dim); cursor: pointer;
 }
+.lm-ic:hover { background: var(--hover); color: var(--text); }
+.lm-ic:disabled { opacity: 0.4; cursor: default; }
 .lm-del { margin-right: 3px; }
 .lm-del:hover { background: #2a1416; color: #ff9aa5; }
 .lm-empty { padding: 14px 12px; color: var(--muted); line-height: 1.5; }
@@ -92,7 +94,7 @@ textarea.dlg-field { display: block; resize: vertical; line-height: 1.45; }
 
 @media (pointer: coarse) {
   .lm-row { padding: 11px 9px; }
-  .lm-del { width: 38px; height: 38px; }
+  .lm-ic, .lm-del { width: 38px; height: 38px; }
   .dlg-field, .dlg-body .dlg-field { min-height: 36px; }
   .dlg-body .dlg-field { font-size: 16px; } /* smaller, an iPhone zooms the page in */
   .dlg-ok { padding: 10px 20px; }
