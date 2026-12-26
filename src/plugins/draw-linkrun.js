@@ -60,6 +60,7 @@ const RING = '#ff8c1a', DONE = '#3fca4a';
 const WALK_M = 2000; // closer than this the route is on foot
 const RECORD = 100; // characters a mark takes in the storage, or more
 const SEEN_MS = 500; // a step is seen done that long
+const TURN_MS = 250; // the page has its new size that long: the map and the panel have theirs
 
 // the done links of the plan on screen (for the steps list), and their reset
 export const doneTasks = () => readTasks(planMarks.tasks(plans.active()?.id));
@@ -268,6 +269,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
     // the panel has grown over the portal; over the wrong link, see showStray()
     if (sight && !entering && !fail.stray && !dock.sees(p)) dock.center(p);
     showStray(p);
+    if (!dock.moving) watchSight(); // else once it has come
   }
   // The link thrown to the wrong portal: all of it on the map, with the step's portal, and again when
   // the panel takes another part of the map, as it does with the answer; back to the step after it
@@ -410,6 +412,24 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
     const p = steps()[idx]?.portal;
     if (p) move(() => dock.center(p, Math.max(map.getZoom(), MAP.minPortalZoom)));
   };
+  // The phone is turned, or the window has another size: the step's portal is brought back, if it was in sight
+  // before; the player may have moved the map away
+  let turned = null, inSight = false;
+  function watchSight() {
+    const p = steps()[idx]?.portal;
+    if (shown && p && !turned) inSight = dock.sees(p);
+  }
+  map.on('moveend', watchSight);
+  addEventListener('resize', () => {
+    if (!shown) return;
+    clearTimeout(turned);
+    turned = setTimeout(() => {
+      turned = null;
+      const p = steps()[idx]?.portal;
+      if (inSight && p && !entering && !dock.sees(p)) move(() => dock.center(p));
+      watchSight();
+    }, TURN_MS);
+  });
   // to step i, the map on its portal at a zoom with every portal shown
   function go(i) {
     settleDown();
