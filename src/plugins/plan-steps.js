@@ -772,8 +772,11 @@ export const lostIn = ({ total }, { lost }) => (lost?.length ? Math.min(lost.len
 export const nameOf = (p) => p.name || (p.bare ? 'Вершина без портала' : 'Портал без имени');
 // inside a sentence; of: whose, from what
 export const quoted = (p, of = false) => (p.name ? `«${p.name}»` : p.bare ? `вершин${of ? 'ы' : 'а'} без портала` : `портал${of ? 'а' : ''} без имени`);
+// the ends of a link or a field, the same way round whoever has them
+export const inOrder = (ends) => [...ends].sort((p, q) => (coordKey(p) < coordKey(q) ? -1 : 1));
 // a link on the map by those of its ends that have names
-export function linkName([a, b]) {
+export function linkName(ends) {
+  const [a, b] = inOrder(ends);
   const known = [a, b].filter((p) => p.name);
   return 'линк' + (known.length === 2 ? ` ${quoted(a)} – ${quoted(b)}` : known.length ? ` с ${quoted(known[0])}` : '');
 }
