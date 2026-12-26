@@ -33,7 +33,7 @@ test('«Оставить» on a large plan: said at once, the virus advised for 
   assert.match(text(), /Этот линк и так не кинуть: мешает линк, который вы оставили/);
   // at «Земля», the steps of before still on screen
   await go('ground'); await work(); await wait(1000); await work();
-  assert.match(groundText(), /Нужно JARVIS Virus/);
+  assert.match(groundText(), /Нужно вирусов JARVIS/);
   await pick(linkKey(T, P), '', true);
   assert.ok(asked.length);
   assert.ok(!/JARVIS|✓Не выбрано \| Оставить \| Вирус на «T»[^|]*\| Вирус на «P»/.test(groundText()), groundText());

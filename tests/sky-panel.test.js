@@ -209,7 +209,7 @@ test('the plan across itself: rows that show the place, the way to mend it', () 
 
 test('in all: how many and whose, what is to be done, the viruses against the inventory', () => {
   const show = (items, itemsState = 'ready') => sky(input([[X, Y], [S, T, 'res']]), { show: { items, itemsState } }).html();
-  assert.match(show(new Map()), /Мешают 2 линка \(.*Enlightened 1.*Resistance 1.*\)\. Снести порталов: 1, перекрасить: 1\..*class="pg-warn">Нужно JARVIS Virus \(вирус\): 1, в инвентаре 0, не хватает/s);
+  assert.match(show(new Map()), /Мешают 2 линка \(.*Enlightened 1.*Resistance 1.*\)\. Снести порталов: 1, вирусов: 1\..*class="pg-warn">Нужно вирусов JARVIS: 1, в инвентаре 0, не хватает/s);
   assert.match(show(new Map([['jarvis', 2]])), /в инвентаре 2</);
   assert.match(show(null, 'busy'), /: 1, инвентарь загружается…/);
   const others = sky({ ...input([[X, Y]]), route: null }), h = others.now.hurdles[0];
@@ -298,7 +298,7 @@ test('a virus that takes down what the player keeps: told before it is picked, a
   assert.deepEqual([p.ask.count(p.now), p.ask.isKept(of(st)), lostOf(p.now, p.ask.isKept).links], [0, false, 1]);
   assert.equal(tollText(p.now, of(st).portal, []), '');
   // several of them, a field among them
-  const now = { plan: p.now.plan, hurdles: ['1', '2', '3', '4'].map((id) => ({ id, kept: true, portal: null, field: false, ends: [of(tp).ends[0], { key: id, name: id }] })) }, q = of(tp).ends[0];
+  const now = { plan: p.now.plan, standing: p.now.standing, hurdles: ['1', '2', '3', '4'].map((id) => ({ id, kept: true, portal: null, field: false, ends: [of(tp).ends[0], { key: id, name: id }] })) }, q = of(tp).ends[0];
   assert.equal(tollText(now, q, []), `С ним уйдут линки, которые вы оставили: ${['1', '2', '3'].map((n) => `${q.name} – ${n}`).join(', ')} и ещё 1`);
   now.hurdles[1].field = true; assert.match(tollText(now, q, []), /^С ним уйдут линки и поля, которые вы оставили: /);
   now.hurdles = [now.hurdles[1]]; assert.match(tollText(now, q, []), /^С ним уйдёт поле, которое вы оставили: /);
@@ -361,11 +361,11 @@ test('one that falls with the virus picked for another is no question', () => {
 
 test('left standing it is told of as that: no «Всё решено», no virus for it, no ring', () => {
   const p = sky(input([[S, T, 'res'], [X, Y]]), { show: { items: new Map() } }), rings = () => p.it.targets().map(({ p: q, own: mine }) => q.id + mine).sort();
-  assert.match(p.html(), /перекрасить: 1\..*Нужно JARVIS Virus/s, 'the advice counts while it is open');
+  assert.match(p.html(), /вирусов: 1\..*Нужно вирусов JARVIS/s, 'the advice counts while it is open');
   assert.equal(rings().length, 2);
   p.press(isAct('keep')); p.press(isAct('ok'));
   assert.match(p.html(), /<p class="sky-calm">Вопросов нет\. Из-за ваших линков не кинуть линков плана: 1\.</);
-  assert.ok(!/Всё решено|pg-fine|перекрасить|JARVIS/.test(p.html()), p.html());
+  assert.ok(!/Всё решено|pg-fine|вирусов|JARVIS/.test(p.html()), p.html());
   assert.match(p.html(), /Снести порталов: 1\./);
   assert.equal(rings().length, 1); assert.match(rings()[0], /false$/);
   p.press((d) => d.fold === 'done');
@@ -498,4 +498,33 @@ test('what has been looked at of a large plan', () => {
   assert.equal(checkedText({ ...s, state: 'busy', ready: false, pieces: { seen: 1, of: 16 } }), 'Линки: проверено 1 участок из 16.');
   assert.equal(checkedText({ ...s, state: 'full', pieces: { seen: 16, of: 16 }, seen: 60 }), 'Линки: проверены все. Порталы проверены.');
   assert.equal(checkedText({ ...s, missing: ['keys'] }).endsWith('Нет данных об инвентаре.'), true);
+});
+
+test('М8: the links of the plan that stand count for the advice of a virus, and are told of before it is picked', () => {
+  const P = own('P', 1100, 800), ap = linkKey(A, P);
+  for (const stray of [[A, P], [P, A]]) {
+    const given = input([[...stray, 'res'], [A, B, 'res'], [A, C, 'res']], [P]), p = sky({ ...given, thrown: [linkKey(A, B), linkKey(A, C)] });
+    assert.equal(p.now.hurdles.find((h) => h.id === ap).advice.id, 'P');
+    const more = (it) => it.press((d) => d.act === 'fold' && d.fold.includes('mine')); more(p);
+    assert.match(p.html(), />Вирус на «P» · советуем</);
+    assert.match(p.html(), />Вирус на «A» · упадут 2 линка плана</);
+    assert.match(p.html(), /<p class="pg-warn">Вирус на «A»\. С ним упадут 2 линка плана, их кинете заново</);
+    assert.ok(!/«P»[^<]*упад/.test(p.html()));
+    // where nothing of the plan stands there is nothing to tell of
+    const bare = sky(input([[...stray, 'res']], [P])); more(bare);
+    assert.ok(!/упад/.test(bare.html()));
+  }
+});
+
+test('В6: nothing is left of the plan to do: «План построен», the marks can still be taken away', () => {
+  const up = [[A, B, 'res'], [B, C, 'res'], [A, C, 'res']], show = (links) => {
+    const given = input(links), g = ground(given), thrown = links.map(([a, b]) => linkKey(a, b)), now = planSteps({ ...given, thrown });
+    g.it.update({ input: given, now, problems: planProblems({ now, data: given.data, level: 8 }), status: FULL, items: null, keysState: 'ready', stock: null, level: 8, progress: [links.length, 3], draw() {} });
+    return g.html();
+  };
+  const built = show(up), part = show(up.slice(0, 2));
+  assert.match(built, />План построен</);
+  assert.ok(!/линковку|Нажмите стрелку|Проблем нет/.test(built), built);
+  assert.match(built, /title="Отмечено линков: 3 из 3">Сбросить отметки</);
+  assert.ok(!/План построен/.test(part)); assert.match(part, /Продолжить линковку.*Сбросить отметки/s); assert.match(part, /Нажмите стрелку/);
 });

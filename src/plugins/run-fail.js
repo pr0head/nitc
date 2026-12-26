@@ -70,7 +70,7 @@ export function createFail({ edit, look, items, askItems, refresh, keep, onChang
     const { now, e } = ctx, by = badOf(now, e), hs = now.hurdles.filter((h) => h.over.includes(e.id)), shown = all ? hs : hs.slice(0, MOST);
     // under a field of the plan itself, or across a link of it: another order may help
     if (!hs.length && by) return beside(cap(badText(by)), btn('round', 'Пересчитать остаток'), 'pg-warn') + off() + out();
-    if (!hs.length) return beside('На карте помехи не видно', btn('refresh', 'Обновить')) + off() + out();
+    if (!hs.length) return beside('На карте помехи не видно', btn('refresh', 'Проверить ещё раз')) + off() + out();
     const what = (h) => cap(h.mine ? `${h.field ? 'ваше' : 'ваш'} ${thingName(h)}` : thingName(h));
     return shown.map((h) => (h.mine && !h.field && h.said === undefined ? beside(what(h), btn('wrong', 'Что делать'), 'pg-warn') + (alongText(now, [h]) && say(alongText(now, [h])))
       : say(what(h), 'pg-warn') + (now.faction ? razePick(now, [h], isAsked([h])) : ''))).join('') +

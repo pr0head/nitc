@@ -206,16 +206,19 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
       `Расчёт на одного агента L${level || 8}${level ? '' : ' (ваш уровень не загрузился)'}. На месте всё может измениться.`);
   }
 
+  // nothing is left to be done
+  const built = () => it.now.plan.links.length > 0 && !it.now.throws.length && it.now.steps.every((s) => s.done);
   // problems, in their order; more than ROWS of a kind are folded
   function lookHtml() {
     const parts = ['<h4>На что обратить внимание</h4>'], kinds = new Map();
     const wrong = it.problems.filter((p) => !p.ok), fine = it.problems.filter((p) => p.ok);
-    if (!wrong.length) parts.push(`<p class="pg-clear">${esc(clearText(it.status))}</p>`);
+    if (!wrong.length) parts.push(`<p class="pg-clear">${built() ? 'План построен' : esc(clearText(it.status))}</p>`);
     for (const p of wrong) { if (!kinds.has(p.code)) kinds.set(p.code, []); kinds.get(p.code).push(p); }
     for (const [kind, rows] of kinds) {
       const shown = more.has(kind) ? rows : rows.slice(0, ROWS);
       parts.push(...shown.map((p) => `<div class="pg-item">${WORDS[p.code](p)}</div>`));
       if (rows.length > shown.length) parts.push(btn('more', `Ещё ${rows.length - shown.length}`, ` data-kind="${kind}"`));
+      if (rows.some((p) => p.keys?.miss)) parts.push(line('Если вас несколько, ключи можно поделить'));
     }
     const unpack = fine.reduce((s, p) => s + p.keys.unpack, 0);
     parts.push(fold('keys', `Ключей хватает: ${plural(fine.length, 'портал', 'портала', 'порталов')}${unpack ? `, ${keysText(unpack)} в капсулах` : ''}`, fine.length,
@@ -242,7 +245,7 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
   const WORDS = {
     agent: () => line('Не знаем вашу фракцию: что снести, что захватить и где не хватит ключей, не посчитать', 'pg-warn') +
       (it.status.state === 'busy' ? line('Загружаем ваш профиль…') : row(btn('check', 'Повторить', it.status.wait ? ' disabled' : ''))),
-    self: (p) => line(`План пересекает сам себя: ${plural(p.n, 'раз', 'раза', 'раз')}. Из двух линков построится один`, 'pg-warn') + row(btn('draw', 'Исправить в «Рисунке»')),
+    self: (p) => line(`План пересекает сам себя: ${plural(p.n, 'раз', 'раза', 'раз')}. В каждом месте из двух линков построится один`, 'pg-warn') + row(btn('draw', 'Исправить в «Рисунке»')),
     blocked: hurdlesHtml((p) => `${single(p) ? 'Мешает' : 'Мешают'} ${things(p)}`),
     stays: hurdlesHtml((p) => `${single(p) ? 'Мешает' : 'Мешают'} ${things(p, true)}: часть линков не кинуть`),
     raze: hurdlesHtml((p) => `Снести ${quoted(p.portal)}: ${falls(p)}`),
@@ -258,7 +261,7 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
       : line('Инвентарь не загружен: сколько ключей есть, неизвестно', 'pg-warn') + row(btn('keys', 'Повторить', it.status.wait ? ' disabled' : ''))),
   };
   function portalHtml({ portal: p, keys: k, out, range: r, alone }) {
-    const said = k && (k.miss ? `<span class="pg-warn">не хватает ${keysText(k.miss)}</span>` : '<span class="pg-fine">ключей хватает</span>');
+    const said = k && (k.miss ? `<span class="pg-warn">не хватает ${plural(k.miss, 'ключа', 'ключей', 'ключей')}</span>` : '<span class="pg-fine">ключей хватает</span>');
     const text = [];
     if (k) text.push(line(`Нужно ${k.need}, есть ${k.free}${k.caps ? ` и ещё ${k.caps} в капсулах` : ''}` + (k.unpack ? `. ${plural(k.unpack, 'ключ', 'ключа', 'ключей')} достаньте из капсул заранее` : '')));
     if (out) text.push(line(`Кидает ${out.need}, свободно ${out.free}. Нужно SBUL: ${out.sbul}${out.have == null ? '' : `, в инвентаре ${out.have}`}`, 'pg-warn'));
@@ -288,7 +291,7 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
   // ---- the order ----
   function orderHtml() {
     const { now } = it, { plan, steps } = now, begun = now.standing.size > 0;
-    const parts = ['<h4>Порядок</h4>', line('Нажмите стрелку на карте, чтобы кинуть линк с другой стороны.')];
+    const parts = ['<h4>Порядок</h4>', !built() && line('Нажмите стрелку на карте, чтобы кинуть линк с другой стороны.')].filter(Boolean);
     parts.push(row(plan.pinned && btn('arrows', `Сбросить ручные направления (${plan.pinned})`), now.own && btn('unorder', 'Сбросить порядок')));
 
     const throwing = steps.filter((s) => !s.done), { start, end } = now.own ? { start: throwing[0]?.portal.key, end: throwing.at(-1)?.portal.key } : edgesOf(input().route);
@@ -362,7 +365,8 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
 
   function goHtml() {
     const [marked, all] = it.progress;
-    return btn('run', `${marked ? 'Продолжить' : 'Начать'} линковку`).replace('ui-btn', 'ui-btn primary') + (marked ? btn('reset', `Сбросить ${marked}/${all}`, ' title="Снять все отметки"') : '');
+    const run = built() ? '' : btn('run', `${marked ? 'Продолжить' : 'Начать'} линковку`).replace('ui-btn', 'ui-btn primary');
+    return run + (marked ? btn('reset', 'Сбросить отметки', ` title="Отмечено линков: ${marked} из ${all}"`) : '');
   }
 
   // The prices, one after another: the panel is there already. First those of the links

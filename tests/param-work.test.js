@@ -38,7 +38,7 @@ async function open({ type = 'star', said = {} } = {}) {
   u.work = createParamWork({ plan: plans.active, recipe: u.recipe, book, calc, facts: () => ({ thrown: u.thrown, tasks: new Map(), color: '#a24ac3' }), onChange() {},
     say: (text, more) => text && u.said.push([text, !!more?.undo]), later: (fn) => { u.timers.push(fn); return fn; }, never: (fn) => { u.timers = u.timers.filter((f) => f !== fn); } });
   plans.startTyped(type, emptyRecipe(type, { ring: D.ring, base: type === 'star' ? [middle(D)] : [], ...said }));
-  u.work.run({ what: 'План построен' });
+  u.work.run({ what: 'План рассчитан' });
   await u.land();
   assert.ok(u.plan.shapes.length, JSON.stringify(u.work.error));
   return u;
@@ -46,7 +46,7 @@ async function open({ type = 'star', said = {} } = {}) {
 
 test('a changed parameter is worked out by itself, the numbers told are those of «Земля»', async () => {
   const u = await open(), first = u.all();
-  assert.match(u.said[0][0], /^План построен\. Полей: \d+$/);
+  assert.match(u.said[0][0], /^План рассчитан\. Полей: \d+$/);
   const p = u.others()[0];
   u.work.change('Портал возвращён', { ...u.recipe(), out: [p] }, `Портал «${p.name}» исключён`);
   assert.equal(u.runs, 1, 'not before the player has stopped changing');
@@ -229,7 +229,7 @@ test('«Пересчитать» that finds nothing better says so, by a paramet
 
 test('«Максимум полей»: made, changed by a parameter, by the keys in hand, undone; the keys not known: the drawing and the word stay', async () => {
   const u = await open({ type: 'max' }), made = u.all();
-  assert.match(u.said.at(-1)[0], /^План построен\. Полей: \d+$/);
+  assert.match(u.said.at(-1)[0], /^План рассчитан\. Полей: \d+$/);
   assert.equal(u.work.edits, null);
   u.work.change('Портал возвращён', { ...u.recipe(), out: [D.portals.find((p) => u.plan.shapes[0].latLngs.some((q) => coordKey(q) === coordKey(p)))] }, 'Портал «X» исключён'); await u.land();
   assert.match(u.said.at(-1)[0], /^Портал «X» исключён\. Полей: \d+ → \d+/);
@@ -250,7 +250,7 @@ test('an empty «Максимум» with its contour alone, as the version befor
   u.plans.startTyped('max', emptyRecipe('max', { ring: D.ring }));
   const { id } = u.plan, n = u.plans.list().length;
   assert.deepEqual([u.plan.shapes, u.work.edits, u.work.changed], [[], null, false]);
-  u.work.run({ what: 'План построен' }); await u.land();
+  u.work.run({ what: 'План рассчитан' }); await u.land();
   assert.equal(u.plan.id, id);
   assert.ok(u.plan.shapes.length > 10);
   assert.equal(u.plans.list().length, n, 'no second plan of it');

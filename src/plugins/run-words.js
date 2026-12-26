@@ -1,12 +1,12 @@
 // The steps of the linking in words: what each task and throw says of itself, and the
 // ways out of a throw that can't be made. No DOM here; the names are the players', so
 // whoever puts these on the page escapes them.
-import { plural } from './plan-format.js';
+import { isOne, linksText, plural } from './plan-format.js';
 import { cap, changeText, fieldsText, keysText, linkName, pathText, quoted, thingsText } from './plan-steps.js';
 
 const FULL = '8 резонаторов';
 const onto = (p) => (p.name ? `«${p.name}»` : p.bare ? 'вершину без портала' : 'портал без имени');
-const underText = (n) => `поле над ${n === 1 ? 'порталом' : `${n} порталами`}`;
+const underText = (n) => `поле над ${n === 1 ? 'порталом' : `${n} ${isOne(n) ? 'порталом' : 'порталами'}`}`;
 
 // a link or a field in the way
 export const thingName = (h) => (h.field ? underText(h.under.size) : linkName(h.ends));
@@ -21,7 +21,7 @@ function fallText(ends) {
 // the player has marked these keys and the inventory hasn't them
 export function jobWords(t, now, virus = 'вирус', refused = false) {
   const text = {
-    virus: `Перекрасить портал: ${virus}`,
+    virus: `Применить ${virus}`,
     raze: 'Снести портал',
     keys: `Взять ${keysText(t.count)}`,
     own: t.capture ? (t.enemy ? 'Снести и захватить портал' : 'Захватить портал') + (t.deploy ? `, поставить ${FULL}` : '')
@@ -34,7 +34,7 @@ export function jobWords(t, now, virus = 'вирус', refused = false) {
     const at = now.steps.filter((s) => s.todo.some((e) => ids.has(e.id))).map((s) => s.n);
     return { text, sub: at.length ? `${t.count === 1 ? 'Пригодится' : 'Пригодятся'} на ${at.length > 1 ? 'шагах' : 'шаге'} ${at.join(', ')}` : '' };
   }
-  return { text, sub: [t.fall && `Упадёт линков плана: ${t.fall}, их кинете заново`, fallText(t.ends)].filter(Boolean).join('. ') };
+  return { text, sub: [t.fall && `${isOne(t.fall) ? 'Упадёт' : 'Упадут'} ${linksText(t.fall)} плана, ${t.fall > 1 ? 'их' : 'его'} кинете заново`, fallText(t.ends)].filter(Boolean).join('. ') };
 }
 
 // why a throw can't be made, see total.bad of planSteps(); '' if it can
@@ -72,7 +72,7 @@ export function backWords(way, e) {
   return { no: from + { slots: 'исходящие кончились', range: 'не хватает дальности', covered: 'портал уже под полем',
     cover: `${way.n ? `на шаге ${way.n} ` : ''}портал накроет поле`, other: `тогда не кинуть линк на ${way.to ? onto(way.to) : ''}` }[way.why] };
 }
-export const flipWords = (way, p, advised = false) => ({ text: `Вирус на ${onto(p)}${advised ? ' · советуем' : ''}`, price: `${way.fall ? `упадёт ${way.fall}, ` : ''}${changeText(way.fields)}` });
+export const flipWords = (way, p, advised = false) => ({ text: `Вирус на ${onto(p)}${advised ? ' · советуем' : ''}`, price: `${way.fall ? `упадёт линков плана: ${way.fall}, ` : ''}${changeText(way.fields)}` });
 export const ROUND_NO = {
   long: 'Для пересчёта план должен быть до 180 линков',
   incomplete: 'Для пересчёта нужен полный снимок области. Порядок не изменён',

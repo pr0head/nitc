@@ -182,7 +182,7 @@ test('«Оставить» at «Земля» is the answer of «Небо»: afte
   const S = portal('S', 300, 1000), T = portal('T', 320, 200), P = portal('P', 200, -500), mine = (a, b) => ({ ...link(a, b), faction: 'res' }), ts = linkKey(T, S);
   await start({ links: [mine(T, S)], portals: [S, T, P] });
   await go('ground'); await wait(2000);
-  assert.match(groundText(), /✓Не выбрано \| Оставить \| .*Нужно JARVIS Virus/);
+  assert.match(groundText(), /✓Не выбрано \| Оставить \| .*Нужно вирусов JARVIS/);
   await pick(ts, 'ask', true);
   assert.deepEqual([app.counts.open, plans().route ?? null], [1, null], 'nothing is picked');
   await pick(ts, linkKey(T, S).split('|')[0], true); await draw(plans().shapes);

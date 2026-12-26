@@ -87,7 +87,7 @@ export function createParamsHost({ map, engine, dock, plans, book, crosses, snap
   // The plan just made is worked out and shown whole beside the panel, once; the map moved meanwhile stays
   async function first() {
     const id = plans.active()?.id, where = () => map.getCenter().toString() + map.getZoom(), was = where();
-    await work.run({ refresh: false, what: 'План построен' });
+    await work.run({ refresh: false, what: 'План рассчитан' });
     if (plans.active()?.id === id && plans.active().shapes.length && make === null && where() === was) panel.fit({ close: true });
   }
 

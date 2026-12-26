@@ -145,8 +145,8 @@ export function createSelect({ map, ov, marks, dock, strip, snap, names, loose, 
     const to = r.p ? { lat: r.p.lat, lng: r.p.lng } : at;
     if (portal === key) portal = coordKey(to);
     const a = names.at(from)?.name, b = !r.free && names.at(to)?.name;
-    edit('Вершина возвращена на место', movePortal(shapes(), key, to), { from, to, free: r.free });
-    flash(`Вершина перенесена${a && b ? `: ${a} → ${b}` : ''}${r.free ? `. ${r.msg}` : ''}`, { err: false, button: back });
+    edit('Портал плана возвращён на место', movePortal(shapes(), key, to), { from, to, free: r.free });
+    flash(`Портал плана перенесён${a && b ? `: ${a} → ${b}` : ''}${r.free ? `. ${r.msg}` : ''}`, { err: false, button: back });
   }
 
   // ---- what can be done ----

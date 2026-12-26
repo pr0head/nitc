@@ -133,7 +133,7 @@ export function createSky({ dock, plans, ov, marks, ask, goTo, bringIn, cardBesi
     const { status: s, load } = it, full = checkText(s), said = s.state !== 'busy' && !load.busy && live.text({ partly: !it.seen, known: it.known }), text = said || stateText(s, load), all = said && live.on ? text : full;
     // the time since the last answer isn't read out every few seconds
     setBlock('say', `<span role="status"${said && live.on ? ' aria-live="off"' : ''} title="${esc(all)}"${text === all ? '' : ` aria-label="${esc(`${text}. ${all}`)}"`}>${esc(text)}</span>`);
-    setBlock('acts', `<button type="button" class="ui-icon" data-act="refresh" title="Обновить карту и проверить план" aria-label="Обновить карту и проверить план"${load.busy || (s.wait && s.state !== 'busy') ? ' disabled' : ''}>↻</button>` +
+    setBlock('acts', `<button type="button" class="ui-icon" data-act="refresh" title="Проверить ещё раз" aria-label="Проверить ещё раз"${load.busy || (s.wait && s.state !== 'busy') ? ' disabled' : ''}>↻</button>` +
       (live.on && live.sound != null ? `<button type="button" class="ui-icon" data-act="sound" title="${live.sound ? 'Выключить звук' : 'Включить звук'}" aria-label="${live.sound ? 'Выключить звук' : 'Включить звук'}">${SOUND(live.sound)}</button>` : '') +
       `<button type="button" class="ui-btn" data-act="watch" title="${live.on ? 'Остановить слежение' : 'Следить за планом'}">${live.on ? 'Остановить' : 'Следить'}</button>`);
   }
@@ -150,7 +150,7 @@ export function createSky({ dock, plans, ov, marks, ask, goTo, bringIn, cardBesi
   }
   // several: with a way to answer each apart
   const copyBtn = (kind, key) => btn('copy', 'Скопировать', ` data-kind="${kind}" data-k="${esc(key)}"`);
-  const whoHtml = (nick) => (nick ? line(esc(`Агент: [${nick}]`)) : '');
+  const whoHtml = (nick) => (nick ? line(esc(`Агент: ${nick}`)) : '');
   function moreHtml({ key, hurdles, portal }, open) {
     const { now } = it, pick = (hs) => razePick(now, hs, open && hs[0].mine && hs.every((h) => h.said === undefined), open ? portal : null);
     if (hurdles.length === 1) return line(esc(overText(now, hurdles[0]))) + whoHtml(timeOf(hurdles)?.nick) + pick(hurdles) + row(skipBtn(hurdles[0], prices), copyBtn('ask', key));
@@ -184,7 +184,7 @@ export function createSky({ dock, plans, ov, marks, ask, goTo, bringIn, cardBesi
   function askHtml(wait) {
     const { now } = it, parts = [], n = ask.count(now) + live.news.count, sum = sumOf(now, ask.isKept);
     if (!now.faction) {
-      parts.push(line('Не знаем вашу фракцию: что снести, а что перекрасить, не посчитать', 'pg-warn') +
+      parts.push(line('Не знаем вашу фракцию: что снести, а где нужен вирус, не посчитать', 'pg-warn') +
         (it.status.who ? line('Загружаем ваш профиль…') : row(btn(it.status.state === 'busy' ? 'who' : 'check', 'Повторить', it.status.wait ? ' disabled' : ''))));
     }
     if (!n && live.on && it.seen && !it.asOf && !now.hurdles.length && now.steps.length && now.steps.every((s) => s.done)) return parts.join('') + '<p class="pg-fine">План построен. Слежу, чтобы линки стояли.</p>';
@@ -197,7 +197,7 @@ export function createSky({ dock, plans, ov, marks, ask, goTo, bringIn, cardBesi
   function selfHtml() {
     const { self } = it, n = self.length;
     if (!n) return '';
-    return '<h4>План пересекает сам себя</h4>' + line('Из двух пересекающихся линков построится только один.') + row(btn('draw', 'Исправить в «Рисунке»')) +
+    return '<h4>План пересекает сам себя</h4>' + line('Из каждых двух пересекающихся линков построится только один.') + row(btn('draw', 'Исправить в «Рисунке»')) +
       self.slice(0, SELF_ROWS).map((x, i) => { const on = same(focus?.self, x); return `<button type="button" class="pg-fold pg-thing${on ? ' on' : ''}" data-act="self" data-i="${i}" aria-pressed="${on && !focus.led}" title="Показать на карте">Пересечение ${i + 1}</button>`; }).join('') +
       (n > SELF_ROWS ? line(`…и ещё ${n - SELF_ROWS}`) : '');
   }
