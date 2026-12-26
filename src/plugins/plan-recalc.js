@@ -24,6 +24,7 @@ import { cleanRecipe, LIMITS, linksHash, PICK_BOTH, rebased, recipeHash, recipeH
 import { calcOf, changeRoute, copyOrder, openRoute, routeOf } from './plan-route.js';
 import { planSteps } from './plan-steps.js';
 import { putOff } from './plan-ways.js';
+import { round6 } from './plan-text.js';
 import { compareWorth, worthOf } from './plan-worth.js';
 
 // The player's own order and a new calculation: it stays if with it no field is lost and
@@ -38,6 +39,16 @@ const CLOSE = 0.8, FEW = 30;
 class Refusal extends Error { constructor(code, more) { super(code); this.told = { code, ...more }; } }
 const refuse = (code, more = {}) => { throw new Refusal(code, more); };
 
+// The anchors against the map: one that is gone from the game. Those the app has picked are picked anew. A load that
+// is not whole tells nothing
+function whichStand(type, recipe, { portals, shown }) {
+  if (type === 'star' && !recipe.base.length) refuse('gone', { who: 'hub', none: !recipe.anchor });
+  if (!recipe.base.length || shown === 0) return recipe;
+  const spot = (p) => round6(p.lat) + ',' + round6(p.lng), there = new Set(portals.map(spot)), base = recipe.base.filter((p) => !p.auto || there.has(spot(p)));
+  const k = base.findIndex((p) => !there.has(spot(p)));
+  if (k >= 0) refuse('gone', { who: type === 'star' ? 'hub' : 'anchor', k, name: base[k].name });
+  return base.length < recipe.base.length ? { ...recipe, base } : recipe;
+}
 // what the zones have or lack
 function check(type, recipe, g) {
   const max = LIMITS[type], km = tooWide(type, zonesOf(recipe)), { all, theirs, under } = g.zoned;
@@ -133,6 +144,7 @@ function work({ recipe, plan, data, faction, thrown = [], hold, tasks = new Map(
   const { type } = recipe, max = type === 'max', { shapes, route = null } = plan;
   const stock = keys ? (id) => keys.get(id) ?? 0 : undefined, owned = max && recipe.owned;
   if (owned && !keys) refuse('stock');
+  recipe = whichStand(type, recipe, data);
   const count = (it) => planSteps({ shapes: it.shapes, route: it.route, thrown, hold, tasks, faction, data, stock });
   // the links left out counted too: the worth of a drawing is without them
   const whole = (it) => ({ shapes: it.shapes, route: noSkips(it.route) });

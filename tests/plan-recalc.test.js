@@ -505,3 +505,24 @@ test('Ф9: a «Максимум» of old, more than 300 portals or wider than 5 
     assert.equal(print(planSteps({ ...input, thrown })), print(before.planSteps({ ...input, thrown })));
   }
 });
+
+test('М9: the anchor is gone from the game: it says so and asks for another; one the app has picked is picked anew', () => {
+  const said = (got, type) => errorText(got.error, type).text, off = (d, ...points) => ({ ...d, portals: d.portals.filter((q) => !points.some((p) => coordKey(p) === coordKey(q))) });
+  for (const what of ['fan', 'wheel']) {
+    const p = plan(what), [hub] = p.area.base, data = off(D, hub);
+    assert.equal(said(again(p, {}, { data }), 'star'), `Опорного портала${hub.name ? ` «${hub.name}»` : ''} больше нет. Выберите другой`);
+    // a plan of before knows it by its id alone
+    const old = { type: 'star', shapes: p.shapes.slice(0, 1), route: null, area: { ring: D.ring, mode: 'star', anchor: 'gone-id', capture: false, start: '' } };
+    assert.deepEqual(recipeOf(old, data.portals).base, []);
+    assert.equal(said(again(old, {}, { data }), 'star'), 'Опорного портала больше нет. Выберите другой');
+    assert.equal(said(again({ ...old, area: { ...old.area, anchor: '' } }, {}, { data }), 'star'), 'Опора не задана. Выберите её');
+    // not all of the map has come: nothing is said of what isn't there
+    assert.notEqual(again(p, {}, { data: { ...data, shown: 0 } }).error?.code, 'gone');
+  }
+  const nest = plan('nest'), [a, b] = nest.area.base;
+  assert.ok(a.auto && b.auto);
+  const got = again(nest, {}, { data: off(D, a) });
+  assert.ok(got.next && got.stats.fields > 0 && !got.next.area.base.some((p) => coordKey(p) === coordKey(a)) && got.next.area.base.some((p) => coordKey(p) === coordKey(b)));
+  const { auto, ...mine } = b;
+  assert.match(said(again(nest, { base: [a, mine] }, { data: off(D, b) }), 'nest'), /^Опорного портала.* больше нет\. Выберите другой$/);
+});
