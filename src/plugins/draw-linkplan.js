@@ -1,21 +1,10 @@
 // The link plan (link-plan.js) on the map: an arrow on every link and the numbers of
 // the steps. And the words for its lengths and mods.
-import { GAME } from '../config.js';
 import { geodesicPath, midpoint } from '../map/geo.js';
 import { rangeMods } from '../state/mods.js';
-import { orderSteps } from './draw-linkorder.js';
-import { me } from '../state/me.js';
 import { plural } from './plan-format.js';
-import { planLinks } from './link-plan.js';
 import { lostIn } from './plan-steps.js';
 export { pathText as fmtLen } from './plan-steps.js';
-
-// a plan with its order, as the area planner shows it before it is taken
-export function linkPlan(model, data) {
-  const r = planLinks(model, data, { faction: me.agent?.faction });
-  r.order = orderSteps(r, data);
-  return r;
-}
 
 const RAR = { common: 'Common', rare: 'Rare', very_rare: 'VR' };
 
@@ -36,10 +25,6 @@ export function ampsText(amps) {
   }).join(' + ');
 }
 export const wayText = (w) => `${plural(w.agents, 'агент', 'агента', 'агентов')} + ` + (w.amps ? ampsText(w.amps) : `усиление ×${w.boost.toFixed(1)}`);
-// a link between two anchors that could be thrown the other way: its target
-// has room for one more outgoing (turning a vertex's link onto an anchor
-// would only swap which one walks)
-export const canTurn = (e) => !!(e.from.anchor && e.to.anchor && e.to.out < GAME.outLinks);
 // something in the step can't be done or comes to nothing. now: planSteps()
 export const troubled = (now, st) => !st.done && (!!st.bad || lostIn(now, st) > 0 || now.total.bad.some((b) => b.step === st));
 // the numbers of the steps by their portals (map-pins.js), none for the finished ones; the portal the

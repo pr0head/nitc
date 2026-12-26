@@ -83,7 +83,7 @@
 @media (max-width: 560px) {
   .plan-dock {
     position: fixed; top: auto; left: var(--safe-l); right: var(--safe-r); bottom: var(--safe-b); width: auto; max-width: none;
-    max-height: 48dvh; border-width: 1px 0 0; border-radius: 14px 14px 0 0; background: var(--panel);
+    max-height: 48vh; max-height: 48dvh; border-width: 1px 0 0; border-radius: 14px 14px 0 0; background: var(--panel);
   }
   .plan-dock > .ui-head { gap: 6px; padding: 4px 5px 4px 6px; }
   .plan-dock.folded > .ui-head { border-bottom: 0; }
@@ -91,7 +91,7 @@
     position: static; width: 100%; max-height: none; background: none; border: 0; border-radius: 0; box-shadow: none;
   }
   .plan-strip { top: auto; left: 10px; right: 10px; bottom: calc(var(--dock-h, 0px) + var(--kb-h, 0px) + 8px); width: auto; max-width: none; }
-  .plan-strip.tall { width: auto; max-height: 44dvh; }
+  .plan-strip.tall { width: auto; max-height: 44vh; max-height: 44dvh; }
 }
 
 /* the tracker's chip: over the map controls while a plan takes the top left */
@@ -117,7 +117,7 @@
 .plan-places.icons button { width: 38px; padding: 0; }
 .plan-places.icons svg { display: block; }
 .plan-places.icons span { display: none; }
-.plan-places.icons b { position: absolute; top: 1px; right: 2px; font-size: 10px; line-height: 12px; }
+.plan-places.icons b { position: absolute; top: 1px; right: 2px; font-size: 11px; line-height: 12px; }
 /* no room in the row: the first items of the plan's menu */
 .plan-menu .plan-places { flex-direction: column; gap: 0; padding: 0 0 5px; margin-bottom: 5px; background: none; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; }
 .plan-menu .plan-places button { justify-content: flex-start; gap: 10px; min-height: 38px; padding: 6px 9px; font: 13px var(--font); color: var(--text); }

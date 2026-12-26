@@ -88,8 +88,6 @@ export function leaveOut(input, now, e) {
   const change = skipLinks(input, now, [e.id]);
   return { change, fields: priceOf(input, now, change) };
 }
-// Hurdle h falls with this portal; null: others see to it
-export const takeDown = (input, now, h, portal) => result(input, now, setRaze(input, [h], portal));
 
 // ---- thrown to the wrong portal ----
 // Links of the player's own side, none of the plan's, across what is still to throw and

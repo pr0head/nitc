@@ -26,7 +26,7 @@
 // nothing with it. No DOM and no map here.
 import { coordKey, fieldBank, fieldSize, fieldTest, linkKey, validPoint } from '../game/link-rules.js';
 import { cleanText, hashOf, round6 } from './plan-text.js';
-import { fitPoint, ringIssue, ringSize } from './ring.js';
+import { fitPoint, ringSize } from './ring.js';
 import { changeRoute, openRoute } from './plan-route.js';
 
 // How much can be worked out: portals in the zones and km across a zone. A larger plan opens
@@ -170,7 +170,6 @@ export function tooWide(type, zones) {
 // A zone changed by a point: too large, unless it was so and is no larger now, for one of old to be made
 // smaller point by point
 export const outgrown = (type, ring, was) => !!tooWide(type, [ring]) && ringSize(ring) > ringSize(was);
-export const zoneIssue = (type, ring) => ringIssue(ring, LIMITS[type].km);
 
 // The portal at `key` has gone to `to`: the anchor with it. The same recipe if it isn't one
 export function moveBase(recipe, key, to) {
