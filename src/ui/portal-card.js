@@ -768,7 +768,10 @@ export function mountPortalCard(engine) {
       : keys.state === 'partial' ? [dash, 'показаны не все ключи']
       : ['<span class="pd-muted">?</span>', 'ключи не загрузились'];
 
-    // stats: 8 figures in two columns of 4 (the grid fills column-first); the
+    // the player's own record here, once and for good: losing the portal keeps it
+    const yesNo = (v) => (v == null ? dash : v ? 'да' : 'нет');
+
+    // stats: 10 figures in two columns of 5 (the grid fills column-first); the
     // energy is not here — the resonator rose holds it in its centre
     const rows = [
       ['Ключи', ...keyCell],
@@ -776,10 +779,12 @@ export function mountPortalCard(engine) {
       ['AP за снос', String(G.destroyAp(d, g))],
       ['Линки', `${g.inc} вх / ${g.out} исх` +
         (g.extra ? ` <span class="pd-approx" title="рёбра полей, которых нет среди загруженных линков">+${g.extra}</span>` : '')],
+      ['Посещён', yesNo(d.visited), 'засчитан ли портал в вашу медаль Explorer'],
       ['Защита', mt.total ? `${mt.total}%` : dash, mitigationTip(mt, g.links, !pl)],
       ['Дальность', range.meanL > 0 ? (range.full ? fmtDist(range.m) : `<s>${fmtDist(range.m)}</s>`) : dash],
       ['Хаки', `${G.hacks(d)} · ${G.cooldownS(d)}с`],
       ['Поля', String(g.fields)],
+      ['Захвачен', yesNo(d.captured), 'засчитан ли портал в вашу медаль Pioneer'],
     ];
     // no photo of its own: the old one found for a retake takes its place
     const old = !d.photoUrl && reference?.status === 'found';

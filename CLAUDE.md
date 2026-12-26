@@ -61,6 +61,8 @@ to that original game. Practical consequences for us:
   (MU balance, top-10, own place; region = S2 L4, cell = L6, Ingress-style names). Both `no-store`.
 - 1.4.2: map portals and portal detail carry `photo_reward_available` (per-portal, same for
   everyone): `true` → an approved photo replacement earns +500 AP.
+- 1.4.4: the same two also carry `visited` / `captured` (the token's own agent, Explorer /
+  Pioneer rules, kept after the portal is lost). No list of all visited portals exists.
 - bbox order is **west,south,east,north**; `position:{latitude,longitude}` (no E6).
 - faction: `blue | green | neutral`. UUIDs are opaque keys, not coordinates.
 - Full, authoritative details: **https://netgress.ru/api-docs** (published by the Netgress
