@@ -19,7 +19,7 @@ const old = (name) => JSON.stringify([{ ...line, nitc: { plan: name } }]);
 async function receive(text) {
   const had = new Set(plans.list().map((p) => p.id));
   Object.assign(pasted, { text, said: [] });
-  await receivePlan({ getData: () => ({ portals: [] }) }, { shown() {} });
+  await receivePlan({ getData: () => ({ portals: [], links: [] }) }, { shown() {} });
   return plans.list().find((p) => !had.has(p.id));
 }
 
