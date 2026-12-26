@@ -19,8 +19,6 @@ import { narrow } from '../ui/phone.js';
 import { esc } from '../ui/esc.js';
 
 const svg = (body, size = 17) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
-// a stack of sheets
-const PLANS = svg('<path d="M8 3h9a2 2 0 0 1 2 2v11"/><rect x="3" y="7" width="12" height="14" rx="2"/><path d="M6.5 12h5M6.5 16h3"/>', 16);
 // the places: name and icon
 const PLACE = {
   draw: ['Рисунок', svg('<path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4zM14 6l4 4"/>')],
@@ -96,7 +94,7 @@ export function createPlanScreen({ container, menu, dock, getColor, onState, loo
   bus.on('planMake', ({ type }) => go({ type: 'make', plan: type }));
   bus.on('planForked', ({ to, moved }) => { if (moved) go({ type: 'forked', id: to }); });
 
-  menu.add({ icon: PLANS, label: 'Планы', onClick: () => go({ type: 'plans' }) });
+  menu.add({ onClick: () => go({ type: 'plans' }) });
   cross.addEventListener('click', () => (state.make ? go({ type: 'cancel' }) : hide()));
 
   // ---- the menu of the plan ----

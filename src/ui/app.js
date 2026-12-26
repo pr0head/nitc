@@ -19,8 +19,7 @@ import { mountPortalCard } from './portal-card.js';
 import { mountFieldStack } from './field-stack.js';
 import { mountFavorites } from '../plugins/favorites.js';
 import { mountGpsTracks } from '../plugins/gps-tracks.js';
-import { mountPlans } from '../plugins/plan-catalog.js';
-import { mountDrawTools } from '../plugins/draw-tools.js';
+import { mountPlanningDoor } from '../plugins/planning-door.js';
 import { mountInventory } from '../plugins/inventory.js';
 import { mountTracker } from '../plugins/tracker.js';
 import { keys } from '../state/keys.js';
@@ -81,8 +80,7 @@ export function showApp(root) {
   root.querySelector('.who__brand').insertAdjacentHTML('afterbegin', `<span class="ny-only ny-brand-hat">${HAT}</span>`);
   root.querySelector('.who').insertAdjacentHTML('beforeend', garland());
   mountLayers(app, engine);
-  mountPlans(engine); // before draw tools: they open the last plan
-  mountDrawTools(app, engine, menu);
+  mountPlanningDoor(app, engine, menu); // «Планы»: the planning itself comes when the map is up
   mountFavorites(menu, engine);
   mountGpsTracks(menu, engine); // before the field stack: a tap on a track is its
   mountInventory(menu, engine);
