@@ -159,6 +159,7 @@ export function mountDrawTools(container, engine, menu) {
     },
     recipe: () => params.recipe(), onParams: () => params.update(),
     onLive: (state) => screen.live(state),
+    onNames: (portals) => { names.learn(portals); keepNames(); },
     gesture: () => !!(select.dragging || pen.half), goSky: () => screen.go({ type: 'place', place: 'sky', tap: false }),
   });
 

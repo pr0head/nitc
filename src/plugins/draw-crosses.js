@@ -58,10 +58,11 @@ const TOLD = 6000; // so many names are kept: two full answers of the map
 // names: portal-names.js; ov: {pane, renderer}; dock (plan-dock.js) stands the panel; goTo(place): the player
 // is sent to another place;
 // onLive(state): the watching is 'on', 'held' in a pause or off, null; gesture(): something is dragged or half drawn; goSky(): «Небо» opens and the map stays; recipe(): the parameters of the plan; onParams(): the numbers or the marks are others now, while «Параметры» are open;
+// onNames(portals): a load has told of these, wherever the map is;
 // onCounts({own, links, fields, open, lost, unchecked, partly, asOf, empty}): after a recount, own: crossings of the plan with itself; links and fields in
 // the way; open: how many wait for an answer, null: not counted yet; lost: see lostOf() of sky-words.js; unchecked: not all of the plan's place has been seen, or, with asOf,
 // only then; of a large plan that of the nearest steps will do, partly: some of its links haven't been, even so
-export function createCrossCheck({ container, map, engine, names, ov, markerPane, dock, goTo, recipe, onParams, onCounts, onLive, gesture = () => false, goSky = () => goTo('sky') }) {
+export function createCrossCheck({ container, map, engine, names, ov, markerPane, dock, goTo, recipe, onParams, onCounts, onLive, onNames = () => {}, gesture = () => false, goSky = () => goTo('sky') }) {
   const crosses = createCrosses({ map, pane: markerPane });
   const rings = L.layerGroup(), signs = L.layerGroup(); // signs: the arrows and the numbers at the ground
   let on = false, model = [], empty = true;
@@ -85,7 +86,7 @@ export function createCrossCheck({ container, map, engine, names, ov, markerPane
   // the names the map and COMM have told lately: a link in the way is told of by them wherever the map is
   const named = new Map(); // portal → its name
   const learn = (portals) => { for (const p of portals) if (p.id && p.name) { named.delete(p.id); named.set(p.id, p.name); if (named.size > TOLD) named.delete(named.keys().next().value); } };
-  const take = (data, around) => { learn(data?.portals ?? []); sight.take(data, around); takenAt = Math.max(takenAt, data?.observedAt ?? 0); };
+  const take = (data, around) => { learn(data?.portals ?? []); onNames(data?.portals ?? []); sight.take(data, around); takenAt = Math.max(takenAt, data?.observedAt ?? 0); };
   // the area around the plan, read whole; each answer is of use, even when the rest fails
   async function fetchDetail(bbox, zoom, signal) {
     const data = await engine.loadDetail(bbox, zoom, signal);
