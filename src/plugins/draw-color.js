@@ -120,13 +120,20 @@ export function createDrawColor({ button, container, onApply }) {
     menu.hidden = true;
     backClosed(close);
   }
+  // clear of the strip with the hint: under it, else over it; no room for either: as it is
+  function clear(top) {
+    const h = menu.offsetHeight, most = container.clientHeight - h - 8, strip = container.querySelector('.plan-strip'), at = Math.min(top, most);
+    if (!strip?.offsetHeight || at + h + 8 <= strip.offsetTop || at >= strip.offsetTop + strip.offsetHeight + 8) return at;
+    const under = strip.offsetTop + strip.offsetHeight + 8, over = strip.offsetTop - h - 8;
+    return under <= most ? under : over >= 56 ? over : at;
+  }
   function open() {
     for (const b of menu.querySelectorAll('[data-color]')) b.setAttribute('aria-checked', String(b.dataset.color === current));
     menu.hidden = false;
     // beside the tools, level with the button; an upright phone has it over the sheet
     const tools = button.parentElement, at = container.getBoundingClientRect(), box = tools.getBoundingClientRect();
     menu.style.left = narrow.matches ? '' : box.right - at.left + 8 + 'px';
-    menu.style.top = narrow.matches ? '' : Math.min(button.getBoundingClientRect().top - at.top, container.clientHeight - menu.offsetHeight - 8) + 'px';
+    menu.style.top = narrow.matches ? '' : clear(button.getBoundingClientRect().top - at.top) + 'px';
     backOpen(close);
   }
 

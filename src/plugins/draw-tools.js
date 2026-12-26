@@ -100,8 +100,14 @@ export function mountDrawTools(container, engine, menu) {
     redraw(); pen.draw(); pen.list.render();
     flash(message, { err: false });
   }
+  // the names of its portals, for the next time the map doesn't answer
+  let keeps = null;
+  const keepNames = () => { keeps ??= setTimeout(() => { keeps = null; const id = plans.active()?.id; if (id && book.shapes.length) names.keep(id, book.shapes.flatMap((s) => s.latLngs)); }, 1000); };
+  for (const told of ['mapData', 'drawLoad', 'drawSettled', 'drawChanged']) bus.on(told, keepNames);
   // a plan switch (or its new version) replaces the model wholesale
   bus.on('drawLoad', (arr) => {
+    const id = plans.active()?.id;
+    if (id) names.recall(id);
     book.load(Array.isArray(arr) ? arr : []);
     setTool(null); redraw();
     screen.go({ type: 'loaded', id: plans.active()?.id ?? null });
@@ -207,7 +213,8 @@ export function mountDrawTools(container, engine, menu) {
   const screen = createPlanScreen({
     container, menu, dock, undo, clear: clearAll, getColor: () => color,
     onState(state, was, { type, tap, options }) {
-      if (!state.shown || state.place !== was.place || type === 'loaded') dock.retract();
+      if (type === 'loaded' || (state.make && !state.make.change && !was.make)) dock.say('flash', null); // whatever it was, it was of another plan
+      else if (!state.shown || state.place !== was.place) dock.retract();
       const { make } = state, there = state.shown && !(make && !make.change); // of a plan about to be made nothing is there yet
       if (there !== active) (there ? attach : detach)();
       const place = state.tool === 'params' ? 'params' : state.place;

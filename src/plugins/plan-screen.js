@@ -185,7 +185,7 @@ export function createPlanScreen({ container, menu, dock, getColor, onState, loo
     bar.style.left = left + 'px';
     bar.style.maxWidth = right - 8 - left + 'px';
     bar.style.width = narrow.matches ? right - 8 - left + 'px' : '';
-    // the name goes before the type: a row too short for both keeps the name
+    // a row too short for both has the type over the name
     const text = name.querySelector('.pb-text');
     bar.classList.remove('pb-tight');
     bar.classList.toggle('pb-tight', !narrow.matches && text.scrollWidth > text.clientWidth);
