@@ -29,11 +29,28 @@ test('the device keeps it for a week since the last one, and for the account tha
 });
 test('events that came before the player was known count once it is known whose the player is', () => {
   const r = rig(null); r.trust.hear([event('link_create', 'enl')]); assert.equal(r.trust.ok, false);
-  r.me = { id: 'foe', faction: 'enl' }; assert.equal(r.trust.ok, false, 'their own');
   r.me = { id: 'me', faction: 'res' }; assert.equal(r.trust.ok, true);
+  const q = rig(null); q.trust.hear([event('link_create', 'enl')]); q.me = { id: 'foe', faction: 'enl' }; assert.equal(q.trust.ok, false, 'their own');
+});
+test('what one account was told of proves nothing for another on the same page', () => {
+  const r = rig(); r.trust.hear([event('link_create', 'enl'), event('link_create', 'res')]); assert.equal(r.trust.ok, true);
+  r.me = { id: 'other', faction: 'res' }; assert.equal(r.trust.ok, false);
+  r.me = { id: 'foe', faction: 'enl' }; assert.equal(r.trust.ok, false);
+  r.trust.hear([event('link_create', 'res')]); assert.equal(r.trust.ok, true);
+  r.me = { id: 'me', faction: 'res' }; assert.equal(r.trust.ok, true, 'its own is remembered');
+  // out for a moment, and another comes in
+  const q = rig(); assert.equal(q.trust.ok, false); q.trust.hear([event('link_create', 'enl')]); q.me = null; assert.equal(q.trust.ok, false); q.me = { id: 'other', faction: 'res' }; assert.equal(q.trust.ok, false);
+});
+test('lost when COMM has kept silent: what was thrown before doesn\'t bring it back, nor does a page loaded anew; a newer link does', () => {
+  const r = rig(); assert.equal(r.trust.lose(), false, 'there was none'); r.trust.hear([event('link_create', 'enl')]);
+  r.clock.t += 60_000; assert.equal(r.trust.lose(), true); assert.equal(r.trust.ok, false);
+  r.clock.t += 60_000; r.trust.hear([event('link_create', 'enl')]); assert.equal(r.trust.ok, false);
+  const again = rig(undefined, r.storage, r.clock); again.trust.hear([event('link_create', 'enl')]); assert.equal(again.trust.ok, false);
+  for (const x of [r, again]) { x.trust.hear([{ ...event('link_create', 'enl'), time: r.clock.t }]); assert.equal(x.trust.ok, true); }
+  assert.equal(rig(undefined, r.storage, r.clock).trust.ok, true);
 });
 test('what is stored may be anything, and there may be no room', () => {
-  for (const bad of ['', '5', 'null', '[1]', '{"me":"x"}', '{"me":-1e99}', `{"me":${T0 + DAY}}`, '{']) { const r = rig(); r.storage.setItem(KEY, bad); assert.equal(r.trust.ok, false, bad); }
+  for (const bad of ['', '5', 'null', '[1]', '{"me":"x"}', '{"me":-1e99}', `{"me":${T0 + DAY}}`, `{"me":${-T0}}`, '{']) { const r = rig(); r.storage.setItem(KEY, bad); assert.equal(r.trust.ok, false, bad); }
   const full = { getItem: () => null, setItem() { throw new Error('full'); } }, r = rig(undefined, full);
   r.trust.hear([event('link_create', 'enl')]); assert.equal(r.trust.ok, true);
 });
