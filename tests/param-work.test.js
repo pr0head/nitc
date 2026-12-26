@@ -257,15 +257,20 @@ test('an empty «Максимум» with its contour alone, as the version befor
   assert.equal(u.plans.list().length, n, 'no second plan of it');
 });
 
-test('«Максимум полей» is called by the portal with the most links: a name typed, a plan saved before and one without such a name keep theirs', async () => {
+test('«Максимум полей» is called by the portal with the most links at its first calculation, and so it stays: a name typed, a plan saved before and one without such a name keep theirs', async () => {
   const degree = (u) => { const n = new Map(); for (const id of sideIds(u.plan.shapes)) for (const k of id.split('|')) n.set(k, (n.get(k) ?? 0) + 1); return n; };
   const top = (u) => { const n = degree(u), most = Math.max(...n.values()), key = [...n].filter(([, x]) => x === most).map(([k]) => k).sort()[0]; return D.portals.find((p) => coordKey(p) === key); };
   const u = await open({ type: 'max' }), first = top(u);
   assert.equal(u.plan.name, first.name); assert.equal(u.plan.auto, true);
-  // worked out anew it goes with the drawing, and back with an undo
+  // worked out anew it is called as it was, though another portal has the most now
   u.work.change('Портал возвращён', { ...u.recipe(), out: [first] }, 'x'); await u.land();
-  assert.equal(u.plan.name, top(u).name); assert.notEqual(u.plan.name, first.name);
+  assert.notEqual(top(u).name, first.name); assert.deepEqual([u.plan.name, u.plan.auto], [first.name, true]);
   u.work.undo(); u.book.undo();
+  assert.equal(u.plan.name, first.name);
+  // the calculation itself taken back, and made again
+  u.work.undo(); u.book.undo();
+  assert.deepEqual([u.plan.shapes, u.plan.name], [[], autoName({ now: u.plan.created })]);
+  u.work.run({ what: 'x' }); await u.land();
   assert.equal(u.plan.name, first.name);
   // a second plan of the same place
   u.plans.startTyped('max', emptyRecipe('max', { ring: D.ring })); u.work.run({ what: 'x' }); await u.land();

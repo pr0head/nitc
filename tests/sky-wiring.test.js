@@ -2,8 +2,10 @@
 // passes, the page is hidden or the plan changes. See fixtures/sky-app.js
 import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { app, close, comm, draw, event, forgetMe, go, groundText, hide, html, leave, maps, openPlan, panelHtml, pick, pickPlan, press, reopen, screen, server, sleep, state, tab, tell, text, wait, whoami } from './fixtures/sky-app.js';
-import { linkKey } from '../src/game/link-rules.js';
+import { app, close, comm, draw, event, forgetMe, go, groundText, hide, html, leave, maps, openPlan, panelHtml, pick, pickPlan, press, pressRun, reopen, screen, server, sleep, state, tab, tell, text, wait, whoami } from './fixtures/sky-app.js';
+import { coordKey, linkKey } from '../src/game/link-rules.js';
+import { planSteps } from '../src/plugins/plan-steps.js';
+import { goRound } from '../src/plugins/plan-ways.js';
 
 const MIN = 60_000, at = (x, y) => ({ lat: +(55.75 + y / 111_320).toFixed(6), lng: +(37.6 + x / 62_660).toFixed(6) });
 const portal = (id, x, y, faction = 'res') => ({ id, name: id, ...at(x, y), faction, level: 8, resoCount: 8 });
@@ -343,4 +345,53 @@ test('«Линковка»: the names of the portals are text', async () => {
   assert.match(said, /<b class="ui-title">&lt;img src=x title=&quot;[ABC]&quot; onerror=alert\(1\)&gt;<\/b>/);
   assert.ok(!said.includes('<img'), said);
   await leave(); server.world = was;
+});
+
+test('«Линковка»: the link gone round has fallen; the old order taken back, nothing more is said of it', async () => {
+  const portals = [
+    ['p0', 55.718459, 37.603944, 'res', 6],
+    ['p1', 55.71509, 37.604041, 'res', 1],
+    ['p2', 55.706258, 37.602279, 'res', 4],
+    ['p3', 55.710914, 37.626919, 'neu', 0],
+    ['p4', 55.706493, 37.624923, 'res', 8],
+    ['e0', 55.720046, 37.602439, 'enl', 8],
+    ['e1', 55.710814, 37.639589, 'enl', 8],
+    ['e2', 55.709375, 37.61517, 'enl', 8],
+    ['e4', 55.709429, 37.63498, 'enl', 8],
+    ['s0', 55.707295, 37.61926, 'res', 8],
+    ['s1', 55.716569, 37.610429, 'res', 8]].map(([id, lat, lng, faction, resoCount]) => ({ id, name: id, lat, lng, faction, level: faction === 'neu' ? 0 : 8, resoCount })), of = (id) => portals.find((p) => p.id === id);
+  const stray = { id: 'stray', a: of('s0'), b: of('s1'), faction: 'res' }, shapes = [
+    { type: 'polygon', color: '#a24ac3', latLngs: [{ lat: 55.71509, lng: 37.604041 }, { lat: 55.718459, lng: 37.603944 }, { lat: 55.710914, lng: 37.626919 }], nitc: {dir: [null, 1, null], step: [5, 5, 5], seq: [null, null, 12]} },
+    { type: 'polygon', color: '#a24ac3', latLngs: [{ lat: 55.706258, lng: 37.602279 }, { lat: 55.710914, lng: 37.626919 }, { lat: 55.718459, lng: 37.603944 }], nitc: {dir: [null, 0, null], step: [null, 5, 3], seq: [null, null, 3]} },
+    { type: 'polyline', color: '#a24ac3', latLngs: [{ lat: 55.710914, lng: 37.626919 }, { lat: 55.706493, lng: 37.624923 }] }];
+  await start({ links: [stray], portals, shapes });
+  await go('run'); await wait(2000);
+  const input = { shapes: plans().shapes, faction: 'res', data: { portals: server.world.portals, links: [stray], fields: [], corners: [], names: new Map(portals.map((p) => [coordKey(p), p.name])), whole: () => 1 } }, now = planSteps(input);
+  const way = goRound(input, now, { ...input.data, observedAt: 1, bbox: { w: 37, s: 55, e: 39, n: 57 }, lod: { has_portals: true, min_link_length_m: 0 }, truncated: {} }, now.hurdles.find((h) => h.id === linkKey(stray.a, stray.b)));
+  app.plans.setRoute(way.change.route, { shapes: way.change.shapes }); await draw(plans().shapes); await wait(2000);
+  assert.ok(!/обходит/.test(panelHtml('run')), 'it stands');
+  server.world.links = [];
+  await pressRun('refresh'); await screen({ w: 37.59, s: 55.70, e: 37.65, n: 55.73 }); await wait(40_000);
+  assert.match(panelHtml('run'), /Порядок обходит линк «s0» – «s1», а его больше нет.*Вернуть прежний порядок · [^<]*\+1 поле</s);
+  await pressRun('unorder'); await draw(plans().shapes);
+  assert.ok(app.told.some((t) => /^Порядок перестроен/.test(t)));
+  assert.ok(!/обходит|Вернуть прежний/.test(panelHtml('run')), panelHtml('run'));
+  await leave();
+});
+
+test('«Проверить ещё раз» in «Линковка» meets the limit: one pause is told; the keys alone, and it says so till they come', async () => {
+  await start(); await go('run'); await wait(2000);
+  const said = () => panelHtml('run').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
+  server.fail = () => 429;
+  await wait(3 * MIN); await pressRun('refresh'); await wait(1000);
+  app.bus.emit('mapFailed'); await wait(1000);
+  assert.ok(!/ Лимит запросов\. Повторить/.test(said().replace(/Ключи не загрузились \. Лимит запросов\. Повторить/, '')), said());
+  server.fail = null; await wait(40_000);
+  assert.ok(!/Лимит/.test(said()), said());
+  server.fail = (path) => path === 'me/keys' && 429;
+  await wait(MIN); await pressRun('refresh'); await screen(null); await wait(1000);
+  assert.match(said(), /Ключи не загрузились \. Лимит запросов\. Повторить можно через \d+ с/);
+  server.fail = null; await wait(40_000); await pressRun('refresh'); await wait(1000);
+  assert.ok(!/Ключи не загрузились/.test(said()), said());
+  await leave();
 });

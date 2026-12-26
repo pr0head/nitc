@@ -4,7 +4,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createGame } from './fixtures/walk-game.js';
 import { pauseHtml, pauseNow, pauseUntil, tickPauses, waitAttr } from '../src/plugins/pause-line.js';
-import { askHtml, brokenHtml } from '../src/plugins/run-html.js';
+import { tellsPause } from '../src/plugins/plan-check.js';
+import { askHtml, brokenHtml, sayHtml } from '../src/plugins/run-html.js';
 import { createActs } from '../src/plugins/run-acts.js';
 import { virusName } from '../src/plugins/plan-problems.js';
 import { leaveOut } from '../src/plugins/plan-ways.js';
@@ -90,6 +91,14 @@ test('the pause is counted down where it stands, then the button works again', (
   tickPauses(el, 3000); assert.deepEqual([text.textContent, button.disabled], ['Ошибка сервера. Повторить можно через 3 с', true]);
   tickPauses(el, 6000); assert.deepEqual([text.textContent, button.disabled], ['Можно повторить', false]);
   assert.match(pauseHtml({ why: '"><b>', until: 0 }), /data-why="&quot;&gt;&lt;b&gt;"/);
+});
+
+test('what came of «Проверить ещё раз»: a text, a pause, the keys with what they wait for', () => {
+  const pause = pauseUntil({ why: 'limit', wait: 30_000 });
+  assert.match(sayHtml(pause, true), /^<p class="pg-warn" role="status"><span data-until/);
+  assert.match(sayHtml({ lead: 'Ключи не загрузились', ...pause }), /^<p class="lr-note" role="status">Ключи не загрузились<span class="lr-held">\. <span data-until="\d+"[^>]*>Лимит запросов\. Повторить можно через/);
+  assert.equal(sayHtml('<b>'), '<p class="lr-note" role="status">&lt;b&gt;</p>');
+  assert.deepEqual([{ state: 'busy', wait: 9 }, { state: 'full', wait: 9 }, { state: 'wait', wait: 9 }, { state: 'busy', wait: 0 }, { state: 'part', wait: 9 }, { state: 'failed', wait: 9 }, null].map(tellsPause), [true, true, true, false, false, false, false]);
 });
 
 test('the question about a throw: a portal\'s name is text', () => {

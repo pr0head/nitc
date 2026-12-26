@@ -43,7 +43,7 @@ import { numberPins } from './draw-linkplan.js';
 import { changeText, costText, fieldsText, isBetter, lostIn, nameOf, pathText, quoted, taskText } from './plan-steps.js';
 import { plural } from './plan-format.js';
 import { virusName } from './plan-problems.js';
-import { checkText, STOCK_MS } from './plan-check.js';
+import { checkText, STOCK_MS, tellsPause } from './plan-check.js';
 import { ROUND_MOST, goRound } from './plan-ways.js';
 import { dropOrder, roundGone } from './plan-edits.js';
 import { createWalk, readTasks, thrownOf } from './link-walk.js';
@@ -51,12 +51,12 @@ import { createKeeper } from './walk-keeper.js';
 import { createNext } from './run-next.js';
 import { createActs } from './run-acts.js';
 import { createPresses, findPressed, findStep, markOf } from './run-presses.js';
-import { askHtml, brokenHtml, btn, emptyHtml, waitHtml } from './run-html.js';
+import { askHtml, brokenHtml, btn, emptyHtml, sayHtml, waitHtml } from './run-html.js';
 import { mapPins } from './map-pins.js';
 import { createFail } from './run-fail.js';
-import { pauseHtml, pauseUntil, tickPauses } from './pause-line.js';
+import { pauseUntil, tickPauses } from './pause-line.js';
 import { traceLine, zoneOutlines } from './plan-trace.js';
-import { ROUND_NO, badOf, heldUp, jobWords, lateText, lostText, roundText, throwWords } from './run-words.js';
+import { ROUND_NO, badOf, heldUp, jobWords, lateText, lostText, nextText, roundText, throwWords } from './run-words.js';
 
 const RING = '#ff8c1a', DONE = '#3fca4a';
 const WALK_M = 2000; // closer than this the route is on foot
@@ -96,7 +96,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
   let untold = false; // it has never been opened with this plan before: the player knows of no steps that could change
   let later = null, left = null;             // the next step on its way; the throw put off or left out just now
   // the look at the area; the rest being counted anew; what came of it or of «Проверить ещё раз», a text or a pause
-  let request = null, working = false, report = '', mapless = false, patience = null; // mapless: it is of a load that failed
+  let request = null, working = false, report = '', mapless = false, patience = null, keysAsked = false; // mapless: it is of a load that failed; keysAsked: by the player, at this step
   let strayId = null, strayIn = '';          // the wrong link shown on the map, and the part of it that was free then
   dock.add('run', { el, title: 'Линковка', head, onFold: () => fail.close() });
 
@@ -203,16 +203,18 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
     } catch (error) { working = false; if (shown) trouble(error); }
   }
   // The list goes round a link that is gone: what the app's own order would give, {now: the steps it was counted by,
-  // gone, cost}, and the way back to it
+  // gone, cost}, and the way back to it. → true: there was an offer, and it is over
   let offer = null;
   function weighBack() {
     const gone = now && seen() ? roundGone(input, now) : null;
-    if (!gone) { offer = null; return; }
-    if (offer?.now === now) return;
-    const mine = offer = { now, gone, cost: null };
+    if (!gone) { const had = offer; offer = null; return !!had; }
+    if (offer?.now === now) return false;
+    // the price of before stands until the new one is there
+    const mine = offer = { now, gone, cost: offer?.cost ?? null };
     price({ order: true }, (cost) => { mine.cost = cost; if (offer === mine && shown && lp) paint(); });
+    return false;
   }
-  const backHtml = () => (offer?.cost && isBetter(offer.cost) ? `<div class="lr-beside"><p>${esc(roundText(offer.gone))}</p></div><div class="pg-row">${btn('unorder', `${offer.gone.auto ? 'Вернуть прежний порядок' : 'Сбросить порядок'} · ${costText(offer.cost)}`)}</div>` : '');
+  const backHtml = () => (offer?.cost && isBetter(offer.cost) ? `<div class="lr-beside"><p>${esc(roundText(offer.gone))}</p></div><div class="pg-row lr-rest">${btn('unorder', `${offer.gone.auto ? 'Вернуть прежний порядок' : 'Сбросить порядок'} · ${costText(offer.cost)}`)}</div>` : '');
   function unorder() {
     const cost = offer?.cost;
     if (cost) edit(dropOrder(input), `Порядок перестроен: ${costText(cost)}`, { keep: true });
@@ -224,7 +226,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
     engine.load(); bus.emit('commPoll');
     const st = steps()[idx];
     if (st && !inView(st.portal)) around([st.portal, ...st.links.map((e) => e.to)]).then(() => { if (shown) news(); }, () => {});
-    if (now?.throws.length) keys.ask();
+    if (now?.throws.length) { keysAsked = true; keys.ask(); if (keys.failed) paint(); }
     if (checked?.state !== 'busy' && !checked?.wait) onCheck();
     clearTimeout(patience);
     patience = setTimeout(() => { if (reloading) failed('Карта не отвечает. Попробуйте ещё раз'); }, 15000);
@@ -268,6 +270,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
     if (stuck) write(`<div class="lr-scroll">${unkeptHtml()}${rowHtml(st, stuck)}${fail.html({ input, now, s: st, e: stuck })}${fail.looks ? '' : reportHtml()}</div>`, here, stuck.id);
     else {
       const next = ahead.show(now, st, input);
+      if (report.until && heldToo()) { report = ''; mapless = false; }
       write('<div class="lr-scroll">' + unkeptHtml() +
         (asked ? askHtml(lp.links.find((e) => e.id === asked), walk.foreign(asked)) : '') +
         (edited ? '<p class="lr-note" role="status">План изменён, остаток пересчитан</p>' : '') +
@@ -276,7 +279,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
         metaHtml(st, cut, count) +
         (warn.length ? `<ul class="lr-warn">${warn.map((w) => `<li>${w}</li>`).join('')}</ul>` : '') + restHtml(st, finished) +
         rowsBox(rows = rowsHtml(st)) +
-        (next ? `<p class="lr-note">Дальше: ${esc(nameOf(next.portal))}, ${pathText(distanceM([p.lat, p.lng], [next.portal.lat, next.portal.lng]))}</p>` : '') + '</div>' +
+        (next ? `<p class="lr-note">${esc(nextText(p, next.portal))}</p>` : '') + '</div>' +
         `<div class="lr-nav"><button type="button" class="ui-btn" data-act="prev" title="Предыдущий шаг" aria-label="Предыдущий шаг"${idx ? '' : ' disabled'}>‹</button>` +
         `<button type="button" class="ui-btn lr-reload" data-act="refresh" title="Загрузить карту, COMM и ключи сейчас"${reloading ? ' disabled' : ''}>${reloading ? 'Проверяю…' : '↻ Проверить ещё раз'}</button>` +
         `<button type="button" class="ui-btn" data-act="next" title="Следующий шаг" aria-label="Следующий шаг"${idx < s.length - 1 ? '' : ' disabled'}>›</button></div>`, here);
@@ -360,19 +363,25 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
   const unkept = () => walk.full || (tight && presses.size > 0);
   let tight = false, noRoom = false;
   const unkeptHtml = () => (noRoom ? '<p class="pg-warn" role="alert">Отметки не сохранены: в браузере нет места. Не закрывайте страницу</p>' : '');
-  const reportHtml = () => (report ? `<p class="${mapless ? 'pg-warn' : 'lr-note'}" role="status">${report.until ? pauseHtml(report) : esc(report)}</p>` : '');
+  const reportHtml = () => (report ? sayHtml(report, mapless) : keysAsked && keys.failed ? sayHtml({ lead: 'Ключи не загрузились', ...keys.failed }) : '');
 
   // The check of the plan: nothing to say while a whole one is fresh, or once the player has gone on from the step it was
   // said at. It is repeated with the button below
   let passed = null;
   const checkKey = (s) => (s ? [s.state, s.why, ...s.missing].join() : null);
+  function isQuiet() {
+    if (checkKey(checked) !== passed) passed = null;
+    return !checked || !!passed || (checked.state === 'full' && checked.fresh);
+  }
+  // one pause is told once, by the check: it goes on by itself
+  const heldToo = () => !isQuiet() && tellsPause(checked);
   function paintCheck() {
     const box = el.querySelector('.lr-check');
     if (!box) return;
-    if (checkKey(checked) !== passed) passed = null;
-    const quiet = !checked || passed || (checked.state === 'full' && checked.fresh);
+    const quiet = isQuiet();
     const html = quiet ? '' : `<span role="status">${esc(checkText(checked))}</span>`;
     box.hidden = quiet;
+    for (const x of el.querySelectorAll('.lr-held')) x.hidden = heldToo();
     if (box.innerHTML !== html) box.innerHTML = html;
   }
 
@@ -455,7 +464,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
   function go(i) {
     settleDown();
     if (i !== idx) { dock.retract(); passed = checkKey(checked); } // both were of the step left
-    idx = i; edited = early = false; report = '';
+    idx = i; edited = early = keysAsked = false; report = '';
     walk.show(steps(), i, true);
     fail.close();
     paint(); toStep(); onStep();
@@ -571,7 +580,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
       settleDown(); fail.close(); now = input = lp = null; idx = 0;
       bare(waitHtml());
     },
-    status(status) { checked = status; if (shown && lp) { paintCheck(); if (!behind) weighBack(); } },
+    status(status) { checked = status; if (shown && lp) { paintCheck(); if ((!behind && weighBack()) || (report.until && heldToo() && el.querySelector('.lr-check'))) paint(); } },
     update(next, status, from) {
       const was = steps()[idx]?.portal.key, off = left;
       if (walk.changed() && !untold && (walk.thrown.size || walk.tasks.size)) edited = true; // not begun yet, there is no rest of it
@@ -590,7 +599,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
       } else { settleDown(); idx = to; }
       if (fail.isOpen && !s[idx].todo.some((e) => e.id === fail.id)) fail.close();
       const at = s[idx]?.portal.key;
-      paint(); weighBack();
+      weighBack(); paint();
       if (!entering && was && at !== was && (tapped || !early)) toStep();
       if (!['none', 'busy'].includes(status.state) || status.ready) early = false;
       // once all who wait for the steps have them

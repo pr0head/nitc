@@ -172,6 +172,13 @@ export async function blind() {
   memory.removeItem('nitc.sky.watch'); tab.storage.removeItem('nitc.sky.comm');
   cross = build(); cross.update(plans.active().shapes); cross.show(); await settle(); await go(place);
 }
+// a button of «Линковка»
+export async function pressRun(act) {
+  const tag = [...panelHtml('run').matchAll(/<button[^>]*>/g)].map(([t]) => t).find((t) => t.includes(`data-act="${act}"`) && !t.includes(' disabled'));
+  if (!tag) throw new Error(`no button ${act}: ${panelHtml('run')}`);
+  const b = { dataset: Object.fromEntries([...tag.matchAll(/data-([a-z]+)="([^"]*)"/g)].map(([, k, v]) => [k, v])) };
+  panels.run.tell('click', { target: { closest: (s) => (s === '[data-act]' ? b : null) } }); await settle();
+}
 // an event of the page itself
 export async function tell(type, e) { page.tell(type, e); await settle(); }
 // a choice in a list: ids of the hurdles, what is picked

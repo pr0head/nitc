@@ -5,7 +5,7 @@ import { errText } from '../ui/errors.js';
 import { cleanText, linksText, plural } from './plan-format.js';
 import { checkText, clock, heldText, inText, lackText, piecesText, WHY } from './plan-check.js';
 import { awayText, endText, keptWords } from './plan-raze.js';
-import { cap, fieldsText, isKept as stays, pathText, quoted, thingsText } from './plan-steps.js';
+import { cap, fieldsText, inOrder, isKept as stays, pathText, quoted, thingsText } from './plan-steps.js';
 
 // The hurdles as they stand in the panel: those that fall with one portal together, asked again before the rest, then what
 // stays, then in the order of the steps. again(h): why the question is open once more, or null
@@ -166,7 +166,7 @@ const roundText = (ms) => (ms <= 90 * MIN ? `${Math.ceil(ms / MIN)} мин` : `$
 const spanText = (ms) => (ms < 90 * MIN ? `${Math.round(ms / MIN)} мин` : ms < 36 * 60 * MIN ? `${Math.round(ms / 60 / MIN)} ч` : `${Math.round(ms / 24 / 60 / MIN)} дн`);
 
 // ---- the losses, see sky-news.js ----
-const bare = (p) => p.name || 'без имени', endsText = (ends) => ends.map(bare).join(' – ');
+const bare = (p) => p.name || 'без имени', endsText = (ends) => inOrder(ends).map(bare).join(' – ');
 const atText = (x) => `${x.p.name ? `У портала ${quoted(x.p)}` : 'У портала без имени'} упали линки плана: ${x.ids.length}`;
 export const lossTitle = (x) => (x.kind === 'link' ? `Упал линк плана ${endsText(x.ends)}` : x.bare ? atText(x) : `${x.held ? `Противник захватил ${quoted(x.p)}` : `${x.p.name ? `Портал ${quoted(x.p)}` : 'Портал без имени'} снесли`}${x.ids.length ? `, упало линков плана: ${x.ids.length}` : ''}`);
 // of the question of a portal: what the last trouble has brought, '': there was no other

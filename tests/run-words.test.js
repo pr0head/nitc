@@ -4,7 +4,8 @@ import { planSteps } from '../src/plugins/plan-steps.js';
 import { setRaze } from '../src/plugins/plan-edits.js';
 import { virusName } from '../src/plugins/plan-problems.js';
 import { coordKey } from '../src/game/link-rules.js';
-import { backWords, badOf, badText, flipWords, jobWords, lateText, offWords, throwWords } from '../src/plugins/run-words.js';
+import { lossTitle } from '../src/plugins/sky-words.js';
+import { backWords, badOf, badText, flipWords, jobWords, lateText, nextText, offWords, roundText, thingName, throwWords } from '../src/plugins/run-words.js';
 
 const at = (id, lat, lng, faction = 'res', resoCount = 8, name = id) => ({ id, name, lat: 55.7 + lat / 1000, lng: 37.6 + lng / 1000, faction, level: faction === 'neu' ? 0 : 8, resoCount });
 const line = (a, b, step) => ({ type: 'polyline', latLngs: [a, b].map(({ lat, lng }) => ({ lat, lng })), nitc: { dir: [1], ...(step && { step: [step] }) } });
@@ -71,4 +72,19 @@ test('the ways out: a price for one there is, a reason for one there isn\'t', ()
   for (const why of ['slots', 'range', 'covered', 'cover', 'other']) assert.match(backWords({ why, to, n: 2 }, { to }).no, /^С «Кафе» не кинуть: [^:]+$/);
   assert.deepEqual([flipWords({ fields: 0, fall: 3 }, to), flipWords({ fields: 1, fall: 0 }, to).price], [{ text: 'Вирус на «Кафе»', price: 'упадёт линков плана: 3, поля целы' }, '+1 поле']);
   assert.equal(lateText([1, 2]), '. В конце то, что сейчас не кинуть: 2 линка');
+});
+
+test('the step after: its portal and how far it is; at the same portal it is said so', () => {
+  const p = (q) => ({ ...q, key: coordKey(q) });
+  assert.match(nextText(p(A), p(B)), /^Дальше: Гараж, \d+ м$/);
+  assert.equal(nextText(p(A), p({ ...A })), 'Дальше: здесь же');
+});
+
+test('a link on the map is named the same way round everywhere', () => {
+  const said = 'линк «Кафе» – «Гараж»', X = { ...A, key: coordKey(A) }, Y = { ...B, key: coordKey(B) };
+  for (const ends of [[X, Y], [Y, X]]) {
+    assert.equal(thingName({ ends }), said);
+    assert.equal(roundText({ links: [ends] }), `Порядок обходит ${said}, а его больше нет`);
+    assert.equal(lossTitle({ kind: 'link', ends }), 'Упал линк плана Кафе – Гараж');
+  }
 });
