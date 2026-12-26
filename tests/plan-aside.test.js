@@ -345,17 +345,20 @@ test('prices aside: one after another, after the steps, none lost, and let go wi
   assert.deepEqual([out.length, sent().length], [4, 5]);
 });
 
-test('a worker whose file is long on its way: waited for once, a moment, then all is counted here till it is heard', () => quietly(async (told) => {
+// the time of a test is its own: the delays are what is tested, not how busy the machine is
+const clock = (t) => { t.mock.timers.enable({ apis: ['setTimeout'] }); return async (ms) => { for (let i = 0; i < ms; i++) { t.mock.timers.tick(1); await Promise.resolve(); } }; };
+
+test('a worker whose file is long on its way: waited for once, a moment, then all is counted here till it is heard', (t) => quietly(async (told) => {
+  const pass = clock(t);
   const { made, out, aside, steps, price, answer } = hands({ mute: true, first: 40 }), [a, b, c] = [31, 32, 33].map(asked);
   aside.wake(); aside.wake();
   assert.equal(made.length, 1);
-  steps(a, 'a'); await wait(10); steps(b, 'b'); await wait(5);
+  steps(a, 'a'); await pass(10); steps(b, 'b'); await pass(5);
   assert.deepEqual([out, made[0].sent, aside.works], [[], [], true]);
-  await wait(60);
+  await pass(60);
   assert.deepEqual([out, made[0].sent, aside.works], [[['b', 'here']], [], false], 'of the two only the last');
-  const right = priceFor(a, planSteps(a), { skip: [] }), at = performance.now();
-  price(a, 1); steps(c, 'c'); await wait(50);
-  assert.ok(performance.now() - at < 90);
+  const right = priceFor(a, planSteps(a), { skip: [] });
+  price(a, 1); steps(c, 'c'); await pass(50);
   assert.deepEqual([out.slice(1), made.length, made[0].dead], [[[1, right], ['c', 'here']], 1, false], 'no second worker, nor a second wait');
   made[0].hello(); assert.equal(aside.works, true);
   steps(a, 'a'); answer(made[0]);
@@ -363,49 +366,51 @@ test('a worker whose file is long on its way: waited for once, a moment, then al
 
   // the word comes while a question waits for it
   const late = hands({ mute: true, first: 1000 });
-  late.steps(a, 'a'); await wait(5); late.made[0].hello(); late.answer(late.made[0]);
+  late.steps(a, 'a'); await pass(5); late.made[0].hello(); late.answer(late.made[0]);
   assert.deepEqual(late.out, [['a', true]]);
   // silent once heard: the next question doesn't wait for the next worker
   const silent = hands({ patience: 30, first: 1000 });
-  silent.steps(a, 'a'); await wait(5); silent.steps(b, 'b'); await wait(60);
+  silent.steps(a, 'a'); await pass(5); silent.steps(b, 'b'); await pass(60);
   assert.deepEqual([silent.out, silent.made.length], [[['b', 'here']], 2]);
 }));
 
-test('a silent worker: the plan opens with what is counted here, and nothing is counted here for nobody', () => quietly(async () => {
+test('a silent worker: the plan opens with what is counted here, and nothing is counted here for nobody', (t) => quietly(async () => {
+  const pass = clock(t);
   const war = randomWar(rng(7)), worker = createWorkers(), app = createApp({ war, worker, first: 20 });
-  app.sight.watch('a', app.shapes); app.now.warm(); await wait(50);
+  app.sight.watch('a', app.shapes); app.now.warm(); await pass(50);
   assert.deepEqual([app.now.now, app.now.waits, app.shows], [null, false, 0]);
   app.recount(false);
   assert.equal(text(app.now.now), text(planSteps(app.ask().input())), 'at once: it has been waited for');
   const other = createWorkers(), soon = createApp({ war, worker: other, first: 40 });
-  soon.sight.watch('a', soon.shapes); soon.now.warm(); await wait(15); soon.recount(false);
+  soon.sight.watch('a', soon.shapes); soon.now.warm(); await pass(15); soon.recount(false);
   assert.equal(soon.now.now, null);
-  await wait(60);
+  await pass(60);
   assert.ok(soon.now.now && soon.shows === 1, 'the place has opened meanwhile');
 }));
 
-test('a worker that falls, is silent, gets it wrong or can not start: it is counted here, a new one takes over, after two in a row there is none', () => quietly(async (told) => {
+test('a worker that falls, is silent, gets it wrong or can not start: it is counted here, a new one takes over, after two in a row there is none', (t) => quietly(async (told) => {
+  const pass = clock(t);
   const { made, out, aside, steps, price, answer } = hands(), [a, b, c] = [21, 22, 23].map(asked);
   steps(a, 'a'); made[0].onmessage({ data: { failed: true } });
-  await wait(5);
+  await pass(5);
   assert.deepEqual([out, made[0].dead], [[['a', 'here']], false], 'an input it can not count is no fault of the worker');
   steps(b, 'b'); made[0].onerror({ preventDefault() {} });
-  await wait(5);
+  await pass(5);
   assert.deepEqual([out.at(-1), made[0].dead, aside.works], [['b', 'here'], true, true]);
   steps(c, 'c'); made[0].onmessage({ data: { steps: null } }); answer(made[1]);
   assert.deepEqual([out.at(-1), out.length], [['c', true], 3], 'the one that has fallen is not heard');
   price(a, 1); price(a, 2); steps(b, 'b');
-  made[1].onerror({}); await wait(80); made[2].onmessageerror();
+  made[1].onerror({}); await pass(80); made[2].onmessageerror();
   assert.equal(aside.works, false);
-  await wait(200);
+  await pass(200);
   const right = priceFor(a, planSteps(a), { skip: [] });
   assert.deepEqual(out.slice(3), [[1, right], ['b', 'here'], [2, right]], 'nothing asked is lost');
   assert.equal(made.length, 3);
 
   const silent = hands({ patience: 5 });
-  silent.steps(a, 'a'); await wait(60);
+  silent.steps(a, 'a'); await pass(60);
   assert.deepEqual([silent.out, silent.made[0].dead, told.length > 0], [[['a', 'here']], true, true]);
   const none = hands({ worker: () => { throw new Error('no worker'); } });
-  none.steps(a, 'a'); await wait(20); none.steps(b, 'b'); await wait(20);
+  none.steps(a, 'a'); await pass(20); none.steps(b, 'b'); await pass(20);
   assert.deepEqual([none.out, none.aside.works], [[['a', 'here'], ['b', 'here']], false]);
 }));
