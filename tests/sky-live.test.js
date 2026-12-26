@@ -392,6 +392,48 @@ test('on a phone what came under COMM is told of once COMM is closed, if it is a
     view.comm = true; view.phone = false; await start({ place: null }); throws(X, Y); await until(() => app.told.length); assert.equal(app.told.length, 1);
   } finally { view.phone = view.comm = false; }
 });
+const taken = (id, faction, { silent = false, kind = 'capture' } = {}) => { Object.assign(server.world.portals.find((p) => p.id === id), { faction }); server.world.links = server.world.links.filter((l) => ![l.a.id, l.b.id].includes(id)); if (!silent) happens(kind, 'enl', [portal(id, ...{ A: [0, 0], B: [1000, 0], C: [500, 900] }[id])], { who: 'f1' }); };
+test('a link that waits to be told of has joined the question of its portal by then: it is the portal that is told of, once', async () => {
+  try {
+    view.phone = view.comm = true;
+    await start({ links: [link(A, B, 'res'), link(A, C, 'res')] }); drops(A, B, 'res', { who: 'f1' }); await wait(MIN + 5000); assert.equal(app.counts.open, 1);
+    taken('A', 'enl'); await wait(MIN + 5000); assert.deepEqual([app.told, app.counts.open], [[], 1]);
+    view.comm = false; await wait(1000); assert.deepEqual(app.told, ['Противник захватил «A»: упало линков плана 2']);
+    await wait(30_000); assert.equal(app.told.length, 1);
+    await go('sky'); assert.match(text(), /Требует решения: 1 \| \d\d:\d\d Противник захватил «A»/);
+  } finally { view.phone = view.comm = false; }
+});
+test('several links of one portal gone by the map, COMM not read yet: the words wait for it, no longer than eight seconds; the sound doesn\'t', async () => {
+  let waited = 0, cut = 0;
+  for (const [i, late] of [0, 3000, ...Array(10).fill(null)].entries()) {
+    await start({ links: [link(A, B, 'res'), link(A, C, 'res')] }); await wait(4 * MIN + i * 7000); app.told = []; sound.rung = 0;
+    // null: it is no capture, both are taken down and COMM never tells
+    if (late == null) { drops(A, B, 'res', { silent: true }); drops(A, C, 'res', { silent: true }); } else { taken('A', 'enl', { silent: true }); server.commLate = late; happens('capture', 'enl', [A], { who: 'f1' }); }
+    let rang = 0, said = 0; for (let k = 0; k < 150 && !said; k++) { await wait(1000); if (k === 0 || k === 35) await screen({ s: A.lat - 0.02, n: C.lat + 0.02, w: A.lng - 0.03, e: B.lng + 0.03 }, 13); if (sound.rung) rang ||= Date.now(); if (app.told.length) said = Date.now(); }
+    assert.ok(said - rang <= 9000, `${late}: ${said - rang}`); assert.equal(app.told.length, 1);
+    if (app.told[0].startsWith('Новых')) {
+      const read = server.log.find((x) => x.path.startsWith('activity') && x.at >= rang)?.at;
+      if (read && read < said) { cut++; assert.ok(said - read <= 2000, `COMM has been read, and has no word of it: ${said - read}`); } else { waited++; assert.ok(said - rang >= 7000, `${late}: said at once`); }
+    }
+    server.commLate = 0; await screen(null);
+  }
+  assert.ok(waited && cut, `${waited} ${cut}`);
+});
+test('a loss of portals without names waits for them, no longer than eight seconds', async () => {
+  for (const come of [true, false]) {
+    // portals nobody has read yet
+    const y = come ? 3000 : 6000, [P, Q, R] = [portal('P' + y, 0, y, 'res', ''), portal('Q' + y, 1000, y, 'res', ''), portal('R' + y, 500, y + 900, 'res', '')], box = { s: P.lat - 0.02, n: R.lat + 0.02, w: P.lng - 0.03, e: Q.lng + 0.03 };
+    server.nameless = true; await start({ shapes: [tri(P, Q, R)], portals: [P, Q, R], links: [link(P, Q, 'res')] }); await wait(2 * MIN); app.told = []; sound.rung = 0; drops(P, Q, 'res', { who: 'f1' }); await until(() => app.counts.open); assert.deepEqual([app.counts.open, app.told], [1, []], `${come}`);
+    await wait(3000); assert.deepEqual(app.told, []);
+    if (come) { server.nameless = false; for (const p of server.world.portals) p.name = p.id[0]; await screen(box); }
+    await wait(come ? 2000 : 7000); assert.deepEqual(app.told, [come ? 'Упал линк плана P – Q' : 'Упал линк плана без имени – без имени']);
+    server.nameless = false; await screen(null);
+  }
+});
+test('Т5: what stood when the page left is kept: a link that fell just before, untold by COMM, is told of after it', async () => {
+  await start({ links: [link(A, B, 'res'), link(A, C, 'res')] }); await wait(4 * MIN); drops(A, B, 'res', { silent: true });
+  await reload(); await wait(5 * MIN); assert.deepEqual([app.told.filter((x) => !/^Слежение работает/.test(x)), app.counts.open], [['Упал линк плана A – B'], 1]);
+});
 test('COMM falls silent about the other faction: the words go back to the map\'s, till COMM tells of a newer link', async () => {
   await start({ place: 'sky' }); await comm(event('link_create', 'enl', Date.now(), X, Z)); await wait(12 * MIN);
   assert.match(state(), /^● Слежу · (только что|\d+ с назад)$/); assert.doesNotMatch(text(), /COMM пока/);

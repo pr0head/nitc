@@ -118,14 +118,26 @@ export function createLive({ parts, sight, ask, askNames = () => {}, load, check
 
   // ---- what is said ----
   const say = (text, ms, button) => { told = []; dock.say('sky', { text, ...(button && { button }) }, ms); };
-  const isOpen = ({ kind, h, x }) => (kind === 'hurdle' ? !!steps()?.hurdles.some((y) => y.id === h.id && ask.isOpen(y)) : news.lost.some((y) => (kind === 'link' ? y.id === x.id : y.key === x.key)));
+  // What is to be told of as it is now: no question any more, it goes; a link that has joined the question of its portal is that question; each once
+  function current(list) {
+    const { hurdles } = steps(), { lost } = news, all = new Map();
+    for (const { kind, h, x } of list) {
+      if (kind === 'hurdle') { const y = hurdles.find((z) => z.id === h.id); if (y && ask.isOpen(y)) all.set(y.id, { kind, h: y }); continue; }
+      const y = (kind === 'link' && lost.find((z) => z.id === x.id)) || lost.find((z) => z.kind === 'portal' && (kind === 'link' ? z.ids.some(([id]) => id === x.id) : z.key === x.key));
+      if (y) all.set(y.key ?? y.id, { kind: y.kind, x: y });
+    }
+    return [...all.values()];
+  }
+  // several links of one portal, by the map alone: COMM may be about to tell that it was the portal
+  const ofOne = (all) => all.length > 1 && all.every(({ kind, x }) => kind === 'link' && x.blind) && all[0].x.ends.some((p) => all.every(({ x }) => x.id.split('|').includes(coordKey(p))));
   // COMM takes all of a phone's screen: what is said waits under it
   const under = () => phone.matches && !!document.querySelector('.comm--open');
   function tell() {
     unnamed = [];
     if (!heard.length || away() || gesture() || under() || !steps()) return;
     if (place() === 'sky') { heard = []; return; }
-    const now = steps(), all = [...(Date.now() < till ? told : []), ...heard].filter(isOpen).map((it) => (it.h ? { ...it, h: now.hurdles.find((h) => h.id === it.h.id) } : it));
+    const now = steps(), fresh = current(heard), all = current([...(Date.now() < till ? told : []), ...heard]);
+    if (ofOne(fresh) && Date.now() - heardAt < NAMES_MS && watch.readAt < heardAt) return;
     // a link the map has shown before COMM, a portal of the plan in a page just loaded: they are to be named first
     const { h, x } = all.length === 1 ? all[0] : {}, nameless = (h ? (h.field ? [] : h.ends) : x ? x.ends ?? [x.p] : []).filter((p) => !p.name);
     if (nameless.length && Date.now() - heardAt < NAMES_MS) { unnamed = nameless; askNames(); return; }
