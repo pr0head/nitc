@@ -1,4 +1,4 @@
-// Top-right toolbar (now just the layers button; it moves left of an open
+// Top-right map toolbar (it moves left of an open
 // portal card). Items stack in mount order.
 //   addToolbarButton — button + side panel; a click on the button opens and
 //     closes it (no hover: the button comes back under the pointer when the
@@ -15,7 +15,7 @@ function getToolbar(container) {
   return tb;
 }
 
-function makeItem(container, { icon, title }) {
+export function makeItem(container, { icon, title }) {
   const item = document.createElement('div'); item.className = 'tb-item';
   const btn = document.createElement('button'); btn.className = 'tb-btn'; btn.type = 'button';
   btn.title = title; btn.innerHTML = icon;
@@ -24,7 +24,7 @@ function makeItem(container, { icon, title }) {
   return { item, btn };
 }
 
-export function addToolbarButton(container, { icon, title }) {
+export function addToolbarButton(container, { icon, title, onOpen }) {
   const { item, btn } = makeItem(container, { icon, title });
   const panel = document.createElement('div'); panel.className = 'tb-panel'; panel.hidden = true;
   item.append(panel);
@@ -34,6 +34,7 @@ export function addToolbarButton(container, { icon, title }) {
     panel.hidden = h;
     btn.classList.toggle('on', !h);
     btn.setAttribute('aria-expanded', String(!h));
+    if (!h) onOpen?.();
     if (coarsePointer) { if (h) backClosed(close); else backOpen(close); }
   }
   // a press that moved (a drag) ends in a click too: that one doesn't count
@@ -46,5 +47,5 @@ export function addToolbarButton(container, { icon, title }) {
   }, true);
   btn.setAttribute('aria-expanded', 'false');
   btn.addEventListener('click', () => setHidden(!panel.hidden));
-  return { item, btn, panel };
+  return { item, btn, panel, close };
 }
