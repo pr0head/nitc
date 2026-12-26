@@ -54,9 +54,11 @@ const presses = (box) => ({
   },
   pick: (ids, value) => box.on.change({ target: { dataset: { raze: ids }, value, blur() {} } }),
 });
+// nothing is watched
+const OFF = { on: false, flood: false, text: () => null, news: { lost: [], feed: [], count: 0, timeOf: () => null, accept() {} } };
 function sky(input, more = {}) {
   const h = host(input), ask = more.ask ?? createAsk({ store: createSkyMarks({ storage: createStorage().openTab().storage, bus: createBus() }) }), cards = [], drawn = [], kept = () => ask.kept('p'), now = planSteps({ ...input, kept: kept(), advise: true });
-  const it = createSky({ ...h, ov: {}, marks: (pts) => drawn.push(pts), ask, goTo() {}, bringIn: (p) => h.moves.push(p), cardBeside: (p) => cards.push(p), onRefresh() {}, onCheck() {}, onAnswer: () => p.follow(), foresee() {} });
+  const it = createSky({ ...h, ov: {}, marks: (pts) => drawn.push(pts), ask, goTo() {}, bringIn: (p) => h.moves.push(p), cardBeside: (p) => cards.push(p), onRefresh() {}, onCheck() {}, onAnswer: () => p.follow(), onWatch() {}, live: more.live ?? OFF, foresee() {} });
   ask.update({ id: 'p', now, plan: 'x', data: input.data, at: 1e12 });
   it.update({ input: { ...input, advise: true }, now, status: FULL, load: {}, items: null, itemsState: 'idle', points: [], self: [], seen: true, some: true, draw() {}, ...more.show });
   const p = { ...h, ...presses(it.el), it, now, ask, cards, drawn,
@@ -341,7 +343,19 @@ test('one that falls with the virus picked for another is no question', () => {
   // the list tells what it falls with, not that it stays
   const other = p.now.hurdles.find((h) => h.id !== st);
   p.press((d) => d.fold === 'done'); p.press((d) => d.act === 'fold' && d.fold.includes('mine')); p.press((d) => d.act === 'fold' && d.fold === other.id);
-  assert.match(p.html().split(`data-raze="${other.id}"`)[1], /^><option value="">Оставить<\/option>.*?<option value="[^"]*" selected>Вирус на «T»</);
+  // it can't be left to stand by itself: which link the virus is for is told, here and at «Земля»
+  const goes = /^><option value="[^"]*" selected>Вирус на «T»<(?:(?!Оставить).)*?<\/label><p>Уйдёт с вирусом для линка (S – T|T – S)<\/p>/s, at = (html, id) => html.split(`data-raze="${id}"`)[1];
+  assert.match(at(p.html(), other.id), goes);
+  const [route] = JSON.parse(p.routes.at(-1)), g = ground({ ...given, route });
+  for (const id of [st, other.id]) if (!g.html().includes(`data-raze="${id}"`)) g.press((d) => d.act === 'fold' && d.fold === id);
+  assert.match(at(g.html(), other.id), goes);
+  // the one it is for, and all of them together, can be
+  for (const it of [p, g]) {
+    if (!it.html().includes(`data-raze="${st}"`)) it.press((d) => d.act === 'fold' && d.fold === st);
+    assert.match(at(it.html(), st).split('</label>')[0], />Оставить</);
+  }
+  const [both] = [...g.html().matchAll(/data-raze="([^"]* [^"]*)"/g)].map((m) => m[1]);
+  assert.match(at(g.html(), both).split('</label>')[0], />Оставить</);
   assert.equal(sumOf(p.now, p.ask.isKept).flip, 1);
 });
 

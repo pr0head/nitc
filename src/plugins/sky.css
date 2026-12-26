@@ -1,9 +1,11 @@
 /* «Небо» (sky-panel.js): what is in it is dressed as «Земля», see .pg-* in draw-tools.css */
 .sky { display: flex; flex-direction: column; min-height: 0; }
 .sky[hidden], .sky-body > [hidden] { display: none; }
-/* one line, whatever it has to say: the buttons of the first question are to be in sight */
+/* one height, whatever it has to say: the buttons of the first question are to be in sight */
 .sky-state { flex: none; display: flex; align-items: center; gap: 8px; padding: 0 5px 0 11px; border-bottom: 1px solid var(--line); color: var(--muted); }
-.sky-state > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* a long state goes on to more lines: three of them are no higher than the buttons beside */
+.sky-say { flex: 1; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; font-size: 12px; line-height: 1.2; }
+.sky-acts { flex: none; display: flex; align-items: center; gap: 4px; padding: 4px 0; }
 .sky-state .ui-icon { flex: none; font-size: 16px; }
 .sky-state .ui-icon:disabled { opacity: 0.5; cursor: default; }
 .sky-ask > h4:first-child { margin-top: 0; }
@@ -14,8 +16,21 @@
   overflow-wrap: anywhere; cursor: pointer;
 }
 @media (pointer: coarse) { .sky-title { min-height: 36px; } }
+.sky-q.new { margin: 0 -11px; padding-left: 11px; padding-right: 11px; background: var(--accent-bg); }
+.sky-event { display: flex; align-items: flex-start; gap: 8px; border-top: 1px solid var(--line); color: var(--muted); }
+.sky-event > p { flex: 1; min-width: 0; margin: 0; padding: 8px 0; }
+.sky-event > .ui-icon { flex: none; }
 .sky-title:hover, .sky-q.on .sky-title, .sky-self .pg-thing.on { color: var(--accent); }
 .sky-ask > .pg-row:last-child, .sky-self .pg-row { margin-bottom: 6px; }
+/* the question of the hour: over whatever takes the whole screen, COMM and the dialogs too: it has a minute to be answered */
+.sky-hour {
+  position: absolute; top: var(--plan-top); right: 60px; z-index: 1600; box-sizing: border-box; width: 300px; padding: 10px 12px 12px;
+  background: var(--panel-bg); border: 1px solid var(--warn); border-radius: 10px; box-shadow: 0 6px 26px #000a; font-size: 13px; line-height: 1.4; color: var(--text);
+}
+.sky-hour[hidden], .sky-hour [hidden] { display: none; }
+.sky-hour p { margin: 2px 0 0; color: var(--muted); }
+.sky-hour .pg-row > .ui-btn { flex: 1; }
+@media (max-width: 560px) { .sky-hour { left: 10px; right: 10px; width: auto; } }
 /* a phone on its side: four buttons in one row, and no scrolling to those of the first question, asked again and with names of
    sixty letters. The portal advised is one of the two in the title over it, so its name is cut, not the step after it */
 @media (max-height: 500px) and (min-width: 561px) {
@@ -30,6 +45,10 @@
   .sky-advice, .sky-advice > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sky-advice:has(> span) { display: flex; }
   .sky-advice > span { flex: 0 1 auto; min-width: 0; }
+  .sky-toll.sky-brief { -webkit-line-clamp: 1; }
+}
+/* on any phone the warning gives way to the buttons */
+@media (max-width: 560px), (max-height: 500px) {
   .sky-toll { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
   .sky-ask:has(.sky-toll) > h4:first-child { display: none; } /* how many wait is at the place's button */
 }

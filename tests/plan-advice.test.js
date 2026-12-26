@@ -88,6 +88,13 @@ test('a portal what is kept falls with: advised if every end is such; with the v
   const kept = advised(two).hurdles.map((h) => h.id).filter((x) => x !== tp), now = advised({ ...two, kept });
   assert.equal(kept.length, 2);
   assert.ok(['T', 'P'].includes(of(now, tp).advice.id));
+  // none is spared: the one the fewer of them fall with, whichever it is
+  const G = at('G', 420, 1100);
+  for (const more of ['T', 'P']) {
+    const data = { ...two.data, portals: [...two.data.portals, G], links: [...two.data.links, more === 'T' ? link(T, G) : link(P, at('H', 500, -1200))] }, all = { ...two, data }, others = advised(all).hurdles.map((h) => h.id).filter((x) => x !== tp);
+    assert.equal(others.length, 3);
+    assert.equal(of(advised({ ...all, kept: others }), tp).advice.id, more === 'T' ? 'P' : 'T');
+  }
   const h = of(advised(input), tp), change = setRaze(input, [h], h.ends.find((p) => p.id === 'T')), then = advised({ ...input, ...change, kept: [ts] });
   assert.deepEqual([of(then, ts).kept, isKept(of(then, ts)), of(then, ts).portal.id], [true, false, 'T']);
   const left = of(advised({ ...input, ...setRaze(input, [of(advised(input), ts)], null), kept: [ts] }), ts);

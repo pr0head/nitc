@@ -9,6 +9,8 @@
 //
 // What happened to the plan is said here too, where the player looks: under the
 // head of the dock, atop the strip, or at the top of the map when neither shows.
+// What the watching has noticed comes by itself, so it pushes nothing the player may be
+// about to press: it lies over the free part of the map.
 import L from 'leaflet';
 import './plan-dock.css';
 import { bus } from '../state/bus.js';
@@ -20,6 +22,8 @@ const touch = matchMedia('(pointer: coarse)');
 const TINY = 340; // less than this over the keyboard: only the field and the list, over the top row
 const EDGE = 10, GAP = 8, WIDE = 360, LOW = 330;
 const MOST = 0.8; // of a plan in sight: enough not to zoom out for the rest
+const WORD = 340, LEAST = 220, RIGHT = 60; // of what the watching says: as wide, no narrower; the buttons of the map on the right
+const PRESSED = 'button, select, input, textarea, a[href], summary, label, [role=button], [data-act]';
 const FOLD = 'nitc.lp.fold'; // the linking stays folded between visits
 
 export function createPlanDock({ container, map }) {
@@ -36,7 +40,7 @@ export function createPlanDock({ container, map }) {
   const dock = make('plan-dock', '<div class="ui-head"><b class="ui-title"></b>' +
     '<button type="button" class="ui-icon ui-fold"></button><button type="button" class="ui-icon plan-dock-x" title="Закрыть" aria-label="Закрыть">×</button></div>' +
     SAID + '<div class="plan-dock-body"></div>');
-  const note = make('plan-note', SAID);
+  const note = make('plan-note', SAID), word = make('plan-note plan-word', SAID);
   const head = dock.querySelector('.ui-head'), title = dock.querySelector('.ui-title'), body = dock.querySelector('.plan-dock-body');
   const fold = dock.querySelector('.ui-fold');
 
@@ -78,25 +82,19 @@ export function createPlanDock({ container, map }) {
   }
 
   // ---- what is said ----
-  const said = { notice: null, flash: null }, timers = {};
+  const said = { notice: null, flash: null }, heard = { sky: null }, timers = {}; // sky: what the watching has noticed
   // {text, err, button: {label, onClick}} for ms; null takes it back
   function say(slot, what, ms = 0) {
     clearTimeout(timers[slot]);
-    said[slot] = what;
+    (slot in heard ? heard : said)[slot] = what;
     if (what && ms) timers[slot] = setTimeout(() => say(slot, null), ms);
     place();
   }
   // an undo offered with a message is of that one edit: what comes next takes it back
   function retract() { if (said.flash?.button) say('flash', null); }
-  let shownIn = null, shownWhat = '';
-  function speak(where) {
-    const now = [said.notice, said.flash].filter(Boolean), print = JSON.stringify(now);
-    if (where === shownIn && print === shownWhat) return;
-    if (shownIn && shownIn !== where) shownIn.querySelector('.plan-said').hidden = true;
-    shownIn = where; shownWhat = print;
-    const box = where.querySelector('.plan-said');
-    box.hidden = !now.length;
-    box.replaceChildren(...now.map(({ text, err, button }) => {
+  function put(box, list) {
+    box.hidden = !list.length;
+    box.replaceChildren(...list.map(({ text, err, button }) => {
       const row = document.createElement('p'), line = document.createElement('span');
       line.textContent = text;
       row.append(line);
@@ -109,6 +107,47 @@ export function createPlanDock({ container, map }) {
       }
       return row;
     }));
+  }
+  let shownIn = null, shownWhat = '';
+  function speak(where) {
+    const now = Object.values(said).filter(Boolean), print = JSON.stringify(now);
+    if (where === shownIn && print === shownWhat) return;
+    if (shownIn && shownIn !== where) shownIn.querySelector('.plan-said').hidden = true;
+    shownIn = where; shownWhat = print;
+    put(where.querySelector('.plan-said'), now);
+  }
+  // No room between the panel and the card: over one of the two, as low as nothing to be pressed is under it, → how far from the bottom.
+  // There is no such place: at the bottom, and a press on the text goes no further
+  function over() {
+    const box = container.getBoundingClientRect(), w = word.offsetWidth, h = word.offsetHeight, most = container.clientHeight - EDGE - h;
+    const keys = [...document.querySelectorAll(PRESSED)].filter((el) => !word.contains(el)).map((el) => el.getBoundingClientRect()).filter((b) => b.width > 0 && b.height > 0)
+      .map((b) => ({ left: b.left - box.left, right: b.right - box.left, from: box.bottom - b.bottom, to: box.bottom - b.top })).sort((a, b) => a.from - b.from);
+    for (const left of [EDGE, Math.min(cardLeft() ?? EDGE, container.clientWidth - EDGE - w)]) {
+      let up = EDGE;
+      for (const k of keys) if (k.left < left + w && k.right > left && k.from < up + h && k.to > up) up = k.to + 2;
+      if (up <= most) return { left, up };
+    }
+    return { left: EDGE, up: EDGE };
+  }
+  // Over the map: beside what stands on the left, up to the card; under what stands at the top there. The strip may have the same button already
+  let wordOf = null, wordSame = false;
+  function voice(card) {
+    const { sky } = heard, same = !strip.hidden && [...strip.querySelectorAll('.ps-row button')].some((b) => b.textContent === sky?.button?.label);
+    if (sky !== wordOf || same !== wordSame) { wordOf = sky; wordSame = same; put(word.querySelector('.plan-said'), sky ? [same ? { text: sky.text } : sky] : []); }
+    word.hidden = !sky;
+    if (!sky) return;
+    const upright = narrow.matches, shown = (el) => el && !el.hidden && el.offsetWidth > 0;
+    const left = upright ? EDGE : Math.max(EDGE, ...[tools, dock, tall() && strip].filter(shown).map((el) => right(el) + GAP));
+    const width = Math.min(WORD, (upright || card == null ? container.clientWidth - RIGHT : card - GAP) - left), low = width < LEAST;
+    const { style } = word;
+    word.classList.toggle('over', low);
+    style.left = (low ? EDGE : left) + 'px'; style.maxWidth = (low ? WORD : width) + 'px';
+    style.top = low ? 'auto' : ''; style.bottom = '';
+    if (low) { const at = over(); style.left = at.left + 'px'; style.bottom = at.up + 'px'; return; }
+    const lies = (el) => shown(el) && el.offsetLeft < left + word.offsetWidth && right(el) > left && el.offsetTop < word.offsetTop + word.offsetHeight + GAP;
+    for (const el of [note, container.querySelector('.trk-chip'), strip, container.querySelector('.sky-hour')]) {
+      if (lies(el) && el.offsetTop + el.offsetHeight > word.offsetTop - GAP) style.top = el.offsetTop + el.offsetHeight + GAP + 'px';
+    }
   }
 
   // ---- where ----
@@ -143,7 +182,7 @@ export function createPlanDock({ container, map }) {
     const room = roomBy({ narrow: upright, card, width: container.clientWidth, dock: left + dockWidth(), strip: past, most: low.matches && !tall() ? Infinity : undefined });
     dock.hidden = key == null || key === 'make' || (key === 'draw' && !upright) || !room.dock || (typing && upright);
     dock.style.left = upright ? '' : left + 'px';
-    const talk = !!(said.notice || said.flash);
+    const talk = Object.values(said).some(Boolean);
     strip.hidden = (key !== 'draw' && key !== 'make') || !room.strip || !(filled || talk);
     strip.style.left = upright ? '' : past + 'px';
     strip.style.maxWidth = upright ? '' : room.strip + 'px';
@@ -156,6 +195,7 @@ export function createPlanDock({ container, map }) {
     note.style.maxWidth = tools.hidden || upright || card == null ? '' : card - past - GAP + 'px';
     note.style.top = !note.hidden && chip?.offsetTop < 120 ? chip.offsetTop + chip.offsetHeight + GAP + 'px' : '';
     dock.classList.toggle('no-card', !fitsCard());
+    voice(card);
     keyboard();
     measure();
     hold = false;
@@ -175,7 +215,7 @@ export function createPlanDock({ container, map }) {
   sized.observe(dock); sized.observe(strip);
   requestAnimationFrame(() => { // the rest of the page is there by now
     const seen = new MutationObserver(place);
-    for (const el of document.querySelectorAll('.pd, .trk-lm, .trk-chip')) seen.observe(el, { attributes: true, attributeFilter: ['hidden'] });
+    for (const el of document.querySelectorAll('.pd, .trk-lm, .trk-chip, .sky-hour')) seen.observe(el, { attributes: true, attributeFilter: ['hidden'] });
     place();
   });
 

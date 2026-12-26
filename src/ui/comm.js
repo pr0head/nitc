@@ -27,6 +27,7 @@ import { createMapPane } from '../map/panes.js';
 import './comm.css';
 import { MAP, FACTION } from '../config.js';
 import { getActivity } from '../api/intel.js';
+import { planPause } from '../api/budget.js';
 import { adaptEvent } from '../adapter/model.js';
 import { fcol } from '../map/render.js';
 import { geodesicPath, distanceM, fmtLength } from '../map/geo.js';
@@ -113,6 +114,7 @@ export function mountComm(container, engine, menu) {
   function fail(e, my) {
     if (e?.name === 'AbortError' || my !== gen) return;
     if (e?.code === 'unauthorized') { location.reload(); return; }
+    planPause.note(e); // the limit is one for all that the page asks
     err = errText(e?.code, e?.retryAfter);
   }
 

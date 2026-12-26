@@ -40,6 +40,7 @@ import { createGround } from './plan-ground.js';
 import { createPlanCheck, KEYS_MS, MOST, STOCK_MS } from './plan-check.js';
 import { createSkyZone } from './sky-zone.js';
 import { createSky } from './sky-panel.js';
+import { createLive } from './sky-live.js';
 import { lostOf } from './sky-words.js';
 import { createAsk, SKY_KEY } from './sky-ask.js';
 import { createCrosses, linkCrossings, planArcs, selfCrossings } from './plan-crosses.js';
@@ -52,14 +53,15 @@ import { mapLinks } from './plan-steps.js';
 
 const ITEMS_MS = 60_000; // the items count that long
 const KNOWN_MS = 600_000; // so long what is known of the map is told of as of now
+const TOLD = 6000; // so many names are kept: two full answers of the map
 
 // names: portal-names.js; ov: {pane, renderer}; dock (plan-dock.js) stands the panel; goTo(place): the player
 // is sent to another place;
-// recipe(): the parameters of the plan; onParams(): the numbers or the marks are others now, while «Параметры» are open;
+// onLive(state): the watching is 'on', 'held' in a pause or off, null; gesture(): something is dragged or half drawn; goSky(): «Небо» opens and the map stays; recipe(): the parameters of the plan; onParams(): the numbers or the marks are others now, while «Параметры» are open;
 // onCounts({own, links, fields, open, lost, unchecked, partly, asOf, empty}): after a recount, own: crossings of the plan with itself; links and fields in
 // the way; open: how many wait for an answer, null: not counted yet; lost: see lostOf() of sky-words.js; unchecked: not all of the plan's place has been seen, or, with asOf,
 // only then; of a large plan that of the nearest steps will do, partly: some of its links haven't been, even so
-export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goTo, recipe, onParams, onCounts }) {
+export function createCrossCheck({ container, map, engine, names, ov, markerPane, dock, goTo, recipe, onParams, onCounts, onLive, gesture = () => false, goSky = () => goTo('sky') }) {
   const crosses = createCrosses({ map, pane: markerPane });
   const rings = L.layerGroup(), signs = L.layerGroup(); // signs: the arrows and the numbers at the ground
   let on = false, model = [], empty = true;
@@ -80,11 +82,14 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
     const on = () => { if (document.hidden && !signal?.aborted) return; document.removeEventListener('visibilitychange', on); signal?.removeEventListener('abort', on); done(); };
     document.addEventListener('visibilitychange', on); signal?.addEventListener('abort', on);
   }));
-  const take = (data, around) => { sight.take(data, around); takenAt = Math.max(takenAt, data?.observedAt ?? 0); };
+  // the names the map and COMM have told lately: a link in the way is told of by them wherever the map is
+  const named = new Map(); // portal → its name
+  const learn = (portals) => { for (const p of portals) if (p.id && p.name) { named.delete(p.id); named.set(p.id, p.name); if (named.size > TOLD) named.delete(named.keys().next().value); } };
+  const take = (data, around) => { learn(data?.portals ?? []); sight.take(data, around); takenAt = Math.max(takenAt, data?.observedAt ?? 0); };
   // the area around the plan, read whole; each answer is of use, even when the rest fails
   async function fetchDetail(bbox, zoom, signal) {
     const data = await engine.loadDetail(bbox, zoom, signal);
-    if (data) { take(data); run.see(data); check.seen(data); }
+    if (data) { take(data); run.see(data); check.seen(data); live.watch.seen(data); }
     return data;
   }
   const snapshots = createAreaSnapshotLoader({ readViewport: () => engine.getSnapshot(), fetchDetail, cooldown: planPause });
@@ -102,6 +107,13 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
     onStep: () => look({ step: true }),
     onCheck: () => look({ hand: true }),
     recount: () => compute({ here: true }), news: () => compute(), keep, trouble,
+  });
+
+  // The watching: it works at every place, so with it on the marks and the questions are kept up at every one
+  const live = createLive({ parts, sight, ask, askNames: () => askNames(), dock, container, onLive, goSky, gesture, place: () => place, shown: () => on, empty: () => empty,
+    load: async (...what) => { const data = await fetchDetail(...what); soon(); return data; }, checking: () => check.busy,
+    steps: () => steps.now, open: () => (walked() ? run.walk.place?.open?.key : null), hands: () => (walked() ? run.walk.tasks : new Map()), lines: () => crossed?.drawn ?? [],
+    point: (what) => sky.point(what), compute: () => soon(), resumed() { due = true; soon(); }, repaint: (line) => { if (place === 'sky') if (line) sky.line(); else { showCheck(); sky.paint(); } },
   });
 
   // the plan's own crossings depend on its edges alone, not on the map: kept
@@ -136,11 +148,12 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
   let crossed = null; // crossed: {model, data, plan}: what the crosses were looked for in
   function recount(here) {
     const observed = engine.getData(), id = plans.active()?.id ?? null;
-    if (id !== sight.planId && needsCheck()) due = true;
+    if (id !== sight.planId && checksItself()) due = true;
+    live.follow();
     sight.watch(id, model);
     take(observed);
     // What is thrown sets the order of the steps, so the map is read for it first
-    if (place) { run.follow(id, model); run.see(observed); run.weigh(sight); }
+    if (place || live.on) { run.follow(id, model); run.see(observed); run.weigh(sight); }
     const data = sight.world();
     crosses.drop();
     const drawn = model === crossed?.model ? crossed.drawn : planArcs(model), links = mapLinks(data);
@@ -151,7 +164,7 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
       const capture = model.flatMap((s) => s.nitc?.capture ?? []), was = parts.version;
       parts.plan(id, plan.map((p) => [p.a, p.b, p.spot]), [...plan.flatMap((p) => [p.a, p.b]), ...capture]);
       // drawn anew under the open place, in another tab too: what is new in it is to be looked at
-      if (parts.version !== was && needsCheck()) due = true;
+      if (parts.version !== was && checksItself()) due = true;
     }
     parts.seen(observed);
     planData = data; crossed = { model, drawn, key };
@@ -186,21 +199,24 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
     else if (place === 'ground' && (ready || !now)) paintRings();
     if (!ready) return;
     // the map answers: so will the check, once the place has been seen
-    if (due && now && engine.getSnapshot()) { due = false; setTimeout(() => { look(); askNames(); }); } else askNames();
+    if (due && basis() && engine.getSnapshot()) { due = false; setTimeout(() => { look(); askNames(); }); } else askNames();
   }
 
   // ---- what waits for the player ----
   let counted = { id: null, links: 0, fields: 0, open: null, lost: null, near: null }; // of the last steps; near: the links of the nearest ones
+  const askedOf = ({ now, input }) => { const id = plans.active()?.id ?? null; return { id, now, plan: planText(id, input.shapes, input.route), data: input.data, at: takenAt }; };
   // The questions by these steps → whether what the player keeps is other than the steps were counted with
   function weighs(now, input) {
-    const id = plans.active()?.id ?? null;
-    ask.update({ id, now, plan: planText(id, input.shapes, input.route), data: input.data, at: takenAt, whole: parts.links() });
-    return ask.kept(id).join() !== input.kept.join();
+    const what = askedOf({ now, input });
+    ask.update({ ...what, whole: parts.links() });
+    return ask.kept(what.id).join() !== input.kept.join();
   }
   // by the steps on screen
   function weigh() {
     weighs(steps.now, steps.input);
-    answer(plans.active()?.id ?? null, steps.now);
+    const what = askedOf(steps);
+    live.update(what);
+    answer(what.id, steps.now);
   }
   // An answer is kept on the device: the steps on screen stay and know it at once, the advice goes by it, and comes with new ones
   function answered() {
@@ -212,7 +228,7 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
   }
   function answer(id, now) {
     const fields = now.hurdles.filter((h) => h.field).length;
-    counted = { id, links: now.hurdles.length - fields, fields, open: ask.count(now), lost: lostOf(now, ask.isKept), near: new Set(now.steps.filter((s) => !s.done).slice(0, NEAR).flatMap((s) => s.links.map((e) => e.id))) };
+    counted = { id, links: now.hurdles.length - fields, fields, open: ask.count(now) + live.news.count, lost: lostOf(now, ask.isKept), near: new Set(now.steps.filter((s) => !s.done).slice(0, NEAR).flatMap((s) => s.links.map((e) => e.id))) };
     count(true);
   }
   // «Оставить» at «Земля» and in the linking. alone: no edit of the plan comes after it
@@ -221,17 +237,18 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
     if (alone) answered();
   }
   // as of when all the links along these lines (null: all) are known, if that is too long ago or a request for the map has failed since;
-  // 0: it isn't, or they are not all known
+  // 0: it isn't, or they are not all known. While the plan is watched COMM keeps up what the map has shown
   function asOf(ids = null) {
     const all = parts.asOf(ids), last = check.lookedAt(parts.id), at = all && last && parts.links(last.from, ids) ? Math.max(all, last.at) : all; // a check in parts takes minutes
-    return at && at < Math.max(Date.now() - KNOWN_MS, check.failedAt(parts.id)) ? at : 0;
+    const known = at && live.knownAt(at);
+    return known && known < Math.max(Date.now() - KNOWN_MS, check.failedAt(parts.id)) ? known : 0;
   }
   // of a plan too large to be looked at in one go only the nearest steps have to be
   const wanted = () => (parts.first > MOST ? counted.near : null);
   let told = null; // what was said of it last: {fresh, unchecked, partly, asOf}
   function seenNow() {
     const ids = wanted(), old = empty ? 0 : asOf(ids);
-    return { unchecked: !empty && (!!old || !parts.links(1, ids)), partly: !empty && !parts.links(), asOf: old };
+    return { unchecked: !empty && (!!old || live.missed || !parts.links(1, ids)), partly: !empty && (live.missed || !parts.links()), asOf: old };
   }
   // fresh: by the steps of now, else the links in the way are those the crosses are of
   function count(fresh = false) {
@@ -258,7 +275,7 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
   const WARM_MS = 300; // the drawing is left alone for so long: its steps are counted for the place that may open next
   let warming = null;
   const aside = createAside({ worker: calcWorker });
-  const steps = createNow({ ask: known, aside, settle: (next, input) => !!place && ((walked() && run.settle(next)) || weighs(next, input)), shown: () => { if (on) show(true); }, trouble });
+  const steps = createNow({ ask: known, aside, settle: (next, input) => (!!place || live.on) && ((walked() && run.settle(next)) || weighs(next, input)), shown: () => { if (on) show(true); }, trouble });
   // portal → how many of its keys are in hand, null: not known
   function inHand(maxAge = STOCK_MS) { const stock = keys.stock(maxAge); return stock && new Map(keys.list().map((k) => [k.id, stock.left(k.id)])); }
   // the same, loaded now if they are not of the last two minutes, for a plan to be made of them alone → {keys} or {why, wait}
@@ -290,7 +307,9 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
   // where the plan stands: its portals and those to take before
   // now, and the check is of: {now, plan}
   let of = { now: null, plan: null };
+  const basis = () => (place ? now : live.on ? steps.now : null);
   function checked() {
+    const now = basis();
     if (!now) return null;
     if (of.now !== now) of = { now, plan: checkedOf(now) };
     const { open } = run.walk.on ? run.walk.place : {};
@@ -315,7 +334,7 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
   const problems = () => planProblems({ now, data: planData, level: me.agent?.level, card: cardOf, stock: keys.stock(STOCK_MS), items: inv, self: selfCache.length, near: check.status(checked()).near });
   const check = createPlanCheck({
     zone, parts, load: fetchDetail,
-    recount: () => { if (needsCheck()) compute(); },
+    recount: () => { if (needsCheck() || live.on) compute(); },
     wants: () => (now ? { keys: now.throws.length > 0, cards: cardsWanted(now, planData), items: !items() && wantsItems(problems()) } : { cards: [] }),
     keys,
     cards: cards.check,
@@ -325,21 +344,24 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
   });
   // the portals to take down are often far off the map loaded, those of the player's own to flip too
   const ends = createEndNames({
-    known: [(p) => names.at(p)?.name, (p) => keys.get(p.id)?.name, (p) => cachedPortal(p.id, Infinity)?.data.name],
+    known: [(p) => names.at(p)?.name, (p) => named.get(p.id), (p) => keys.get(p.id)?.name, (p) => cachedPortal(p.id, Infinity)?.data.name],
     ask: cards.names, pause: planPause,
     onNews() { if (on) compute(); },
   });
   function askNames() {
-    if (!place || place === 'params' || !now || document.hidden) { ends.want([]); return; }
+    const told = document.hidden ? [] : live.unnamed;
+    if (!place || place === 'params' || !now || document.hidden) { ends.want(told); return; }
     const { state, ready } = check.status(checked());
     if (needsCheck() && state === 'busy' && !ready) return;
     // the sky speaks of the links themselves, by both their ends
     const { hurdles } = now, far = place === 'sky' ? hurdles.filter(ask.isOpen).slice(0, NAMED).flatMap((h) => h.ends) : [];
-    ends.want([...hurdles.flatMap((h) => (h.mine && !h.portal ? h.ends : [h.portal])), ...far].filter((p) => p && !p.name));
+    ends.want([...hurdles.flatMap((h) => (h.mine && !h.portal ? h.ends : [h.portal])), ...far, ...told].filter((p) => p && !p.name));
   }
   const NAMED = 10; // questions
   const needsCheck = () => ['sky', 'ground', 'run'].includes(place);
-  function look(options) { if (needsCheck() && now && !document.hidden) check.look(checked(), options); }
+  // by itself; while the plan is watched «Небо» leaves it to the watching
+  const checksItself = () => needsCheck() && !(place === 'sky' && live.on);
+  function look(options) { if ((needsCheck() || live.on) && basis() && !document.hidden) check.look(checked(), options); }
   function showCheck() {
     if (!needsCheck() || !now) return;
     const status = check.status(checked());
@@ -349,7 +371,7 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
     if (place === 'ground') ground.status(status); else if (place === 'sky') sky.status(skyState(status)); else run.status(status);
   }
   // back in sight; the seconds of the limit
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) look(); askNames(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && checksItself()) look(); askNames(); });
   let waited = false;
   setInterval(() => {
     if (!needsCheck() || !now || document.hidden) return;
@@ -392,16 +414,19 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
   const sky = createSky({ dock, plans, ov, marks: crosses.marks, ask, goTo, bringIn, cardBeside,
     onRefresh() {
       reloading = true; refused = null; showCheck();
+      live.watch.retry();
       engine.load();
       setTimeout(() => { if (reloading) { reloading = false; refused = true; showCheck(); } }, 15000);
       if (check.status(checked()).state !== 'busy') look({ hand: true });
     },
     onCheck: () => look({ hand: true }),
-    onWho: check.who,
+    onWho: check.who, live,
+    // the check that is there is of use if it is of the last two minutes
+    onWatch: () => { if (live.on) live.stop(); else if (live.start()) look(); showSky(); },
     onAnswer: answered,
     price: steps.price, foresee: steps.foresee, trouble,
   });
-  const skyState = (status) => ({ status, load: { busy: reloading, refused }, items: inv, itemsState: invState, seen: parts.links(), some: parts.some(), asOf: asOf() });
+  const skyState = (status) => ({ status, load: { busy: reloading, refused }, items: inv, itemsState: invState, seen: parts.links() && !live.missed, some: parts.some(), asOf: asOf(), known: parts.links() ? live.knownAt(parts.asOf()) : 0 });
   function showSky() {
     if (place !== 'sky') return;
     if (now) sky.update({ input: steps.input, now, ...skyState(check.status(checked())), points, self: selfCache.map((c) => c.x), draw: paintRings });
@@ -498,10 +523,11 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
     showCheck();
   });
   setInterval(() => { if (place === 'sky' && refused?.until) showCheck(); }, 1000);
-  bus.on('mapData', (data) => { loadedAt = Date.now(); reloading = false; refused = null; take(data); check.seen(data); if (on) compute(); });
-  bus.on('commEvents', (events) => { const news = ask.hear(events); if ((sight.hear(events) || news) && on) soon(); });
+  bus.on('mapData', (data) => { loadedAt = Date.now(); reloading = false; refused = null; take(data); check.seen(data); live.watch.seen(data); if (on) compute(); });
+  bus.on('commEvents', (events) => { learn(events.flatMap((e) => e.portals)); const answered = ask.hear(events), known = sight.hear(events); if ((live.hear(events) || known || answered) && on) soon(); });
   // answered in another tab
   addEventListener('storage', (e) => { if ((e.key == null || e.key === SKY_KEY) && ask.sync() && on) { asked(); answered(); } });
+  bus.on('planForked', ({ from, to, moved }) => { if (moved) { sight.rename(from, to); parts.rename(from, to); } });
   bus.on('modsLearned', () => { if (on) compute(); });
   bus.on('keysChanged', () => { if (needsCheck() || place === 'params') compute(); });
   bus.on('agentLoaded', () => { if (on) { due ||= needsCheck(); compute(); } });
@@ -525,10 +551,11 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
 
   return {
     // the plan on screen, with its crosses, and off it
-    show() { on = true; aside.wake(); crosses.show(); signs.addTo(map); rings.addTo(map); compute(); },
+    show() { on = true; aside.wake(); crosses.show(); signs.addTo(map); rings.addTo(map); compute(); live.turn(true); },
     hide() {
       on = false; leave(); check.stop(); clearTimeout(warming); steps.drop(); aside.stop();
       crosses.hide(); map.removeLayer(rings); map.removeLayer(signs);
+      live.turn(false);
     },
     // A place opens (null: none of ours). tap: by the player's hand, only then may
     // the map move
@@ -536,7 +563,7 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
       if (next === place) return;
       leave();
       place = next;
-      if (needsCheck()) due = true; else check.stop();
+      if (checksItself()) due = true; else if (!live.on) check.stop();
       if (!place) return;
       const entered = place === 'run' ? run.enter(model, tap) : null, where = () => map.getCenter().toString() + map.getZoom(), was = where();
       // once the steps are there; a map the player has moved meanwhile stays
@@ -547,7 +574,7 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
         if (empty || !panelOpen()) return;
         if (tap && !moved) bringIn(place === 'ground' ? placeOf(now) : [...sky.targets().map(({ p }) => p), ...selfCache.map((c) => c.x)]);
       };
-      if (place === 'sky') sky.enter();
+      if (place === 'sky') { sky.enter(); live.entered(); }
       compute();
       ground.top(); sky.top();
     },
@@ -561,6 +588,6 @@ export function createCrossCheck({ map, engine, names, ov, markerPane, dock, goT
     update, carry,
     // where the linking of the plan is, and back there
     walk: { place: () => (walked() ? { id: run.walk.planId, at: run.walk.place } : null), back: ({ id, at }) => { if (walked() && run.walk.planId === id) run.walk.reopen(at); } },
-    fail: run.fail,
+    fail: run.fail, hour: live.hour,
   };
 }

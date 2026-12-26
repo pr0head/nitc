@@ -226,6 +226,7 @@ export function createPlanCheck({ zone, recount, wants, keys, cards, items, paus
     seen(data) { parts?.seen(data); if (last && (mark(last, data) || last.pieces) && !last.busy) onChange(); },
     // who the player is, asked for while the check goes on; a finished one is done anew by look()
     who() { if (last && !last.who && pause.canStart()) { askWho(last); onChange(); } },
+    get busy() { return !!last?.busy; },
     // when the last request for the map there failed, 0: it didn't
     failedAt: (id) => (failed?.id === id ? failed.at : 0),
     // the last check in parts that was over: {at, from}, null: there was none

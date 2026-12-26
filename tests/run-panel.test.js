@@ -142,3 +142,12 @@ test('«Нет, снять отметку» gives the key back; a virus marked t
   u.acts.press({ t: h.step().tasks.find((x) => x.kind === 'virus') }, h.step(), h.now);
   assert.equal(u.retracted, 1);
 });
+
+test('thrown but it doesn\'t come out: a link that goes with the virus for another says for which', () => {
+  const S = at('S', 4, -4), T = at('T', 4, 14), K = at('K', 8, -4, 'res', BAD), g = game({ portals: [A, B, C, S, T, K], links: [{ a: S, b: T, faction: 'res' }, { a: T, b: K, faction: 'res' }] });
+  const [one, two] = g.now.hurdles, t = one.ends.find((p) => p.id === 'T'), s = g.steps().find((x) => x.todo.length), e = g.now.throws.find((x) => two.over.includes(x.id));
+  const now = { ...g.now, hurdles: [{ ...one, said: t.key, portal: t }, { ...two, said: undefined, portal: t }] }, fail = createFail({ edit() {}, look: async () => ({}), items: () => new Map(), askItems: async () => {}, refresh() {}, onChange() {} });
+  fail.open(now, e); const show = () => fail.html({ input: g.input, now, s, e }); show(); fail.press('reason', { v: 'cross' });
+  assert.match(show(), /Уйдёт с вирусом для линка /);
+  assert.ok(!show().includes('<img'));
+});

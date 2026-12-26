@@ -77,7 +77,7 @@ export function next(state, ev) {
 export const deep = (s) => s.shown && (!!s.tool || !!s.make || s.place !== 'draw');
 
 // what Escape closes: the first of these that is there
-const LAYERS = ['menu', 'color', 'favorites', 'half', 'selection', 'point', 'fail', 'home'];
+const LAYERS = ['menu', 'hour', 'color', 'favorites', 'half', 'selection', 'point', 'fail', 'home'];
 export const escapes = (state, open) => LAYERS.find((k) => (k === 'home' ? deep(state) : open[k])) ?? null;
 
 // ---- the top row ----

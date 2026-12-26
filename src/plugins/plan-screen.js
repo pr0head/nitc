@@ -207,21 +207,24 @@ export function createPlanScreen({ container, menu, dock, getColor, onState, loo
   }
   // what waits at the places, see onCounts() of draw-crosses.js: the crossings of the plan with itself, the questions
   // of the sky; "?": not all of its place has been looked at
-  let shown = '';
+  let shown = '', last = null, watched = null; // watched: 'on', 'held' in a pause, null: the plan isn't
+  function live(state) { watched = state; places.querySelector('[data-place=sky]').classList.toggle('live', state === 'on'); if (last) { shown = ''; counts(last); } }
   function counts(what) {
+    last = what;
     const now = JSON.stringify(what), { own, open, unchecked, empty } = what;
     if (now === shown) return;
     shown = now;
-    const cap = (n) => (n > 99 ? '99+' : n);
+    const cap = (n) => (n > 99 ? '99+' : n), said = () => [...places.querySelectorAll('b')].map((b) => b.textContent).join('|'), was = said();
     const set = (place, text, note) => {
       const b = places.querySelector(`[data-place=${place}]`), title = [PLACE[place][0], note].filter(Boolean).join('. ');
       b.querySelector('b').textContent = text;
       b.title = title; b.setAttribute('aria-label', title);
     };
     set('draw', own ? '×' + cap(own) : '', own && `Линки плана пересекают друг друга: ${own}`);
-    set('sky', (open ? cap(open) : '') + (unchecked ? '?' : ''), !empty && placeNote(what));
+    set('sky', (open ? cap(open) : '') + (unchecked ? '?' : ''), [!empty && placeNote(what), watched && (watched === 'on' ? 'Слежение включено' : 'Слежение на паузе')].filter(Boolean).join('. '));
     set('ground', ''); set('run', '');
-    sizes = null; layout();
+    // as wide as before: the row is measured anew at a cost
+    if (said() !== was || !sizes) { sizes = null; layout(); }
   }
   places.querySelector('[data-place=draw] b').className = 'own';
   bus.on('plansChanged', paintName);
@@ -236,7 +239,7 @@ export function createPlanScreen({ container, menu, dock, getColor, onState, loo
   });
 
   return {
-    go, counts,
+    go, counts, live,
     get state() { return state; },
     // the page is ready: what it was left with
     start() { go({ type: 'start', draw: prefs.draw, place: prefs.planPlace, id: plans.active()?.id ?? null }); paintName(); },

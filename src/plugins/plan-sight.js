@@ -112,6 +112,8 @@ export function createSight() {
 
   const sight = {
     get planId() { return planId; },
+    // the plan goes on under another id
+    rename(from, to) { if (planId === from) planId = to; },
     // The plan looked after; another drawing of it keeps what is known
     watch(id, shapes) {
       if (id !== planId) {
@@ -176,6 +178,8 @@ export function createSight() {
       return news;
     },
 
+    // where a link {a, b} crosses the plan's: [[lat, lng]]
+    crossed,
     // whether the load should have shown the link {a, b} or the field {v}
     canShow(it, data) {
       const box = data.bbox;

@@ -30,7 +30,8 @@
 }
 .plan-strip { top: var(--plan-top); z-index: 991; width: max-content; max-width: 340px; }
 .plan-note { top: var(--plan-top); left: 10px; z-index: 1001; width: max-content; max-width: min(340px, calc(100% - 20px)); }
-.plan-note p { flex-wrap: wrap; }
+.plan-note p { flex-wrap: wrap; row-gap: 0; }
+.plan-word.over { pointer-events: auto; z-index: 1060; background: var(--panel); } /* over a panel or the card: a press on the text isn't for what is under it */
 .plan-strip :is(button, input, .ps-list), .plan-said button { pointer-events: auto; }
 .ps-text[hidden], .ps-list[hidden], .ps-row[hidden] { display: none; }
 .ps-say b { display: block; color: var(--text); font-size: 13px; }
@@ -111,6 +112,8 @@
 .plan-places b { color: var(--danger); font: 700 11px var(--font); }
 .plan-places b.own { color: var(--own); }
 .plan-places b:empty { display: none; }
+/* the plan is watched */
+.plan-places button.live::after { content: ''; position: absolute; top: 3px; left: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 .plan-places.icons button { width: 38px; padding: 0; }
 .plan-places.icons svg { display: block; }
 .plan-places.icons span { display: none; }

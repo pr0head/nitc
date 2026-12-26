@@ -48,5 +48,7 @@ export function restText({ empty, own, links, fields, open, lost, ...known }, { 
   const { less, asOf } = knownOf(known);
   const solved = lost ? `не кинуть линков плана: ${lost.throws}${!less ? '' : asOf ? `, проверено в ${clock(asOf)}` : ', проверено не всё'}` : !less ? 'всё решено' : asOf ? `на ${clock(asOf)} всё решено` : 'всё решено, проверено не всё';
   if (links + fields) return { title: `Мешают ${[links && `линки: ${links}`, fields && `поля: ${fields}`, open == null ? '' : open ? `ждут решения: ${open}` : solved].filter(Boolean).join(', ')}`, text: 'Их нужно убрать или обойти.', buttons: [{ label: 'Что делать', onClick: onSky }] };
+  // links of the plan that fell, a portal taken
+  if (open) return { title: `Ждут решения: ${open}`, text: 'Упали линки плана или захвачен его портал.', buttons: [{ label: 'Что делать', onClick: onSky }] };
   return null;
 }

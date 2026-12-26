@@ -5,6 +5,7 @@
 // lands back here with no token → login.
 import './ui/styles.css';
 import { session } from './state/session.js';
+import { forgetWatch } from './state/watch-memory.js';
 import { validateSession } from './api/auth.js';
 import { showLogin } from './ui/login.js';
 import { showApp } from './ui/app.js';
@@ -23,6 +24,7 @@ function toApp() {
 }
 function toLogin() {
   session.clear();
+  forgetWatch();
   showLogin(root, toApp);
 }
 
