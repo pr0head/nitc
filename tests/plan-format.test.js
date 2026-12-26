@@ -80,10 +80,18 @@ test('nested fields are told by their lines, whatever the order of the shapes an
   });
   assert.equal(typeByLines(turned), 'nest');
   const [a, b] = BASE, all = nested();
+  const path = (...v) => ({ ...line(v[0], v[1]), latLngs: v });
+  // from the outermost in: 2, 6, 5, 4, 3, 1, 0, 8, 7; a player links some of the tops, or all of them in one line
+  assert.equal(typeByLines([...all, line(TOPS[5], TOPS[6])]), 'nest');
+  assert.equal(typeByLines([line(TOPS[7], TOPS[8]), ...all, path(...[2, 6, 5, 4, 3].map((i) => TOPS[i]))]), 'nest');
   const beyond = { lat: 56.34, lng: 37.09 }, aside = { lat: 56.24, lng: 37.2 };
   for (const [why, shapes] of Object.entries({
     'two layers': all.slice(0, 2), nothing: [],
     'a link more': [...all, line(a, OUTER)],
+    'a link past a top': [...all, line(OUTER, TOPS[5])],
+    'a link to elsewhere': [...all, line(OUTER, aside)],
+    'a link of the tops that goes on elsewhere': [...all, path(TOPS[6], OUTER, beyond)],
+    'two fields and the link of their tops': [...all.slice(0, 2), line(TOPS[0], TOPS[1])],
     'another shape': [...all, { ...tri(a, b, OUTER), latLngs: [a, b, beyond, OUTER] }],
     'a field on the other side': [...all, tri(a, b, beyond)],
     'a field across the others': [...all, tri(a, b, aside)],

@@ -116,18 +116,23 @@ const cleanPast = (past) => (Array.isArray(past) ? past.filter((r) => typeof r =
 const cleanType = (type) => (typeof type === 'string' && hasOwn(TYPES, type) ? type : 'own');
 
 // ---- the type by the lines ----
-// The type of a plan that comes with neither a type nor an area. A nest: nothing
-// but triangles, three at least, all over the same two portals, each strictly
-// inside the next one out; the order of the shapes and of their points is any.
+// The type of a plan that comes with neither a type nor an area. A nest: triangles,
+// three at least, all over the same two portals, each strictly inside the next one
+// out, and maybe lines from a top to the next one («Связать вершины»), nothing else;
+// the order of the shapes and of their points is any.
 export function typeByLines(shapes) {
-  if (shapes.length < 3 || !shapes.every((s) => s.type === 'polygon' && s.latLngs.length === 3)) return 'own';
-  const rings = shapes.map((s) => new Map(s.latLngs.map((p) => [coordKey(p), p])));
+  const fields = shapes.filter((s) => s.type === 'polygon'), lines = shapes.filter((s) => s.type !== 'polygon');
+  if (fields.length < 3 || !fields.every((s) => s.latLngs.length === 3)) return 'own';
+  const rings = fields.map((s) => new Map(s.latLngs.map((p) => [coordKey(p), p])));
   const base = [...rings[0]].filter(([k]) => rings.every((r) => r.has(k)));
   if (base.length !== 2 || rings.some((r) => r.size !== 3)) return 'own';
   const [[ka, a], [kb, b]] = base;
   const tops = rings.map((r) => [...r].find(([k]) => k !== ka && k !== kb)[1])
     .map((p) => ({ p, size: fieldSize([a, b, p]) })).sort((x, y) => x.size - y.size);
-  return tops.every(({ p }, i) => !i || fieldTest([a, b, p])(tops[i - 1].p)) ? 'nest' : 'own';
+  if (!tops.every(({ p }, i) => !i || fieldTest([a, b, p])(tops[i - 1].p))) return 'own';
+  const at = new Map(tops.map(({ p }, i) => [coordKey(p), i]));
+  const ties = lines.every((s) => s.latLngs.every((p, i, all) => at.has(coordKey(p)) && (!i || Math.abs(at.get(coordKey(p)) - at.get(coordKey(all[i - 1]))) === 1)));
+  return ties ? 'nest' : 'own';
 }
 
 // ---- counting ----

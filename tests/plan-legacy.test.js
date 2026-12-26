@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { convertOld, readOld, stampOf, stepOld } from '../src/plugins/plan-legacy.js';
 import { BROKEN, HALF, NOW, OLD, oldStore } from './fixtures/old-plans.js';
 import { createWorld, DAY, lineNo } from './fixtures/tabs.js';
-import { nested } from './fixtures/nested.js';
+import { nested, TOPS } from './fixtures/nested.js';
 import { readPlan } from '../src/plugins/plan-format.js';
 
 test('every kind of old plan comes over as it was, with its type and name', () => {
@@ -35,6 +35,7 @@ test('old nested fields come over as a nest, from the store, a file and a text',
   const other = createWorld(), file = other.openNew();
   assert.equal(file.plans.importOld(oldStore([old])).added, 1);
   assert.equal(other.plan(old.id).type, 'nest');
+  assert.equal(convertOld({ ...old, shapes: [...nested(), { type: 'polyline', color: '#a24ac3', latLngs: [TOPS[5], TOPS[6]] }] }, { now: NOW }).type, 'nest');
   // with an area the area says it
   assert.equal(convertOld({ ...old, area: OLD.star.area }, { now: NOW }).type, 'star');
 });
