@@ -24,7 +24,7 @@ import { razePick, tollText, UNPICKED } from './plan-raze.js';
 import { traceLine } from './plan-trace.js';
 import { adviceText, againText, calmText, checkedText, groupsOf, inWayText, overText, priceText, stateText, sumOf, titleText, toDoText } from './sky-words.js';
 import { checkText, clock } from './plan-check.js';
-import { chatFeed, chatLoss, chatLosses, chatQuestion, feedEmpty, feedText, FLOOD, lossAdvice, lossesTitle, lossTitle } from './sky-words.js';
+import { anewText, chatFeed, chatLoss, chatLosses, chatQuestion, feedEmpty, feedText, FLOOD, lossAdvice, lossesTitle, lossTitle } from './sky-words.js';
 import { copyText } from './draw-share.js';
 import { portalHash } from '../ui/deep-link.js';
 import { COPY, SOUND } from '../ui/icons.js';
@@ -172,7 +172,7 @@ export function createSky({ dock, plans, ov, marks, ask, goTo, bringIn, cardBesi
   function lossHtml(x) {
     const { now } = it, on = focus?.loss === x.key, more = folds.has(`loss ${x.key}`), many = x.kind === 'links', k = ` data-k="${esc(x.key)}"`, ends = endsOf(x);
     const list = ends.slice(0, SELF_ROWS).map(([a, b]) => line(esc(`${a.name || 'без имени'} – ${b.name || 'без имени'}`))).join('') + (ends.length > SELF_ROWS ? line(`…и ещё ${ends.length - SELF_ROWS}`) : '');
-    return `<div class="pg-item sky-q${on ? ' on' : ''}${isNew(x.born) ? ' new' : ''}"><button type="button" class="sky-title" data-act="loss"${k}>${esc(timed(x.at) + (many ? lossesTitle(x.list.length) : lossTitle(x)))}</button>` +
+    return `<div class="pg-item sky-q${on ? ' on' : ''}${isNew(x.born) ? ' new' : ''}"><button type="button" class="sky-title" data-act="loss"${k}>${esc(timed(x.at) + (many ? lossesTitle(x.list.length) : lossTitle(x)))}</button>` + (many || !x.anew ? '' : line(esc(anewText(x)), 'pg-warn')) +
       `<p>${esc(many ? 'Они снова в шагах плана' : lossAdvice(now, x))}</p>` + row(btn('seen', 'Понятно', k), btn('loss', 'Показать', `${k} aria-pressed="${on && !focus.led}"`), btn('fold', `Ещё ${more ? '▴' : '▾'}`, ` data-fold="${esc(`loss ${x.key}`)}" aria-expanded="${more}"`)) +
       (more ? `<div class="pg-part">${x.kind === 'link' ? '' : list}${whoHtml(x.nick)}${row(copyBtn('loss', x.key))}</div>` : '') + '</div>';
   }

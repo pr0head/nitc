@@ -33,6 +33,7 @@ export function createNewsRig({ tab = createStorage().openTab(), session = new M
   };
   // one sound for all that came at once, and one in ten seconds
   const ring = (heard) => {
+    for (const x of heard) r.onHeard?.(x);
     r.heard.push(...heard.map((x) => ({ t: clock.t, kind: x.kind, id: x.h?.id ?? x.x.id ?? x.x.key })));
     if (heard.length && !(clock.t - r.rang < 10_000)) { r.rang = clock.t; r.rings++; }
   };

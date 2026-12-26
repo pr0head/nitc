@@ -64,7 +64,7 @@ export function createRig({ portals, lines, near = portals.slice(0, 3), world = 
   r.event = (kind, ps, { faction = 'enl', actorId = 'foe', time = clock.t + 500 } = {}) => { const e = { id: 'e' + feed.length, n: feed.length + 1, kind, time, faction, actorId, nick: 'Кто-то', portals: ps }; feed.push(e); return e; };
   // a link thrown, with its event or without
   r.throw = (a, b, { faction = 'enl', silent = false } = {}) => { const l = { id: linkKey(a, b), a, b, faction }; r.change((w) => w.links.push(l)); if (!silent) r.event('link_create', [a, b], { faction }); return l.id; };
-  r.drop = (key, { silent = false } = {}) => { const l = world.links.find((x) => linkKey(x.a, x.b) === key); r.change((w) => w.links.splice(w.links.indexOf(l), 1)); if (!silent) r.event('link_destroy', [l.a, l.b]); };
+  r.drop = (key, { silent = false, ...by } = {}) => { const l = world.links.find((x) => linkKey(x.a, x.b) === key); r.change((w) => w.links.splice(w.links.indexOf(l), 1)); if (!silent) r.event('link_destroy', [l.a, l.b], by); };
   r.watch = createSkyWatch({ parts, plan: () => r.plan, activity, load: r.load, pause, limited: () => cooldown.why() === 'limit', away: () => r.away, checking: () => r.checking,
     crossed: (a, b) => { const x = greatArc([a.lat, a.lng], [b.lat, b.lng]); return arcs.map((y) => arcsCross(x, y)).filter(Boolean); }, owns: (key) => own.has(key),
     covered: (v) => portals.filter(fieldTest(v)), onMap: (key) => (r.onMap ?? ((k) => seenLinks.has(k)))(key), lock, now, born,

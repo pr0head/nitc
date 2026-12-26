@@ -13,7 +13,7 @@ const link = (a, b, faction = 'enl') => ({ id: a.id + b.id, a, b, faction }), tr
 const asks = (path, from = 0) => server.log.slice(from).filter((x) => x.path.startsWith(path)).length;
 const throws = (a, b, faction = 'enl', who) => { server.world.links.push(link(a, b, faction)); happens('link_create', faction, [a, b], { who }); };
 const until = async (ok, most = 70) => { for (let i = 0; i < most && !ok(); i++) await wait(1000); };
-const drops = (a, b, faction = 'enl', { silent = false } = {}) => { server.world.links = server.world.links.filter((l) => linkKey(l.a, l.b) !== linkKey(a, b)); if (!silent) happens('link_destroy', faction, [a, b]); };
+const drops = (a, b, faction = 'enl', { silent = false, who } = {}) => { server.world.links = server.world.links.filter((l) => linkKey(l.a, l.b) !== linkKey(a, b)); if (!silent) happens('link_destroy', faction, [a, b], { who }); };
 async function start({ links = [], portals = [], shapes = [tri(A, B, C)], place = null, on = true, most = {} } = {}) {
   await stopWatching();
   Object.assign(server, { world: { portals: [A, B, C, X, Y, Z, ...portals].map((p) => ({ ...p })), links, fields: [] }, most, me: true, fail: null, feed: [] });
@@ -324,7 +324,7 @@ test('«Отметить все понятными» is of what was there before
 test('seven links of the plan fall at once: one question of all of them, their names are text', async () => {
   const ring = Array.from({ length: 8 }, (_, i) => portal('r' + i, i * 200, (i % 2) * 400, 'res', '<b>r</b>' + i)), line = { type: 'polyline', color: '#a24ac3', latLngs: ring.map(({ lat, lng }) => ({ lat, lng })) };
   await start({ shapes: [line], portals: ring, links: ring.slice(1).map((p, i) => link(ring[i], p, 'res')) });
-  for (let i = 1; i < 8; i++) drops(ring[i - 1], ring[i], 'res');
+  for (let i = 1; i < 8; i++) drops(ring[i - 1], ring[i], 'res', { who: 'agent' + i });
   await until(() => app.told.length, 100);
   assert.deepEqual([app.told, app.counts.open], [['Новых вопросов в «Небе»: 7'], 7]);
   await go('sky');

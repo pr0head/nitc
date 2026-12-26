@@ -150,18 +150,29 @@ const spanText = (ms) => (ms < 90 * MIN ? `${Math.round(ms / MIN)} мин` : ms 
 
 // ---- the losses, see sky-news.js ----
 const bare = (p) => p.name || 'без имени', endsText = (ends) => ends.map(bare).join(' – ');
-export const lossTitle = (x) => (x.kind === 'link' ? `Упал линк плана ${endsText(x.ends)}` : `${x.held ? `Противник захватил ${quoted(x.p)}` : `${x.p.name ? `Портал ${quoted(x.p)}` : 'Портал без имени'} снесли`}${x.ids.length ? `: упало линков плана ${x.ids.length}` : ''}`);
+const atText = (x) => `${x.p.name ? `У портала ${quoted(x.p)}` : 'У портала без имени'} упали линки плана: ${x.ids.length}`;
+export const lossTitle = (x) => (x.kind === 'link' ? `Упал линк плана ${endsText(x.ends)}` : x.bare ? atText(x) : `${x.held ? `Противник захватил ${quoted(x.p)}` : `${x.p.name ? `Портал ${quoted(x.p)}` : 'Портал без имени'} снесли`}${x.ids.length ? `: упало линков плана ${x.ids.length}` : ''}`);
+// of the question of a portal: what the last trouble has brought, '': there was no other
+export function anewText(x) {
+  if (!x.anew) return '';
+  const { what, ids } = x.anew, n = ids.length, one = n === 1 && x.ids.find(([id]) => id === ids[0]);
+  return `Новое: ${what === 'links' ? (one ? `упал линк ${endsText(one[1])}` : `упало линков ${n}`) : [what === 'held' ? 'портал захвачен' : 'портал снесли', n && `упало линков ${n}`].filter(Boolean).join(', ')}`;
+}
 export const lossesTitle = (n) => `Упало линков плана: ${n}`;
 export function lossAdvice(now, x) {
   const step = x.kind === 'link' ? now.steps.find((s) => s.todo.some((e) => e.id === x.id)) : now.steps.find((s) => !s.done && s.portal.key === x.key), at = step ? `: шаг ${step.n}` : '';
-  return (x.kind === 'link' ? 'Кинуть заново' : x.held ? 'Снести и захватить заново' : 'Захватить заново') + at;
+  return (x.kind === 'link' || x.bare ? 'Кинуть заново' : x.held ? 'Снести и захватить заново' : 'Захватить заново') + at;
 }
 // at another place: about these new questions, [{kind, h or x}], see update() of sky-news.js
 export function newsTitle(now, heard) {
   if (heard.length > 1) return `Новых вопросов в «Небе»: ${heard.length}`;
   const [{ kind, h, x }] = heard;
   if (kind === 'hurdle') return `Новая помеха: ${titleText(now, { hurdles: [h] }).replace(/^./, (c) => c.toLowerCase()).replace(/: [^:]*$/, '')}`;
-  return lossTitle({ kind, ...x, ids: [...(x.ids?.keys() ?? [])] });
+  if (kind === 'link') return lossTitle({ kind, ...x });
+  // of a portal asked about before only what is new
+  const ids = [...x.ids].filter(([id]) => !x.anew || x.anew.ids.includes(id));
+  if (x.anew?.what === 'links') return ids.length === 1 ? lossTitle({ kind: 'link', ends: ids[0][1] }) : atText({ ...x, ids });
+  return lossTitle({ kind, ...x, ids });
 }
 
 // ---- the feed ----
@@ -198,6 +209,7 @@ export function chatQuestion({ now, group: { hurdles, portal }, plan, at, link }
 }
 export function chatLoss({ loss: x, plan, at, link }) {
   if (x.kind === 'link') return `${headOf(plan, at)}Упал линк ${chatEnds(x.ends)}. ${[chatName(x.ends[0]), link(x.ends[0])].filter(Boolean).join(' ')}`;
+  if (x.bare) return `${headOf(plan, at)}Упали линки плана у портала ${chatName(x.p)}: ${x.ids.length}. ${link(x.p)}`.trimEnd();
   return `${headOf(plan, at)}${x.held ? `Противник захватил ${chatName(x.p)}` : `Снесли портал ${chatName(x.p)}`}${x.ids.length ? `, упало линков плана: ${x.ids.length}` : ''}. ${link(x.p)}`.trimEnd();
 }
 export function chatLosses({ losses, plan, at }) {
