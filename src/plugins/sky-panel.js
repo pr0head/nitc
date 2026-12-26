@@ -24,7 +24,7 @@ import { razePick, tollText, UNPICKED } from './plan-raze.js';
 import { traceLine } from './plan-trace.js';
 import { adviceText, againText, calmText, checkedText, groupsOf, inWayText, overText, priceText, stateText, sumOf, titleText, toDoText } from './sky-words.js';
 import { checkText, clock } from './plan-check.js';
-import { anewText, chatFeed, chatLoss, chatLosses, chatQuestion, feedEmpty, feedText, FLOOD, lossAdvice, lossesTitle, lossTitle } from './sky-words.js';
+import { anewText, blindText, chatFeed, chatLoss, chatLosses, chatQuestion, feedEmpty, feedText, FLOOD, lossAdvice, lossesTitle, lossTitle, missedText } from './sky-words.js';
 import { copyText } from './draw-share.js';
 import { portalHash } from '../ui/deep-link.js';
 import { COPY, SOUND } from '../ui/icons.js';
@@ -46,7 +46,7 @@ export function createSky({ dock, plans, ov, marks, ask, goTo, bringIn, cardBesi
   const blocks = { say: block('sky-say', state), acts: block('sky-acts', state), ask: block('sky-ask', body), self: block('sky-self', body), sum: block('sky-sum', body), done: block('sky-done', body), feed: block('sky-feed', body), rest: block('sky-rest', body) };
 
   // {input, now, status, load: {busy, refused}, items: kind → how many or null, itemsState, points: the crossings {x, q}, self: [[lat, lng]],
-  // seen, some, asOf: see calmText(), draw()}
+  // seen, some, asOf: see calmText(), known: see watchText(), draw()}
   let it = null, focus = null, late = false, shut = false; // focus: {ids: of hurdles}, {loss: its key} or {self: [lat, lng]}; shut: the panel is folded by «Показать»
   const folds = new Set();
   let all = false, allFeed = false; // every block of questions, every line of the feed
@@ -130,7 +130,7 @@ export function createSky({ dock, plans, ov, marks, ask, goTo, bringIn, cardBesi
     if (isNew(born)) newer = setTimeout(() => paint(), NEW_MS - (Date.now() - born) + 50);
   }
   function paintState() {
-    const { status: s, load } = it, full = checkText(s), said = s.state !== 'busy' && !load.busy && live.text({ partly: !it.seen }), text = said || stateText(s, load), all = said && live.on ? text : full;
+    const { status: s, load } = it, full = checkText(s), said = s.state !== 'busy' && !load.busy && live.text({ partly: !it.seen, known: it.known }), text = said || stateText(s, load), all = said && live.on ? text : full;
     // the time since the last answer isn't read out every few seconds
     setBlock('say', `<span role="status"${said && live.on ? ' aria-live="off"' : ''} title="${esc(all)}"${text === all ? '' : ` aria-label="${esc(`${text}. ${all}`)}"`}>${esc(text)}</span>`);
     setBlock('acts', `<button type="button" class="ui-icon" data-act="refresh" title="Обновить карту и проверить план" aria-label="Обновить карту и проверить план"${load.busy || (s.wait && s.state !== 'busy') ? ' disabled' : ''}>↻</button>` +
@@ -138,8 +138,8 @@ export function createSky({ dock, plans, ov, marks, ask, goTo, bringIn, cardBesi
       `<button type="button" class="ui-btn" data-act="watch" title="${live.on ? 'Остановить слежение' : 'Следить за планом'}">${live.on ? 'Остановить' : 'Следить'}</button>`);
   }
   function paintRest() {
-    const checked = checkedText(it.status), nameless = it.now.hurdles.some((h) => h.ends.some((p) => !p.name));
-    setBlock('rest', (checked ? `<h4>Что проверено</h4>${line(esc(checked))}` : '') + (nameless ? line('Названия части порталов ещё не загружены. Нажмите «Показать», чтобы увидеть место на карте.') : '') + (live.flood ? line(FLOOD) : ''));
+    const checked = checkedText(it.status, it), slow = live.on && live.slow, nameless = it.now.hurdles.some((h) => h.ends.some((p) => !p.name));
+    setBlock('rest', (checked || slow ? `<h4>Что проверено</h4>${checked ? line(esc(checked)) : ''}` : '') + (slow?.blind ? line(esc(blindText(slow.ms))) : '') + (nameless ? line('Названия части порталов ещё не загружены. Нажмите «Показать», чтобы увидеть место на карте.') : '') + (live.flood ? line(FLOOD) : slow?.missed ? line(esc(missedText(slow.ms))) : ''));
   }
 
   // the answers in one press
@@ -187,7 +187,7 @@ export function createSky({ dock, plans, ov, marks, ask, goTo, bringIn, cardBesi
       parts.push(line('Не знаем вашу фракцию: что снести, а что перекрасить, не посчитать', 'pg-warn') +
         (it.status.who ? line('Загружаем ваш профиль…') : row(btn(it.status.state === 'busy' ? 'who' : 'check', 'Повторить', it.status.wait ? ' disabled' : ''))));
     }
-    if (!n && live.on && it.seen && !now.hurdles.length && now.steps.length && now.steps.every((s) => s.done)) return parts.join('') + '<p class="pg-fine">План построен. Слежу, чтобы линки стояли.</p>';
+    if (!n && live.on && it.seen && !it.asOf && !now.hurdles.length && now.steps.length && now.steps.every((s) => s.done)) return parts.join('') + '<p class="pg-fine">План построен. Слежу, чтобы линки стояли.</p>';
     if (!n) return parts.join('') + `<p class="${it.seen && !it.asOf && !sum.lost ? 'pg-fine' : 'sky-calm'}">${esc(calmText(sum, it))}</p>`;
     const shown = all ? wait : wait.slice(0, BLOCKS), old = now.hurdles.filter((h) => isOpen(h) && !h.mine && !ask.why(h) && !live.news.timeOf(h.id));
     parts.push(`<h4>Требует решения: ${n}</h4>`, ...shown.map((w) => (w.g ? groupHtml(w.g, true, w) : lossHtml(w.x))));

@@ -112,6 +112,8 @@ export function createSight() {
 
   const sight = {
     get planId() { return planId; },
+    // the plan goes on under another id
+    rename(from, to) { if (planId === from) planId = to; },
     // The plan looked after; another drawing of it keeps what is known
     watch(id, shapes) {
       if (id !== planId) {

@@ -1,6 +1,7 @@
 // What «Небо» says: a question in words, what the app advises, what there is in all, what has been looked at. Plain text,
 // the panel escapes it. No DOM here.
 import { FACTION } from '../config.js';
+import { errText } from '../ui/errors.js';
 import { cleanText, linksText, plural } from './plan-format.js';
 import { checkText, clock, heldText, inText, lackText, piecesText, WHY } from './plan-check.js';
 import { awayText, endText, keptWords } from './plan-raze.js';
@@ -122,30 +123,46 @@ export function stateText(s, { busy, refused } = {}, now = Date.now()) {
   }
 }
 // and in full
-export function checkedText(s) {
+// asOf: when all of the links were last known, if that is too long ago to say so of now
+export function checkedText(s, { asOf = 0 } = {}) {
   if (s.state === 'none' || s.state === 'failed') return '';
-  if (!s.pieces) return s.state === 'busy' ? '' : s.state === 'full' ? 'Все линки и порталы плана.' : `${checkText(s)}.`;
+  if (!s.pieces) return s.state === 'busy' ? '' : s.state === 'full' ? `Все линки и порталы плана${asOf ? `, линки в ${clock(asOf)}` : ''}.` : `${checkText(s)}.`;
   const { seen, of } = s.pieces, lack = s.state === 'busy' ? '' : lackText(s);
   const portals = s.seen === s.of ? 'Порталы проверены' : s.near ? 'Порталы проверены у ближайших шагов, резонаторы и моды остальных посмотрим, когда до них дойдёт очередь' : `Порталы: проверено ${s.seen} из ${s.of}`;
-  return [`Линки: ${seen === of ? 'проверены все' : `проверено ${piecesText(seen)} из ${of}`}`, s.ready && portals, lack && lack[0].toUpperCase() + lack.slice(1)].filter(Boolean).join('. ') + '.';
+  return [`Линки: ${seen === of ? `проверены все${asOf ? `, последний раз в ${clock(asOf)}` : ''}` : `проверено ${piecesText(seen)} из ${of}`}`, s.ready && portals, lack && lack[0].toUpperCase() + lack.slice(1)].filter(Boolean).join('. ') + '.';
 }
 
 // ---- the watching ----
 const MIN = 60_000;
-const agoText = (ms) => (ms < 5000 ? 'только что' : ms < 90_000 ? `${Math.floor(ms / 5000) * 5} с назад` : `${Math.round(ms / MIN)} мин назад`);
+const agoText = (ms) => (ms < 5000 ? 'только что' : ms < 90_000 ? `${Math.floor(ms / 5000) * 5} с назад` : `${spanText(ms)} назад`);
 export const OTHER_TAB = 'Слежение уже идёт в другой вкладке. Остановите его там или закройте её';
-// w: status() of sky-watch.js; partly: not all of the plan's place has been seen → the line, null: the check has the word
-export function watchText(w, { partly = false } = {}, now = Date.now()) {
+const SOON_MS = 5000; // it begins in a moment: nothing to count down
+const onText = (w, partly, known, now) => {
+  const part = partly ? ', проверено не всё' : '';
+  if (w.at < w.since) return '● Слежу';
+  if (known === undefined || (partly && w.trusted)) return `● Слежу · ${agoText(now - w.at)}${part}`;
+  return partly || !known ? `● Слежу${part}` : `● Слежу · ${w.trusted ? '' : 'карта: '}${agoText(now - known)}`;
+};
+// our own thrift of the first minute (sky-watch.js), not the server's limit
+const youngText = (w, wait) => (w.at >= w.since ? `Продолжу через ${inText(wait)}` : wait > SOON_MS ? `Начну через ${inText(wait)}` : 'Включаю слежение…');
+const ENDED = { other: OTHER_TAB, legal: `Слежение остановлено: ${errText('legal_required')}`, denied: `Слежение остановлено: ${errText('origin_denied')}` };
+export const endedText = ({ why, at }) => ENDED[why] ?? `Слежение остановлено в ${clock(at)}`;
+// w: status() of sky-watch.js; partly: not all of the plan's place has been seen; known: as of when all of it is, 0: not all → the line, null: the check has the word
+export function watchText(w, { partly = false, known } = {}, now = Date.now()) {
   switch (w.state) {
     case 'busy': return 'Включаю слежение…';
-    case 'on': return w.at >= w.since ? `● Слежу · ${agoText(now - w.at)}${partly ? ', проверено не всё' : ''}` : '● Слежу';
-    case 'held': return heldText({ why: w.held.why, wait: Math.max(1000, w.held.until - now) });
+    case 'on': return onText(w, partly, known, now);
+    case 'held': return w.held.why === 'young' ? youngText(w, Math.max(1000, w.held.until - now)) : heldText({ why: w.held.why, wait: Math.max(1000, w.held.until - now) });
     case 'rest': return 'Слежение на паузе';
-    case 'stopped': return w.stopped.why === 'other' ? OTHER_TAB : `Слежение остановлено в ${clock(w.stopped.at)}`;
+    case 'stopped': return endedText(w.stopped);
     default: return null;
   }
 }
 export const FLOOD = 'Событий слишком много, часть увидим на карте';
+// ms: how long the map takes to go round the plan
+export const missedText = (ms) => `Часть событий COMM не прочитали: ищем пропущенное по карте, до ${roundText(ms)}`;
+export const blindText = (ms) => `COMM пока не показала линков другой фракции: новые помехи ищем по карте, до ${roundText(ms)}`;
+const roundText = (ms) => (ms <= 90 * MIN ? `${Math.ceil(ms / MIN)} мин` : `${Math.ceil(ms / 60 / MIN)} ч`);
 const spanText = (ms) => (ms < 90 * MIN ? `${Math.round(ms / MIN)} мин` : ms < 36 * 60 * MIN ? `${Math.round(ms / 60 / MIN)} ч` : `${Math.round(ms / 24 / 60 / MIN)} дн`);
 
 // ---- the losses, see sky-news.js ----
@@ -222,6 +239,6 @@ export function chatFeed({ rec: x, plan, link }) {
   if (x.type === 'owner') return `${headOf(plan, x.at)}Портал ${chatName(x.p)} ${{ mine: 'теперь наш', neu: 'теперь ничей', enemy: 'теперь у противника' }[x.side]}. ${link(x.p)}`.trimEnd();
   if (x.type === 'step') return `${headOf(plan, x.at)}Шаг ${x.n} построен: ${chatName(x.p)}, линков ${x.links}`;
   if (x.type === 'clear') return `${headOf(plan, x.at)}Больше не мешает: ${x.field ? 'поле' : 'линк'} ${chatEnds(x.ends)}`;
-  if (x.type === 'named') return `${headOf(plan, x.at)}COMM сообщает: ${x.field ? 'поле' : 'линк'} ${chatEnds(x.ends)} ${x.field ? `накрыло ${chatName(x.over)}` : 'пересёк план'}.\nКонцы: ${x.ends.map(spot).join(', ')}`;
+  if (x.type === 'named') return `${headOf(plan, x.at)}COMM сообщает: ${x.field ? 'поле' : 'линк'} ${chatEnds(x.ends)} ${x.field ? `накрыло ${chatName(x.over)}` : 'пересёк план'}. ${NAMED[x.what][x.field ? 1 : 0]}.\nКонцы: ${x.ends.map(spot).join(', ')}`;
   return `${headOf(plan, 0)}${feedText(x)}`;
 }

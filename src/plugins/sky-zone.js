@@ -101,6 +101,8 @@ export function createSkyZone() {
 
   const zone = {
     get id() { return id; },
+    // the plan goes on under another id
+    rename(from, to) { if (id === from) id = to; },
     // changes with every line or portal that wasn't there
     get version() { return version; },
     // The lines of the plan [[a, b, link id]] and its portals. What is known of those that were there is kept; the

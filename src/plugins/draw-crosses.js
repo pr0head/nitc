@@ -248,7 +248,7 @@ export function createCrossCheck({ container, map, engine, names, ov, markerPane
   let told = null; // what was said of it last: {fresh, unchecked, partly, asOf}
   function seenNow() {
     const ids = wanted(), old = empty ? 0 : asOf(ids);
-    return { unchecked: !empty && (!!old || !parts.links(1, ids)), partly: !empty && !parts.links(), asOf: old };
+    return { unchecked: !empty && (!!old || live.missed || !parts.links(1, ids)), partly: !empty && (live.missed || !parts.links()), asOf: old };
   }
   // fresh: by the steps of now, else the links in the way are those the crosses are of
   function count(fresh = false) {
@@ -425,7 +425,7 @@ export function createCrossCheck({ container, map, engine, names, ov, markerPane
     onAnswer: answered,
     price: steps.price, foresee: steps.foresee, trouble,
   });
-  const skyState = (status) => ({ status, load: { busy: reloading, refused }, items: inv, itemsState: invState, seen: parts.links(), some: parts.some(), asOf: asOf() });
+  const skyState = (status) => ({ status, load: { busy: reloading, refused }, items: inv, itemsState: invState, seen: parts.links() && !live.missed, some: parts.some(), asOf: asOf(), known: parts.links() ? live.knownAt(parts.asOf()) : 0 });
   function showSky() {
     if (place !== 'sky') return;
     if (now) sky.update({ input: steps.input, now, ...skyState(check.status(checked())), points, self: selfCache.map((c) => c.x), draw: paintRings });
@@ -526,6 +526,7 @@ export function createCrossCheck({ container, map, engine, names, ov, markerPane
   bus.on('commEvents', (events) => { learn(events.flatMap((e) => e.portals)); const answered = ask.hear(events), known = sight.hear(events); if ((live.hear(events) || known || answered) && on) soon(); });
   // answered in another tab
   addEventListener('storage', (e) => { if ((e.key == null || e.key === SKY_KEY) && ask.sync() && on) { asked(); answered(); } });
+  bus.on('planForked', ({ from, to, moved }) => { if (moved) { sight.rename(from, to); parts.rename(from, to); } });
   bus.on('modsLearned', () => { if (on) compute(); });
   bus.on('keysChanged', () => { if (needsCheck() || place === 'params') compute(); });
   bus.on('agentLoaded', () => { if (on) { due ||= needsCheck(); compute(); } });

@@ -97,10 +97,10 @@ export function createNews({ me, watch, ask, seenAt, covered = () => [], crossed
     const text = JSON.stringify({ id: planId, feed, times: [...times].filter(([id]) => last?.hurdles.has(id)), lost: [...lost.values()], taken: [...taken.values()].map((x) => ({ ...x, ids: [...x.ids] })) });
     if (text !== written) kept?.set(JSON.parse(written = text));
     if (!last || !(watch.on || answered)) return;
-    const what = { up: [...new Set([...up.keys(), ...lost.keys(), ...[...taken.values()].flatMap((x) => [...x.ids.keys()])].map(hashOf).concat([...before ?? []]))].slice(0, LINKS_MOST), had: [...last.hurdles.keys()].map(hashOf).slice(0, LINKS_MOST) }, t = clock(), now = planId + JSON.stringify(what);
+    const what = { up: [...new Set([...up.keys(), ...lost.keys(), ...[...taken.values()].flatMap((x) => [...x.ids.keys()])].map(hashOf).concat([...before ?? []]))].slice(0, LINKS_MOST), had: [...last.hurdles.keys()].map(hashOf).slice(0, LINKS_MOST) }, t = clock(), now = planId + JSON.stringify(what), who = me();
     if (now === stoodText && t - stoodAt < MIN) return;
     stoodText = now; stoodAt = t;
-    store?.set(planId, { at: watch.on ? t : store.get(planId)?.at ?? t, ...what });
+    store?.set(planId, { at: watch.on ? t : store.get(planId)?.at ?? t, ...what, ...(who && { who }) });
   }
 
   // ---- the losses ----
@@ -315,7 +315,7 @@ export function createNews({ me, watch, ask, seenAt, covered = () => [], crossed
       if (id !== planId) open(id);
       if (!on) { feed = []; times = new Map(); lost = new Map(); taken = new Map(); told = new Map(); }
       up = new Map(); hold = new Map(); thrown = new Map(); doubts = new Set(); sure = new Map(); gone = new Map(); away = null; whys = new Map(); unsure = new Map(); quiet = new Map();
-      const was = store?.get(id);
+      const all = store?.get(id), was = all?.who && me() && all.who !== me() ? null : all; // of another account it is of no use
       before = was?.up.length ? new Set(was.up) : null;
       if (was && !on && clock() - was.at > AWAY_MS) away = { ms: clock() - was.at, since: was.at, from: clock(), had: new Set(was.had), fell: 0, end: 0, key: `away ${was.at}` };
       if (last) last = { ...last, hurdles: new Map(), first: true };
@@ -366,6 +366,7 @@ export function createNews({ me, watch, ask, seenAt, covered = () => [], crossed
       for (const key of keys) { for (const k of [key, ...taken.get(key)?.ids.keys() ?? []]) if (told.has(k)) told.get(k).done = true; lost.delete(key); taken.delete(key); }
       keep(true);
     },
+    clear() { open(null); kept?.set(null); onChange(); },
     forget(id) { if (id === planId) { open(null); kept?.set(null); } },
     rename(from, to) { if (planId === from) { planId = to; written = ''; keep(); } },
     // the open questions about losses: [{kind, …}], the newest first
@@ -402,5 +403,5 @@ export function cleanKept(x) {
 // and the device about what stood
 export function cleanStood(x) {
   const texts = (v) => (Array.isArray(v) ? v.filter((y) => typeof y === 'string').slice(0, LINKS_MOST) : null), up = texts(x?.up), had = texts(x?.had);
-  return Number.isFinite(x?.at) && up && had ? { at: x.at, up, had } : null;
+  return Number.isFinite(x?.at) && up && had ? { at: x.at, up, had, ...(typeof x.who === 'string' && { who: x.who }) } : null;
 }

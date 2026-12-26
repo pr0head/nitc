@@ -56,15 +56,15 @@ globalThis.fetch = async (url, { signal } = {}) => {
   await server.hold;
   if (no === 'network') throw new TypeError('Failed to fetch');
   const say = (body, status = 200) => ({ ok: status < 400, status, json: async () => body, headers: { get: () => null } });
-  if (no) return say({ error: { code: no === 429 ? 'rate_limited' : 'server_error' } }, no);
+  if (no) return say({ error: { code: { 429: 'rate_limited', 403: 'forbidden', 451: 'legal_required' }[no] ?? 'server_error' } }, no);
   if (path === 'map') { const [w, s, e, n] = u.searchParams.get('bbox').split(',').map(Number); return say(raw.map(fake().answer({ w, s, e, n }, +u.searchParams.get('zoom')))); }
-  if (path === 'me') return server.me ? say({ agent: { id: 'me', nickname: 'Игрок', faction: 'blue', effective_level: 8 } }) : say({ error: { code: 'server_error' } }, 500);
+  if (path === 'me') return server.me ? say({ agent: { id: 'me', nickname: 'Игрок', faction: 'blue', effective_level: 8, ...server.agent } }) : say({ error: { code: 'server_error' } }, 500);
   if (path === 'me/keys') return say({ items: server.world.portals.map((p) => ({ portal_id: p.id, name: p.name, position: pos(p), quantity: 9, available_quantity: 9, contained_quantity: 0 })), next_cursor: '' });
   if (path === 'activity') {
     const [w, s, e, n] = u.searchParams.get('bbox').split(',').map(Number), after = u.searchParams.get('after');
     const there = server.feed.filter((x) => Date.parse(x.time) + server.commLate <= Date.now() && ((p) => p.latitude >= s && p.latitude <= n && p.longitude >= w && p.longitude <= e)(x.portals[0]));
     if (after) { const page = there.filter((x) => x.id > +after); return say({ items: page.slice(0, 50), next: '', after: String(page.slice(0, 50).at(-1)?.id ?? after), more: page.length > 50 }); }
-    return say({ items: there.slice(-50).reverse(), next: '', after: there.length ? String(there.at(-1).id) : '', more: false });
+    return say({ items: there.slice(-50).reverse(), next: there.length > 50 ? 'more' : '', after: there.length ? String(there.at(-1).id) : '', more: false });
   }
   if (path === 'me/inventory') return say({ items: [] });
   const p = server.world.portals.find((x) => path === 'portals/' + x.id);
@@ -144,6 +144,7 @@ export async function hide(on) { doc.hidden = on; doc.tell('visibilitychange'); 
 export async function comm(...events) { bus.emit('commEvents', events); await settle(); }
 export async function whoami() { await me.load().catch(() => {}); await settle(); }
 export const forgetMe = () => { me.agent = null; };
+export const account = (agent) => { server.agent = agent; };
 const all = (it) => [it.innerHTML, ...it.kids.map(all)].join('\n');
 const sky = () => panels.sky.kids[0];
 export const html = () => all(sky());
@@ -159,6 +160,15 @@ export async function press(act, n = 0) {
 // the window of the hour: its text, null while it is hidden; and its buttons
 export const hour = () => { if (app.hour.hidden) return null; const [title, text, row] = app.hour.kids; return [title.textContent, text.textContent, ...row.kids.filter((b) => !b.hidden).map((b) => b.textContent)]; };
 export async function answerHour(label) { app.hour.kids[2].kids.find((b) => b.textContent === label).tell('click'); await settle(); }
+// whether Escape closes it
+export const escapable = () => cross.hour.isOver;
+// COMM has shown nothing of the other faction's links on this device yet, nor in this page
+export async function blind() {
+  const place = app.place;
+  await stopWatching(); await go(null); cross.hide(); await settle();
+  memory.removeItem('nitc.sky.watch'); tab.storage.removeItem('nitc.sky.comm');
+  cross = build(); cross.update(plans.active().shapes); cross.show(); await settle(); await go(place);
+}
 // an event of the page itself
 export async function tell(type, e) { page.tell(type, e); await settle(); }
 // a choice in a list: ids of the hurdles, what is picked

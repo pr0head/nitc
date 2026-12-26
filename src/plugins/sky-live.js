@@ -10,6 +10,7 @@ import { preflightCooldown } from '../api/retry-after.js';
 import { adaptEvent } from '../adapter/model.js';
 import { bus } from '../state/bus.js';
 import { me } from '../state/me.js';
+import { forgetWatch, NEWS, readTab as read, WATCH, writeTab as write } from '../state/watch-memory.js';
 import { coordKey, fieldTest, pointSetKey } from '../game/link-rules.js';
 import { mapLinks } from './plan-steps.js';
 import { plans } from './plans.js';
@@ -19,11 +20,13 @@ import { cleanRecord, createSkyWatch, HOUR_MS, tabLock } from './sky-watch.js';
 import { createHour } from './sky-hour.js';
 import { createChime } from '../state/chime.js';
 import { clock } from './plan-check.js';
-import { newsTitle, OTHER_TAB, watchText } from './sky-words.js';
+import { createTrust } from './sky-trust.js';
+import { endedText, newsTitle, OTHER_TAB, watchText } from './sky-words.js';
 import { narrow } from '../ui/phone.js';
 
 const TOLD_MS = 8000, FIRST_MS = 10_000;
-const WATCH = 'nitc.sky.watch', NEWS = 'nitc.sky.news', ALIVE_MS = 30_000; // of the tab; how often it writes that it is there
+const ALIVE_MS = 30_000; // how often the tab writes that it is there
+const WHO_MS = 10_000;   // so long a page loaded anew waits to learn who the player is before it goes on
 const HELD_MS = 60_000; // a pause of the watching so long is told of at the other places
 
 // parts, sight, ask: of draw-crosses.js; load(box, zoom, signal) → the map there, told to all; checking(): the check goes on;
@@ -52,10 +55,11 @@ export function createLive({ parts, sight, ask, load, checking, steps, open, han
   // ---- the watching ----
   async function activity(box, after, signal) {
     const got = await getActivity(box, after ? { after } : {}, signal);
-    return { events: (got.items ?? []).map(adaptEvent), after: got.after ?? '', more: !!got.more };
+    return { events: (got.items ?? []).map(adaptEvent), after: got.after ?? '', more: !!got.more, older: !!got.next };
   }
+  const trust = createTrust({ me: () => me.agent });
   const watch = createSkyWatch({
-    parts, activity, load, pause: planPause, limited: () => preflightCooldown.why() === 'limit', away, checking, lock: tabLock(),
+    parts, activity, load, pause: planPause, limited: () => preflightCooldown.why() === 'limit', away, checking, trusts: () => trust.ok, lock: tabLock(),
     plan: () => (idNow() != null && !empty() ? { id: idNow(), near } : null),
     crossed: sight.crossed, owns: (id) => lines().some((p) => p.spot === id), covered, onMap,
     // to all of the page, as its own are: «Линковка» takes its marks by them
@@ -66,17 +70,32 @@ export function createLive({ parts, sight, ask, load, checking, steps, open, han
     onStop: stopped, onChange() { light(watch.status()); repaint(); },
   });
   // ---- what the tab keeps ----
-  const read = (key) => { try { return JSON.parse(sessionStorage.getItem(key) ?? 'null'); } catch { return null; } };
-  const write = (key, x) => { try { if (x == null) sessionStorage.removeItem(key); else sessionStorage.setItem(key, JSON.stringify(x)); } catch { /* it goes on without */ } };
+  // whose it is; another's is no use: the other faction is another one
+  const whose = (x) => me.agent?.id ?? x?.who ?? null, alien = (x) => !!x?.who && !!me.agent && x.who !== me.agent.id;
   // how: 'here', the page is in sight; 'hidden'; 'left', it is being loaded anew or closed
-  function remember(how) { wrote = Date.now(); if (watch.on) write(WATCH, { ...watch.record(), how, wrote }); }
+  function remember(how) { wrote = Date.now(); if (watch.on) write(WATCH, { ...watch.record(), how, wrote, who: who = me.agent?.id ?? who }); }
   // a page on its way out is told to be hidden as well, after that: it has left all the same
   let leaving = false;
   addEventListener('pagehide', () => { leaving = true; if (watch.on) { remember('left'); news.keep(); } });
+  let who = null, waits = null; // whose the watching is; waits: the timer, till the page knows who the player is
   function resume() {
     begun = true;
+    if (me.agent || !read(WATCH)) goOn(); else waits = setTimeout(goOn, WHO_MS);
+  }
+  function another() {
+    if (watch.on) { watch.stop(); watch.forgetStop(); say('Слежение остановлено: вы вошли под другим аккаунтом', TOLD_MS); }
+    note = who = null; heard = []; forgetWatch(); news.clear();
+  }
+  bus.on('agentLoaded', () => {
+    if (waits) goOn();
+    if (alien({ who }) || alien(read(NEWS))) another();
+  });
+  function goOn() {
+    clearTimeout(waits); waits = null;
     const was = read(WATCH), kept = cleanRecord(was), t = Date.now();
     write(WATCH, null);
+    if (alien(was)) { another(); return; }
+    who = typeof was?.who === 'string' ? was.who : null;
     if (!kept || kept.id !== idNow() || empty()) return;
     const goesOn = was.how === 'left' || (was.how === 'hidden' && document.wasDiscarded);
     if (!goesOn || t - kept.left > HOUR_MS) { if (was.how !== 'here') note = { id: kept.id, at: kept.left }; else if (t - was.wrote < 2 * ALIVE_MS) note = { id: kept.id, other: true }; return; }
@@ -90,7 +109,7 @@ export function createLive({ parts, sight, ask, load, checking, steps, open, han
   const news = createNews({
     me: () => me.agent?.id ?? null, watch, ask, seenAt: { link: (id) => sight.world().seenAt(id), portal: sight.seenAt }, covered, crossed: sight.crossed,
     byHand: (step) => { const marks = hands(); return step.links.some((e) => ['hand', 'sure'].includes(marks.get(e.id)?.state)); },
-    stood: { get: skyMarks.stood, set: skyMarks.setStood }, kept: { get: () => read(NEWS), set: (x) => write(NEWS, x) }, onChange: () => repaint(),
+    stood: { get: skyMarks.stood, set: skyMarks.setStood }, kept: { get() { const x = read(NEWS); return alien(x) ? null : x; }, set: (x) => write(NEWS, x && { ...x, who: whose(read(NEWS)) }) }, onChange: () => repaint(),
   });
 
   // ---- what is said ----
@@ -111,7 +130,7 @@ export function createLive({ parts, sight, ask, load, checking, steps, open, han
     heard = []; write(WATCH, null);
     if (why === 'plan') { say(`Слежение за планом «${name}» остановлено`, TOLD_MS); watch.forgetStop(); }
     else if (why === 'empty') say('Слежение остановлено: в плане не осталось линков', TOLD_MS);
-    else if (why === 'other' && place() !== 'sky') say(OTHER_TAB, TOLD_MS);
+    else if (['other', 'legal', 'denied'].includes(why) && place() !== 'sky') say(endedText({ why }), TOLD_MS);
   }
   // what it takes for it to work, once it does
   function hint(s) {
@@ -162,6 +181,7 @@ export function createLive({ parts, sight, ask, load, checking, steps, open, han
     watch, news, hour,
     start() {
       if (empty()) return false;
+      clearTimeout(waits); waits = null;
       name = plans.active().name;
       note = null; chime.wake();
       news.begin(idNow());
@@ -173,6 +193,9 @@ export function createLive({ parts, sight, ask, load, checking, steps, open, han
     stop: () => watch.stop(),
     // Events of COMM, whoever has asked for them → whether the steps are to be held against them
     hear(events) {
+      const trusted = trust.ok;
+      trust.hear(events);
+      if (!trusted && trust.ok) repaint();
       if (how !== undefined) { news.hear(events, how); return true; }
       const fresh = watch.hear(events), known = new Set(fresh);
       if (fresh.length) news.hear(fresh, 'news');
@@ -199,6 +222,9 @@ export function createLive({ parts, sight, ask, load, checking, steps, open, han
     // as of when the map is known, see knownAt() of sky-watch.js
     knownAt: watch.knownAt,
     get on() { return watch.on; },
+    // a stretch of COMM isn't known; what the map alone may show, and in how long: {blind: COMM doesn't tell of the other faction's links, missed, ms}, null
+    get missed() { return watch.on && watch.status().missed; },
+    get slow() { const { trusted, missed } = watch.status(); return watch.on && (!trusted || missed) ? { blind: !trusted, missed, ms: watch.roundMs } : null; },
     get flood() { return watch.on && watch.status().flood; },
     // the line of the state, null: the check has the word
     text(options) {

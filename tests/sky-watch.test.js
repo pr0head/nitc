@@ -246,6 +246,47 @@ test('З6: 200 events a minute: less around the plan is read, then the rest is l
   await run(r, 4 * MIN);
   assert.equal(r.watch.status().flood, false, 'it is over');
 });
+// the map shows all of it now
+const seenAll = (r) => { r.screen(r.parts.area(), 13); return r.clock.t; };
+test('З6: a stretch of COMM left unread isn\'t known till the map has gone round the plan, then it is again', async () => {
+  const P = at(0.4, 0.2, 'busy'), flood = (r, n) => { for (let i = 0; i < n; i++) r.event(i % 2 ? 'capture' : 'neutralize', [P], { time: r.clock.t - 1000 + i }); };
+  // the server doesn't take the pointer, and there is more on the first page than was read
+  for (const [n, missed] of [[40, false], [80, true]]) {
+    const r = await started(small({ near: [] })); r.event('capture', [A]); await run(r, 5 * MIN);
+    r.checking = true; const seen = r.clock.t; seenAll(r); await run(r, 3 * MIN);
+    assert.ok(r.watch.knownAt(seen) >= r.clock.t - MIN - SEC);
+    const read = r.watch.knownAt(seen);
+    r.fail = (k) => (k === 'comm' ? (r.fail = null, { status: 400, code: 'invalid_cursor' }) : null); flood(r, n); await run(r, 63 * SEC);
+    assert.equal(r.watch.status().missed, missed, `${n}`);
+    if (!missed) { assert.ok(r.watch.knownAt(seen) >= r.clock.t - MIN - SEC); continue; }
+    assert.ok(r.watch.knownAt(seen) <= read + MIN + SEC, 'as of the last word before');
+    await run(r, 10 * MIN); assert.equal(r.watch.status().missed, true); assert.ok(r.watch.knownAt(seen) <= read + MIN + SEC, 'however long it goes on');
+    const kept = cleanRecord(JSON.parse(JSON.stringify(r.watch.record()))); assert.deepEqual(kept.comm.hole, r.watch.record().comm.hole);
+    // and once more, with the first of them not made up for
+    r.fail = (k) => (k === 'comm' ? (r.fail = null, { status: 400, code: 'invalid_cursor' }) : null); flood(r, n); await run(r, 63 * SEC); assert.ok(r.watch.knownAt(seen) <= read + MIN + SEC);
+    const anew = seenAll(r); assert.equal(r.watch.status().missed, false); await run(r, 2 * MIN);
+    assert.ok(r.watch.knownAt(anew) >= r.clock.t - MIN - SEC);
+  }
+  // left unread for being too much
+  const r = await started(small()); r.event('capture', [A]); await run(r, MIN); const t = seenAll(r); r.checking = true; await run(r, 2 * MIN);
+  const read = r.watch.knownAt(t); await run(r, 4 * MIN, () => { for (let i = 0; i < 6; i++) r.event('capture', [P]); });
+  assert.ok(r.watch.knownAt(t) <= read + MIN + SEC); r.checking = false;
+  assert.equal(r.watch.status().missed, true);
+  await run(r, 6 * MIN); assert.equal(r.watch.status().missed, false, 'the round of a small plan is short');
+  for (const bad of [{ from: 'x', to: 5 }, { from: 5 }]) { const kept = r.watch.record(); assert.equal(cleanRecord({ ...kept, comm: { ...kept.comm, hole: bad } }), null); }
+});
+test('З6: after ten quiet minutes more around the plan is read again, step by step, and nothing is told of twice', async () => {
+  const r = await started(small()), P = at(0.4, 0.2, 'busy'), size = () => { const { box } = r.log.filter((x) => x.kind === 'comm').at(-1); return box.n - box.s; };
+  const full = size(); await run(r, 9 * MIN, () => { for (let i = 0; i < 6; i++) r.event('capture', [P]); }); await run(r, 2 * MIN); const least = size(); assert.ok(least < full / 2);
+  // read in two or three pages each time it is still much
+  await run(r, 15 * MIN, (t) => { if (t % (2 * SEC)) return; for (let i = 0; i < 3; i++) r.event('capture', [P]); }); assert.equal(size(), least);
+  const told = r.said('event').map((x) => x.id); await run(r, 9 * MIN); assert.equal(size(), least);
+  await run(r, 3 * MIN); const next = size(); assert.ok(next > least && next < full);
+  r.watch.more(); await run(r, 29 * MIN); assert.equal(size(), full);
+  assert.equal(r.said('event').filter((x) => told.includes(x.id)).length, told.length);
+  assert.equal(r.watch.status().missed, false);
+  r.watch.more(); await run(r, 12 * MIN); assert.equal(size(), full, 'no more than there is');
+});
 test('З6: a drawing changed a little goes on with the same feed', async () => {
   const r = await started(small());
   await run(r, 2 * MIN);
@@ -287,6 +328,49 @@ test('З7: a pointer the server does not take any more: the first page, what is 
 });
 
 // ---- Т: the way of it ----
+test('З4: the caution of the first minute is no limit; what it promises is kept', async () => {
+  for (const [age, spent] of [[10, 21], [40, 15], [0, 25]]) {
+    const r = small({ born: T0 - age * SEC }); for (let i = 0; i < spent; i++) r.budget.note();
+    r.watch.start(); await flush(); await run(r, SEC);
+    const { state, held } = r.watch.status(); assert.deepEqual([state, held.why], ['held', 'young']);
+    assert.ok(held.until <= T0 + (60 - age) * SEC, `${(held.until - T0) / SEC}`);
+    await run(r, held.until - r.clock.t - SEC); assert.equal(r.log.length, 0);
+    await run(r, 2 * SEC); assert.ok(r.log.length > 0, 'it begins then'); assert.equal(r.watch.status().state, 'on');
+  }
+  // at the server's word it is one
+  const r = small({ born: T0 }); r.pause.note({ status: 429, code: 'rate_limited', retryAfter: 90 }); r.watch.start(); await flush(); await run(r, SEC);
+  assert.equal(r.watch.status().held.why, 'limit');
+});
+test('a server that says no is not asked again, one that can\'t be read is asked three times', async () => {
+  for (const [no, why, n] of [[{ status: 403, code: 'legal_required' }, 'legal', 1], [{ status: 451, code: 'legal_required' }, 'legal', 1], [{ status: 403, code: 'origin_denied' }, 'denied', 1], [{ status: 403, code: 'forbidden' }, 'denied', 1], [{ status: 0, code: 'origin_denied' }, 'denied', 3]]) {
+    const r = await started(small()); await run(r, 5 * MIN);
+    const was = r.log.length; r.fail = (k) => (k === 'comm' ? no : null); await run(r, 5 * MIN);
+    assert.deepEqual([r.stops, r.log.slice(was).filter((x) => x.kind === 'comm').length, r.watch.status().stopped.why], [[why], n, why], JSON.stringify(no));
+    const then = r.log.length; await run(r, 10 * MIN); assert.equal(r.log.length, then);
+  }
+  // a lost connection may look the same for once
+  const r = await started(small()); r.fail = () => (r.fail = null, { status: 0, code: 'origin_denied' }); await run(r, 5 * MIN);
+  assert.deepEqual([r.stops, r.watch.status().state], [[], 'on']);
+});
+test('Т1: what was asked of COMM when the page was hidden for a moment is asked again at once', async () => {
+  const r = await started(small()); await run(r, 3 * MIN);
+  const n = r.count(0, Infinity, 'comm'); while (r.count(0, Infinity, 'comm') === n) { await flush(); r.clock.t += SEC; r.watch.tick(); }
+  r.away = true; r.watch.tick(); await flush(); await run(r, 5 * SEC); r.away = false; await run(r, 3 * SEC);
+  assert.equal(r.count(0, Infinity, 'comm'), n + 2);
+});
+test('Т1: away for less than a minute it goes on as if nothing had been, from a minute on it is a break', async () => {
+  for (const [ms, how] of [[45 * SEC, 'news'], [65 * SEC, 'back']]) {
+    const r = await started(small()); await run(r, 3 * MIN); const { from } = r.watch;
+    r.away = true; r.watch.tick(); await run(r, ms); r.event('capture', [A], { time: r.clock.t - 20 * SEC }); r.away = false; await run(r, 62 * SEC);
+    assert.deepEqual([r.said('event').at(-1).how, r.said('back').length, r.watch.from === from], [how, how === 'back' ? 1 : 0, how === 'news']);
+  }
+});
+test('Т2: a pause for the limit isn\'t in the hour of work', async () => {
+  const r = await started(small()); await run(r, 20 * MIN);
+  r.fail = (k) => (k === 'comm' ? (r.fail = null, { status: 429, code: 'rate_limited', retryAfter: 30 * 60 }) : null); await run(r, 32 * MIN);
+  await run(r, 35 * MIN); assert.deepEqual([r.watch.status().ask, r.stops], [null, []], '57 minutes of work, 87 in all');
+  await run(r, 6 * MIN); assert.ok(r.watch.status().ask != null || r.stops[0] === 'hour');
+});
 test('Т1: the page or the plan is hidden: nothing is asked, what was asked for is dropped; back, COMM at once', async () => {
   const r = await started(small());
   await run(r, 2 * MIN);
@@ -424,6 +508,19 @@ test('Т6: after a break of 1, 12 and 90 minutes: how much is asked for', async 
   await run(r, 5 * MIN); r.away = true; r.watch.tick(); r.clock.t += 90 * MIN; r.away = false;
   const since = r.clock.t; await run(r, 5 * MIN);
   assert.ok(r.count(since, Infinity, 'map') <= 7, `${r.count(since, Infinity, 'map')}`);
+});
+test('while COMM has told of no link of the other faction, what the map has shown is as old as its last look; how long the round takes is told no shorter than it is', async () => {
+  for (const [size, n] of [[1, 9], [10, 49], [60, 60]]) {
+    const { portals, lines } = wideArea(size, size, n), r = createRig({ portals, lines, trusts: () => r.trusted });
+    r.trusted = false; r.watch.start(); await flush();
+    let oldest = 0, least = r.watch.roundMs; // before it has gone round once
+    await run(r, 49 * MIN, (t) => { const seen = r.parts.asOf(); if (seen) { oldest = Math.max(oldest, t - seen); least = Math.min(least, r.watch.roundMs); assert.equal(r.watch.knownAt(seen), seen); assert.ok(r.watch.roundMs >= t - seen); } });
+    if (size === 60) assert.ok(!oldest && least > 49 * MIN, `${least / MIN}`);
+    if (size < 60) assert.ok(least >= oldest * 0.7 && least <= oldest * 2.5 + 2 * MIN, `${size} km: ${least / MIN} told, ${oldest / MIN} min indeed`);
+    // it has to wait
+    r.checking = true; await run(r, 5 * MIN); if (r.parts.asOf()) assert.ok(r.watch.roundMs >= r.clock.t - r.parts.asOf()); r.checking = false;
+    r.trusted = true; const seen = r.parts.asOf(); if (seen >= r.watch.from) assert.ok(r.watch.knownAt(seen) >= r.clock.t - 31 * SEC - MIN);
+  }
 });
 test('what the map has shown is known up to COMM\'s last word, if the watching has gone on since; after a break only what is seen anew', async () => {
   const { portals, lines } = wideArea(1, 1, 9), r = createRig({ portals, lines });

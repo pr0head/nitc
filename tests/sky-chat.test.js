@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { planSteps } from '../src/plugins/plan-steps.js';
 import { setRaze } from '../src/plugins/plan-edits.js';
-import { chatFeed, chatLoss, chatLosses, chatQuestion, feedText, groupsOf, lossAdvice, lossTitle, newsTitle, watchText } from '../src/plugins/sky-words.js';
+import { blindText, chatFeed, chatLoss, chatLosses, chatQuestion, feedText, groupsOf, lossAdvice, lossTitle, newsTitle, watchText } from '../src/plugins/sky-words.js';
 import { coordKey } from '../src/game/link-rules.js';
 import { portalAt } from './fixtures/districts.js';
 import { randomWar, rng } from './fixtures/random-plans.js';
@@ -46,6 +46,11 @@ test('К1: losses and the feed', () => {
   assert.match(chatLosses({ losses: Array.from({ length: 14 }, () => ({ ends: [p(A), p(B)] })), plan: 'Центр', at: AT }), /^План «Центр», 13:56\. Упало линков плана: 14\. .* и ещё 9$/);
   assert.equal(chatFeed({ rec: { type: 'near', nick: 'ник', what: 'capture', p: p(G), by: p(A), m: 240, at: AT }, plan: 'Центр', link }), '13:56. Противник рядом с планом «Центр»: [ник] захватил Котельная https://x.test/nitc/#p=G');
 });
+test('К1: what COMM has named goes with whether the map shows it', () => {
+  const p = (x) => ({ id: x.id, name: x.name }), rec = (what, more) => chatFeed({ rec: { type: 'named', what, ends: [p(E), p(F)], at: AT, ...more }, plan: 'Центр', link }).split('\n')[0];
+  assert.deepEqual([rec('waits'), rec('missing'), rec('fell')], ['На карте его ещё нет', 'На карте он не появился', 'Он уже упал'].map((x) => `План «Центр», 13:56. COMM сообщает: линк Почта – Гидрант пересёк план. ${x}.`));
+  assert.equal(rec('fell', { field: true, ends: [p(E), p(F), p(G)], over: p(A) }), 'План «Центр», 13:56. COMM сообщает: поле Почта – Гидрант – Котельная накрыло Кафе. Оно уже упало.');
+});
 test('К1: no question, loss or line has coordinates, whatever the plan', () => {
   let n = 0;
   for (let seed = 1; seed <= 200; seed++) {
@@ -85,6 +90,15 @@ test('the titles of the losses, what is said at another place, the line of the w
   assert.equal(w({ state: 'held', held: { why: 'network', until: AT + 23_000 + 120_000 } }), 'Пауза: нет связи. Повторю через 2 мин');
   assert.equal(w({ state: 'stopped', stopped: { at: AT, why: 'hour' } }), 'Слежение остановлено в 13:56');
   assert.equal(w({ state: 'stopped', stopped: { at: AT, why: 'other' } }), 'Слежение уже идёт в другой вкладке. Остановите его там или закройте её');
+  assert.equal(w({ state: 'stopped', stopped: { at: AT, why: 'legal' } }), 'Слежение остановлено: примите условия Netgress');
+  assert.equal(w({ state: 'stopped', stopped: { at: AT, why: 'denied' } }), 'Слежение остановлено: сервер отклонил запрос');
+  // the caution of the first minute
+  const young = (s, more) => w({ state: 'held', at: 0, held: { why: 'young', until: AT + 23_000 + s * 1000 }, ...more });
+  assert.deepEqual([young(3), young(49), young(20, { at: AT })], ['Включаю слежение…', 'Начну через 49 с', 'Продолжу через 20 с']);
+  // as of when all of the plan's place is known: with COMM's word, or by the map alone
+  const of = (known, trusted, partly) => watchText({ state: 'on', at: AT + 22_000, since: AT, trusted }, { known, partly }, AT + 23_000);
+  assert.deepEqual([of(AT, true), of(AT, false), of(AT - 17 * 60_000, false), of(AT - 180 * 60_000, false), of(0, false, true), of(0, true, true)], ['● Слежу · 20 с назад', '● Слежу · карта: 20 с назад', '● Слежу · карта: 17 мин назад', '● Слежу · карта: 3 ч назад', '● Слежу, проверено не всё', '● Слежу · только что, проверено не всё']);
+  assert.deepEqual([blindText(3.2 * 60_000), blindText(178 * 60_000)], ['COMM пока не показала линков другой фракции: новые помехи ищем по карте, до 4 мин', 'COMM пока не показала линков другой фракции: новые помехи ищем по карте, до 3 ч']);
   assert.equal(w({ state: 'off' }), null);
   assert.equal(feedText({ type: 'named', what: 'fell', field: true, ends: [p, q, p], over: p }), 'COMM сообщает: поле Кафе – Музей – Кафе накрыло «Кафе». Оно уже упало');
 });

@@ -25,7 +25,7 @@ export function wideArea(w, h, n, seed = 1) {
 
 // lines: the plan's; near: the portals of its three nearest steps; budget: shared by several rigs or its own, others(t): requests
 // another device spends in that second
-export function createRig({ portals, lines, near = portals.slice(0, 3), world = { portals, links: [], fields: [] }, most, clock = { t: T0 }, account = null, lock, born = clock.t - 10 * MIN, mapLate = 0, commLate = 0, id = 'plan', mute = () => false }) {
+export function createRig({ portals, lines, near = portals.slice(0, 3), world = { portals, links: [], fields: [] }, most, clock = { t: T0 }, account = null, lock, born = clock.t - 10 * MIN, mapLate = 0, commLate = 0, id = 'plan', mute = () => false, trusts = () => true }) {
   const now = () => clock.t, budget = createBudget(now), cooldown = createCooldown(now), parts = createSkyZone();
   const pause = { note: (e) => cooldown.note(e), remaining: (n = 1) => Math.max(cooldown.remaining(), budget.wait(n)), canStart: (n = 1) => pause.remaining(n) === 0, why: (n = 1) => (budget.wait(n) > cooldown.remaining() ? 'limit' : cooldown.why()) };
   parts.plan(id, lines.map(([a, b]) => [a, b, linkKey(a, b)]), portals);
@@ -59,7 +59,7 @@ export function createRig({ portals, lines, near = portals.slice(0, 3), world = 
     const all = feed.filter((e) => e.time + commLate <= clock.t && inBox(e, box) && !mute(e));
     if (after && !after.endsWith(JSON.stringify(box))) throw Object.assign(new Error('bad'), { code: 'invalid_cursor', status: 400 });
     const from = after ? all.findIndex((e) => e.n > parseInt(after, 10)) : Math.max(0, all.length - 50), page = from < 0 ? [] : all.slice(from, from + 50), last = page.at(-1)?.n ?? (after ? parseInt(after, 10) : 0);
-    return { events: page.map((e) => ({ ...e })), after: last || after ? last + JSON.stringify(box) : '', more: !!after && from >= 0 && from + 50 < all.length };
+    return { events: page.map((e) => ({ ...e })), after: last || after ? last + JSON.stringify(box) : '', more: !!after && from >= 0 && from + 50 < all.length, older: !after && all.length > 50 };
   };
   r.event = (kind, ps, { faction = 'enl', actorId = 'foe', time = clock.t + 500 } = {}) => { const e = { id: 'e' + feed.length, n: feed.length + 1, kind, time, faction, actorId, nick: 'Кто-то', portals: ps }; feed.push(e); return e; };
   // a link thrown, with its event or without
@@ -67,7 +67,7 @@ export function createRig({ portals, lines, near = portals.slice(0, 3), world = 
   r.drop = (key, { silent = false, ...by } = {}) => { const l = world.links.find((x) => linkKey(x.a, x.b) === key); r.change((w) => w.links.splice(w.links.indexOf(l), 1)); if (!silent) r.event('link_destroy', [l.a, l.b], by); };
   r.watch = createSkyWatch({ parts, plan: () => r.plan, activity, load: r.load, pause, limited: () => cooldown.why() === 'limit', away: () => r.away, checking: () => r.checking,
     crossed: (a, b) => { const x = greatArc([a.lat, a.lng], [b.lat, b.lng]); return arcs.map((y) => arcsCross(x, y)).filter(Boolean); }, owns: (key) => own.has(key),
-    covered: (v) => portals.filter(fieldTest(v)), onMap: (key) => (r.onMap ?? ((k) => seenLinks.has(k)))(key), lock, now, born,
+    covered: (v) => portals.filter(fieldTest(v)), trusts, onMap: (key) => (r.onMap ?? ((k) => seenLinks.has(k)))(key), lock, now, born,
     onEvents(events, how) { told.push(...events.map((e) => ({ what: 'event', how, id: e.id, t: clock.t }))); r.onEvents?.(events, how); }, onNamed(it, what) { told.push({ what, id: it.id, t: clock.t }); r.onNamed?.(it, what); },
     onGone(key, since) { told.push({ what: 'gone', id: key, since, t: clock.t }); r.onGone?.(key, since); }, onBack(b) { told.push({ what: 'back', ...b }); r.onBack?.(b); }, onStop: (why) => r.stops.push(why) });
   r.count = (from = 0, to = Infinity, kind = null) => log.filter((x) => x.t >= from && x.t < to && (!kind || x.kind === kind)).length;

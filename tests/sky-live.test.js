@@ -2,7 +2,7 @@
 // See fixtures/sky-app.js
 import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { answerHour, app, close, draw, go, happens, hide, hour, html, leave, maps, openPlan, pick, press, reload, reopen, screen, server, sound, state, stopWatching, tell, text, wait, whoami } from './fixtures/sky-app.js';
+import { account, answerHour, app, blind, close, comm, escapable, event, forgetMe, draw, go, happens, hide, hour, html, leave, maps, openPlan, pick, press, reload, reopen, screen, server, sound, state, stopWatching, tell, text, wait, whoami } from './fixtures/sky-app.js';
 import { linkKey } from '../src/game/link-rules.js';
 import { planMarks } from '../src/state/plan-marks.js';
 
@@ -24,7 +24,7 @@ async function start({ links = [], portals = [], shapes = [tri(A, B, C)], place 
   await go(place); await wait(1000);
   app.told = []; app.said = {}; app.moves = []; server.log = [];
 }
-beforeEach(() => hide(false));
+beforeEach(() => { account(null); return hide(false); });
 
 test('О2: the marks of the throws come and go with the watching, at any place, with «Линковка» never open', async () => {
   for (const place of [null, 'sky', 'ground', 'params']) {
@@ -149,6 +149,98 @@ test('the words follow what the watching has seen: no «?» after half an hour o
   assert.equal(app.counts.unchecked, true);
 });
 
+test('COMM has told of no link of the other faction yet: the words are as old as the looks of the map, captures change nothing, the first such link does', async () => {
+  const far = [portal('a', 0, 0), portal('b', 14_000, 0), portal('c', 7000, 12_000)];
+  const many = Array.from({ length: 40 }, (_, i) => { const p = at(300 + 330 * i, 300); return { id: 's' + i, a: { id: 'p' + i, ...p }, b: { id: 'q' + i, lat: p.lat - 0.0001, lng: p.lng + 0.001 }, faction: 'res' }; });
+  await start({ shapes: [tri(...far)], portals: far, links: many, most: { links: 9 }, on: false }); await blind();
+  await go('sky'); await press('watch'); await wait(40 * MIN);
+  happens('capture', 'enl', [portal('n', 300, 100, 'enl')]); await wait(2 * MIN);
+  const N = /COMM пока не показала линков другой фракции: новые помехи ищем по карте, до (\d+) мин/.exec(text());
+  assert.ok(N, text()); const age = /^● Слежу · карта: (\d+) мин назад$/.exec(state()); assert.ok(age && +age[1] > 10 && +age[1] <= +N[1], `${state()}, ${N[0]}`);
+  assert.match(text(), /На \d\d:\d\d помех не было/); assert.doesNotMatch(text(), /ничего не мешает/);
+  assert.match(text(), /Линки: проверены все, последний раз в \d\d:\d\d/);
+  assert.equal(app.counts.unchecked, true); assert.ok(app.counts.asOf > 0);
+  // the panel of the screen has read one
+  await comm(event('link_create', 'enl', Date.now() - 5 * MIN, X, Y)); await wait(3000);
+  assert.match(state(), /^● Слежу · (только что|\d+ с назад)$/); assert.match(text(), /Плану ничего не мешает/); assert.doesNotMatch(text(), /COMM пока|последний раз/);
+  assert.deepEqual([app.counts.unchecked, app.counts.asOf], [false, 0]);
+  // the device remembers it
+  await reload(); await go('sky'); await wait(30 * MIN); assert.doesNotMatch(text(), /COMM пока/);
+  // a small plan is gone round soon: as before, but whose word it is is said
+  await start({ on: false }); await blind(); await go('sky'); await press('watch'); await wait(10 * MIN);
+  assert.match(state(), /^● Слежу · карта: /); assert.match(text(), /Плану ничего не мешает/); assert.match(text(), /ищем по карте, до [2-5] мин/);
+  assert.equal(app.counts.unchecked, false);
+});
+
+test('more events than can be read: the plan isn\'t told to be clear till the map has gone round it', async () => {
+  await start({ place: 'sky' }); await wait(3 * MIN); assert.match(text(), /ничего не мешает/);
+  let said = 0; for (let i = 0; i < 3 * 60; i++) { for (let k = 0; k < 7; k++) happens('capture', 'enl', [Z]); await wait(1000); if (/Часть событий COMM не прочитали: ищем пропущенное по карте, до \d+ мин/.test(text())) { said++; assert.doesNotMatch(text(), /ничего не мешает/); assert.match(state(), /проверено не всё$/); assert.equal(app.counts.unchecked, true); } }
+  assert.ok(said > 20, `${said}`);
+  await wait(8 * MIN); assert.doesNotMatch(text(), /не прочитали/); assert.match(text(), /ничего не мешает/); assert.equal(app.counts.unchecked, false);
+});
+
+test('another account: the watching ends, the feed and what it knew are cleared', async () => {
+  for (const late of [false, true]) {
+    await start({ links: [link(A, C, 'res')] }); throws(X, Y); happens('capture', 'enl', [portal('n', 300, 100, 'enl')]); await until(() => app.told.length); await wait(MIN);
+    await go('sky'); assert.match(text(), /К сведению \| \d\d:\d\d Противник рядом/); await go(null);
+    // the page is loaded anew under it; who the player is it may learn later
+    account({ id: 'foe', faction: 'green' }); if (late) await reload(); else { await whoami(); await reload(); }
+    if (late) { forgetMe(); await reload(); await wait(3000); server.log = []; await wait(2 * MIN); await whoami(); }
+    await wait(2 * MIN); await go('sky');
+    assert.doesNotMatch(text(), /Противник рядом|\d\d:\d\d (Линк|Упал)/); assert.doesNotMatch(state(), /^● Слежу/);
+    server.log = []; await go(null); await wait(3 * MIN); assert.equal(asks('activity'), 0, 'nothing is asked for');
+    assert.equal(sessionStorage.getItem('nitc.sky.watch'), null);
+    // what stood for the other faction hasn't fallen
+    await go('sky'); await press('watch'); await wait(5 * MIN); assert.doesNotMatch(text(), /Упал|упало/); await press('watch');
+    account(null); await whoami();
+  }
+  // the feed of a watching stopped before, too
+  await start(); happens('capture', 'enl', [portal('n', 300, 100, 'enl')]); await wait(MIN + 5000); await go('sky'); await press('watch'); assert.match(text(), /Противник рядом/);
+  account({ id: 'foe', faction: 'green' }); await whoami(); await press('watch'); assert.doesNotMatch(text(), /Противник рядом/); await press('watch');
+  account(null); await whoami();
+});
+test('loaded anew before the page knows who the player is: it waits for that, and goes on without after ten seconds', async () => {
+  for (const known of [true, false]) {
+    await start(); forgetMe(); await reload(); await wait(4000); assert.equal(asks('activity'), 0); server.log = [];
+    if (known) { await whoami(); await wait(2000); } else await wait(8000);
+    assert.ok(asks('activity') > 0, String(known)); await whoami();
+    await go('sky'); assert.match(state(), /^● Слежу/);
+  }
+});
+
+test('the server doesn\'t let in: the words of the rest of the app, once, and no asking', async () => {
+  for (const [status, words] of [[403, 'Слежение остановлено: сервер отклонил запрос'], [451, 'Слежение остановлено: примите условия Netgress']]) {
+    await start(); server.fail = (path) => path === 'activity' && status; await wait(2 * MIN);
+    assert.deepEqual(app.told, [words]);
+    server.log = []; await wait(10 * MIN); assert.equal(asks('activity'), 0); server.fail = null;
+    await go('sky'); assert.equal(state(), words); await press('watch'); await wait(2000); assert.match(state(), /^● Слежу/);
+  }
+});
+
+test('the connection is back: it is asked at once, not in five minutes', async () => {
+  await start(); server.fail = () => 'network'; await wait(9 * MIN); server.fail = null; server.log = [];
+  await wait(5000); assert.equal(asks('activity'), 0);
+  await tell('online', {}); await wait(2000); assert.ok(asks('activity') > 0);
+});
+
+test('the plan goes on under another id: so does the watching, with its questions and its feed', async () => {
+  await start(); throws(X, Y); happens('capture', 'enl', [portal('n', 300, 100, 'enl')]); await until(() => app.told.length); await wait(MIN);
+  const from = app.plans.active().id; app.told = [];
+  // another tab has deleted it, this one has changes of its own
+  const real = localStorage.getItem('nitc.plan.' + from); assert.ok(real);
+  const { shapes } = app.plans.active(); localStorage.removeItem('nitc.plan.' + from);
+  await draw([...shapes, { type: 'polyline', color: '#a24ac3', latLngs: [at(0, 0), at(200, 700)] }]); await tell('storage', { key: 'nitc.plan.' + from, newValue: null, oldValue: real });
+  assert.notEqual(app.plans.active().id, from, 'it has parted');
+  await go('sky'); assert.match(state(), /^● Слежу/); assert.match(text(), /Линк Почта/); assert.match(text(), /Противник рядом/);
+  assert.equal(app.told.filter((x) => /Слежение/.test(x)).length, 0, app.told.join());
+});
+
+test('a question that comes while a message is on screen is told of with it', async () => {
+  await start(); await wait(11 * MIN); throws(X, Y); await until(() => app.told.length); assert.equal(app.told.length, 1);
+  const b = at(-500, -1000), t = at(1500, 1500); server.world.links.push(link(X, Z)); await screen({ w: b.lng, s: b.lat, e: t.lng, n: t.lat }); await wait(1000);
+  assert.equal(app.told.at(-1), 'Новых вопросов в «Небе»: 2');
+});
+
 test('another plan, no lines left: the watching ends and says so; an edit doesn\'t end it', async () => {
   await start();
   await draw([tri(A, B, C), { type: 'polyline', color: '#a24ac3', latLngs: [at(0, 0), at(200, 700)] }]); await wait(3000);
@@ -166,7 +258,7 @@ test('another plan, no lines left: the watching ends and says so; an edit doesn\
 
 test('a refusal of COMM or of the map: the pause is said at «Небо», and at another place once when it is long', async () => {
   await start({ place: 'sky' });
-  server.fail = (path) => path === 'activity' && 429; await wait(MIN);
+  server.fail = (path) => path === 'activity' && 429; await until(() => /^Пауза/.test(state()));
   assert.match(state(), /^Пауза: лимит запросов\. Продолжу через \d+ с$/);
   server.fail = () => 'network'; await go(null); await wait(4 * MIN);
   assert.equal(app.told.filter((x) => /^Слежение на паузе: нет связи/.test(x)).length, 1, app.told.join('; '));
@@ -209,11 +301,13 @@ test('Т2: after an hour of work a question with a sound; no answer in a minute 
   await until(hour, 120);
   assert.deepEqual([hour().slice(0, 1), hour().slice(2), sound.rung], [['Слежение работает уже час'], ['Продолжить', 'Остановить'], 1]);
   assert.match(hour()[1], /^Остановится через (60|59) с$/);
+  assert.equal(escapable(), false, 'the count is going');
   await answerHour('Продолжить');
   assert.equal(hour(), null);
   await wait(59 * MIN); assert.equal(hour(), null);
   await until(hour, 120); await wait(62_000);
   assert.match(hour()[0], /^Слежение остановлено в \d\d:\d\d$/);
+  assert.equal(escapable(), true);
   assert.deepEqual(hour().slice(1), ['Чтобы не тратить запросы впустую', 'Продолжить', 'Закрыть']);
   server.log = []; await wait(10 * MIN);
   assert.equal(server.log.length, 0);
@@ -277,6 +371,7 @@ test('a line of what COMM has named goes as soon as any load shows it, the scree
 test('a plan too large for one answer: while it is watched it is known as of now, and «Небо» opened anew asks for nothing more', async () => {
   const far = [portal('a', 0, 0), portal('b', 14_000, 0), portal('c', 7000, 12_000)], links = Array.from({ length: 40 }, (_, i) => { const p = at(300 + 330 * i, 300); return { id: 's' + i, a: { id: 'p' + i, ...p }, b: { id: 'q' + i, lat: p.lat - 0.0001, lng: p.lng + 0.001 }, faction: 'res' }; });
   await start({ shapes: [tri(...far)], portals: far, links, most: { links: 9 } });
+  await comm(event('link_create', 'enl', Date.now() - 60 * MIN, X, Y)); // COMM does tell of the other faction's links
   await wait(14 * MIN);
   assert.deepEqual([app.counts.unchecked, app.counts.asOf], [false, 0]);
   const asked = maps(); await go('sky'); await wait(2000);
