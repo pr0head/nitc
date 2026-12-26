@@ -6,21 +6,27 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 
 // as in an old browser: before any module of the app
-const LACKS = [[Object, 'hasOwn'], [Array.prototype, 'at'], [String.prototype, 'at'], [Array.prototype, 'findLast'], [Array.prototype, 'findLastIndex'], [Array.prototype, 'toSorted'],
+const LACKS = [[Object, 'hasOwn'], [Array.prototype, 'at'], [String.prototype, 'at'], [Object.getPrototypeOf(Uint8Array.prototype), 'at'], [Array.prototype, 'findLast'], [Array.prototype, 'findLastIndex'], [Array.prototype, 'toSorted'],
   [Array.prototype, 'toReversed'], [Array.prototype, 'toSpliced'], [Array.prototype, 'with'], [globalThis, 'structuredClone'], [AbortSignal, 'timeout'], [AbortSignal, 'any'], [AbortSignal.prototype, 'throwIfAborted']];
 for (const [of, name] of LACKS) delete of[name];
 
+// a method called: x.name(, x?.name?.(, x['name'](
+const call = (names) => new RegExp(`(\\.|\\[['"\`])(${names})(['"\`]\\])?\\s*(\\?\\.)?\\(`);
+const OVER = 'map|filter|some|every|find|reduce|forEach|toArray|take|drop|flatMap';
 // name → how it looks in the code
 const NEW = {
   'Object.hasOwn': /\bObject\.hasOwn\b/, 'Object.groupBy, Map.groupBy': /\bgroupBy\(/, 'Array.fromAsync': /\bfromAsync\(/,
-  at: /\.at\(/, 'findLast, findLastIndex': /\.findLast(Index)?\(/, 'toSorted, toReversed, toSpliced': /\.to(Sorted|Reversed|Spliced)\(/, 'Array.with': /\.with\(/,
+  at: call('at'), 'findLast, findLastIndex': call('findLast|findLastIndex'), 'toSorted, toReversed, toSpliced': call('toSorted|toReversed|toSpliced'), 'Array.with': call('with'),
   structuredClone: /\bstructuredClone\(/, 'crypto.randomUUID': /\brandomUUID\b/, 'crypto.subtle': /\bcrypto\.subtle\b/,
-  'AbortSignal.timeout': /\bAbortSignal\.timeout\(/, 'AbortSignal.any': /\bAbortSignal\.any\(/, throwIfAborted: /\.throwIfAborted\(/,
+  'AbortSignal.timeout': /\bAbortSignal\.timeout\(/, 'AbortSignal.any': /\bAbortSignal\.any\(/, 'AbortSignal.abort': /\bAbortSignal\.abort\b/, throwIfAborted: call('throwIfAborted'),
+  'Response.json': /\bResponse\.json\b/, 'cause of an error': /\bError\([^;]*\{[^}]*\bcause\b/, 'RegExp.escape': /\bRegExp\.escape\b/, 'Math.sumPrecise, .f16round': /\bMath\.(sumPrecise|f16round)\b/,
+  'base64 and hex of bytes': call('toBase64|fromBase64|setFromBase64|toHex|fromHex|setFromHex'), 'Map.getOrInsert': call('getOrInsert|getOrInsertComputed'),
   'signal.reason': /\bsignal\.reason\b/, 'a reason of abort()': /\.abort\([^)]/,
   'navigator.locks': /\bnavigator\??\.locks\b/, 'requestIdleCallback': /\brequestIdleCallback\b/, scheduler: /\bscheduler\./, BroadcastChannel: /\bBroadcastChannel\b/,
   'lookbehind in a RegExp': /\(\?<[=!]/, 'flags d, v of a RegExp': /\/[a-z]*[dv][a-z]*\.(test|exec)\(/,
-  'Promise.withResolvers, .try, .any': /\bPromise\.(withResolvers|try|any)\b/, 'methods of an iterator': /\.(keys|values|entries)\(\)\s*\.(map|filter|some|every|find|reduce|forEach|toArray|take|drop|flatMap)\(/,
-  'methods of a Set': /\.(union|intersection|difference|symmetricDifference|isSubsetOf|isSupersetOf|isDisjointFrom)\(/, isWellFormed: /\.(is|to)WellFormed\(/,
+  'Promise.withResolvers, .try, .any': /\bPromise\.(withResolvers|try|any)\b/, 'methods of an iterator': new RegExp(`\\.((keys|values|entries)\\(\\)|matchAll\\([^()]*\\))\\s*(\\?)?\\.(${OVER})\\s*(\\?\\.)?\\(`),
+  'methods of an iterator by its name': new RegExp(`\\b(\\w+) = [^;,\\n[]*\\.((keys|values|entries)\\(\\)|matchAll\\([^()]*\\))[;,][\\s\\S]{0,2000}?\\b\\1\\??\\.(${OVER})\\s*(\\?\\.)?\\(`),
+  'methods of a Set': call('union|intersection|difference|symmetricDifference|isSubsetOf|isSupersetOf|isDisjointFrom'), isWellFormed: call('isWellFormed|toWellFormed'),
   'Intl.Segmenter and later': /\bIntl\.(Segmenter|DurationFormat|supportedValuesOf)\b/, 'WeakRef, FinalizationRegistry': /\b(WeakRef|FinalizationRegistry)\b/,
   'dialog and popover': /\.show(Modal|Popover)\(/, checkVisibility: /\.checkVisibility\(/, scrollend: /'scrollend'/, 'CSS typed values, highlights': /\bCSS\.(px|highlights|registerProperty)\b/,
   'CompressionStream': /\b(De)?[Cc]ompressionStream\b/, OffscreenCanvas: /\bOffscreenCanvas\b/, URLPattern: /\bURLPattern\b/, 'URL.canParse, URL.parse': /\bURL\.(canParse|parse)\(/,
@@ -49,6 +55,15 @@ test('no built-in newer than the oldest browsers but those src/compat.js adds', 
   assert.deepEqual([...used].sort(), Object.keys(GUARDED).sort(), 'a guard that is needed no more');
 });
 
+test('the look for them sees each way they are written', () => {
+  const seen = (text) => Object.entries(NEW).filter(([, look]) => look.test(text)).map(([what]) => what);
+  const ways = { "'abc'.at(-1)": 'at', 'a?.findLast?.((x) => x)': 'findLast, findLastIndex', "a['toSorted']()": 'toSorted, toReversed, toSpliced', 'a.toSpliced (1, 1)': 'toSorted, toReversed, toSpliced',
+    'AbortSignal.abort()': 'AbortSignal.abort', 'Response.json({})': 'Response.json', "new Error('x', { cause: e })": 'cause of an error', 'RegExp.escape(x)': 'RegExp.escape', 'Math.sumPrecise(x)': 'Math.sumPrecise, .f16round', 'bytes.toBase64()': 'base64 and hex of bytes',
+    'm.values().map(f)': 'methods of an iterator', 'const it = m.values(); it.map(f);': 'methods of an iterator by its name', 'one.union(two)': 'methods of a Set' };
+  for (const [text, what] of Object.entries(ways)) assert.ok(seen(text).includes(what), text);
+  for (const text of ['[...m.values()].map(f)', 'const all = [...m.values()]; all.map(f);', 'c.abort()', 'x.json()', 'because', 'format(x)', 'this.group = 1']) assert.deepEqual(seen(text), [], text);
+});
+
 test('the page and the worker take src/compat.js before all the rest', () => {
   for (const file of ['../src/main.js', '../src/plugins/calc-worker.js']) assert.match(/^import .*$/m.exec(code(file))[0], /^import '\.{1,2}\/compat\.js';/, file);
 });
@@ -56,8 +71,8 @@ test('the page and the worker take src/compat.js before all the rest', () => {
 test('without them the plans are read, changed, sent and undone', async () => {
   const { hasOwn } = await import('../src/compat.js');
   assert.deepEqual([hasOwn({ a: 1 }, 'a'), hasOwn({}, 'toString'), hasOwn(Object.create(null), 'a')], [true, false, false]);
-  assert.deepEqual([[1, 2, 3].at(-1), [1, 2, 3].at(0), [1].at(4), [].at(-1), Object.keys([1])], [3, 1, undefined, undefined, ['0']]);
-  const signal = AbortSignal.abort();
+  assert.deepEqual([[1, 2, 3].at(-1), [1, 2, 3].at(0), [1].at(4), [].at(-1), Object.keys([1]), 'abc'.at(-1), new Uint8Array([7, 8]).at(-1)], [3, 1, undefined, undefined, ['0'], 'c', 8]);
+  const stop = new AbortController(), { signal } = stop; stop.abort();
   assert.throws(() => signal.throwIfAborted(), { name: 'AbortError' });
   assert.equal(new AbortController().signal.throwIfAborted(), undefined);
   assert.equal(structuredClone(undefined), undefined);

@@ -6,7 +6,7 @@ export const hasOwn = (o, key) => Object.prototype.hasOwnProperty.call(o, key);
 
 const add = (to, name, value) => { if (to && !(name in to)) Object.defineProperty(to, name, { value, writable: true, configurable: true }); };
 
-add(Array.prototype, 'at', function at(i) { const n = Math.trunc(i) || 0; return this[n < 0 ? this.length + n : n]; });
+for (const of of [Array.prototype, String.prototype, Object.getPrototypeOf(Uint8Array.prototype)]) add(of, 'at', function at(i) { const n = Math.trunc(i) || 0; return this[n < 0 ? this.length + n : n]; });
 // of the plans only, plain data as in JSON
 add(globalThis, 'structuredClone', (x) => (x === undefined ? x : JSON.parse(JSON.stringify(x))));
 if (globalThis.AbortSignal) {
