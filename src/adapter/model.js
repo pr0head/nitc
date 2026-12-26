@@ -9,6 +9,7 @@ import { factionByApi } from '../config.js';
 
 const num = (v) => (typeof v === 'number' ? v : Number(v));
 const coord = (v) => (typeof v === 'number' || (typeof v === 'string' && v.trim()) ? num(v) : NaN);
+const bool = (v) => (typeof v === 'boolean' ? v : null);
 const pos = (p) => (p ? { lat: coord(p.latitude), lng: coord(p.longitude) } : null);
 
 export function adaptPortal(p) {
@@ -21,6 +22,10 @@ export function adaptPortal(p) {
     faction: factionByApi(p.faction).id,
     level: p.level | 0,
     photoRewardAvailable: p.photo_reward_available === true,
+    // the player's own Explorer / Pioneer record (API 1.4.4+); null when the
+    // server doesn't send it — unknown, not "no"
+    visited: bool(p.visited),
+    captured: bool(p.captured),
     resoCount: p.resonator_count | 0,
     xm: { cur: p.current_xm | 0, max: p.max_xm | 0 },
   };

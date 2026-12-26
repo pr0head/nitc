@@ -1,7 +1,8 @@
 // Highlight rules (IITC-style). Each rule is a predicate over an adapted
 // portal from the bulk /map response — no per-portal fetch. Only data the map
 // endpoint already carries is usable here: level, resonator_count, current/max
-// XM, photo_reward_available — plus the local favorites list and the own keys set.
+// XM, photo_reward_available, the player's own visited/captured — plus the local
+// favorites list and the own keys set.
 import { favorites } from '../state/favorites.js';
 import { keys } from '../state/keys.js';
 
@@ -20,6 +21,10 @@ export const ARC_OPTS = [
   ['favorite', 'Избранное'],
   ['keys', 'Есть ключ'],
   ['photo', 'Обновить фото'],
+  ['unvisited', 'Не посещён'],
+  ['uncaptured', 'Не захвачен'],
+  ['visited', 'Посещён'],
+  ['captured', 'Захвачен'],
 ];
 export const TEXT_OPTS = [
   ['none', 'Нет'],
@@ -37,6 +42,11 @@ function arcFn(kind) {
     case 'favorite': return (p) => favorites.highlighted(p.id);
     case 'keys': return (p) => keys.qty(p.id) > 0;
     case 'photo': return (p) => p.photoRewardAvailable;
+    // strict: null (not sent) is neither done nor missing
+    case 'unvisited': return (p) => p.visited === false;
+    case 'uncaptured': return (p) => p.captured === false; // the unvisited too
+    case 'visited': return (p) => p.visited === true;
+    case 'captured': return (p) => p.captured === true;
     default: return null;
   }
 }
