@@ -16,7 +16,7 @@
 // the link was thrown, and no news. News is a later throw than the one known, or one after the link was gone.
 import { hasOwn } from '../compat.js';
 import { bus as appBus } from '../state/bus.js';
-import { browserStorage } from '../state/plan-store.js';
+import { browserStorage, writeOver } from '../state/plan-store.js';
 import { coordKey, linkKey, pointSetKey, validPoint } from '../game/link-rules.js';
 import { holdOf } from './link-plan.js';
 import { hashOf } from './plan-format.js';
@@ -52,7 +52,7 @@ export function createSkyMarks({ storage = browserStorage, bus = appBus, now = (
   };
   function write(plans) {
     const kept = Object.entries(plans).filter(([, p]) => isRecord(p)).sort(([, a], [, b]) => (b.at || 0) - (a.at || 0)).slice(0, PLANS);
-    try { storage.setItem(KEY, JSON.stringify(Object.fromEntries(kept))); return true; } catch { return false; }
+    return writeOver(storage, KEY, JSON.stringify(Object.fromEntries(kept)));
   }
   const stoodOf = (plans, id) => cleanStood(hasOwn(plans, id) && isRecord(plans[id]) ? plans[id].stood : null);
   const calcOf = (plans, id) => (Object.keys(plans).includes(id) && isRecord(plans[id]) && isCalc(plans[id].calc) ? plans[id].calc : null);

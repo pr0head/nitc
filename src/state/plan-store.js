@@ -37,6 +37,21 @@ export const browserStorage = {
   removeItem: (k) => localStorage.removeItem(k),
 };
 
+// The names of the plans' portals (plan-names.js) come again with the map: with no room left they go, for what doesn't
+export const NAMES = 'nitc.names';
+export function writeOver(storage, key, text) {
+  try { storage.setItem(key, text); return true; } catch { /* no room, or no storage */ }
+  let names = null;
+  try { names = storage.getItem(NAMES); if (names !== null) { storage.removeItem(NAMES); storage.setItem(key, text); return true; } } catch { /* nor so */ }
+  try { if (names !== null) storage.setItem(NAMES, names); } catch { /* they come again */ }
+  return false;
+}
+// whether so many characters more would fit, without the names
+export function roomOver(storage, n) {
+  const PROBE = 'nitc.lp.room';
+  try { storage.setItem(PROBE, '-'.repeat(Math.max(0, n - (storage.getItem(NAMES)?.length ?? 0)))); storage.removeItem(PROBE); return true; } catch { return false; }
+}
+
 const points = (list) => list == null || (Array.isArray(list) && list.every(validPoint));
 const LISTS = ['dir', 'step', 'seq', 'live', 'ink', 'calc', 'pin'];
 // what the rest of the app takes for granted
@@ -71,7 +86,7 @@ export function createPlanStore({ storage = browserStorage } = {}) {
   const damaged = new Set(); // ids whose text in the storage is damaged
 
   const read = (key) => { try { return storage.getItem(key); } catch { return null; } };
-  const write = (key, text) => { try { storage.setItem(key, text); return true; } catch { return false; } };
+  const write = (key, text) => writeOver(storage, key, text);
   const drop = (key) => { try { storage.removeItem(key); return true; } catch { return false; } };
   const dropOld = () => { drop(DRAFT); return drop(OLD); };
   const forget = (id) => { plans.delete(id); texts.delete(id); unsaved.delete(id); damaged.delete(id); };

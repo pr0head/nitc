@@ -15,9 +15,9 @@
 // A plan that splits in two takes its marks along ('planForked').
 import { hasOwn } from '../compat.js';
 import { bus as appBus } from './bus.js';
-import { browserStorage } from './plan-store.js';
+import { browserStorage, roomOver, writeOver } from './plan-store.js';
 
-const KEY = 'nitc.lp.done', TASKS = 'nitc.lp.tasks', HOLD = 'nitc.lp.hold', PROBE = 'nitc.lp.room';
+const KEY = 'nitc.lp.done', TASKS = 'nitc.lp.tasks', HOLD = 'nitc.lp.hold';
 export const MARK_KEYS = [TASKS, KEY, HOLD]; // in the order they are written and go
 
 const isList = (x) => Array.isArray(x), isTasks = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
@@ -27,9 +27,7 @@ export function createPlanMarks({ storage = browserStorage, bus = appBus } = {})
     try { return JSON.parse(storage.getItem(key) || '{}') || {}; } catch { return {}; }
   }
   const pick = (marks, id, ok) => (hasOwn(marks, id) && ok(marks[id]) ? marks[id] : null);
-  function write(key, marks) {
-    try { storage.setItem(key, JSON.stringify(marks)); return true; } catch { return false; }
-  }
+  const write = (key, marks) => writeOver(storage, key, JSON.stringify(marks));
   function put(key, id, value) {
     const marks = all(key);
     if (value) marks[id] = value;
@@ -52,9 +50,7 @@ export function createPlanMarks({ storage = browserStorage, bus = appBus } = {})
       return !api.failed;
     },
     // whether so many characters more would fit
-    room(n) {
-      try { storage.setItem(PROBE, '-'.repeat(n)); storage.removeItem(PROBE); return true; } catch { return false; }
-    },
+    room: (n) => roomOver(storage, n),
     hold: (id) => pick(all(HOLD), id, isList),
     saveHold: (id, record) => put(HOLD, id, record),
     forget(id) { for (const key of MARK_KEYS) put(key, id, null); },

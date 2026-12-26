@@ -4,6 +4,9 @@ import assert from 'node:assert/strict';
 import { createStorage } from './fixtures/storage.js';
 import { createBus } from './fixtures/tabs.js';
 const { createPlanNames } = await import('../src/state/plan-names.js');
+const { createPlanStore } = await import('../src/state/plan-store.js');
+const { createPlanMarks } = await import('../src/state/plan-marks.js');
+const { createSkyMarks, SKY_KEY } = await import('../src/plugins/sky-ask.js');
 const { createPortalNames } = await import('../src/plugins/portal-names.js');
 
 const at = (i) => ({ id: 'id' + i, name: `Портал ${i}`, lat: 55 + i / 1000, lng: 37 }), bare = ({ lat, lng }) => ({ lat, lng });
@@ -40,4 +43,19 @@ test('М15: only the plans opened last, a copy takes them along, what is broken 
   for (const bad of ['', '[]', '{"p":5}', '{"p":{"names":[1]}}', '{"p":{"names":{"k":["",2],"l":[5],"m":["ок",7]}}}', '{']) { storage.setItem('nitc.names', bad); assert.equal(names.get('p').size, 0, bad); names.save('p', one); assert.equal(names.get('p').size, 1, bad); }
   const full = createPlanNames({ storage: { getItem: () => null, setItem() { throw new Error('full'); }, removeItem() { throw new Error('no'); } }, bus: createBus() });
   assert.doesNotThrow(() => full.save('p', one));
+});
+
+test('no room: the names give way to a plan, to the marks and to the answers of «Небо»; where that is not enough they stay', () => {
+  const room = (more) => { const disk = createStorage(), { storage } = disk.openTab(), names = createPlanNames({ storage, bus: createBus() }); names.save('p', new Map(Array.from({ length: 20 }, (_, i) => ['k' + i, { name: 'Портал ' + i }]))); disk.setLimit(disk.size() + more); return { disk, storage, has: () => names.get('p').size > 0 }; };
+  const plan = (n) => ({ v: 2, id: 'p', shapes: [], note: 'я'.repeat(n) });
+  const a = room(50), store = createPlanStore({ storage: a.storage });
+  assert.deepEqual([store.put(plan(200)), a.has(), store.unsaved], ['ok', false, []]);
+  const b = room(50), other = createPlanStore({ storage: b.storage });
+  assert.deepEqual([other.put(plan(5000)), b.has(), other.unsaved], ['fail', true, ['p']]);
+  const c = room(50), marks = createPlanMarks({ storage: c.storage, bus: createBus() });
+  assert.deepEqual([marks.room(200), marks.room(5000), c.has()], [true, false, true], 'asking takes nothing away');
+  assert.deepEqual([marks.save('p', ['x'.repeat(200)]), c.has()], [true, false]);
+  const d = room(50), sky = createSkyMarks({ storage: d.storage, bus: createBus() });
+  sky.save('p', new Map([['x'.repeat(100), [0, 0, 1, null, [], 0, 1]]]));
+  assert.deepEqual([d.disk.json(SKY_KEY) !== null, d.has()], [true, false]);
 });

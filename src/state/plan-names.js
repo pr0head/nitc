@@ -1,10 +1,10 @@
 // The names of the plans' portals, on this device: a plan keeps only the coordinates, and without a load of the map
 // there is nowhere to take the names from. 'nitc.names': {<plan id>: {at, names: {<portal's key>: [name, id]}}}, of the
-// plans opened last. Never sent, and nothing is told of a failure: they come again with the map.
+// plans opened last. A plan, a mark or an answer there is no room for takes their place (writeOver). Never sent, and nothing is told of a failure: they come again with the map.
 import { bus as appBus } from './bus.js';
-import { browserStorage } from './plan-store.js';
+import { browserStorage, NAMES as KEY } from './plan-store.js';
 
-const KEY = 'nitc.names', PLANS = 8, NAMES = 1500, NAME_MAX = 200;
+const PLANS = 8, NAMES = 1500, NAME_MAX = 200;
 const isRecord = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
 
 export function createPlanNames({ storage = browserStorage, bus = appBus, now = () => Date.now() } = {}) {
