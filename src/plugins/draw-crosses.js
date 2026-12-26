@@ -23,7 +23,7 @@ import { bus } from '../state/bus.js';
 import { me } from '../state/me.js';
 import { cachedPortal, getInventory, getPortal } from '../api/intel.js';
 import { coordKey } from '../game/link-rules.js';
-import { createCards, PORTAL_MAX_AGE } from './preflight-check.js';
+import { createCards, PORTAL_KNOWN } from './preflight-check.js';
 import { keys } from '../state/keys.js';
 import { createRun, doneLinks, doneTasks, resetDone } from './draw-linkrun.js';
 import { brokenHtml, emptyHtml, waitHtml } from './run-html.js';
@@ -326,7 +326,7 @@ export function createCrossCheck({ container, map, engine, names, ov, markerPane
   }
   let due = false; // a place that needs the check has opened
   function cardOf(id) {
-    const card = cachedPortal(id, PORTAL_MAX_AGE);
+    const card = cachedPortal(id, PORTAL_KNOWN);
     return card?.data.planning ? { ...card.data.planning, at: card.at } : null;
   }
   const cards = createCards({ cached: cachedPortal, get: async (id, signal) => { await shown(signal); return getPortal(id, signal, { probe: false }); }, cooldown: planPause });
