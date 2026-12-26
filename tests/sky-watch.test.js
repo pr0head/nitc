@@ -261,6 +261,7 @@ test('З6: a stretch of COMM left unread isn\'t known till the map has gone roun
     if (!missed) { assert.ok(r.watch.knownAt(seen) >= r.clock.t - MIN - SEC); continue; }
     assert.ok(r.watch.knownAt(seen) <= read + MIN + SEC, 'as of the last word before');
     await run(r, 10 * MIN); assert.equal(r.watch.status().missed, true); assert.ok(r.watch.knownAt(seen) <= read + MIN + SEC, 'however long it goes on');
+    r.screen({ s: A.lat - 0.001, n: A.lat + 0.001, w: A.lng - 0.001, e: A.lng + 0.001 }, 13); assert.equal(r.watch.status().missed, true, 'a look at a corner of the plan is not all of it');
     const kept = cleanRecord(JSON.parse(JSON.stringify(r.watch.record()))); assert.deepEqual(kept.comm.hole, r.watch.record().comm.hole);
     // and once more, with the first of them not made up for
     r.fail = (k) => (k === 'comm' ? (r.fail = null, { status: 400, code: 'invalid_cursor' }) : null); flood(r, n); await run(r, 63 * SEC); assert.ok(r.watch.knownAt(seen) <= read + MIN + SEC);
@@ -341,16 +342,48 @@ test('З4: the caution of the first minute is no limit; what it promises is kept
   const r = small({ born: T0 }); r.pause.note({ status: 429, code: 'rate_limited', retryAfter: 90 }); r.watch.start(); await flush(); await run(r, SEC);
   assert.equal(r.watch.status().held.why, 'limit');
 });
-test('a server that says no is not asked again, one that can\'t be read is asked three times', async () => {
-  for (const [no, why, n] of [[{ status: 403, code: 'legal_required' }, 'legal', 1], [{ status: 451, code: 'legal_required' }, 'legal', 1], [{ status: 403, code: 'origin_denied' }, 'denied', 1], [{ status: 403, code: 'forbidden' }, 'denied', 1], [{ status: 0, code: 'origin_denied' }, 'denied', 3]]) {
+test('a server that says no is not asked again', async () => {
+  for (const [no, why, n] of [[{ status: 403, code: 'legal_required' }, 'legal', 1], [{ status: 451, code: 'legal_required' }, 'legal', 1], [{ status: 403, code: 'origin_denied' }, 'denied', 1], [{ status: 403, code: 'forbidden' }, 'denied', 1]]) {
     const r = await started(small()); await run(r, 5 * MIN);
     const was = r.log.length; r.fail = (k) => (k === 'comm' ? no : null); await run(r, 5 * MIN);
     assert.deepEqual([r.stops, r.log.slice(was).filter((x) => x.kind === 'comm').length, r.watch.status().stopped.why], [[why], n, why], JSON.stringify(no));
     const then = r.log.length; await run(r, 10 * MIN); assert.equal(r.log.length, then);
   }
-  // a lost connection may look the same for once
-  const r = await started(small()); r.fail = () => (r.fail = null, { status: 0, code: 'origin_denied' }); await run(r, 5 * MIN);
-  assert.deepEqual([r.stops, r.watch.status().state], [[], 'on']);
+});
+test('an answer that can\'t be read never ends the watching: it asks on as after a 500, whichever of the two requests failed first', async () => {
+  for (const first of ['comm', 'map', null]) for (const code of ['origin_denied', 'network']) {
+    const r = await started(small()); await run(r, 5 * MIN);
+    const from = r.clock.t, till = from + 40 * MIN; r.fail = (k) => (r.clock.t < till && (!first || k === first || r.clock.t > from + 2 * MIN) ? { code } : null);
+    let paused = 0; await run(r, 40 * MIN, () => { if (r.watch.status().state === 'held') { assert.equal(r.watch.status().held.why, 'network'); paused++; } });
+    const failed = r.log.filter((x) => x.t > from + 3 * MIN && x.t <= till).map((x) => x.t), gaps = [...new Set(failed)].map((t, i, all) => t - all[i - 1]).slice(1);
+    assert.deepEqual([r.stops, r.watch.on, paused > 30 * 60], [[], true, true], `${first} ${code}`);
+    assert.ok(failed.length >= 7 && failed.length <= 24 && gaps.slice(-4).every((g) => g >= 5 * MIN && g < 6 * MIN), `${first}: ${gaps}`);
+    await run(r, 6 * MIN); assert.equal(r.watch.status().state, 'on', 'the server is back');
+  }
+});
+test('what came while nothing answered for ten minutes is news: the player was there all the while; a longer silence is a break', async () => {
+  for (const [ms, how] of [[3 * MIN, 'news'], [10 * MIN, 'news'], [25 * MIN, 'back']]) {
+    const r = await started(small()); await run(r, 5 * MIN); const till = r.clock.t + ms; r.fail = () => (r.clock.t < till ? { status: 500 } : null);
+    await run(r, MIN); const e = r.event('capture', [A]); await run(r, ms + 6 * MIN);
+    assert.deepEqual([r.told.find((x) => x.id === e.id).how, r.said('back').length], [how, how === 'back' ? 1 : 0], `${ms / MIN} min`);
+  }
+});
+test('COMM has kept silent about a link the map has found: only if it was read there all the while, and five minutes later', async () => {
+  const h = (r, a, b, over = [linkKey(A, B)]) => ({ id: linkKey(a, b), ends: [a, b], over, field: false, since: r.clock.t });
+  const r = await started(small()); seenAll(r); await run(r, 3 * MIN);
+  assert.equal(r.watch.untold(h(r, X, Y), r.clock.t), false, 'the place hasn\'t been looked at since COMM is read');
+  await run(r, 4 * MIN); seenAll(r); await run(r, 2 * MIN);
+  const it = h(r, X, Y), far = h(r, X, at(0.5, 400, 'far')); assert.equal(r.watch.untold(it, it.since), null, 'too early'); assert.equal(r.watch.untold(far, far.since), false, 'COMM isn\'t read there');
+  assert.equal(r.watch.untold(it, 5), false, 'it was there before');
+  await run(r, 4 * MIN + 50 * SEC); assert.equal(r.watch.untold(it, it.since), null);
+  await run(r, 75 * SEC); assert.equal(r.watch.untold(it, it.since), true);
+  // the server doesn't answer about COMM: nothing is said of it
+  const q = await started(small()); await run(q, 7 * MIN); seenAll(q); await run(q, MIN); const y = h(q, X, Y); q.fail = (k) => (k === 'comm' ? { status: 500 } : null);
+  await run(q, 9 * MIN); assert.equal(q.watch.untold(y, y.since), null); q.fail = null; await run(q, 6 * MIN); assert.notEqual(q.watch.untold(y, y.since), false);
+  // a stretch is left unread, or there was a break: what was seen before proves nothing
+  for (const spoil of [async (s) => { s.fail = (k) => (k === 'comm' ? (s.fail = null, { status: 400, code: 'invalid_cursor' }) : null); for (let i = 0; i < 80; i++) s.event('capture', [B], { time: s.clock.t - 1000 + i }); }, async (s) => { s.away = true; await run(s, 3 * MIN); s.away = false; }]) {
+    const s = await started(small()); await run(s, 7 * MIN); seenAll(s); await run(s, MIN); const z = h(s, X, Y); await spoil(s); await run(s, 9 * MIN); assert.equal(s.watch.untold(z, z.since), false);
+  }
 });
 test('Т1: what was asked of COMM when the page was hidden for a moment is asked again at once', async () => {
   const r = await started(small()); await run(r, 3 * MIN);

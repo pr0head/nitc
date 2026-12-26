@@ -36,7 +36,7 @@ const FLOOD_MS = 5 * MIN;                 // that long too much with the least o
 const ROOM = 21, YOUNG = 20;              // requests that must be free, see api/budget.js; and those another page may have made just before this one
 const LOST_MS = 90 * SEC;                 // no tick for so long: the page was asleep
 const JUST_MS = 10 * SEC;                 // COMM read so lately isn't read out of turn
-const DENIED = 3;                         // so many times the browser had no answer it might show
+const SILENT_MS = 5 * MIN;                // COMM may be that much behind the map
 const TAKES = 4;                          // tries of the lock, a second apart: the tab just left lets go of it a moment later
 const IDS = 1000;
 const KM_LAT = 111.32, FRAME = 1, WIDE = 3; // km: a frame, one of several things
@@ -96,7 +96,9 @@ export function createSkyWatch({ parts, plan, activity, load, pause, limited = (
   let lines = new Map(), wides = []; // a line of the plan → when all of it had been seen since on.from; the loads of its whole place, {at, min}
 
   const slow = () => (now() < slowTill ? 2 : 1);
-  const newComm = () => ({ box: null, margin: 0, after: '', begun: false, newest: 0, readAt: 0, at: -Infinity, busy: false, back: false, short: 0, least: 0, moved: false, wholeAt: 0, hole: null, calmAt: now(), ids: new Set() });
+  const newComm = () => ({ box: null, margin: 0, after: '', begun: false, newest: 0, readAt: 0, at: -Infinity, busy: false, back: false, short: 0, least: 0, moved: false, wholeAt: 0, hole: null, calmAt: now(), ids: new Set(), ...unbroken() });
+  // since: COMM has been read of this place with no stretch left out; empty: a line of the plan → when all of it had been seen after that
+  const unbroken = () => ({ since: now(), empty: new Map() });
   const every = (t) => (t - stirredAt < CALM_MS ? BUSY_MS : COMM_MS) * slow();
 
   // ---- whether to ask ----
@@ -114,13 +116,13 @@ export function createSkyWatch({ parts, plan, activity, load, pause, limited = (
   function failed(error) {
     pause.note(error);
     forced = false;
-    const t = now(), denied = error?.code === 'origin_denied' && !error.status; // no answer the browser may show: a lost one looks like that too
+    const t = now();
     if (error?.code === 'legal_required') { stop('legal'); return; }
-    if (error?.status === 403 || (denied && fails >= DENIED - 1 && t >= retryAt)) { stop('denied'); return; }
+    if (error?.status === 403) { stop('denied'); return; }
     if (error?.status === 429 || error?.code === 'rate_limited') { slowTill = t + CALM_MS; may(t); return; }
     if (t < retryAt) return; // the other request of the same moment
     retryAt = t + BACK_MS[Math.min(fails++, BACK_MS.length - 1)];
-    failWhy = error?.code === 'network' ? 'network' : 'server';
+    failWhy = error?.status || !['network', 'origin_denied'].includes(error?.code) ? 'server' : 'network'; // an answer the browser may not show: a server that is down looks like that too
     may(t);
   }
 
@@ -135,15 +137,15 @@ export function createSkyWatch({ parts, plan, activity, load, pause, limited = (
   }
   async function read() {
     const c = comm, { ctrl } = on, t = now(), box = boxOf(c), gap = c.readAt ? t - c.readAt : 0;
-    // no word of it for long, for the limit or without a connection: a break too
-    if (!c.back && gap > LONG_MS) returned(c.readAt, t);
+    // no word of it for long, for the limit or without a connection: a break too. The last wait after an error is no part of it
+    if (!c.back && gap > LONG_MS + BACK_MS.at(-1)) returned(c.readAt, t);
     c.at = t;
     if (!box) return;
-    const back = c.back || gap > 3 * MIN;
+    const { back } = c, most = back || gap > 3 * MIN ? BACK_PAGES : PAGES;
     let more = false, first = false, pages = 0;
     c.busy = true;
     try {
-      for (let n = 0; n < (back ? BACK_PAGES : PAGES) && (!n || (more && may())); n++) {
+      for (let n = 0; n < most && (!n || (more && may())); n++) {
         first = !c.after;
         const got = await activity(box, c.after, ctrl.signal);
         if (ctrl.signal.aborted) return;
@@ -151,7 +153,9 @@ export function createSkyWatch({ parts, plan, activity, load, pause, limited = (
         const fresh = got.events.filter((e) => !c.ids.has(e.id)).sort((a, b) => a.time - b.time), known = first && c.begun, last = known && !c.newest && !c.moved ? -Infinity : c.newest || c.readAt; // it was empty: all of it is news
         // begun anew, the first page has what was read already
         const old = known ? fresh.filter((e) => e.time <= last) : [], news = known ? fresh.filter((e) => e.time > last) : fresh;
-        if (known && got.older && !got.events.some((e) => e.time <= last)) c.hole = { from: c.hole?.from ?? c.wholeAt, to: now() };
+        const broke = known && got.older && !got.events.some((e) => e.time <= last);
+        if (first && (!c.begun || c.moved || broke)) Object.assign(c, unbroken());
+        if (broke) c.hole = { from: c.hole?.from ?? c.wholeAt, to: now() };
         for (const e of fresh) { c.ids.add(e.id); c.newest = Math.max(c.newest, e.time); }
         while (c.ids.size > IDS) c.ids.delete(c.ids.values().next().value);
         const how = first && !c.begun ? 'first' : back ? 'back' : 'news';
@@ -291,7 +295,7 @@ export function createSkyWatch({ parts, plan, activity, load, pause, limited = (
   function rest(since) { on.rest = { since }; on.locked = false; on.takes = 0; held = null; drop(); lock.free(); onChange(); }
   // back after a break: COMM at once, from where it was
   function returned(since, t) {
-    comm.back = true; comm.at = -Infinity;
+    comm.back = true; comm.at = -Infinity; Object.assign(comm, unbroken());
     forget(t);
     if (t - since > LONG_MS) { hurry = { from: t }; round.due = t; }
     onBack({ since, ms: t - since });
@@ -328,6 +332,7 @@ export function createSkyWatch({ parts, plan, activity, load, pause, limited = (
     if (!on) return;
     const t = data?.observedAt ?? now();
     for (const id of parts.whole(on.from, lines)) lines.set(id, t);
+    if (comm && t >= comm.since + SILENT_MS) for (const id of parts.whole(comm.since + SILENT_MS, comm.empty)) comm.empty.set(id, t);
     if (comm?.hole && parts.asOf() >= comm.hole.to) comm.hole = null;
     if (!data?.bbox) return;
     if (!data.truncated?.links && parts.inside(data.bbox)) { const min = data.lod?.min_link_length_m || 0; if (!wides.some((w) => w.min <= min) && t >= on.from) wides.push({ at: t, min }); }
@@ -344,10 +349,10 @@ export function createSkyWatch({ parts, plan, activity, load, pause, limited = (
     start({ kept = null } = {}) {
       const p = plan(), t = now();
       if (on || !p) return false;
-      stopped = null; fails = retryAt = 0; held = null; flood = false;
+      stopped = null; fails = retryAt = 0; held = null; flood = false; lines = new Map(); wides = [];
       if (kept && kept.id !== p.id) return false;
       // ask: how long the question «Продолжить» still waits, null: it isn't asked; rest: {since} of a break
-      on = { id: p.id, since: t, from: t - SEEN_MS, beat: t, worked: kept?.worked ?? 0, ask: kept?.ask ?? null, rest: null, locked: false, takes: 0, taking: false, ctrl: null };
+      on = { id: p.id, since: t, from: kept?.from ?? t - SEEN_MS, beat: t, worked: kept?.worked ?? 0, ask: kept?.ask ?? null, rest: null, locked: false, takes: 0, taking: false, ctrl: null };
       if (kept) {
         on.rest = { since: kept.left, loaded: true };
         comm = { ...newComm(), ...kept.comm, begun: true, ids: new Set() };
@@ -410,6 +415,13 @@ export function createSkyWatch({ parts, plan, activity, load, pause, limited = (
       return h.over.some((id) => lines.get(id) < since) || (!h.field && wides.some((w) => w.at < since && distanceM(latLng(h.ends[0]), latLng(h.ends[1])) > w.min));
     },
     looked: (id) => lines.has(id),
+    // Whether COMM has kept silent about a link the map has found, though it was read there all the while; h, since: as for knew().
+    // told: when the last throw of it COMM has told of was. null: it is too early to say
+    untold(h, since, told = 0) {
+      const c = comm;
+      if (!on || !c?.box || !h.over.some((id) => c.empty.get(id) < since && told < c.empty.get(id) - SILENT_MS) || !h.ends.every((p) => within(pointBox(p), c.box))) return false;
+      return c.back || c.hole || c.wholeAt <= since + SILENT_MS ? null : true;
+    },
     // A place the map showed at that time, the watching going on since: COMM tells of all that has come there, up to its last word → the time of that
     knownAt(at) {
       if (!on || at < on.from || !comm || comm.back || !trusts()) return at;
@@ -426,7 +438,7 @@ export function createSkyWatch({ parts, plan, activity, load, pause, limited = (
     record() {
       if (!on) return null;
       const { box, margin, after, newest, readAt, hole } = comm ?? newComm();
-      return { id: on.id, worked: on.worked, ask: on.ask, left: on.rest?.since ?? now(), comm: { box, margin, after, newest, readAt, hole } };
+      return { id: on.id, worked: on.worked, ask: on.ask, from: on.from, left: on.rest?.since ?? now(), comm: { box, margin, after, newest, readAt, hole } };
     },
     get on() { return !!on; },
     get from() { return on?.from ?? 0; },
@@ -445,5 +457,5 @@ export function cleanRecord(x) {
   const num = (v) => Number.isFinite(v) && v >= 0, c = x?.comm, hole = c?.hole ?? null;
   if (typeof x?.id !== 'string' || !num(x.worked) || !(x.ask === null || num(x.ask)) || !num(x.left) || !c) return null;
   if (!(c.box === null || ['s', 'n', 'w', 'e'].every((k) => Number.isFinite(c.box?.[k]))) || !MARGINS[c.margin] || typeof c.after !== 'string' || !num(c.newest) || !num(c.readAt) || (hole && !(num(hole.from) && num(hole.to)))) return null;
-  return { id: x.id, worked: x.worked, ask: x.ask, left: x.left, comm: { box: c.box, margin: c.margin, after: c.after, newest: c.newest, readAt: c.readAt, hole: hole && { from: hole.from, to: hole.to } } };
+  return { id: x.id, worked: x.worked, ask: x.ask, from: num(x.from) && x.from <= x.left ? x.from : null, left: x.left, comm: { box: c.box, margin: c.margin, after: c.after, newest: c.newest, readAt: c.readAt, hole: hole && { from: hole.from, to: hole.to } } };
 }
