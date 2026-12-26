@@ -29,6 +29,7 @@ disk.data.set('nitc.plans.open', 'pbadname001');
 
 const { bus } = await import('../src/state/bus.js');
 const { plans } = await import('../src/plugins/plans.js');
+const { planNames } = await import('../src/state/plan-names.js');
 const { mountPlans, openPlans } = await import('../src/plugins/plan-catalog.js');
 mountPlans({ map: { getCenter: () => ({ lat: 1, lng: 1 }), getZoom: () => 15, once() {}, setView() {} } });
 openPlans();
@@ -83,4 +84,14 @@ test('the copy of the old plans: offered to be freed when little room is left, a
   const broken = '{"active":null,"plans":[{"id"'; disk.data.set('nitc.plans', broken); page.tell('storage', { storageArea: localStorage, key: 'nitc.plans' });
   assert.deepEqual(said(), ['Планы из прежней версии не удалось прочитать. Они остались в браузере без изменений.', false]);
   assert.equal(disk.data.get('nitc.plans'), broken);
+});
+
+test('a plan deleted takes the names of its portals with it, and those of the others stay', async () => {
+  put(plan('pnames00001', { name: 'Лишний' })); put(plan('pnames00002'));
+  for (const id of ['pnames00001', 'pnames00002']) { page.tell('storage', { storageArea: localStorage, key: 'nitc.plan.' + id }); planNames.save(id, new Map([['55.0,37.0', { name: 'Кафе' }]])); }
+  list.tell('click', { target: { closest: (s) => (s === '.lm-del' ? {} : s === '.lm-item' ? { dataset: { id: 'pnames00001' } } : null) } });
+  for (const x of made) x.value ??= 'ok'; // the stub finds a field in any window
+  made.findLast((x) => x.textContent === 'Удалить').tell('click');
+  await new Promise((ok) => { setImmediate(ok); });
+  assert.deepEqual([plans.get('pnames00001'), planNames.get('pnames00001').size, planNames.get('pnames00002').size], [null, 0, 1]);
 });

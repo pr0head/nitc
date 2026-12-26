@@ -605,3 +605,16 @@ test('it holds in a second tab, for a copy and for the receiver of the plan, and
   const other = app(); other.seen = read.area.seen; other.load();
   assert.deepEqual(other.open(), []);
 });
+
+test('what the watching keeps leaves the calculation’s answers as they are: one used up stays so after a reload', () => {
+  const it = app();
+  calculated(it); it.load();
+  it.time += MIN; it.event('link_destroy', E, F); it.links = []; it.load();
+  it.time += MIN; it.event('link_create', E, F); it.links = [link(E, F)]; it.load();
+  assert.deepEqual(it.open(), ['EF']);
+  const own = it.store.calc('p');
+  assert.ok(own.length > 1, 'used up');
+  it.store.setStood('p', it.store.stood('p')); assert.deepEqual(it.store.calc('p'), own);
+  it.reload(); it.load();
+  assert.deepEqual([it.open(), it.store.calc('p')], [['EF'], own]);
+});
