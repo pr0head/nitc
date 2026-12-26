@@ -3,6 +3,7 @@
 // What a plan is and how it is kept: plans.js; a plan coming in: plan-receive.js.
 import './plans.css';
 import { bus } from '../state/bus.js';
+import { planNames } from '../state/plan-names.js';
 import { planMarks } from '../state/plan-marks.js';
 import { skyMarks } from './sky-ask.js';
 import { plans } from './plans.js';
@@ -226,6 +227,7 @@ async function deletePlan(id) {
   plans.remove(id);
   planMarks.forget(id);
   skyMarks.forget(id);
+  planNames.save(id, new Map());
 }
 
 let room = null; // the line about old plans left without room
