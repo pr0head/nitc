@@ -58,7 +58,7 @@ export function createDrawBook({ plans, save, settled, portals = () => [], at = 
       save(model);
     },
     // the parameters are these now. join: the same thing goes on (another change before the last one
-    // was looked at), one entry for them
+    // was looked at), one entry for them. → the entry
     change(message, recipe, { join = false } = {}) {
       const was = state(), find = (id) => [...model.flatMap((s) => s.latLngs).map((p) => ({ ...p, ...said(at(p)) })), ...portals()].find((p) => p.id === id);
       const of = model.length && !was.area?.made && recipeOf(now(), portals());
@@ -69,7 +69,10 @@ export function createDrawBook({ plans, save, settled, portals = () => [], at = 
         Object.assign(asked, { route: { ...asked.route, now: done.route }, area: { ...asked.area, now: done.area }, name: { ...asked.name, now: done.name } });
       } else asked = record(message, was, done);
       save(model);
+      return asked;
     },
+    // these entries undone, as far as they are the last ones
+    drop(entries) { while (history.last && entries.has(history.last)) this.undo(); },
     // The plan worked out: {shapes, route, area, hub}, see plan-recalc.js. message: an entry of its own; without it the drawing
     // goes with the parameter it was asked by
     work(next, message) {

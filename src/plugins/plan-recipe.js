@@ -1,8 +1,8 @@
 // The recipe of a plan: its type's parameters, what the drawing is worked out from. Kept in
 // the plan's field `area`, which NITC up to 1.8.0 has too and reads the first five of:
 //
-//   ring     the zone, 3 to 40 points: portals inside it are taken. Absent if the player
-//            has not drawn it yet: a plan known by its lines or its base alone
+//   ring     the zone, 3 to 40 points: portals inside it are taken. Absent in a plan known
+//            by its lines or its base alone: it goes round the portals of the drawing then
 //   mode     'layers' a nest, 'star' a star, 'fields' as many fields as possible
 //   anchor   a star's: the id of its anchor
 //   capture  links in the way: false — go round them, true — plan to take them down
@@ -29,7 +29,7 @@
 // nothing with it. No DOM and no map here.
 import { coordKey, fieldBank, fieldSize, fieldTest, linkKey, validPoint } from '../game/link-rules.js';
 import { cleanText, hashOf, round6 } from './plan-text.js';
-import { fitPoint, ringSize } from './ring.js';
+import { fitPoint, ringAround, ringSize } from './ring.js';
 import { changeRoute, openRoute } from './plan-route.js';
 
 // How much can be worked out: portals in the zones and km across a zone. A larger plan opens
@@ -117,9 +117,15 @@ export const emptyRecipe = (type, said) => open(type, { tie: true, way: 'fan', .
 export function recipeOf({ type, area, shapes }, portals = []) {
   if (!MODE_OF[type]) return null;
   const kept = cleanRecipe(area && { ...area, mode: MODE_OF[type] }), out = open(type, kept ?? {});
-  if (out.base.length || type === 'max') return out;
-  if (type === 'star') out.base = hubOf(shapes, out.anchor, portals);
-  else if (kept?.tie === undefined) out.base = sideOf(shapes);
+  if (type === 'max') return out;
+  if (!out.base.length) {
+    if (type === 'star') out.base = hubOf(shapes, out.anchor, portals);
+    else if (kept?.tie === undefined) out.base = sideOf(shapes);
+  }
+  if (!out.ring && out.base.length) {
+    const own = new Set(out.base.map(coordKey)), ring = ringAround(shapes.flatMap((s) => s.latLngs).filter((p) => !own.has(coordKey(p))));
+    out.ring = ring && ring.map(({ lat, lng }) => ({ lat: cut(lat), lng: cut(lng) }));
+  }
   return out;
 }
 

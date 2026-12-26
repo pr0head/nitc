@@ -8,6 +8,7 @@ export const RING_MIN = 3, RING_MAX = 40;
 const EPS = 1e-10, LAT_MAX = 80;
 
 const mercator = ({ lat, lng }) => [lng, Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360)) * 180 / Math.PI];
+const unflat = (x, y) => ({ lat: (Math.atan(Math.exp(y * Math.PI / 180)) * 360) / Math.PI - 90, lng: x });
 export const turn = (a, b, p) => (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
 export const between = (p, a, b) => Math.abs(turn(a, b, p)) <= EPS
   && p.every((v, i) => v >= Math.min(a[i], b[i]) - EPS && v <= Math.max(a[i], b[i]) + EPS);
@@ -76,6 +77,28 @@ function crossesSelf(ring) {
   }
   return Math.abs(sides.reduce((s, [a, b]) => s + turn(r[0], a, b), 0)) <= EPS;
 }
+// A contour round the points, all of them inside with some metres to spare: of eight sides at most, without the
+// short ones, for the points of it not to stand too close to the finger. null: there is none
+const SPARE_M = 40, SHORT = 0.2;
+export function ringAround(points) {
+  if (!points.length || !points.every(fitPoint)) return null;
+  const flat = points.map(mercator), xs = flat.map(([x]) => x);
+  if (Math.max(...xs) - Math.min(...xs) > 180) return null;
+  const spare = SPARE_M / 111195 / Math.cos(Math.max(...points.map((p) => Math.abs(p.lat))) * Math.PI / 180);
+  // a side: the way it looks, and how far out it is
+  const sides = [...Array(8).keys()].map((k) => k * Math.PI / 4).map((a) => ({ a, h: Math.max(...flat.map(([x, y]) => x * Math.cos(a) + y * Math.sin(a))) + spare }));
+  const corner = (p, q) => { const s = Math.sin(q.a - p.a); return [(p.h * Math.sin(q.a) - q.h * Math.sin(p.a)) / s, (q.h * Math.cos(p.a) - p.h * Math.cos(q.a)) / s]; };
+  const at = (k) => sides[(k + sides.length) % sides.length], far = ([x, y], [u, v]) => Math.hypot(x - u, y - v);
+  for (;;) {
+    const corners = sides.map((side, k) => corner(side, at(k + 1))), size = Math.max(...corners.map((c) => far(c, corners[0])));
+    const long = sides.map((_, k) => far(corners[(k + sides.length - 1) % sides.length], corners[k]));
+    // without it the ones beside it meet, at no sharper than a right angle
+    const free = long.map((n, k) => ({ n, k })).filter(({ n, k }) => n < size * SHORT && Math.sin(at(k + 1).a - at(k - 1).a) > 0.1 && Math.cos(at(k + 1).a - at(k - 1).a) > -0.1).sort((x, y) => x.n - y.n)[0];
+    if (free) { sides.splice(free.k, 1); continue; }
+    const ring = corners.map(([x, y]) => unflat(x, y));
+    return ring.every(fitPoint) ? ring : null;
+  }
+}
 // what is wrong with a zone: null, 'points' (too few, too many or no points at all),
 // 'size' (larger than km, or over the 180th meridian) or 'cross'
 export function ringIssue(ring, km = Infinity) {
@@ -105,6 +128,5 @@ export const movedPoint = (ring, i, p) => ring.map((q, k) => (k === i ? p : q));
 // the middle of the side from point i, as it is drawn
 export function sideMiddle(ring, i) {
   const [x1, y1] = mercator(ring[i]), [x2, y2] = mercator(ring[(i + 1) % ring.length]);
-  const y = (y1 + y2) / 2;
-  return { lat: (Math.atan(Math.exp(y * Math.PI / 180)) * 360) / Math.PI - 90, lng: (x1 + x2) / 2 };
+  return unflat((x1 + x2) / 2, (y1 + y2) / 2);
 }

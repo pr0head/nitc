@@ -10,9 +10,15 @@ const quoted = (name) => (name ? ` «${name}»` : '');
 
 // «128 полей» goes with the colon wherever two numbers stand side by side
 export const sumText = (s) => `Полей: ${num(s.fields)} · линков: ${num(s.links)} · путь ${pathText(s.path)}`;
+// a nest is its layers and how large they are; the rest is in «Земля»
+const km2 = (x) => (x < 1 ? Math.max(x, 0.01).toFixed(2).replace('.', ',') : km(x));
+export function nestText({ layers, sizes, skipped }) {
+  const [least, most] = (sizes ?? []).map(km2);
+  return [`Слоёв: ${num(layers)}`, sizes && (least === most ? `${most} км²` : `от ${least} до ${most} км²`), skipped > 0 && `пропущено линков: ${num(skipped)}`].filter(Boolean).join(' · ');
+}
 // zone: {portals, used}, null: not known; used: the plan's portals in the zone
 export function moreText(s, zone) {
-  return [zone && `Порталов в зоне: ${num(zone.portals)}, в плане: ${num(zone.used)}`, s.layers != null && `слоёв: ${num(s.layers)}`, s.keys != null && `ключей опоры: ${num(s.keys)}`,
+  return [zone && `Порталов в зоне: ${num(zone.portals)}, в плане: ${num(zone.used)}`, s.keys != null && `ключей опоры: ${num(s.keys)}`,
     s.skipped > 0 && `пропущено линков: ${num(s.skipped)}`].filter(Boolean).join(', ').replace(/^./, (c) => c.toUpperCase());
 }
 export const changeOf = (was, now) => (was == null ? `Полей: ${num(now)}` : was === now ? `Полей по-прежнему ${num(now)}` : `Полей: ${num(was)} → ${num(now)}`);
@@ -27,9 +33,9 @@ export function lostText(lost) {
 }
 // in the way is something to be taken down, not the order of the steps alone
 const unrazed = (was, raze) => (raze || was.barred <= (was.bad ?? 0) ? '' : 'без сноса ');
-// what: «Зона изменена»; result: of recalc(); asked: by «Пересчитать», then what stood in the way is told
+// what: «Зона изменена», none: what is in sight already isn't told; result: of recalc(); asked: by «Пересчитать», then what stood in the way is told
 export function doneText(what, { was, stats, lost }, { asked = false, raze = false } = {}) {
-  return [what, asked && was?.barred > 0 && `Раньше ${unrazed(was, raze)}было не кинуть линков: ${num(was.barred)}`, changeOf(was?.fields, stats.fields), stats.bad > 0 && `Не кинуть линков: ${num(stats.bad)}, посмотрите «Землю»`, lostText(lost)].filter(Boolean).join('. ');
+  return [what, asked && was?.barred > 0 && `Раньше ${unrazed(was, raze)}было не кинуть линков: ${num(was.barred)}`, what && changeOf(was?.fields, stats.fields), stats.bad > 0 && `Не кинуть линков: ${num(stats.bad)}, посмотрите «Землю»`, lostText(lost)].filter(Boolean).join('. ');
 }
 
 // «Пересчитать» has found nothing better
@@ -42,7 +48,8 @@ export function compareText({ better, was, stats, lost }, { raze = false } = {})
   return {
     title: better ? 'Пересчитать план?' : 'Расчёт не лучше вашего плана',
     lines: [
-      `Полей: ${num(was.fields)} → ${num(stats.fields)}. Линков: ${num(was.links)} → ${num(stats.links)}. Путь: ${from} → ${ways[1]}`,
+      was.layers > 0 ? `Слоёв: ${num(was.layers)} → ${num(stats.layers)}. Полей: ${num(was.fields)} → ${num(stats.fields)}`
+        : `Полей: ${num(was.fields)} → ${num(stats.fields)}. Линков: ${num(was.links)} → ${num(stats.links)}. Путь: ${from} → ${ways[1]}`,
       was.barred > 0 && `Сейчас ${unrazed(was, raze)}не кинуть линков: ${num(was.barred)}, полей выйдет ${num(was.can)}`,
       edits === 'links' && 'Ваши правки рисунка пропадут',
       edits === 'old' && 'План из прежней версии. Если вы правили его руками, правки пропадут',
@@ -104,12 +111,9 @@ export function roundText(zone) {
   if (!zone) return '';
   return [zone.theirs > 0 && `Порталы противника не берём: ${num(zone.theirs)}`, zone.links > 0 && `Чужих линков в зоне: ${num(zone.links)}`, zone.under > 0 && `Порталов под полями: ${num(zone.under)}`].filter(Boolean).join('. ');
 }
-// a parameter of a plan the player has worked on: what is done and what isn't
-export const heldText = (what, edits) => `${what}. Рисунок прежний: ${edits === 'old' ? 'план из прежней версии' : 'в плане есть ваши правки'}`;
 // the state of the plan before any calculation; edits: handEdits(), changed: the drawing was made by other parameters
 export function staleText(edits, changed) {
   if (!changed) return '';
-  if (edits === 'old') return 'Параметры изменены. План из прежней версии, нажмите «Пересчитать», чтобы сравнить';
-  if (edits) return 'Параметры изменены. В плане есть ваши правки, поэтому он не пересчитан сам. Нажмите «Пересчитать», чтобы сравнить';
+  if (edits) return 'Рисунок построен по прежним параметрам. «Пересчитать» покажет, что изменится';
   return 'Рисунок построен по прежним параметрам. Нажмите «Пересчитать»';
 }

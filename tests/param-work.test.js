@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createDrawBook } from '../src/plugins/draw-book.js';
 import { createParamWork } from '../src/plugins/param-work.js';
-import { compareText, doneText, errorText, lostText, moreText, notesText, sameText, staleText, sumText } from '../src/plugins/param-words.js';
+import { compareText, doneText, errorText, lostText, moreText, nestText, notesText, sameText, staleText, sumText } from '../src/plugins/param-words.js';
 import { removeLinks } from '../src/plugins/draw-links.js';
 import { figures } from '../src/plugins/plan-figures.js';
 import { recalc } from '../src/plugins/plan-recalc.js';
@@ -72,30 +72,64 @@ test('changes close together are worked out once and undone at once', async () =
   assert.deepEqual(u.all(), first);
 });
 
-test('a plan edited by hand is not worked out unasked; «Пересчитать» asks, «Оставить» keeps, «Применить» replaces, the undo returns', async () => {
+test('a plan edited by hand is not replaced unasked: a parameter changed is compared at once, «Оставить» takes it back, «Применить» replaces the drawing, one undo returns all', async () => {
   const u = await open(), e = planSteps({ shapes: u.plan.shapes, route: null, thrown: [], faction: 'res', data: D }).plan.links[3];
   u.book.edit('Удалённое возвращено', removeLinks(u.plan.shapes, new Set([e.id])));
-  const edited = u.all();
-  u.work.change('Способ прежний', { ...u.recipe(), way: 'wheel' }, 'Теперь колесо');
+  const edited = u.all(), told = u.said.length, [a] = u.others();
+  u.work.change('Способ прежний', { ...u.recipe(), way: 'wheel' });
   await u.land();
-  assert.equal(u.runs, 1);
-  assert.deepEqual([u.work.edits, u.work.changed], ['links', true]);
-  assert.match(staleText(u.work.edits, u.work.changed), /ваши правки/);
-  assert.deepEqual(u.plan.shapes, edited.shapes);
-  const before = u.all();
-  u.work.run(); await u.land();
   assert.ok(u.work.ask);
-  assert.deepEqual(u.plan.shapes, edited.shapes, 'nothing changes before the answer');
+  assert.deepEqual([u.work.edits, u.work.changed, u.plan.shapes], ['links', true, edited.shapes], 'nothing changes before the answer');
+  // another one while it is asked, and both go back
+  u.work.change('Портал возвращён', { ...u.recipe(), out: [a] });
+  assert.equal(u.work.ask, null);
+  await u.land();
+  assert.ok(u.work.ask);
   u.work.keep();
-  assert.deepEqual([u.work.ask, u.all()], [null, before]);
-  u.work.run(); await u.land();
+  assert.deepEqual([u.work.ask, u.work.changed, u.all()], [null, false, edited]);
+  u.work.change('Способ прежний', { ...u.recipe(), way: 'wheel' }); await u.land();
   u.work.apply();
   assert.notDeepEqual(u.plan.shapes, edited.shapes);
-  assert.deepEqual([u.work.edits, u.work.changed], [null, false]);
-  assert.equal(u.book.undo(), 'План возвращён');
-  assert.deepEqual(u.all(), before, 'the parameter stays: «Пересчитать» was a step of its own');
-  u.book.undo();
+  assert.deepEqual([u.work.edits, u.work.changed, u.said.length], [null, false, told], 'what is in sight is not told');
+  assert.equal(u.book.undo(), 'Способ прежний');
   assert.deepEqual(u.all(), edited);
+  // «Пересчитать» is a step of its own, and to leave it as it is changes nothing
+  u.work.run(); await u.land();
+  assert.ok(u.work.ask); u.work.keep();
+  assert.deepEqual(u.all(), edited);
+  u.work.run(); await u.land(); u.work.apply();
+  assert.equal(u.book.undo(), 'План возвращён');
+  assert.deepEqual(u.all(), edited);
+  // no answer came: the parameter stays, and the panel says what the drawing is by
+  u.error = { code: 'load', why: 'network', wait: 0 };
+  u.work.change('Способ прежний', { ...u.recipe(), way: 'wheel' }); await u.land();
+  assert.match(staleText(u.work.edits, u.work.changed), /по прежним параметрам/);
+  u.error = null; u.work.again(); await u.land(); u.work.keep();
+  assert.deepEqual(u.all(), edited);
+});
+
+test('a nest of a version before: its zone goes round its tops, «Связать вершины» is compared at once and applied in one step', async () => {
+  const u = await open({ type: 'nest', said: { base: D.portals.slice(0, 2), tie: false } });
+  u.plan.area = null; u.plan.route = null; u.plan.shapes = u.plan.shapes.map(({ nitc, ...s }) => s);
+  u.book.take(u.plan.shapes);
+  const old = u.all(), was = figures(planSteps({ shapes: old.shapes, route: null, thrown: [], faction: 'res', data: D }), u.recipe());
+  assert.ok(u.recipe().ring);
+  assert.deepEqual([u.work.edits, u.work.changed], ['old', false]);
+  u.work.change('Вершины как были', { ...u.recipe(), tie: true }); await u.land();
+  const { lines } = compareText(u.work.ask.result);
+  assert.match(lines[0], new RegExp(`^Слоёв: ${was.layers} → \\d+\\. Полей: ${was.fields} → \\d+$`));
+  assert.ok(u.work.ask.result.stats.fields > was.fields);
+  u.work.keep(); assert.deepEqual(u.all(), old, 'no trace of it');
+  u.work.change('Вершины как были', { ...u.recipe(), tie: true }); await u.land(); u.work.apply();
+  assert.deepEqual([u.work.edits, u.work.changed, !!u.plan.area.ring], [null, false, true]);
+  u.book.undo(); assert.deepEqual(u.all(), old);
+});
+
+test('a nest is told by its layers and their size', () => {
+  assert.equal(nestText({ layers: 8, sizes: [21.4, 28.9], skipped: 0 }), 'Слоёв: 8 · от 21 до 29 км²');
+  assert.equal(nestText({ layers: 3, sizes: [0.004, 1.26], skipped: 2 }), 'Слоёв: 3 · от 0,01 до 1,3 км² · пропущено линков: 2');
+  assert.equal(nestText({ layers: 1, sizes: [0.42, 0.42], skipped: 0 }), 'Слоёв: 1 · 0,42 км²');
+  assert.equal(nestText({ layers: 0, sizes: null, skipped: 0 }), 'Слоёв: 0');
 });
 
 test('П5: «Отменить» stops a calculation: of a parameter the parameter goes back too, of «Пересчитать» nothing else', async () => {

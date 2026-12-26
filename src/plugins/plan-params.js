@@ -16,9 +16,9 @@ import { narrow, phone } from '../ui/phone.js';
 import { createContour } from './area-contour.js';
 import { drawingInk } from './draw-color.js';
 import { linksOf } from './draw-links.js';
-import { compareText, errorText, moreText, notesText, roundText, staleText, sumText } from './param-words.js';
+import { compareText, errorText, moreText, nestText, notesText, roundText, staleText, sumText } from './param-words.js';
 import { pauseHtml, pauseUntil, tickPauses, waitAttr } from './pause-line.js';
-import { OUT_MAX, zonePoints, zonesOf, ZONES_MAX } from './plan-recipe.js';
+import { OUT_MAX, rebased, zonePoints, zonesOf, ZONES_MAX } from './plan-recipe.js';
 import { inRing } from './ring.js';
 
 export { createSteps } from './plan-create.js';
@@ -58,9 +58,9 @@ export function createParams({ map, dock, ov, pane, nameAt, plan, recipe, work, 
   const fresh = L.layerGroup(); // the drawing that waits for the answer
 
   const contour = createContour({ map, ov, pane, tooBig, flash,
-    change(zones, what) {
+    change(zones) {
       const [ring, ...rings] = zones;
-      work.change('Зона возвращена', { ...recipe(), ring, rings }, { move: 'Зона изменена', add: 'Точка добавлена', drop: 'Точка удалена' }[what]);
+      work.change('Зона возвращена', { ...recipe(), ring, rings });
     },
     // the sheet out of the way of the finger
     dragging(now) {
@@ -114,10 +114,10 @@ export function createParams({ map, dock, ov, pane, nameAt, plan, recipe, work, 
   function sumHtml(r) {
     const got = numbers(), { last } = work;
     if (!plan().shapes.length || !got) return '';
-    const { now } = got, { layers, keys, ...all } = now;
+    const { now } = got, { keys, ...all } = now;
     // of the anchors as they are now the drawing of before says nothing
-    const s = work.changed ? all : { ...all, layers, keys }, more = moreText(s, zoneOf(r, now));
-    return `<p class="pp-main">${sumText(s)}</p>${more ? `<p class="pp-more">${more}</p>` : ''}` +
+    const nest = now.layers > 0 && !rebased(plan().area, r), s = work.changed ? all : now, more = !nest && moreText(s, zoneOf(r, now));
+    return `<p class="pp-main">${nest ? nestText(now) : sumText(s)}</p>${more ? `<p class="pp-more">${more}</p>` : ''}` +
       notesText(last ?? {}).map((t) => `<p class="pp-note">${t}</p>`).join('');
   }
   const row = (p, more, acts) => `<div class="pp-row"><span class="pp-name"><b title="${esc(nameOf(p))}">${esc(nameOf(p))}</b>${more ? `<small>${more}</small>` : ''}</span>${acts}</div>`;
@@ -141,7 +141,7 @@ export function createParams({ map, dock, ov, pane, nameAt, plan, recipe, work, 
           `<button type="button" class="ui-icon" data-act="nozone" data-v="${k}" title="Удалить зону" aria-label="Удалить зону ${k + 1}">×</button></div>`));
         out.push(`<div class="pg-row">${btn('fit', 'Показать план')}</div>`);
       }
-      out.push('<p class="pp-hint">Точки на карте можно двигать. Кружок на стороне добавит точку, нажатие на точку предложит её удалить</p>');
+      out.push(`<p class="pp-hint">${plan().area?.ring ? '' : 'Зона проведена вокруг вершин плана. '}Точки на карте можно двигать. Кружок на стороне добавит точку, нажатие на точку предложит её удалить</p>`);
       if (both) out.push('<p class="pp-hint">Зона пересекает основание: слои строятся с обеих сторон</p>');
       if (nest && zones.length < ZONES_MAX) {
         out.push(`<div class="pg-row">${btn('zone', 'Добавить зону', ` data-v="${zones.length}"`)}</div>`);
@@ -200,11 +200,11 @@ export function createParams({ map, dock, ov, pane, nameAt, plan, recipe, work, 
     stop: () => undo(), again: () => work.again(), apply: () => work.apply(), keep: () => work.keep(),
     count: () => work.run(plan().shapes.length ? {} : { what: 'План рассчитан' }),
     base: (v) => pick('base', +v), zone: (v) => pick('zone', +v),
-    anew: () => change('Основание прежнее', { base: recipe().base.filter((p) => !p.auto) }, 'Основание подобрано заново'),
-    nozone(v) { const [ring, ...rings] = zonesOf(recipe()).filter((_, k) => k !== +v); change('Зона возвращена', { ring, rings }, 'Зона удалена'); },
+    anew: () => change('Основание прежнее', { base: recipe().base.filter((p) => !p.auto) }),
+    nozone(v) { const [ring, ...rings] = zonesOf(recipe()).filter((_, k) => k !== +v); change('Зона возвращена', { ring, rings }); },
     fit: () => fit(),
-    way: (v) => v !== recipe().way && change('Способ прежний', { way: v }, v === 'fan' ? 'Теперь веер' : 'Теперь колесо'),
-    raze: (v) => !!v !== recipe().capture && change('Мешающие линки: как было', { capture: !!v }, v ? 'Мешающие линки снесём' : 'Мешающие линки обходим'),
+    way: (v) => v !== recipe().way && change('Способ прежний', { way: v }),
+    raze: (v) => !!v !== recipe().capture && change('Мешающие линки: как было', { capture: !!v }),
     back: (v) => toggle(recipe().out[+v]),
     ground: () => goTo('ground'),
   };
@@ -213,12 +213,12 @@ export function createParams({ map, dock, ov, pane, nameAt, plan, recipe, work, 
     if (b) ACTS[b.dataset.act]?.(b.dataset.v);
   });
   const CHECKS = {
-    tie: (now) => change('Вершины как были', { tie: now }, now ? 'Вершины связаны' : 'Вершины не связаны'),
-    owned: (now) => change('Ключи: как было', { owned: now }, now ? 'Только с имеющимися ключами' : 'Ключи не ограничивают'),
+    tie: (now) => change('Вершины как были', { tie: now }),
+    owned: (now) => change('Ключи: как было', { owned: now }),
   };
   el.addEventListener('change', (e) => CHECKS[e.target.dataset.act]?.(e.target.checked));
 
-  // a portal left out or taken back
+  // a portal left out or taken back: pressed on the map, so it is told
   function toggle(p) {
     const r = recipe(), key = coordKey(p), was = r.out.filter((q) => coordKey(q) !== key);
     if (was.length < r.out.length) { change('Портал снова исключён', { out: was }, `Портал «${nameOf(p)}» вернули`); return; }

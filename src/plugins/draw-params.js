@@ -27,8 +27,9 @@ export function createParamsHost({ map, engine, dock, plans, book, crosses, snap
     facts: () => ({ ...crosses.facts(), color: color() }),
     book: {
       // the drawing is as it was until it is worked out
-      change(...args) { dock.retract(); book.change(...args); crosses.update(book.shapes); hint(); },
+      change(...args) { dock.retract(); const entry = book.change(...args); crosses.update(book.shapes); hint(); return entry; },
       work(...args) { dock.retract(); book.work(...args); redraw(); },
+      drop(...args) { dock.retract(); book.drop(...args); redraw(); },
     },
     seen: (list) => plans.setSeen(list),
     say: (text, { undo: back } = {}) => dock.say('flash', text && { text, ...(back && { button: { label: 'Отменить', onClick: undo } }) }, SAY_MS),
@@ -98,9 +99,7 @@ export function createParamsHost({ map, engine, dock, plans, book, crosses, snap
           return;
         }
         go({ type: 'cancel' });
-        const { what, k } = change, star = next.type === 'star', added = what === 'zone' && k >= zonesOf(recipe()).length;
-        if (what === 'zone') work.change('Зона возвращена', next, added ? 'Зона добавлена' : 'Зона изменена');
-        else work.change(star ? 'Опора прежняя' : 'Основание прежнее', next, star ? 'Опора изменена' : 'Основание изменено');
+        work.change(change.what === 'zone' ? 'Зона возвращена' : next.type === 'star' ? 'Опора прежняя' : 'Основание прежнее', next);
       } });
   }
   // The plan just made is worked out and shown whole beside the panel, once; the map moved meanwhile stays

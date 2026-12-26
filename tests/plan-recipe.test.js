@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanRecipe, emptyRecipe, LIMITS, linksHash, moveBase, moveStart, nameOf, outgrown, OUT_MAX, recipeHash, recipeOf, sameRecipe, tooWide, ZONES_MAX, zonePoints } from '../src/plugins/plan-recipe.js';
+import { cleanRecipe, emptyRecipe, LIMITS, linksHash, moveBase, moveStart, nameOf, notedOld, outgrown, OUT_MAX, recipeHash, recipeOf, sameRecipe, tooWide, ZONES_MAX, zonePoints } from '../src/plugins/plan-recipe.js';
 import { readPlan, revOf, writePlan } from '../src/plugins/plan-format.js';
 import { compareVersions, diffLines, planDiff, stitch } from '../src/plugins/plan-merge.js';
 import { openRoute } from '../src/plugins/plan-route.js';
@@ -8,7 +8,8 @@ import { coordKey } from '../src/game/link-rules.js';
 import * as old180 from './fixtures/nitc-1.8.0.js';
 import * as before from './fixtures/steps-242fe5a.js';
 import { A, B, C, D, E, NOW, OLD, oldStore, shapes } from './fixtures/old-plans.js';
-import { BASE, nested } from './fixtures/nested.js';
+import { inRing, ringIssue } from '../src/plugins/ring.js';
+import { BASE, nested, TOPS } from './fixtures/nested.js';
 import { createWorld } from './fixtures/tabs.js';
 
 const { line, tri } = shapes;
@@ -48,10 +49,15 @@ test('the plans of old as the parameters show them', () => {
   assert.deepEqual([layers.ring, layers.tie, layers.type], [ring, false, 'nest']);
   // one triangle has three sides alike: no base is guessed
   assert.deepEqual(recipeOf(plan({ area: OLD.layers.area, shapes: [tri(A, B, C)] })).base, []);
-  // a nest known by its lines alone: no zone
+  // a nest known by its lines alone: the zone goes round its tops, the base is out of it
   const lines = recipeOf(plan({ shapes: nested() }));
   assert.deepEqual(lines.base.map(coordKey).sort(), BASE.map(coordKey).sort());
-  assert.deepEqual([lines.ring, lines.tie, lines.capture], [null, false, false]);
+  assert.deepEqual([lines.tie, lines.capture, ringIssue(lines.ring)], [false, false, null]);
+  assert.deepEqual([TOPS.every(inRing(lines.ring)), BASE.some(inRing(lines.ring)), TOPS.length], [true, false, 9]);
+  // once a parameter is changed it is kept with it, and the drawing goes with the parameters it had
+  const kept = notedOld({ ...lines, tie: true }, lines);
+  assert.deepEqual(cleanRecipe(kept).ring, lines.ring);
+  assert.equal(kept.made[1], recipeHash(recipeOf(plan({ shapes: nested() }))));
   // two piles in one drawing: the deeper one
   const pile = [tri(C, D, E), tri(C, D, A), ...nested()];
   assert.deepEqual(recipeOf(plan({ shapes: pile })).base.map(coordKey).sort(), BASE.map(coordKey).sort());

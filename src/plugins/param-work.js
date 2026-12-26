@@ -3,9 +3,10 @@
 // here and drawn in plan-params.js. No DOM and no map here.
 //
 // Changes close to one another are worked out together. A plan the player has edited by hand is
-// not worked out unasked: «Пересчитать» does it. A result comes to the very plan it was
+// not replaced unasked: the result waits for the answer, and with «Оставить как есть» the
+// parameters go back too. A result comes to the very plan it was
 // asked for: of one changed since it is dropped.
-import { changeOf, doneText, heldText, sameText } from './param-words.js';
+import { changeOf, doneText, sameText } from './param-words.js';
 import { handEdits, outdated } from './plan-figures.js';
 import { sameRecipe } from './plan-recipe.js';
 
@@ -13,10 +14,11 @@ const TOGETHER_MS = 400;
 const nothing = () => ({ error: null, ask: null, note: null, stale: false });
 
 // plan(): the open one; recipe(): its parameters (plan-recipe.js); book: draw-book.js, its
-// change() and work(); seen(list): of the recipe, the only thing a calculation that found nothing better has to keep; calc: plan-calc.js; facts(): {thrown, hold, tasks, keys, color}; say(text, {undo}):
+// change(), work() and drop(); seen(list): of the recipe, the only thing a calculation that found nothing better has to keep; calc: plan-calc.js; facts(): {thrown, hold, tasks, keys, color}; say(text, {undo}):
 // what was done, null: nothing any more; onChange(): something to be drawn anew
 export function createParamWork({ plan, recipe, book, calc, facts, say, onChange, seen = () => {}, later = setTimeout, never = clearTimeout }) {
   let state = nothing(), timer = null, own = false; // own: the calculation is of «Пересчитать», not of a change
+  const pending = new Set(); // the entries of the undo whose parameters have no drawing yet
   const last = new Map(); // plan → {made, result}: what its last calculation left to be said
 
   const print = () => { const p = plan(); return JSON.stringify([p?.id, p?.shapes, p?.route ?? null, p?.area ?? null, [...facts().thrown]]); };
@@ -41,15 +43,17 @@ export function createParamWork({ plan, recipe, book, calc, facts, say, onChange
     else take(result, what);
     onChange();
   }
-  function take(result, what) {
+  // told: the player has just read what would be lost
+  function take(result, what, { told = false } = {}) {
     const { next, same } = result;
+    pending.clear();
     // the same drawing, but the anchors were to be picked anew, and those picked are to be kept
     if (!same || !sameRecipe(next.area, plan().area)) book.work(next, own ? 'План возвращён' : undefined);
     else if (JSON.stringify(next.area?.seen ?? null) !== JSON.stringify(plan().area?.seen ?? null)) seen(next.area?.seen ?? null);
     last.set(plan().id, { made: JSON.stringify(plan().area?.made), result });
-    if (!same) say(doneText(what, result, { asked: own, raze: recipe().capture }), { undo: !!result.was });
+    if (!same) { const text = doneText(what, told ? { ...result, lost: null } : result, { asked: own, raze: recipe().capture }); if (text) say(text, { undo: !!result.was }); }
     else if (own) say(sameText(result));
-    else say(`${what}. ${changeOf(result.was.fields, result.was.fields)}`, { undo: true });
+    else if (what) say(`${what}. ${changeOf(result.was.fields, result.was.fields)}`, { undo: true });
   }
 
   const work = {
@@ -61,23 +65,22 @@ export function createParamWork({ plan, recipe, book, calc, facts, say, onChange
     get edits() { const p = plan(); return p ? handEdits(p) : null; },
     get changed() { const p = plan(); return !!p && outdated(p, recipe()); },
 
-    // a parameter: message — of the undo, next — the parameters, what — what was done, for the message
+    // a parameter: message — of the undo, next — the parameters, what — what was done, only if the player may
+    // not see it: a control pressed shows it itself
     change(message, next, what) {
       const join = !!timer;
       halt();
       state = nothing();
-      book.change(message, next, { join });
+      pending.add(book.change(message, next, { join }));
       own = false;
-      const edits = handEdits(plan());
-      if (edits) say(heldText(what, edits), { undo: true });
-      else timer = later(() => { timer = null; count({ what }); }, TOGETHER_MS);
+      timer = later(() => { timer = null; count({ what }); }, TOGETHER_MS);
       onChange();
     },
     // «Пересчитать», and the first calculation of a plan
     run({ refresh = true, what = 'План пересчитан' } = {}) { return count({ refresh, what, asked: !!plan()?.shapes.length }); },
     again() { return state.again && count({ ...state.again, refresh: true }); },
-    apply() { const { ask } = state; if (!ask) return; state = nothing(); take(ask.result, ask.what); onChange(); },
-    keep() { state = nothing(); onChange(); },
+    apply() { const { ask } = state; if (!ask) return; state = nothing(); take(ask.result, ask.what, { told: true }); onChange(); },
+    keep() { state = nothing(); if (pending.size) book.drop(pending); pending.clear(); onChange(); },
     // «Отменить»: a calculation of «Пересчитать», running or waiting for the answer, only stops: true; of a parameter
     // it stops too, and the parameter is the undo's
     undo() {
@@ -87,7 +90,7 @@ export function createParamWork({ plan, recipe, book, calc, facts, say, onChange
       return stops;
     },
     // the panel is closed, another plan is open
-    close() { halt(); state = nothing(); own = false; },
+    close() { halt(); state = nothing(); own = false; pending.clear(); },
   };
   return work;
 }

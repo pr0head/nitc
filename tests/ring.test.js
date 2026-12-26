@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { inRing, linkInRing, movedPoint, nextIssue, ringIssue, ringSize, sideMiddle, withoutPoint, withPoint } from '../src/plugins/ring.js';
+import { inRing, linkInRing, movedPoint, nextIssue, ringAround, ringIssue, ringSize, sideMiddle, withoutPoint, withPoint } from '../src/plugins/ring.js';
 import { rng } from './fixtures/random-plans.js';
 
 const p = (lat, lng) => ({ lat, lng });
@@ -77,4 +77,21 @@ test('in a zone with a notch a link across the notch is not inside, though both 
   assert.equal(link(a, b), false);
   assert.equal(link(a, c), false);
   assert.equal(link(at(2, 1), at(8, 1)), true);
+});
+
+test('a contour round the points: all of them inside, near, sound, with few points to drag', () => {
+  let seed = 11;
+  const r = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  for (let n = 0; n < 400; n++) {
+    const lat = r() * 140 - 70, lng = r() * 300 - 150, long = 0.0005 + r() * 0.2, wide = r() < 0.3 ? 0 : long * r(), turned = r() * 7;
+    const points = [...Array(1 + Math.floor(r() * 12))].map(() => { const [x, y] = [(r() - 0.5) * long, (r() - 0.5) * wide]; return { lat: lat + x * Math.sin(turned) + y * Math.cos(turned), lng: lng + x * Math.cos(turned) - y * Math.sin(turned) }; });
+    const ring = ringAround(points), size = ringSize(ring), sides = ring.map((p, i) => ringSize([p, ring[(i + 1) % ring.length]]));
+    assert.ok(points.every(inRing(ring)), 'inside');
+    assert.equal(ringIssue(ring), null);
+    assert.ok(ring.length >= 4 && ring.length <= 8);
+    assert.ok(size <= ringSize(points) * 1.5 + 200, `${size} round ${ringSize(points)}`);
+    assert.ok(Math.min(...sides) > 30, `${Math.min(...sides)} of ${size}`);
+  }
+  assert.equal(ringAround([]), null);
+  assert.equal(ringAround([{ lat: 10, lng: 179.9 }, { lat: 10, lng: -179.9 }]), null, 'over the 180th meridian');
 });
