@@ -88,6 +88,7 @@ test('the titles of the losses, what is said at another place, the line of the w
   assert.deepEqual([w({}), w({}, true), w({ at: AT - 200_000, since: 0 }), w({ at: 0 }), w({ at: AT + 22_000 })], ['● Слежу · 20 с назад', '● Слежу · 20 с назад, проверено не всё', '● Слежу · 4 мин назад', '● Слежу', '● Слежу · только что']);
   assert.equal(w({ state: 'held', held: { why: 'limit', until: AT + 48_000 } }), 'Пауза: лимит запросов. Продолжу через 25 с');
   assert.equal(w({ state: 'held', held: { why: 'network', until: AT + 23_000 + 120_000 } }), 'Пауза: нет связи. Повторю через 2 мин');
+  assert.deepEqual(['network', 'server'].map((why) => w({ state: 'held', held: { why, until: 0 } })), ['Пауза: нет связи. Пробую снова', 'Пауза: ошибка сервера. Пробую снова']);
   assert.equal(w({ state: 'stopped', stopped: { at: AT, why: 'hour' } }), 'Слежение остановлено в 13:56');
   assert.equal(w({ state: 'stopped', stopped: { at: AT, why: 'other' } }), 'Слежение уже идёт в другой вкладке. Остановите его там или закройте её');
   assert.equal(w({ state: 'stopped', stopped: { at: AT, why: 'legal' } }), 'Слежение остановлено: примите условия Netgress');

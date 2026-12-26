@@ -361,6 +361,17 @@ test('an answer that can\'t be read never ends the watching: it asks on as after
     await run(r, 6 * MIN); assert.equal(r.watch.status().state, 'on', 'the server is back');
   }
 });
+test('from an error to an answer it is a pause in words too, and COMM is asked when it was promised', async () => {
+  for (const first of ['comm', 'map']) for (const no of [{ status: 500, code: 'server_error' }, { code: 'network' }]) {
+    const r = await started(small()); await run(r, 5 * MIN); const till = r.clock.t + 12 * MIN; const off = []; let since = 0, promised = 0;
+    r.fail = (k) => { if (r.clock.t >= till || (!since && k !== first)) return null; if (promised && k === 'comm') off.push((r.clock.t - promised) / SEC); since ||= r.clock.t; return no; };
+    await run(r, 11 * MIN, () => { const { state, held } = r.watch.status(); if (!since) return; assert.equal(state, 'held', `${first} ${(r.clock.t - since) / SEC}`); promised = held.until || promised; });
+    assert.ok(off.length >= 3 && off.every((x) => x >= 0 && x <= 1), `${first}: ${off}`);
+    // «↻»: it is asked now, and is no «Слежу» till there is an answer
+    r.watch.retry(); assert.deepEqual(r.watch.status().held, { until: 0, why: no.status ? 'server' : 'network' });
+    r.fail = null; await run(r, 3 * SEC); assert.equal(r.watch.status().state, 'on');
+  }
+});
 test('what came while nothing answered for ten minutes is news: the player was there all the while; a longer silence is a break', async () => {
   for (const [ms, how] of [[3 * MIN, 'news'], [10 * MIN, 'news'], [25 * MIN, 'back']]) {
     const r = await started(small()); await run(r, 5 * MIN); const till = r.clock.t + ms; r.fail = () => (r.clock.t < till ? { status: 500 } : null);

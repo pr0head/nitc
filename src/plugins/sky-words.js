@@ -152,7 +152,7 @@ export function watchText(w, { partly = false, known } = {}, now = Date.now()) {
   switch (w.state) {
     case 'busy': return 'Включаю слежение…';
     case 'on': return onText(w, partly, known, now);
-    case 'held': return w.held.why === 'young' ? youngText(w, Math.max(1000, w.held.until - now)) : heldText({ why: w.held.why, wait: Math.max(1000, w.held.until - now) });
+    case 'held': return w.held.why === 'young' ? youngText(w, Math.max(1000, w.held.until - now)) : heldText({ why: w.held.why, wait: w.held.until && Math.max(1000, w.held.until - now) });
     case 'rest': return 'Слежение на паузе';
     case 'stopped': return endedText(w.stopped);
     default: return null;

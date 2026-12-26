@@ -270,7 +270,8 @@ const HELD = { limit: 'лимит запросов. Продолжу', server: '
 export const inText = (ms) => (ms > 90_000 ? `${Math.ceil(ms / 60_000)} мин` : `${Math.ceil(ms / 1000)} с`);
 // a request that can't be made now
 export const pauseText = ({ why, wait }) => `${WHY[why ?? 'limit']}. Повторить можно через ${inText(wait)}`;
-export const heldText = ({ why, wait }) => `Пауза: ${HELD[why ?? 'limit']} через ${inText(wait)}`;
+// no wait: it is being asked right now
+export const heldText = ({ why, wait }) => `Пауза: ${wait ? `${HELD[why ?? 'limit']} через ${inText(wait)}` : HELD[why ?? 'server'].replace(/\S+$/, 'Пробую снова')}`;
 // what the check has no word about
 export function lackText(s) {
   const lack = [...new Set(s.missing.map((m) => LACK[m]))];
