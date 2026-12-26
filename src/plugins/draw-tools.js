@@ -119,7 +119,7 @@ export function mountDrawTools(container, engine, menu) {
   // why the last tap did nothing, or what the edit did
   const flash = (text, { err = true, button } = {}) => dock.say('flash', text && { text, err, button }, 3500);
   // what happened to the plan stays for its time, whatever the tool says meanwhile
-  bus.on('planNotice', (text) => dock.say('notice', { text }, 5000));
+  bus.on('planNotice', (what) => { const { ms = 5000, ...said } = typeof what === 'string' ? { text: what } : what; dock.say('notice', said, ms); });
 
   // the strip and the undo, after anything that changes what they say
   function hint() {

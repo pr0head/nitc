@@ -31,7 +31,8 @@
 //                                   empty one (made): show it
 //   planSaveFailed {id}             a plan or its marks did not fit the storage
 //   planMarksKept                   the marks that did not fit are kept now
-//   planNotice  text                a line about a plan for the planning screen
+//   planNotice  text | {text, button: {label, onClick}, ms}  a line about a plan for
+//                                   the planning screen
 //   mapData     data                the map loaded a viewport (adapted)
 //   toolActivated name              a map tool took over map clicks
 //   mapTap      {lat, lng, handled?}  a tap no portal took; a handler that

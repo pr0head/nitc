@@ -4,8 +4,12 @@
 import { plans } from './plans.js';
 import { importPlanBox } from './draw-share.js';
 import { cleanText, fullName, LINKS_MAX, NAME_MAX, readPlan, revOf, round6, uniqueName } from './plan-format.js';
+import { coordKey } from '../game/link-rules.js';
+import { thingKey } from './plan-route.js';
 import { compareVersions, diffLines, planDiff } from './plan-merge.js';
+import { noteChange, noteParts, readNote } from './plan-note.js';
 import { bus } from '../state/bus.js';
+import { me } from '../state/me.js';
 import { alertBox, choiceBox } from '../ui/dialog.js';
 
 const REFUSED = {
@@ -25,15 +29,15 @@ const ASK = {
     buttons: [first({ label: 'Открыть', value: 'open' }), SEPARATE, { label: 'Закрыть', value: null }],
   }),
   newer: (name) => ({
-    title: 'Обновить план?', text: `«${name}» у вас уже есть, в файле версия новее.`, note: 'Отметки о брошенных линках сохранятся.',
+    title: 'Обновить план?', text: `«${name}» у вас уже есть, а прислали версию новее.`, note: 'Отметки о брошенных линках сохранятся.',
     buttons: [first({ label: 'Обновить', value: 'replace' }), SEPARATE, CANCEL],
   }),
   older: (name) => ({
-    title: 'В файле старая версия', text: `У вас «${name}» новее. Если заменить, изменится:`,
+    title: 'Прислана старая версия', text: `У вас «${name}» новее. Если заменить, изменится:`,
     buttons: [first(SEPARATE), { label: 'Заменить старой', value: 'replace' }, CANCEL],
   }),
   apart: (name) => ({
-    title: 'Версии плана разошлись', text: `В файле нет изменений, которые есть у вас в плане «${name}». Если заменить, они пропадут:`,
+    title: 'Версии плана разошлись', text: `В присланном нет изменений, которые есть у вас в плане «${name}». Если заменить, они пропадут:`,
     buttons: [first(SEPARATE), { label: 'Заменить', value: 'replace' }, CANCEL],
   }),
 };
@@ -50,7 +54,7 @@ function receiveOld(text) {
   const { added, same, left, more, big } = plans.importOld(text);
   const said = [added ? `Добавлено планов: ${added}` : same && !left && !big.length && 'Все эти планы уже в каталоге',
     left && `Не поместились: ${left}`,
-    more && `Осталось в файле: ${more}. Импортируйте его ещё раз.`,
+    more && `Осталось добавить: ${more}. Импортируйте тот же файл или текст ещё раз.`,
     big.length && `Слишком большие, пропущены: ${big.map((name) => `«${name}»`).join(', ')}`].filter(Boolean);
   return alertBox(said.join('\n') || REFUSED.empty);
 }
@@ -61,6 +65,7 @@ async function addPlan(plan, skipped) {
   const id = plans.add(plan);
   bus.emit('planShow', { id, added: true });
   if (skipped) await alertBox(`Пропущено фигур: ${skipped}`);
+  if (!taken && plan.note) bus.emit('planNotice', { text: 'План добавлен. К нему есть заметка', button: { label: 'Прочитать', onClick: () => readNote(plans.get(id) ?? plan) }, ms: 15000 });
   if (!taken || !plans.get(id)) return; // another tab may have deleted it meanwhile
   const shown = { ...plans.get(id) };
   let field;
@@ -73,6 +78,7 @@ async function addPlan(plan, skipped) {
       field.value = uniqueName(plan.name, plans.list().map((p) => p.name));
       field.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); done(save()); } });
       body.append(field);
+      if (plan.note) noteParts(body, [['Заметка для команды', plan.note]]);
       return field;
     },
     buttons: [{ label: 'Сохранить имя', value: save, primary: true }, { label: `Оставить «${plan.name}»`, value: null }],
@@ -96,12 +102,14 @@ export async function receivePlan(engine, { color, shown }) {
   const { plan, numbered, skipped } = read, { id } = plan;
   const portals = new Map(engine.getData().portals.map((p) => [`${round6(p.lat)},${round6(p.lng)}`, p.name]));
   const nameOf = (p) => portals.get(`${p.lat},${p.lng}`) || '';
+  const key = (p) => coordKey({ lat: round6(p.lat), lng: round6(p.lng) }), own = new Set(engine.getData().links.filter((l) => l.faction === me.agent?.faction).map((l) => thingKey([key(l.a), key(l.b)])));
   while (numbered) {
     plans.refresh(id);
     const ours = plans.get(id);
     if (!ours) break;
     const how = compareVersions(ours, plan), rev = revOf(ours);
-    const answer = await choiceBox({ ...ASK[how](fullName(ours)), list: how === 'same' ? [] : diffLines(planDiff(ours, plan), nameOf) });
+    const answer = await choiceBox({ ...ASK[how](fullName(ours)), list: how === 'same' ? [] : diffLines(planDiff(ours, plan), nameOf, { virus: (id) => own.has(id), note: false }),
+      build(body) { noteParts(body, noteChange(ours.note, plan.note)); } });
     if (!answer) return;
     if (answer === 'separate') { shown(); bus.emit('planShow', { id: plans.add(plan, { separate: true }), added: true }); return; }
     // another tab may have changed the plan while the question stood
