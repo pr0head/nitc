@@ -120,3 +120,14 @@ test('the player says there are new keys: a load begun after the word, when ther
   keys.unnotice(['z']);
   assert.deepEqual([left('X'), keys.stock(60_000).sure], [2, true]);
 });
+
+test('the keys have not come: why, and when they can be asked for again; come, nothing is said', async (t) => {
+  let no = true;
+  t.mock.method(globalThis, 'fetch', async () => (no ? Response.json({ error: { code: 'rate_limited' } }, { status: 429, headers: { 'Retry-After': '20' } }) : page([item('X', 1)])));
+  later(t, 60 * 60_000);
+  await keys.reload();
+  assert.equal(keys.failed.why, 'limit'); assert.ok(Math.abs(keys.failed.until - Date.now() - 20_000) < 1000);
+  no = false; later(t, 61 * 60_000);
+  await keys.reload();
+  assert.equal(keys.failed, null);
+});

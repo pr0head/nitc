@@ -23,6 +23,7 @@ let loadedAt = 0;
 let running = null;
 let pages = 1;        // of the last load
 let full = null;      // the last whole load: {at, n, index}
+let failed = null;    // {why, until}: the last load has not come whole, and when it can be asked for again
 let revision = 0;
 const noticed = new Map(); // link → {ids: the portals a key may be gone of, at: revision}
 let progressRefresh = false;
@@ -44,6 +45,7 @@ function queueProgressRefresh() {
   }, Math.max(100, planPause.remaining(pages), progressAt + PROGRESS_MS - Date.now()));
 }
 
+const pauseNow = () => ({ why: planPause.why(pages), until: Date.now() + planPause.remaining(pages) });
 const num = (v) => (typeof v === 'number' ? v : Number(v)) || 0;
 
 async function walk() {
@@ -81,6 +83,7 @@ export const keys = {
   get state() { return state; },
   get ready() { return state === 'ready'; },
   get loadedAt() { return loadedAt; },
+  get failed() { return failed; },
   // The last whole load, if it is not older: {at, from: when it began, n: its number, sure: no link has been
   // noticed since, free(id), caps(id), left(id): both without the keys such links may have taken}
   stock(maxAge) {
@@ -110,7 +113,7 @@ export const keys = {
     clearTimeout(askTimer);
     if (running) return;
     const wait = planPause.remaining(pages);
-    if (wait > 0) askTimer = setTimeout(keys.ask, wait); else keys.reload();
+    if (wait > 0) { failed = pauseNow(); askTimer = setTimeout(keys.ask, wait); } else keys.reload();
   },
   get(id) { return byId.get(id) || null; },
   qty(id) { return byId.get(id)?.qty || 0; },
@@ -122,11 +125,12 @@ export const keys = {
     if (running) return running;
     if (!planPause.canStart(pages)) return Promise.resolve();
     const startedRevision = revision, from = Date.now();
-    progressRefresh = asked = false;
+    progressRefresh = asked = false; failed = null;
     if (progressTimer != null) clearTimeout(progressTimer);
     progressTimer = null;
     if (!loadedAt) state = 'loading';
     running = walk().then((result) => {
+      failed = result?.complete ? null : pauseNow();
       if (!result) { if (!loadedAt) state = 'idle'; return; }
       byId = result.index; state = result.complete ? 'ready' : 'partial'; loadedAt = Date.now();
       if (result.complete) {
@@ -135,6 +139,7 @@ export const keys = {
       }
     }).catch((error) => {
       preflightCooldown.note(error);
+      failed = pauseNow();
       if (!loadedAt) state = 'error';
     }).finally(() => {
       running = null;

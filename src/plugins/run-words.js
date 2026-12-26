@@ -2,7 +2,8 @@
 // ways out of a throw that can't be made. No DOM here; the names are the players', so
 // whoever puts these on the page escapes them.
 import { isOne, linksText, plural } from './plan-format.js';
-import { cap, changeText, fieldsText, keysText, linkName, pathText, quoted, thingsText } from './plan-steps.js';
+import { distanceM } from '../map/geo.js';
+import { cap, changeText, fieldsText, keysText, linkName, nameOf, pathText, quoted, thingsText } from './plan-steps.js';
 
 const FULL = '8 резонаторов';
 const onto = (p) => (p.name ? `«${p.name}»` : p.bare ? 'вершину без портала' : 'портал без имени');
@@ -73,6 +74,8 @@ export function backWords(way, e) {
     cover: `${way.n ? `на шаге ${way.n} ` : ''}портал накроет поле`, other: `тогда не кинуть линк на ${way.to ? onto(way.to) : ''}` }[way.why] };
 }
 export const flipWords = (way, p, advised = false) => ({ text: `Вирус на ${onto(p)}${advised ? ' · советуем' : ''}`, price: `${way.fall ? `упадёт линков плана: ${way.fall}, ` : ''}${changeText(way.fields)}` });
+// the step after the one at p
+export const nextText = (p, to) => `Дальше: ${to.key === p.key ? 'здесь же' : `${nameOf(to)}, ${pathText(distanceM([p.lat, p.lng], [to.lat, to.lng]))}`}`;
 // the links an order goes round are gone, see roundGone() of plan-edits.js
 export const roundText = ({ links }) => (links.length > 1 ? 'Порядок обходит линки, которых больше нет' : `Порядок обходит ${linkName(links[0])}, а его больше нет`);
 export const ROUND_NO = {

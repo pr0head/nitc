@@ -278,6 +278,8 @@ export function lackText(s) {
   return lack.length ? `нет данных ${lack.join(', ')}` : '';
 }
 export const piecesText = (n) => plural(n, 'участок', 'участка', 'участков');
+// whether that text tells of a pause
+export const tellsPause = (s) => !!s?.wait && ['busy', 'full', 'wait'].includes(s.state);
 export function checkText(s) {
   switch (s.state) {
     case 'none': return 'План ещё не проверен';
