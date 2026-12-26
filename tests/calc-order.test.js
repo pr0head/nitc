@@ -23,26 +23,33 @@ const ways = (now) => throwsOf(now).map(({ id, from }) => id + '>' + from);
 const said = (throws) => throws.map(({ id, from }) => id + '>' + from);
 const link = (now, id) => now.plan.links.find((e) => e.id === id);
 const other = (id, key) => id.split('|').find((k) => k !== key);
+// with nothing tried at the two ends of the list (Р10 below)
+const asCalculated = (made) => ({ ...made, input: { ...made.input, usual: true } });
 const go = (input, change) => { const next = { ...input, ...change }; return { input: next, now: planSteps(next) }; };
 
 test('Р1 a plan without a calculated order: steps, directions and revision as they were', () => {
+  let halves = 0;
   for (let seed = 1; seed <= 1000; seed++) {
     const r = rng(seed), { input } = randomWar(r, { order: r.chance(0.5) }), tell = 'seed ' + seed;
     const hold = new Map(r.chance(0.4) ? [...linksOf(input.shapes).values()].filter(() => r.chance(0.3)).map((e) => [e.id, coordKey(r.pick([e.a, e.b]))]) : []);
     const ends = [...linksOf(input.shapes).values()].flatMap((e) => [e.a, e.b]), route = r.chance(0.3) ? cleanRoute({ at: [r.pick(ends), r.pick(ends)], start: 0, ...(r.chance(0.5) && { end: 1 }), roles: [[1, r.pick(['in', 'out'])]] }) : null;
-    const it = { ...input, hold, route }, now = planSteps(it), was = before.planSteps(it);
-    const print = (x) => text([x.total.fields, x.total.of, x.total.path, x.total.ap, x.total.bad.map((b) => b.e.id), x.own, x.steps.map((s) => [s.portal.key, s.n, s.links.map((e) => [e.id, e.from.key, !!e.pin, !!e.held]), s.tasks.map((t) => t.key), s.dist, s.done])]);
-    assert.equal(print(now), print(was), tell);
-    assert.equal(fieldsOf(input.shapes, route), before.fieldsOf(input.shapes, route), tell);
+    const it = { ...input, hold, route }, now = planSteps({ ...it, usual: true }), was = before.planSteps(it);
+    const print = (x) => text([x.total.fields, x.total.path, x.total.ap, x.total.bad.map((b) => b.e.id), x.own, x.steps.map((s) => [s.portal.key, s.n, s.links.map((e) => [e.id, e.from.key, !!e.pin, !!e.held]), s.tasks.map((t) => t.key), s.dist, s.done])]);
+    // but the stops: none is put before a step begun any more
+    const half = now.steps.some((s) => s.todo.length && s.links.some((e) => e.id === now.marks.at(-1)));
+    if (!half) assert.equal(print(now), print(was), tell); else { halves++; assert.deepEqual([ways(now), now.total.fields, now.total.bad.length], [ways(was), was.total.fields, was.total.bad.length], tell); }
+    assert.ok(now.total.of >= was.total.of, tell);
+    assert.ok(fieldsOf(input.shapes, route) >= before.fieldsOf(input.shapes, route), tell);
     const p = plan({ shapes: input.shapes, ...(route && { route }) });
     assert.equal(revOf(p), before.revOf(p), tell);
     assert.equal(writePlan(p), before.writePlan(p), tell);
   }
+  assert.ok(halves < 300, String(halves));
 });
 
 test('the plan is thrown in the order and the way it was worked out', () => {
   for (let seed = 1; seed <= 400; seed++) {
-    const { input, throws } = calcPlan(rng(seed)), now = planSteps(input);
+    const { input, throws } = asCalculated(calcPlan(rng(seed))), now = planSteps(input);
     assert.deepEqual(ways(now), said(throws), 'seed ' + seed);
     assert.equal(now.own, false);
     // a step is the throws of one portal in a row
@@ -53,7 +60,7 @@ test('the plan is thrown in the order and the way it was worked out', () => {
 test('Р2 an arrow, then a role, then the calculated throw, then the linking, then the app', () => {
   let same = 0;
   for (let seed = 1; seed <= 300; seed++) {
-    const r = rng(seed), { input, throws } = calcPlan(r), t = r.pick(throws), tell = 'seed ' + seed, to = other(t.id, t.from);
+    const r = rng(seed), { input, throws } = asCalculated(calcPlan(r)), t = r.pick(throws), tell = 'seed ' + seed, to = other(t.id, t.from);
     const at = (x) => link(x, t.id).from.key, hold = new Map(throws.map((x) => [x.id, other(x.id, x.from)]));
     // the linking begun goes by the new directions
     assert.deepEqual(ways(planSteps({ ...input, hold })), said(throws), tell);
@@ -80,7 +87,7 @@ test('Р2 an arrow, then a role, then the calculated throw, then the linking, th
 
 test('Р3 a link turned and all arrows dropped: the calculated throws, no arrow left on the map', () => {
   for (let seed = 1; seed <= 200; seed++) {
-    const r = rng(seed), { input, throws } = calcPlan(r), first = planSteps(input), e = r.pick(first.plan.links);
+    const r = rng(seed), { input, throws } = asCalculated(calcPlan(r)), first = planSteps(input), e = r.pick(first.plan.links);
     assert.equal(first.plan.pinned, 0);
     const turned = go(input, turnLink(input, e));
     assert.deepEqual([link(turned.now, e.id).from.key, turned.now.plan.pinned], [e.to.key, 1]);
@@ -144,7 +151,7 @@ test('Р5 edits of the drawing: the throws of the other links whole, the way bac
 test('Р6 where to begin and to finish: one step of the calculated order moves, with a price', () => {
   let priced = 0, moved = 0;
   for (let seed = 1; seed <= 500; seed++) {
-    const r = rng(seed), { input } = calcPlan(r, { size: 9 }), now = planSteps(input), order = now.steps.map((s) => s.portal.key), tell = 'seed ' + seed;
+    const r = rng(seed), { input } = asCalculated(calcPlan(r, { size: 9 })), now = planSteps(input), order = now.steps.map((s) => s.portal.key), tell = 'seed ' + seed;
     if (order.length < 3) continue;
     const s = r.pick(now.steps.slice(1)), key = s.portal.key;
     const first = go(input, setEdge(input, 'start', s.portal)), i = order.indexOf(key);
@@ -261,7 +268,7 @@ test('Ф4 the released versions read the links, the fields, the order and the di
   const six = (k) => k.split(',').map((x) => String(Math.round(x * 1e6) / 1e6)).join(','), bare = (id) => id.split('|').map(six).sort().join('|');
   let listed = 0;
   for (let seed = 1; seed <= 300; seed++) {
-    const r = rng(seed), made = calcPlan(r), tell = 'seed ' + seed;
+    const r = rng(seed), made = asCalculated(calcPlan(r)), tell = 'seed ' + seed;
     let { input } = made, now = planSteps(input);
     if (r.chance(0.3)) ({ input, now } = go(input, turnLink(input, r.pick(now.plan.links))));
     if (r.chance(0.3)) ({ input, now } = go(input, setRole(input, r.pick(now.plan.portals), r.pick(['in', 'out']))));

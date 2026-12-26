@@ -10,6 +10,7 @@
 // over the same base; of several bases the player taps one. Over a picked link
 // without a field it puts the first. The new vertex is picked then, for the next layer.
 import L from 'leaflet';
+import { MAP } from '../config.js';
 import { bus } from '../state/bus.js';
 import { distanceM, geodesicPath } from '../map/geo.js';
 import { coordKey, latLng } from '../game/link-rules.js';
@@ -145,8 +146,8 @@ export function createSelect({ map, ov, marks, dock, strip, snap, names, loose, 
     const to = r.p ? { lat: r.p.lat, lng: r.p.lng } : at;
     if (portal === key) portal = coordKey(to);
     const a = names.at(from)?.name, b = !r.free && names.at(to)?.name;
-    edit('Вершина возвращена на место', movePortal(shapes(), key, to), { from, to, free: r.free });
-    flash(`Вершина перенесена${a && b ? `: ${a} → ${b}` : ''}${r.free ? `. ${r.msg}` : ''}`, { err: false, button: back });
+    edit('Портал плана возвращён на место', movePortal(shapes(), key, to), { from, to, free: r.free });
+    flash(`Портал плана перенесён${a && b ? `: ${a} → ${b}` : ''}${r.free ? `. ${r.msg}` : ''}`, { err: false, button: back });
   }
 
   // ---- what can be done ----
@@ -172,6 +173,9 @@ export function createSelect({ map, ov, marks, dock, strip, snap, names, loose, 
     hush();
     edit('Добавление поля отменено', addShapes(shapes(), [{ type: 'polygon', color, latLngs: [a, b, p].map(({ lat, lng }) => ({ lat, lng })) }]));
     if (!got.p) flash(LOOSE, { err: false });
+    // the new vertex may be under a panel: the field into the free part of the map, no farther out than portals are shown
+    const zoom = map.getZoom();
+    if (!dock.sees(p, 0)) dock.fit([a, b, p], { maxZoom: zoom, minZoom: Math.min(zoom, MAP.minPortalZoom), spots: [p] });
   }
   // the next field of the picked portal; pressed again while a base is asked for, it is off
   function nextField() {

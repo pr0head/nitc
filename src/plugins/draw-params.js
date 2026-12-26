@@ -30,6 +30,7 @@ export function createParamsHost({ map, engine, dock, plans, book, crosses, snap
       change(...args) { dock.retract(); book.change(...args); crosses.update(book.shapes); hint(); },
       work(...args) { dock.retract(); book.work(...args); redraw(); },
     },
+    seen: (list) => plans.setSeen(list),
     say: (text, { undo: back } = {}) => dock.say('flash', text && { text, ...(back && { button: { label: 'Отменить', onClick: undo } }) }, SAY_MS),
     onChange: () => soon(),
   });
@@ -105,7 +106,7 @@ export function createParamsHost({ map, engine, dock, plans, book, crosses, snap
   // The plan just made is worked out and shown whole beside the panel, once; the map moved meanwhile stays
   async function first() {
     const id = plans.active()?.id, where = () => map.getCenter().toString() + map.getZoom(), was = where();
-    await work.run({ refresh: false, what: 'План построен' });
+    await work.run({ refresh: false, what: 'План рассчитан' });
     if (plans.active()?.id === id && plans.active().shapes.length && make === null && where() === was) panel.fit({ close: true });
   }
 

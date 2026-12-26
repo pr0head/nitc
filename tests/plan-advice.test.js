@@ -108,8 +108,8 @@ test('«Оставить» stays the first, the advised portal is told of; links
   for (const { hurdles } of stays) {
     const options = [...razePick(now, hurdles).matchAll(/<option[^>]*>([^<]*)/g)].map(([, text]) => text);
     assert.equal(options[0], 'Оставить');
-    assert.equal(options.filter((x) => x.endsWith(' · советуем')).length, 1);
-    assert.match(options.find((x) => x.endsWith(' · советуем')), new RegExp(`^Вирус на «${hurdles[0].advice.name}»`));
+    assert.equal(options.filter((x) => x.includes(' · советуем')).length, 1);
+    assert.match(options.find((x) => x.includes(' · советуем')), new RegExp(`^Вирус на «${hurdles[0].advice.name}»`));
   }
 });
 

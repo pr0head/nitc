@@ -18,7 +18,11 @@
 .pb-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pb-text em, .pb-text i { font-style: normal; color: var(--muted); }
 .pb-text i { white-space: pre; }
-.pb-tight .pb-text em { display: none; } /* what is left is for the name */
+/* too short a row for both, as on an upright phone: the type over the name */
+.pb-tight .pb-text { line-height: 16px; font-size: 13px; }
+.pb-tight .pb-text em { display: block; font-size: 11px; line-height: 13px; }
+.pb-tight .pb-text i { display: none; }
+.pb-tight .pb-text b { display: block; overflow: hidden; text-overflow: ellipsis; }
 .pb-caret { flex: none; line-height: 0; color: var(--muted); }
 /* a dot while a plan is kept only in memory */
 .pb-unsaved .pb-caret { position: relative; }
@@ -38,6 +42,7 @@
 .planning .menu-item.menu-narrow { display: flex !important; }
 .planning .menu-sep.menu-narrow { display: block !important; }
 .planning .comm--open { top: var(--plan-top); }
+@media (min-width: 900px) { .planning .comm--open { left: 416px; } } /* beside the plan's panel, not over it */
 /* ☰ alone */
 .plan-short .who { padding-right: 5px; }
 .plan-short .who__brand, .plan-short .who__me { display: none; }

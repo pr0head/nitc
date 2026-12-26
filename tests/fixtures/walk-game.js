@@ -71,7 +71,7 @@ export function createGame({ portals, links = [], fields = [], keys = null, shap
     notice();
     g.now = g.count();
     for (let k = 0; g.walk.settle(g.now, { stockAt: spent.length ? null : inventory?.from ?? null, at: ++g.clock }); k++) { if (k > 4) throw new Error('never settles'); g.now = g.count(); }
-    g.walk.holdOn(g.now.plan.links, (e) => e.a.resos != null && e.b.resos != null);
+    g.walk.holdOn(g.now.plan.links, (e) => e.a.resos != null && e.b.resos != null, g.now.ends);
     const i = g.walk.choose(g.now.steps, anew, left), moved = i !== g.i;
     g.i = i;
     g.walk.show(g.now.steps, i, moved);

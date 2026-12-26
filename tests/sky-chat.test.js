@@ -44,7 +44,7 @@ test('К1: losses and the feed', () => {
   assert.equal(chatLoss({ loss: { kind: 'portal', held: true, p: p(A), ids: [1, 2, 3] }, plan: 'Центр', at: AT, link }), 'План «Центр», 13:56. Противник захватил Кафе, упало линков плана: 3. https://x.test/nitc/#p=A');
   assert.equal(chatLoss({ loss: { kind: 'link', ends: [p(A), p(B)] }, plan: 'Центр', at: AT, link }), 'План «Центр», 13:56. Упал линк Кафе – Музей. Кафе https://x.test/nitc/#p=A');
   assert.match(chatLosses({ losses: Array.from({ length: 14 }, () => ({ ends: [p(A), p(B)] })), plan: 'Центр', at: AT }), /^План «Центр», 13:56\. Упало линков плана: 14\. .* и ещё 9$/);
-  assert.equal(chatFeed({ rec: { type: 'near', nick: 'ник', what: 'capture', p: p(G), by: p(A), m: 240, at: AT }, plan: 'Центр', link }), '13:56. Противник рядом с планом «Центр»: [ник] захватил Котельная https://x.test/nitc/#p=G');
+  assert.equal(chatFeed({ rec: { type: 'near', nick: 'ник', what: 'capture', p: p(G), by: p(A), m: 240, at: AT }, plan: 'Центр', link }), '13:56. Противник рядом с планом «Центр»: ник захватил Котельная https://x.test/nitc/#p=G');
 });
 test('К1: what COMM has named goes with whether the map shows it', () => {
   const p = (x) => ({ id: x.id, name: x.name }), rec = (what, more) => chatFeed({ rec: { type: 'named', what, ends: [p(E), p(F)], at: AT, ...more }, plan: 'Центр', link }).split('\n')[0];
@@ -60,7 +60,7 @@ test('К1: no question, loss or line has coordinates, whatever the plan', () => 
       for (const group of groupsOf(now, now.hurdles)) {
         const text = chatQuestion({ now, group, plan: 'П', at: seed % 2 ? AT : 0, link });
         assert.doesNotMatch(text, /\d{2}\.\d{3,}|undefined|null|NaN|\[object/);
-        assert.match(text, /^План «П»(, 13:56)?\. \S.*[\n ](Снести|Просим снести|Просим перекрасить|Нужен вирус на|Концы)/s);
+        assert.match(text, /^План «П»(, 13:56)?\. \S.*[\n ](Снести|Просим снести|Просим применить вирус|Нужен вирус на|Концы)/s);
         n++;
       }
     }
@@ -72,18 +72,18 @@ test('К2: a name is text: marks in it stay as they are, a line break doesn\'t',
   const text = say(now, { plan: '<b>\nЦ' });
   assert.ok(text.includes(bad + ' План «Чужой»'));
   assert.equal(text.split('\n').length, 2);
-  assert.ok(chatFeed({ rec: { type: 'near', nick: bad, what: 'raze', p: { id: '1', name: bad }, by: { name: '' }, m: 0, at: AT }, plan: 'Ц', link }).includes(`[${bad}] снёс ${bad} `));
+  assert.ok(chatFeed({ rec: { type: 'near', nick: bad, what: 'raze', p: { id: '1', name: bad }, by: { name: '' }, m: 0, at: AT }, plan: 'Ц', link }).includes(`${bad} снёс ${bad} `));
 });
 test('the titles of the losses, what is said at another place, the line of the watching', () => {
   const p = { name: 'Кафе', key: 'k' }, q = { name: 'Музей' }, now = { steps: [{ n: 8, done: false, portal: { key: 'k' }, todo: [{ id: 'l' }] }] };
   const taken = { kind: 'portal', key: 'k', held: true, p, ids: [1, 2, 3] }, link1 = { kind: 'link', id: 'l', ends: [p, q] };
-  assert.deepEqual([lossTitle(taken), lossAdvice(now, taken)], ['Противник захватил «Кафе»: упало линков плана 3', 'Снести и захватить заново: шаг 8']);
-  assert.deepEqual([lossTitle({ ...taken, ids: [] }), lossTitle({ ...taken, held: false })], ['Противник захватил «Кафе»', 'Портал «Кафе» снесли: упало линков плана 3']);
+  assert.deepEqual([lossTitle(taken), lossAdvice(now, taken)], ['Противник захватил «Кафе», упало линков плана: 3', 'Снести и захватить заново: шаг 8']);
+  assert.deepEqual([lossTitle({ ...taken, ids: [] }), lossTitle({ ...taken, held: false })], ['Противник захватил «Кафе»', 'Портал «Кафе» снесли, упало линков плана: 3']);
   assert.deepEqual([lossTitle(link1), lossAdvice(now, link1)], ['Упал линк плана Кафе – Музей', 'Кинуть заново: шаг 8']);
   const { now: war } = count({ links: [[E, F]] }), h = war.hurdles[0];
   assert.equal(newsTitle(war, [{ kind: 'hurdle', h }]), 'Новая помеха: линк Почта – Гидрант пересёк план');
   assert.equal(newsTitle(war, [{ kind: 'hurdle', h }, { kind: 'link', x: link1 }, { kind: 'link', x: link1 }]), 'Новых вопросов в «Небе»: 3');
-  assert.equal(newsTitle(war, [{ kind: 'portal', x: { ...taken, ids: new Map([[1, []], [2, []]]) } }]), 'Противник захватил «Кафе»: упало линков плана 2');
+  assert.equal(newsTitle(war, [{ kind: 'portal', x: { ...taken, ids: new Map([[1, []], [2, []]]) } }]), 'Противник захватил «Кафе», упало линков плана: 2');
   const w = (more, partly) => watchText({ state: 'on', at: AT, since: AT - 1000, ...more }, { partly }, AT + 23_000);
   assert.deepEqual([w({}), w({}, true), w({ at: AT - 200_000, since: 0 }), w({ at: 0 }), w({ at: AT + 22_000 })], ['● Слежу · 20 с назад', '● Слежу · 20 с назад, проверено не всё', '● Слежу · 4 мин назад', '● Слежу', '● Слежу · только что']);
   assert.equal(w({ state: 'held', held: { why: 'limit', until: AT + 48_000 } }), 'Пауза: лимит запросов. Продолжу через 25 с');
@@ -95,7 +95,7 @@ test('the titles of the losses, what is said at another place, the line of the w
   assert.equal(w({ state: 'stopped', stopped: { at: AT, why: 'denied' } }), 'Слежение остановлено: сервер отклонил запрос');
   // the caution of the first minute
   const young = (s, more) => w({ state: 'held', at: 0, held: { why: 'young', until: AT + 23_000 + s * 1000 }, ...more });
-  assert.deepEqual([young(3), young(49), young(20, { at: AT })], ['Включаю слежение…', 'Начну через 49 с', 'Продолжу через 20 с']);
+  assert.deepEqual([young(3), young(49), young(20, { at: AT })], ['Включаю слежение…', 'Начну через 49 с: бережём лимит запросов', 'Продолжу через 20 с: бережём лимит запросов']);
   // as of when all of the plan's place is known: with COMM's word, or by the map alone
   const of = (known, trusted, partly) => watchText({ state: 'on', at: AT + 22_000, since: AT, trusted }, { known, partly }, AT + 23_000);
   assert.deepEqual([of(AT, true), of(AT, false), of(AT - 17 * 60_000, false), of(AT - 180 * 60_000, false), of(0, false, true), of(0, true, true)], ['● Слежу · 20 с назад', '● Слежу · карта: 20 с назад', '● Слежу · карта: 17 мин назад', '● Слежу · карта: 3 ч назад', '● Слежу, проверено не всё', '● Слежу · только что, проверено не всё']);

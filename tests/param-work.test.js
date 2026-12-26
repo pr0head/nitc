@@ -8,6 +8,7 @@ import { figures } from '../src/plugins/plan-figures.js';
 import { recalc } from '../src/plugins/plan-recalc.js';
 import { emptyRecipe, recipeReader } from '../src/plugins/plan-recipe.js';
 import { planSteps } from '../src/plugins/plan-steps.js';
+import { autoName, isDayName, revOf, sideIds } from '../src/plugins/plan-format.js';
 import { coordKey } from '../src/game/link-rules.js';
 import { district } from './fixtures/districts.js';
 import { middle } from './fixtures/calc-run.js';
@@ -22,7 +23,7 @@ async function open({ type = 'star', said = {} } = {}) {
   const book = createDrawBook({ plans, portals: () => D.portals, at: (p) => byKey.get(coordKey(p)), save: (s) => bus.emit('drawChanged', s), settled() {} });
   bus.on('drawLoad', (s) => book.load(s));
   bus.on('routeChanged', () => book.take(plans.active()?.shapes ?? []));
-  const u = { world, t, plans, book, said: [], thrown: [], error: null, runs: 0, waits: [], timers: [], recipe: recipeReader(plans.active, () => D.portals),
+  const u = { world, t, plans, book, said: [], thrown: [], error: null, runs: 0, clock: 1_800_000_000_000, waits: [], timers: [], recipe: recipeReader(plans.active, () => D.portals),
     get plan() { return plans.active(); },
     async land() { for (const fn of u.timers.splice(0)) fn(); for (const go of u.waits.splice(0)) go(); await tick(); await tick(); },
     all: () => structuredClone({ shapes: u.plan.shapes, route: u.plan.route ?? null, area: u.plan.area, name: u.plan.name }),
@@ -33,12 +34,12 @@ async function open({ type = 'star', said = {} } = {}) {
     stop() { running?.(null); running = null; },
     start(input) {
       calc.stop(); u.runs++; u.input = input;
-      return new Promise((done) => { running = done; u.waits.push(() => { if (running !== done) return; running = null; done(u.error ? { error: u.error } : recalc({ ...input, data: D, faction: 'res' })); }); });
+      return new Promise((done) => { running = done; u.waits.push(() => { if (running !== done) return; running = null; done(u.error ? { error: u.error } : recalc({ ...input, data: u.data ?? D, faction: 'res', at: ++u.clock })); }); });
     } };
-  u.work = createParamWork({ plan: plans.active, recipe: u.recipe, book, calc, facts: () => ({ thrown: u.thrown, tasks: new Map(), color: '#a24ac3' }), onChange() {},
+  u.work = createParamWork({ plan: plans.active, recipe: u.recipe, book, calc, facts: () => ({ thrown: u.thrown, tasks: new Map(), color: '#a24ac3' }), onChange() {}, seen: (list) => plans.setSeen(list),
     say: (text, more) => text && u.said.push([text, !!more?.undo]), later: (fn) => { u.timers.push(fn); return fn; }, never: (fn) => { u.timers = u.timers.filter((f) => f !== fn); } });
   plans.startTyped(type, emptyRecipe(type, { ring: D.ring, base: type === 'star' ? [middle(D)] : [], ...said }));
-  u.work.run({ what: 'План построен' });
+  u.work.run({ what: 'План рассчитан' });
   await u.land();
   assert.ok(u.plan.shapes.length, JSON.stringify(u.work.error));
   return u;
@@ -46,7 +47,7 @@ async function open({ type = 'star', said = {} } = {}) {
 
 test('a changed parameter is worked out by itself, the numbers told are those of «Земля»', async () => {
   const u = await open(), first = u.all();
-  assert.match(u.said[0][0], /^План построен\. Полей: \d+$/);
+  assert.match(u.said[0][0], /^План рассчитан\. Полей: \d+$/);
   const p = u.others()[0];
   u.work.change('Портал возвращён', { ...u.recipe(), out: [p] }, `Портал «${p.name}» исключён`);
   assert.equal(u.runs, 1, 'not before the player has stopped changing');
@@ -183,7 +184,7 @@ test('the words: numbers, the comparison, every refusal has a text of its own', 
   assert.equal(compareText({ better: true, was: { fields: 5, links: 1, path: 9 }, stats: { fields: 5, links: 1, path: 8 }, lost: { ...lost, order: null } }).title, 'Пересчитать план?', 'a shorter way is better too');
   assert.equal(compareText({ better: false, was: { fields: 5, links: 1, path: 0 }, stats: { fields: 5, links: 1, path: 0 }, lost: { ...lost, order: null } }).title, 'Расчёт не лучше вашего плана');
   assert.equal(doneText('Зона изменена', { was: { fields: 382 }, stats: { fields: 382, bad: 0 }, lost: null }), 'Зона изменена. Полей по-прежнему 382');
-  const codes = ['zone', 'size', 'many', 'pick', 'few', 'taken', 'covered', 'enemy', 'under', 'base', 'layers', 'rays', 'fields', 'keys', 'stock', 'faction', 'cut', 'load', 'changed', 'silent', 'worker'];
+  const codes = ['zone', 'size', 'many', 'pick', 'few', 'taken', 'covered', 'gone', 'enemy', 'under', 'base', 'layers', 'rays', 'fields', 'keys', 'stock', 'faction', 'cut', 'load', 'changed', 'silent', 'worker'];
   const texts = codes.map((code) => errorText({ code, n: 301, max: 300, km: 6.2, theirs: 4, under: 3, name: 'Кафе', wait: 0 }, 'star').text);
   assert.equal(new Set(texts).size, codes.length);
   for (const text of texts) assert.doesNotMatch(text, /undefined|NaN|null/);
@@ -229,7 +230,7 @@ test('«Пересчитать» that finds nothing better says so, by a paramet
 
 test('«Максимум полей»: made, changed by a parameter, by the keys in hand, undone; the keys not known: the drawing and the word stay', async () => {
   const u = await open({ type: 'max' }), made = u.all();
-  assert.match(u.said.at(-1)[0], /^План построен\. Полей: \d+$/);
+  assert.match(u.said.at(-1)[0], /^План рассчитан\. Полей: \d+$/);
   assert.equal(u.work.edits, null);
   u.work.change('Портал возвращён', { ...u.recipe(), out: [D.portals.find((p) => u.plan.shapes[0].latLngs.some((q) => coordKey(q) === coordKey(p)))] }, 'Портал «X» исключён'); await u.land();
   assert.match(u.said.at(-1)[0], /^Портал «X» исключён\. Полей: \d+ → \d+/);
@@ -250,8 +251,54 @@ test('an empty «Максимум» with its contour alone, as the version befor
   u.plans.startTyped('max', emptyRecipe('max', { ring: D.ring }));
   const { id } = u.plan, n = u.plans.list().length;
   assert.deepEqual([u.plan.shapes, u.work.edits, u.work.changed], [[], null, false]);
-  u.work.run({ what: 'План построен' }); await u.land();
+  u.work.run({ what: 'План рассчитан' }); await u.land();
   assert.equal(u.plan.id, id);
   assert.ok(u.plan.shapes.length > 10);
   assert.equal(u.plans.list().length, n, 'no second plan of it');
+});
+
+test('«Максимум полей» is called by the portal with the most links: a name typed, a plan saved before and one without such a name keep theirs', async () => {
+  const degree = (u) => { const n = new Map(); for (const id of sideIds(u.plan.shapes)) for (const k of id.split('|')) n.set(k, (n.get(k) ?? 0) + 1); return n; };
+  const top = (u) => { const n = degree(u), most = Math.max(...n.values()), key = [...n].filter(([, x]) => x === most).map(([k]) => k).sort()[0]; return D.portals.find((p) => coordKey(p) === key); };
+  const u = await open({ type: 'max' }), first = top(u);
+  assert.equal(u.plan.name, first.name); assert.equal(u.plan.auto, true);
+  // worked out anew it goes with the drawing, and back with an undo
+  u.work.change('Портал возвращён', { ...u.recipe(), out: [first] }, 'x'); await u.land();
+  assert.equal(u.plan.name, top(u).name); assert.notEqual(u.plan.name, first.name);
+  u.work.undo(); u.book.undo();
+  assert.equal(u.plan.name, first.name);
+  // a second plan of the same place
+  u.plans.startTyped('max', emptyRecipe('max', { ring: D.ring })); u.work.run({ what: 'x' }); await u.land();
+  assert.equal(u.plan.name, `${first.name} (2)`);
+  const { area } = u.plan; u.work.run(); await u.land();
+  assert.deepEqual([u.plan.name, u.plan.area.made], [`${first.name} (2)`, area.made]);
+  // the player's own
+  u.plans.setText(u.plan.id, { name: 'Ночь' }); u.work.change('Портал возвращён', { ...u.recipe(), out: [first] }, 'x'); await u.land();
+  assert.deepEqual([u.plan.name, u.plan.auto], ['Ночь', false]);
+  // of before, by its day
+  const old = await open({ type: 'max' }), day = autoName({ now: old.plan.created });
+  old.plan.name = `${day} (3)`;
+  assert.deepEqual([day, '1 мая 2025', 'Импорт 3 дек.', 'Кафе', '9 мая у парка'].map(isDayName), [true, true, true, false, false]);
+  old.work.change('Портал возвращён', { ...old.recipe(), out: [first] }, 'x'); await old.land();
+  assert.equal(old.plan.name, `${day} (3)`);
+  // no name on the map
+  const { name } = first; first.name = '';
+  try { const bare = await open({ type: 'max' }); assert.equal(bare.plan.name, autoName({ now: bare.plan.created })); } finally { first.name = name; }
+});
+
+test('«Пересчитать» finds nothing better, but a link is new on the map: the answer to it is noted, no version and no undo of it', async () => {
+  const u = await open({ type: 'max', said: { capture: true } });
+  u.work.run(); await u.land();
+  const first = u.all(), rev = revOf(u.plan), { updated } = u.plan;
+  assert.equal(u.plan.area.seen, undefined);
+  const now = planSteps({ shapes: u.plan.shapes, route: u.plan.route, thrown: [], faction: 'res', data: D }), e = now.plan.links.at(-1);
+  // its ends are far outside the zone
+  const mid = { lat: (e.a.lat + e.b.lat) / 2, lng: (e.a.lng + e.b.lng) / 2 }, off = { lat: 0.05, lng: 0.031 };
+  const [a, b] = [1, -1].map((k, i) => ({ id: `new${i}`, name: `new${i}`, level: 1, faction: 'enl', lat: mid.lat + k * off.lat, lng: mid.lng + k * off.lng }));
+  u.data = { ...D, portals: [...D.portals, a, b], links: [{ id: 'n', a, b, faction: 'enl' }] };
+  u.work.run(); await u.land();
+  assert.match(u.said.at(-1)[0], /^План не изменился/);
+  assert.equal(u.plan.area.seen?.length, 2);
+  assert.deepEqual([revOf(u.plan), u.plan.updated, u.plan.shapes], [rev, updated, first.shapes]);
+  assert.deepEqual(u.world.plan(u.plan.id).area.seen, u.plan.area.seen, 'it is in the storage');
 });

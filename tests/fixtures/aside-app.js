@@ -39,7 +39,7 @@ export function createApp({ war, worker = null, patience = 1e9, first = patience
     a.shows++;
     const { steps, plan } = shown = a.now.now;
     walk.changed();
-    walk.holdOn(plan.links, (e) => e.a.resos != null && e.b.resos != null);
+    walk.holdOn(plan.links, (e) => e.a.resos != null && e.b.resos != null, a.now.now.ends);
     const i = walk.choose(steps);
     walk.show(steps, i, i !== a.i);
     a.i = i;

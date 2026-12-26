@@ -112,7 +112,7 @@ test('a link of the plan falls, a portal is taken: the loss at any place, «По
   await start({ links: [link(A, B, 'res'), link(A, C, 'res')] });
   Object.assign(server.world.portals.find((p) => p.id === 'A'), { faction: 'enl' }); server.world.links = [];
   happens('capture', 'enl', [A]); await wait(MIN + 3000);
-  assert.deepEqual([app.told, app.counts.open], [['Противник захватил «A»: упало линков плана 2'], 1]);
+  assert.deepEqual([app.told, app.counts.open], [['Противник захватил «A», упало линков плана: 2'], 1]);
   // the watching stops, and the portal is taken back
   await go('sky'); await press('watch');
   Object.assign(server.world.portals.find((p) => p.id === 'A'), { faction: 'res' }); await wait(5 * MIN); await press('refresh'); await wait(5000);
@@ -372,7 +372,7 @@ test('Т5: loaded anew it goes on with the feed, the questions\' times and the r
 });
 test('Т5: a link of the plan falls, a portal is taken seconds before the page is loaded anew: a message and a sound after it, with the time', async () => {
   for (const [does, said, line] of [[() => drops(A, B, 'res', { who: 'f1' }), 'Упал линк плана A – B', /\d\d:\d\d Упал линк плана A – B/],
-    [() => { Object.assign(server.world.portals.find((p) => p.id === 'A'), { faction: 'enl' }); server.world.links = []; happens('capture', 'enl', [A], { who: 'f1' }); }, 'Противник захватил «A»: упало линков плана 2', /\d\d:\d\d Противник захватил «A»: упало линков плана 2/]]) {
+    [() => { Object.assign(server.world.portals.find((p) => p.id === 'A'), { faction: 'enl' }); server.world.links = []; happens('capture', 'enl', [A], { who: 'f1' }); }, 'Противник захватил «A», упало линков плана: 2', /\d\d:\d\d Противник захватил «A», упало линков плана: 2/]]) {
     await start({ links: [link(A, B, 'res'), link(A, C, 'res')] }); await wait(4 * MIN); sound.rung = 0;
     does(); if (app.told.length) throw new Error('too soon');
     await reload(); await tell('click'); await wait(2 * MIN);
@@ -398,7 +398,7 @@ test('a link that waits to be told of has joined the question of its portal by t
     view.phone = view.comm = true;
     await start({ links: [link(A, B, 'res'), link(A, C, 'res')] }); drops(A, B, 'res', { who: 'f1' }); await wait(MIN + 5000); assert.equal(app.counts.open, 1);
     taken('A', 'enl'); await wait(MIN + 5000); assert.deepEqual([app.told, app.counts.open], [[], 1]);
-    view.comm = false; await wait(1000); assert.deepEqual(app.told, ['Противник захватил «A»: упало линков плана 2']);
+    view.comm = false; await wait(1000); assert.deepEqual(app.told, ['Противник захватил «A», упало линков плана: 2']);
     await wait(30_000); assert.equal(app.told.length, 1);
     await go('sky'); assert.match(text(), /Требует решения: 1 \| \d\d:\d\d Противник захватил «A»/);
   } finally { view.phone = view.comm = false; }

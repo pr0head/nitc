@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { planSteps } from '../src/plugins/plan-steps.js';
 import { setRaze } from '../src/plugins/plan-edits.js';
-import { VIRUS } from '../src/plugins/plan-problems.js';
+import { virusName } from '../src/plugins/plan-problems.js';
 import { coordKey } from '../src/game/link-rules.js';
 import { backWords, badOf, badText, flipWords, jobWords, lateText, offWords, throwWords } from '../src/plugins/run-words.js';
 
@@ -25,8 +25,8 @@ test('a portal to take down or flip: what falls with it, how many throws are fre
   assert.match(jobs(now)[0].join(' | '), /^Снести портал \| Упадёт линк «[XY]» – «[XY]», освободится линков плана: 1$/);
   const [S, T] = [at('S', 4, 5), at('T', -4, 5)], { input, now: own } = count(it, world([A, B, S, T], [[S, T]]));
   const said = planSteps({ ...input, ...setRaze(input, own.hurdles, own.hurdles[0].ends[0]) });
-  assert.match(jobs(said, VIRUS.res.name)[0].join(' | '), /^Перекрасить портал: JARVIS Virus \| Упадёт линк «[ST]» – «[ST]», освободится линков плана: 1$/);
-  assert.equal(VIRUS.enl.name, 'ADA Refactor');
+  assert.match(jobs(said, virusName('res'))[0].join(' | '), /^Применить вирус JARVIS \| Упадёт линк «[ST]» – «[ST]», освободится линков плана: 1$/);
+  assert.equal(virusName('enl'), 'вирус ADA');
 });
 
 test('keys: how many and for which steps; said by the player; not in the inventory', () => {
@@ -69,6 +69,6 @@ test('the ways out: a price for one there is, a reason for one there isn\'t', ()
     ['Откладывать некуда: дальше шагов нет', 'Отложить нельзя: на шаге 4 портал накроет поле', 'Отложить нельзя: тогда не кинуть линк на «Кафе»']);
   assert.deepEqual(backWords({ change, fields: -1 }, { to }), { text: 'Кинуть с «Кафе»', price: '−1 поле' });
   for (const why of ['slots', 'range', 'covered', 'cover', 'other']) assert.match(backWords({ why, to, n: 2 }, { to }).no, /^С «Кафе» не кинуть: [^:]+$/);
-  assert.deepEqual([flipWords({ fields: 0, fall: 3 }, to), flipWords({ fields: 1, fall: 0 }, to).price], [{ text: 'Вирус на «Кафе»', price: 'упадёт 3, поля целы' }, '+1 поле']);
+  assert.deepEqual([flipWords({ fields: 0, fall: 3 }, to), flipWords({ fields: 1, fall: 0 }, to).price], [{ text: 'Вирус на «Кафе»', price: 'упадёт линков плана: 3, поля целы' }, '+1 поле']);
   assert.equal(lateText([1, 2]), '. В конце то, что сейчас не кинуть: 2 линка');
 });

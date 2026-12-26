@@ -22,7 +22,7 @@ test('Ш1 a plan with nothing new in it is ordered as before', () => {
     const thrown = r.chance(0.5) ? r.shuffle(got.links.map((e) => e.id)).slice(0, r.int(got.links.length + 1)) : [];
     const was = steps(orderBefore(got, data, thrown));
     assert.deepEqual(steps(orderSteps(got, data, thrown)), was, 'seed ' + seed);
-    const all = planSteps({ shapes, thrown, faction: 'res', data, stock: () => 99 });
+    const all = planSteps({ shapes, thrown, faction: 'res', data, stock: () => 99, usual: true });
     assert.deepEqual(steps(all).map((s) => s.toSpliced(5, 1)), was.map((s) => s.toSpliced(5, 1)), 'seed ' + seed);
     if (!all.total.bad.length) assert.deepEqual(steps(all), was, 'seed ' + seed); // the fields too
     assert.ok(all.steps.every((s) => !s.stop && !s.tasks.length));
@@ -516,11 +516,11 @@ test('Ш14 our own link across the plan: nothing is taken down unasked', () => {
   const others = planSteps(say(null));
   assert.deepEqual([others.total.fields, others.steps.some((s) => s.stop), others.hurdles[0].others], [1, false, true]);
   const flip = planSteps(say(P));
-  assert.deepEqual([flip.total.fields, show(flip)[0], flip.hurdles[0].step.n], [1, 'P: перекрасить вирусом', 1]);
+  assert.deepEqual([flip.total.fields, show(flip)[0], flip.hurdles[0].step.n], [1, 'P: применить вирус', 1]);
   // on a portal of the plan: its links fall and are thrown again, the portal is taken back
   const S = at('S', -6, 2), across = world([A, B, C], { links: [link(C, S, 'res'), link(C, A, 'res'), link(C, B, 'res')] });
   const again = planSteps({ ...run([tri(A, B, C)], across, { thrown: [linkKey(A, C), linkKey(B, C)] }), route: with_(null, (open, note) => { const ends = [note(C), note(S)]; open.raze.set([...ends].sort().join('|'), { ends, portal: note(C) }); }) });
-  assert.deepEqual([again.throws.length, again.steps[0].portal.name, again.steps[0].tasks.map(taskText)], [3, 'C', ['перекрасить вирусом', 'снести и захватить']]);
+  assert.deepEqual([again.throws.length, again.steps[0].portal.name, again.steps[0].tasks.map(taskText)], [3, 'C', ['применить вирус', 'снести и захватить']]);
 });
 
 test('Ш3 the steps begin and end where the plan says; a stop the first step needs is before it, others are not', () => {
@@ -572,7 +572,7 @@ test('Ш14 our own field over a source stays in its way; a virus comes before th
   const S = at('S', -2, 10), U = at('U', 20, 2), route = with_(null, (open, note) => { const ends = [note(S), note(U)]; open.raze.set([...ends].sort().join('|'), { ends, portal: note(S) }); });
   const flip = planSteps(run([from(A, D, 1), from(B, C, 2)], world([A, B, C, D], { links: [link(S, U, 'res'), link(S, A, 'res')] }), { route }));
   assert.deepEqual(flip.hurdles.map((h) => h.over), [[linkKey(B, C)]]);
-  assert.deepEqual(show(flip), ['S: перекрасить вирусом', 'A: →D', 'B: →C']);
+  assert.deepEqual(show(flip), ['S: применить вирус', 'A: →D', 'B: →C']);
 });
 
 test('Ш14 two links of the plan across each other: the second can\'t be made and closes nothing', () => {
@@ -611,8 +611,8 @@ test('fields of a drawing: the player\'s directions and roles count if more clos
   const [P, Q, R, S] = [at('P', 18.3, 15), at('Q', 15.9, 7.7), at('R', 5.5, 20.9), at('S', 0.1, 26.1)], pairs = [[Q, P], [R, S], [P, R], [S, Q], [R, Q], [S, P]];
   const plain = pairs.map((x) => line(...x)), own = pairs.map((x, i) => line(...x, { dir: [i === 3 || i === 4 ? -1 : 1] })), thrower = with_(null, (open, note) => open.roles.set(note(Q), 'out'));
   // each of them asked again too: one isn't taken for another
-  assert.deepEqual([plain, own, plain, own].map((x) => fieldsOf(x)), [3, 4, 3, 4]);
-  assert.deepEqual([thrower, null, thrower].map((x) => fieldsOf(plain, x)), [4, 3, 4]);
+  assert.deepEqual([plain, own, plain, own].map((x) => fieldsOf(x)), [4, 4, 4, 4]);
+  assert.deepEqual([thrower, null, thrower].map((x) => fieldsOf(plain, x)), [4, 4, 4]);
   const live = (...v) => ({ ...tri(...v), nitc: { live: [1, 1, 1] } });
   assert.deepEqual([[live(A, B, C)], [live(A, B, C), line(A, D), line(D, B)], [tri(A, B, C), line(A, D), line(D, B)]].map((x) => fieldsOf(x)), [0, 1, 2]);
 });

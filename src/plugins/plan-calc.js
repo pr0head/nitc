@@ -128,7 +128,7 @@ export function createPlanCalc({ load, links, hand = async () => ({}), agent, wh
             my.state = { ...my.state, phase: 'count' };
             onChange();
             const { portals, links: lines, fields, corners = [], observedAt } = data;
-            result = await count(my, { ...input, ...own, anew: refresh, faction: agent().faction, data: { portals, links: lines, fields, corners, shown: partial ? 0 : observedAt ?? now() } });
+            result = await count(my, { ...input, ...own, anew: refresh, at: Date.now(), faction: agent().faction, data: { portals, links: lines, fields, corners, shown: partial ? 0 : observedAt ?? now() } });
             if (result && !result.error) result.partial = partial;
           }
         }

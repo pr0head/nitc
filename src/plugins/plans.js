@@ -24,7 +24,7 @@
 import { hasOwn } from '../compat.js';
 import { bus as appBus } from '../state/bus.js';
 import { createPlanStore, OLD, PLAN } from '../state/plan-store.js';
-import { autoName, cleanText, NAME_MAX, newId, revOf, tooBig, uniqueName, validId, VERSION } from './plan-format.js';
+import { autoName, cleanText, isDayName, NAME_MAX, newId, revOf, tooBig, uniqueName, validId, VERSION } from './plan-format.js';
 import { convertOld, readOld, stampOf, stepOld } from './plan-legacy.js';
 import { mergePast, stitch } from './plan-merge.js';
 import { cleanRecipe, nameOf } from './plan-recipe.js';
@@ -305,20 +305,29 @@ export function createPlans({ store = createPlanStore(), bus = appBus, now = () 
       openNew(make({ type, name: uniqueName(autoName({ now: now(), anchor: nameOf(area) }), names(type)), area, view: view() }));
     },
     // The parameters of the open plan. The name it has by default follows its portals; name:
-    // this one instead. save: false — part of an edit, which the next 'drawChanged' saves
-    setRecipe(recipe, { save: write = true, name } = {}) {
+    // this one instead; hub: the portal a plan for as many fields as possible is called by; one that has had the day
+    // for a name with a drawing keeps it. save: false — part of an edit, which the next 'drawChanged' saves
+    setRecipe(recipe, { save: write = true, name, hub = '' } = {}) {
       const p = activePlan();
       if (!p) return;
-      const was = JSON.stringify([p.area ?? null, p.name]), said = nameOf(recipe);
+      const was = JSON.stringify([p.area ?? null, p.name]), bare = p.name.replace(/ \(\d+\)$/, ''), said = nameOf(recipe) || (p.shapes.length && isDayName(bare) ? '' : hub);
       p.area = cleanRecipe(recipe);
       if (name) p.name = name;
-      else if (p.auto && said && p.name.replace(/ \(\d+\)$/, '') !== cleanText(said, NAME_MAX)) {
+      else if (p.auto && said && bare !== cleanText(said, NAME_MAX)) {
         p.name = uniqueName(autoName({ anchor: said }), store.all().filter((q) => q !== p && q.type === p.type).map((q) => q.name));
       }
       if (JSON.stringify([p.area, p.name]) === was) return;
       if (!write) { held = true; return; }
       p.updated = now();
       save(p);
+    },
+    // What the last calculation of the open plan has seen (plan-recipe.js): nothing of the player's, no new version
+    setSeen(seen) {
+      const p = activePlan();
+      if (!p?.area) return;
+      p.area = cleanRecipe({ ...p.area, seen });
+      save(p, { auto: true });
+      bus.emit('routeChanged');
     },
     // The name and the note, what is left out or not changed stays; an empty name
     // is not taken. shown: a copy of the plan as the player saw it while writing.

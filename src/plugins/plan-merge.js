@@ -3,7 +3,7 @@
 // the clocks of two phones. No DOM and no map here.
 import { PAST_MAX, planParts, revOf, round6, sentParts } from './plan-format.js';
 import { fieldsOf } from './plan-steps.js';
-import { mapRoute } from './plan-route.js';
+import { changeRoute, mapRoute, openRoute } from './plan-route.js';
 import { sameRecipe } from './plan-recipe.js';
 
 // the revisions exchanged, the latest last, each once
@@ -28,6 +28,20 @@ const missing = (a, b) => [...a.keys()].filter((k) => !b.has(k));
 function fieldsDiff(a, b) {
   try { return { from: fieldsOf(a.shapes, a.route), to: fieldsOf(b.shapes, b.route) }; } catch (error) { console.error(error); return null; }
 }
+// What is to be taken down for what is in the way: [{id: its ends, from, to}] of those that are otherwise now, from and to:
+// the portal, null: others do it, undefined: nothing is chosen
+function razeDiff(a, b) {
+  const [was, now] = [openRoute(a), openRoute(b)], point = (open, id) => {
+    const got = open.raze.get(id);
+    return got && (got.portal === null ? null : open.points.get(got.portal));
+  };
+  return [...new Set([...was.raze.keys(), ...now.raze.keys()])].map((id) => ({ id, from: point(was, id), to: point(now, id) }))
+    .filter(({ from, to }) => !from !== !to || from !== to && !(from && spot(from) === spot(to)));
+}
+const besides = (route) => {
+  const { points: _, raze: __, ...open } = openRoute(changeRoute(route, (o) => o.raze.clear()));
+  return Object.values(open).map((x) => (x instanceof Map ? [...x].sort() : x instanceof Set ? [...x].sort() : x));
+};
 // what changes if the file takes the place of ours
 // fields: null, if they can't be counted
 export function planDiff(ours, file) {
@@ -43,15 +57,18 @@ export function planDiff(ours, file) {
     links: { from: from.size, to: to.size, added: missing(to, from).length, removed: missing(from, to).length },
     fields: fieldsDiff(a, b),
     order: [...to].some(([id, e]) => from.has(id) && !same(what(e), what(from.get(id)))),
-    route,
+    route: route && !same(besides(a.route), besides(b.route)),
+    raze: razeDiff(a.route, b.route),
     area: !sameRecipe(a.area, b.area), // what it was worked out from last is no parameter
     note: a.note !== b.note,
   };
 }
 
 // The difference in words, only what has changed. nameOf(point): the portal's
-// name, or '' if it isn't known; then the portals are counted, not named
-export function diffLines(diff, nameOf) {
+// name, or '' if it isn't known; then the portals are counted, not named. virus(id): whether it is a link of
+// the player's own faction. note: false: the note is shown beside
+const RAZES = 3; // so many are named
+export function diffLines(diff, nameOf, { virus = () => false, note = true } = {}) {
   const out = [];
   const portals = (list, one, many, count) => {
     if (!list.length) return;
@@ -70,10 +87,19 @@ export function diffLines(diff, nameOf) {
   if (!fields) out.push('Сколько полей, посчитать не получилось');
   else if (fields.from !== fields.to) out.push(`Полей: ${change(fields)}`);
   if (diff.order) out.push('Изменены направления или порядок бросков');
+  const razed = new Set(diff.raze.map((r) => {
+    const name = (p) => { const n = nameOf(p) || p.name; return n ? `«${n}»` : 'портал без имени'; }, own = virus(r.id), { from, to } = r;
+    const what = to && (own ? 'Вирус на ' : 'Снести ') + name(to);
+    if (to) return from ? `${what} вместо ${name(from)}` : what + (from === null ? ': раньше это делали другие' : '');
+    if (to === null) return (own ? 'Вирус поставят другие' : 'Снесут другие') + (from ? `: раньше ${name(from)}` : '');
+    return from ? `${own ? 'Вирус на' : 'Снос'} ${name(from)} больше не выбран` : `${own ? 'Вирус' : 'Снос'} больше не оставлен другим`;
+  }));
+  out.push(...[...razed].slice(0, razed.size > RAZES ? RAZES - 1 : RAZES));
+  if (razed.size > RAZES) out.push(`Снос изменён ещё в местах: ${razed.size - RAZES + 1}`);
   if (diff.route) out.push('Изменены шаги: порядок, остановки или пропуски');
   if (diff.area) out.push('Изменены область или параметры');
-  if (diff.note) out.push('Изменена заметка');
-  return out.length ? out : ['Линки те же, изменены цвета или другие детали'];
+  if (diff.note && note) out.push('Изменена заметка');
+  return out.length || diff.note ? out : ['Линки те же, изменены цвета или другие детали'];
 }
 
 // The file's shapes, route and recipe on our exact points: what was sent is rounded to 6

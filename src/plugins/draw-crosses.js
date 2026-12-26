@@ -23,7 +23,7 @@ import { bus } from '../state/bus.js';
 import { me } from '../state/me.js';
 import { cachedPortal, getInventory, getPortal } from '../api/intel.js';
 import { coordKey } from '../game/link-rules.js';
-import { createCards, PORTAL_MAX_AGE } from './preflight-check.js';
+import { createCards, PORTAL_KNOWN } from './preflight-check.js';
 import { keys } from '../state/keys.js';
 import { createRun, doneLinks, doneTasks, resetDone } from './draw-linkrun.js';
 import { brokenHtml, emptyHtml, waitHtml } from './run-html.js';
@@ -58,10 +58,11 @@ const TOLD = 6000; // so many names are kept: two full answers of the map
 // names: portal-names.js; ov: {pane, renderer}; dock (plan-dock.js) stands the panel; goTo(place): the player
 // is sent to another place;
 // onLive(state): the watching is 'on', 'held' in a pause or off, null; gesture(): something is dragged or half drawn; goSky(): «Небо» opens and the map stays; recipe(): the parameters of the plan; onParams(): the numbers or the marks are others now, while «Параметры» are open;
+// onNames(portals): a load has told of these, wherever the map is;
 // onCounts({own, links, fields, open, lost, unchecked, partly, asOf, empty}): after a recount, own: crossings of the plan with itself; links and fields in
 // the way; open: how many wait for an answer, null: not counted yet; lost: see lostOf() of sky-words.js; unchecked: not all of the plan's place has been seen, or, with asOf,
 // only then; of a large plan that of the nearest steps will do, partly: some of its links haven't been, even so
-export function createCrossCheck({ container, map, engine, names, ov, markerPane, dock, goTo, recipe, onParams, onCounts, onLive, gesture = () => false, goSky = () => goTo('sky') }) {
+export function createCrossCheck({ container, map, engine, names, ov, markerPane, dock, goTo, recipe, onParams, onCounts, onLive, onNames = () => {}, gesture = () => false, goSky = () => goTo('sky') }) {
   const crosses = createCrosses({ map, pane: markerPane });
   const rings = L.layerGroup(), signs = L.layerGroup(); // signs: the arrows and the numbers at the ground
   let on = false, model = [], empty = true;
@@ -85,7 +86,7 @@ export function createCrossCheck({ container, map, engine, names, ov, markerPane
   // the names the map and COMM have told lately: a link in the way is told of by them wherever the map is
   const named = new Map(); // portal → its name
   const learn = (portals) => { for (const p of portals) if (p.id && p.name) { named.delete(p.id); named.set(p.id, p.name); if (named.size > TOLD) named.delete(named.keys().next().value); } };
-  const take = (data, around) => { learn(data?.portals ?? []); sight.take(data, around); takenAt = Math.max(takenAt, data?.observedAt ?? 0); };
+  const take = (data, around) => { learn(data?.portals ?? []); onNames(data?.portals ?? []); sight.take(data, around); takenAt = Math.max(takenAt, data?.observedAt ?? 0); };
   // the area around the plan, read whole; each answer is of use, even when the rest fails
   async function fetchDetail(bbox, zoom, signal) {
     const data = await engine.loadDetail(bbox, zoom, signal);
@@ -106,7 +107,7 @@ export function createCrossCheck({ container, map, engine, names, ov, markerPane
     items: () => items(), askItems,
     onStep: () => look({ step: true }),
     onCheck: () => look({ hand: true }),
-    recount: () => compute({ here: true }), news: () => compute(), keep, trouble,
+    recount: () => compute({ here: true }), news: () => compute(), keep, trouble, price: (...what) => steps.price(...what), seen: () => parts.links(),
   });
 
   // The watching: it works at every place, so with it on the marks and the questions are kept up at every one
@@ -204,7 +205,7 @@ export function createCrossCheck({ container, map, engine, names, ov, markerPane
 
   // ---- what waits for the player ----
   let counted = { id: null, links: 0, fields: 0, open: null, lost: null, near: null }; // of the last steps; near: the links of the nearest ones
-  const askedOf = ({ now, input }) => { const id = plans.active()?.id ?? null; return { id, now, plan: planText(id, input.shapes, input.route), data: input.data, at: takenAt }; };
+  const askedOf = ({ now, input }) => { const p = plans.active(), id = p?.id ?? null; return { id, now, plan: planText(id, input.shapes, input.route), data: input.data, at: takenAt, seen: p?.area?.seen ?? null }; };
   // The questions by these steps → whether what the player keeps is other than the steps were counted with
   function weighs(now, input) {
     const what = askedOf({ now, input });
@@ -326,7 +327,7 @@ export function createCrossCheck({ container, map, engine, names, ov, markerPane
   }
   let due = false; // a place that needs the check has opened
   function cardOf(id) {
-    const card = cachedPortal(id, PORTAL_MAX_AGE);
+    const card = cachedPortal(id, PORTAL_KNOWN);
     return card?.data.planning ? { ...card.data.planning, at: card.at } : null;
   }
   const cards = createCards({ cached: cachedPortal, get: async (id, signal) => { await shown(signal); return getPortal(id, signal, { probe: false }); }, cooldown: planPause });
@@ -396,7 +397,8 @@ export function createCrossCheck({ container, map, engine, names, ov, markerPane
 
   // ---- the ground ----
   const ground = createGround({ map, dock, plans, ov, pane: markerPane, goTo, card, cardBeside,
-    onCheck: () => look({ hand: true }),
+    // the same as at «Небо» and in the linking: the map on screen is to show what the check tells of
+    onCheck: () => { engine.load(); look({ hand: true }); },
     onKeys: () => { keys.reload(); showGround(); },
     onReset: resetDone, price: steps.price, foresee: steps.foresee, keep, trouble,
   });
@@ -404,7 +406,7 @@ export function createCrossCheck({ container, map, engine, names, ov, markerPane
     if (place !== 'ground') return;
     if (now) {
       const done = new Set(thrown()), { links } = now.plan;
-      ground.update({ input: steps.input, now, problems: problems(), status: check.status(checked()), items: inv, keysState: keys.state, stock: keys.stock(STOCK_MS), level: me.agent?.level || 0,
+      ground.update({ input: steps.input, now, problems: problems(), status: check.status(checked()), items: inv, keysState: keys.state, stock: keys.stock(STOCK_MS), level: me.agent?.level || 0, seen: parts.links(),
         progress: [links.filter((e) => done.has(e.id)).length, links.length], draw: paintRings });
     }
     paint();

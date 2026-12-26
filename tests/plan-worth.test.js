@@ -234,7 +234,7 @@ test('random, «Максимум полей»: a part is thrown, obstacles come 
 });
 
 test('a throw that can no longer be made takes others with it: all of them are left out, until none is impossible', () => {
-  for (const [seed, capture] of [[1502, true], [1579, true], [267, false], [2084, true]]) {
+  for (const [seed, capture] of [[396, true], [697, true], [396, false], [1579, true], [267, false], [2084, true]]) {
     const r = rng(seed * 53), d = district({ n: 14 + r.int(22), side: 1500, seed, neutral: 0.1, enemy: 0.1, links: 3 });
     const none = { shapes: [], route: null, area: null }, first = recalc({ recipe: emptyRecipe('nest', { ring: d.ring, capture }), plan: none, data: d, faction: 'res' });
     let p = { type: 'nest', ...first.next };

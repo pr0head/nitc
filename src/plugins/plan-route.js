@@ -13,6 +13,7 @@
 //   auto   true                      the list of steps was pinned by the app («Отложить» and
 //                                    other ways out of the linking), not made by the player
 //   late   [[a, b]]                  the links the player has put off, of that list
+//   round  [[a, b]]                  the links on the map that list goes round («Обойти»)
 //
 // The fields stand in this order, empty ones are not written: the revision of the
 // plan depends on it. In the app it is worked on open, by the keys of the portals
@@ -36,10 +37,10 @@ const cut = (n) => +n.toFixed(7);
 export const thingKey = (keys) => [...keys].sort().join('|');
 
 // → {points: key → point, steps: [{p, to}] or null, start, end, roles: key → role,
-// raze: thingKey → {ends, portal}, skip: Set of linkKey, auto, late: Set of linkKey}, portals by their keys.
+// raze: thingKey → {ends, portal}, skip: Set of linkKey, auto, late, round: Sets of linkKey}, portals by their keys.
 // What is broken is left out, the rest stays: the value may be anybody's
 export function openRoute(value) {
-  const out = { points: new Map(), steps: null, start: null, end: null, roles: new Map(), raze: new Map(), skip: new Set(), auto: false, late: new Set() };
+  const out = { points: new Map(), steps: null, start: null, end: null, roles: new Map(), raze: new Map(), skip: new Set(), auto: false, late: new Set(), round: new Set() };
   if (!value || typeof value !== 'object') return out;
   const at = list(value.at, AT_MAX).map((p) => {
     if (!validPoint(p) || Math.abs(p.lat) > 90 || Math.abs(p.lng) > 360) return null;
@@ -84,9 +85,9 @@ export function openRoute(value) {
     if (a && b && a !== b) out.skip.add(thingKey([a, b]));
   }
   out.auto = !!out.steps && value.auto === true;
-  for (const r of out.steps ? list(value.late, LINKS_MAX) : []) {
+  for (const [k, max] of out.steps ? [['late', LINKS_MAX], ['round', RAZE_MAX]] : []) for (const r of list(value[k], max)) {
     const [a, b] = Array.isArray(r) && r.length === 2 ? r.map(key) : [];
-    if (a && b && a !== b) out.late.add(thingKey([a, b]));
+    if (a && b && a !== b) out[k].add(thingKey([a, b]));
   }
   return out;
 }
@@ -109,7 +110,7 @@ export function packRoute(open) {
   if (open.raze.size) out.raze = [...open.raze.values()].map(({ ends, portal }) => [ends.map(num), portal === null ? null : num(portal)]);
   if (open.skip.size) out.skip = [...open.skip].map((id) => id.split('|').map(num));
   if (open.steps?.length && open.auto) out.auto = true;
-  if (open.steps?.length && open.late.size) out.late = [...open.late].map((id) => id.split('|').map(num));
+  for (const k of ['late', 'round']) if (open.steps?.length && open[k].size) out[k] = [...open[k]].map((id) => id.split('|').map(num));
   return at.length ? out : null;
 }
 
@@ -201,7 +202,7 @@ function number(shapes, links) {
 export function pinOrder(shapes, route, steps) {
   const next = changeRoute(route, (open, note) => {
     open.steps = steps?.length ? steps.map(({ p, to }) => ({ p: note(p), to: to.map(note) })) : null;
-    if (!open.steps) { open.auto = false; open.late.clear(); }
+    if (!open.steps) { open.auto = false; open.late.clear(); open.round.clear(); }
   });
   return { route: next, shapes: copyOrder(next?.steps ? shapes : number(shapes, new Map()), next) };
 }
@@ -223,8 +224,8 @@ export function copyOrder(shapes, route) {
 }
 
 // ---- edits of the drawing ----
-// The portal at `key` of the plan is at `to` now. What stands on the map (raze)
-// has not moved. On another portal of the list the two are one, and what they
+// The portal at `key` of the plan is at `to` now. What stands on the map (raze,
+// round) has not moved. On another portal of the list the two are one, and what they
 // both say is taken from the one that was there.
 export function moveRoute(route, key, to) {
   if (!openRoute(route).points.has(key) || coordKey(to) === key) return route ?? null;

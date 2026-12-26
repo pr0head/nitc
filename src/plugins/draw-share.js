@@ -132,7 +132,7 @@ export function importPlanBox() {
       '<div class="dlg-btns"><button type="button" class="dlg-cancel">Отмена</button>' +
       '<button type="button" class="dlg-ok">Импорт</button></div>';
     box.querySelector('.dlg-msg').textContent = canPick
-      ? 'Вставьте план (IITC JSON) или выберите файл:' : 'Вставьте план (IITC JSON):';
+      ? 'Вставьте план из чата или выберите файл:' : 'Вставьте план из чата:';
     const field = box.querySelector('.dlg-field');
     accept = () => done({ text: field.value, file: '' });
     box.querySelector('.dlg-ok').addEventListener('click', accept);

@@ -3,11 +3,13 @@
 // What a plan is and how it is kept: plans.js; a plan coming in: plan-receive.js.
 import './plans.css';
 import { bus } from '../state/bus.js';
+import { planNames } from '../state/plan-names.js';
 import { planMarks } from '../state/plan-marks.js';
 import { skyMarks } from './sky-ask.js';
 import { plans } from './plans.js';
 import { exportPlanBox } from './draw-share.js';
 import { receivePlan, showPlan } from './plan-receive.js';
+import { readNote } from './plan-note.js';
 import {
   cleanText, dayText, fullName, linkCount, linksText, NAME_MAX, NOTE_MAX, overLimit, timeText,
   TYPES, writePlan,
@@ -182,8 +184,7 @@ function whenText(ts) {
 }
 // fields: null while they aren't counted, NaN: they can't be
 function metaHtml(p, unsaved, fields) {
-  return esc([p.shapes.length ? (fields == null ? '' : (Number.isNaN(fields) ? 'поля не посчитались' : fieldsText(fields)) + ', ') + linksText(linkCount(p.shapes)) : 'пусто', whenText(p.updated),
-    p.note && 'есть заметка'].filter(Boolean).join(', ')) + (unsaved ? ', <b class="plan-bad">не сохранён</b>' : '') +
+  return esc([p.shapes.length ? (fields == null ? '' : (Number.isNaN(fields) ? 'поля не посчитались' : fieldsText(fields)) + ', ') + linksText(linkCount(p.shapes)) : 'пусто', whenText(p.updated)].join(', ')) + (unsaved ? ', <b class="plan-bad">не сохранён</b>' : '') +
     (plans.isDamaged(p.id) ? ', <b class="plan-bad">часть плана повреждена</b>' : '');
 }
 // The fields of a plan come of the whole order of its throws, a part of a second for a big
@@ -215,13 +216,19 @@ function renderList() {
   }
   const later = [], fields = (p) => fieldsOf(p.shapes, p.route, { known: true }) ?? (p.shapes.length && later.push(p), null);
   modal.list.innerHTML = items.map((p) => `<div class="lm-item${p.id === open ? ' on' : ''}" data-id="${esc(p.id)}">` +
-    `<button type="button" class="lm-row"><span class="plan-name">${TYPES[p.type]} · <b>${esc(p.name)}</b></span>` +
+    `<div class="plan-cell"><button type="button" class="lm-row"><span class="plan-name">${TYPES[p.type]} · <b>${esc(p.name)}</b></span>` +
     `<span class="lm-meta">${metaHtml(p, unsaved.includes(p), fields(p))}</span></button>` +
+    (p.note ? '<button type="button" class="plan-noted">Есть заметка</button>' : '') + '</div>' +
     `<button type="button" class="ui-btn plan-send"${p.shapes.length ? '' : ' disabled'}>Отправить</button>` +
     `<button type="button" class="lm-del" aria-label="Удалить «${esc(fullName(p))}»" title="Удалить">${TRASH}</button></div>`).join('');
   countRest(later);
 }
 
+async function openNote(id) {
+  const p = plans.get(id);
+  if (!p) { renderList(); return; }
+  if (await readNote(p, { edit: true })) editText(id, 'note');
+}
 async function deletePlan(id) {
   const p = plans.get(id);
   if (!p) { renderList(); return; }
@@ -232,6 +239,7 @@ async function deletePlan(id) {
   plans.remove(id);
   planMarks.forget(id);
   skyMarks.forget(id);
+  planNames.save(id, new Map());
 }
 
 let room = null; // the line about old plans left without room
@@ -257,6 +265,7 @@ export function mountPlans(engine) {
     if (!id) return;
     if (e.target.closest('.lm-del')) deletePlan(id);
     else if (e.target.closest('.plan-send')) sendPlan(id);
+    else if (e.target.closest('.plan-noted')) openNote(id);
     else if (e.target.closest('.lm-row')) { modal.close(); showPlan(id); }
   });
 }

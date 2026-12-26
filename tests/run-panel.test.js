@@ -45,7 +45,7 @@ test('thrown to the wrong portal: the link on the map, the virus by its name, th
   fail.press('wrong', {}); await null; await null;
   const html = show();
   assert.equal(fail.stray.id, linkKey(S, T));
-  assert.match(html, /Нужен JARVIS Virus \(вирус\), в инвентаре нет/);
+  assert.match(html, /Нужен вирус JARVIS, в инвентаре нет/);
   assert.match(html, new RegExp(`data-until="${pause.until}"[^>]*>Лимит запросов\\. Повторить можно через (30|29) с<.*data-act="look" data-wait="${pause.until}" disabled>Повторить<`));
   assert.equal(virusName(null), 'вирус');
 });

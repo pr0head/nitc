@@ -31,7 +31,7 @@ export function build(d, what, said = {}, { roles, arrows, thrown = [], data = d
   if (!made) return { g, made, recipe };
   const shapes = calcShapes(g, made, { color: '#a24ac3' }), ids = thrown.map(([a, b]) => linkKey(a, b));
   const route = roles?.size ? { at: [...roles.keys()].map(pointOf), roles: [...roles.values()].map((r, i) => [i, r]) } : null;
-  return { g, made, recipe, shapes, now: planSteps({ shapes, route, faction: 'res', data, thrown: ids }) };
+  return { g, made, recipe, shapes, now: planSteps({ shapes, route, faction: 'res', data, thrown: ids, usual: true }) };
 }
 
 // Every throw in turn: it goes from a portal of ours, or one to be taken, that reaches and isn't under a

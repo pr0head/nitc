@@ -21,9 +21,9 @@ export function createDrawBook({ plans, save, settled, portals = () => [], at = 
   let model = [], asked = null; // the entry of a parameter whose drawing is not there yet
 
   const now = () => plans.active();
-  function put({ shapes, route }, area, name) {
+  function put({ shapes, route, hub }, area, name) {
     plans.setRoute(route, { save: false });
-    if (area !== undefined) plans.setRecipe(area, { save: false, name });
+    if (area !== undefined) plans.setRecipe(area, { save: false, name, hub });
     model = shapes;
   }
   // was, done: {shapes, route, area, name} of before and after; an entry of its own
@@ -70,7 +70,7 @@ export function createDrawBook({ plans, save, settled, portals = () => [], at = 
       } else asked = record(message, was, done);
       save(model);
     },
-    // The plan worked out: {shapes, route, area}. message: an entry of its own; without it the drawing
+    // The plan worked out: {shapes, route, area, hub}, see plan-recalc.js. message: an entry of its own; without it the drawing
     // goes with the parameter it was asked by
     work(next, message) {
       const was = state();

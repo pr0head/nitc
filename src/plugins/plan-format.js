@@ -183,9 +183,10 @@ export function planParts(shapes) {
 }
 export const linkCount = (shapes) => planParts(shapes).size;
 
+export const isOne = (n) => n % 10 === 1 && n % 100 !== 11;
 export const plural = (n, one, few, many) => {
   const d = n % 10, h = n % 100;
-  return n + ' ' + (d === 1 && h !== 11 ? one : d >= 2 && d <= 4 && (h < 12 || h > 14) ? few : many);
+  return n + ' ' + (isOne(n) ? one : d >= 2 && d <= 4 && (h < 12 || h > 14) ? few : many);
 };
 export const linksText = (n) => plural(n, 'линк', 'линка', 'линков');
 
@@ -201,12 +202,14 @@ export function sentParts(plan) {
   return steps ? { ...sent, route: steps } : sent;
 }
 
+// the recipe without what the calculation has seen
+export const unseen = (area) => { if (!area?.seen) return area; const { seen, ...rest } = area; return rest; };
 // The plan's revision: the same for the sender and the receiver. The name is
-// not part of it: each player may call the plan their own way. A plan without a
+// not part of it: each player may call the plan their own way; nor is what the calculation has seen. A plan without a
 // route must keep the revision it has always had.
 export function revOf(plan) {
   const { type, note, area, shapes, route } = sentParts(plan);
-  return hashOf(JSON.stringify([type, note, area, shapes, ...(route ? [route] : [])]));
+  return hashOf(JSON.stringify([type, note, unseen(area), shapes, ...(route ? [route] : [])]));
 }
 
 // ---- sending and reading ----
@@ -272,6 +275,8 @@ export function dayText(ts, now = Date.now()) {
 export const autoName = ({ now = Date.now(), anchor = '', imported = false } = {}) =>
   cleanText(anchor, NAME_MAX) || (imported ? 'Импорт ' : '') + dayText(now, now);
 
+// a name of the kind autoName() gives with no portal, whenever it was
+export const isDayName = (name) => new RegExp(`^(Импорт )?\\d{1,2} (${MONTHS.join('|').replace(/\./g, '\\.')})( \\d{4})?$`).test(name);
 // name, or with the first free number: «Кафе (2)»; taken: the names in use
 export function uniqueName(name, taken) {
   const names = new Set(taken);

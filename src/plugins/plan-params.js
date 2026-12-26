@@ -198,7 +198,7 @@ export function createParams({ map, dock, ov, pane, nameAt, plan, recipe, work, 
   const change = (message, next, what) => work.change(message, { ...recipe(), ...next }, what);
   const ACTS = {
     stop: () => undo(), again: () => work.again(), apply: () => work.apply(), keep: () => work.keep(),
-    count: () => work.run(plan().shapes.length ? {} : { what: 'План построен' }),
+    count: () => work.run(plan().shapes.length ? {} : { what: 'План рассчитан' }),
     base: (v) => pick('base', +v), zone: (v) => pick('zone', +v),
     anew: () => change('Основание прежнее', { base: recipe().base.filter((p) => !p.auto) }, 'Основание подобрано заново'),
     nozone(v) { const [ring, ...rings] = zonesOf(recipe()).filter((_, k) => k !== +v); change('Зона возвращена', { ring, rings }, 'Зона удалена'); },

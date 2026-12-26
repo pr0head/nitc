@@ -7,6 +7,7 @@ import { cleanRecipe, emptyRecipe, recipeOf } from '../src/plugins/plan-recipe.j
 import { calcOf, changeRoute, copyOrder, openRoute, pinOrder } from '../src/plugins/plan-route.js';
 import { dropOrder, keepOrder, setEdge, setRaze, setRole, skipLinks, turnLink } from '../src/plugins/plan-edits.js';
 import { putOff } from '../src/plugins/plan-ways.js';
+import { createAsk, createSkyMarks } from '../src/plugins/sky-ask.js';
 import { planSteps } from '../src/plugins/plan-steps.js';
 import { removeLinks } from '../src/plugins/draw-links.js';
 import { cleanShapes, eachSide, revOf } from '../src/plugins/plan-format.js';
@@ -14,6 +15,8 @@ import { coordKey, linkKey } from '../src/game/link-rules.js';
 import { district, KINDS, portalAt, square } from './fixtures/districts.js';
 import { build, middle, walk } from './fixtures/calc-run.js';
 import { rng } from './fixtures/random-plans.js';
+import { createStorage } from './fixtures/storage.js';
+import { createBus } from './fixtures/tabs.js';
 import * as before from './fixtures/steps-242fe5a.js';
 
 const D = district({ n: 40, side: 1600, seed: 11, neutral: 0 });
@@ -229,7 +232,8 @@ test('«Начать с» and «Закончить на» together leave no thro
       if (got.lost?.edges.length) given.add(got.lost.edges.join());
     }
   }
-  assert.ok(given.has('start,end'), [...given].join(' '));
+  // where to begin stays: with the end free the app finds one that spoils nothing
+  assert.deepEqual([...given], ['end']);
 });
 
 test('Р7: a part thrown, a portal left out: every throw can be made, whatever way the linking went by before', () => {
@@ -503,4 +507,47 @@ test('Ф9: a «Максимум» of old, more than 300 portals or wider than 5 
     const thrown = planSteps(input).steps.flatMap((s) => s.todo).slice(0, 40).map((e) => e.id);
     assert.equal(print(planSteps({ ...input, thrown })), print(before.planSteps({ ...input, thrown })));
   }
+});
+
+test('М9: the anchor is gone from the game: it says so and asks for another; one the app has picked is picked anew', () => {
+  const said = (got, type) => errorText(got.error, type).text, off = (d, ...points) => ({ ...d, portals: d.portals.filter((q) => !points.some((p) => coordKey(p) === coordKey(q))) });
+  for (const what of ['fan', 'wheel']) {
+    const p = plan(what), [hub] = p.area.base, data = off(D, hub);
+    assert.equal(said(again(p, {}, { data }), 'star'), `Опорного портала${hub.name ? ` «${hub.name}»` : ''} больше нет. Выберите другой`);
+    // a plan of before knows it by its id alone
+    const old = { type: 'star', shapes: p.shapes.slice(0, 1), route: null, area: { ring: D.ring, mode: 'star', anchor: 'gone-id', capture: false, start: '' } };
+    assert.deepEqual(recipeOf(old, data.portals).base, []);
+    assert.equal(said(again(old, {}, { data }), 'star'), 'Опорного портала больше нет. Выберите другой');
+    assert.equal(said(again({ ...old, area: { ...old.area, anchor: '' } }, {}, { data }), 'star'), 'Опора не задана. Выберите её');
+    // not all of the map has come: nothing is said of what isn't there
+    assert.notEqual(again(p, {}, { data: { ...data, shown: 0 } }).error?.code, 'gone');
+  }
+  const nest = plan('nest'), [a, b] = nest.area.base;
+  assert.ok(a.auto && b.auto);
+  const got = again(nest, {}, { data: off(D, a) });
+  assert.ok(got.next && got.stats.fields > 0 && !got.next.area.base.some((p) => coordKey(p) === coordKey(a)) && got.next.area.base.some((p) => coordKey(p) === coordKey(b)));
+  const { auto, ...mine } = b;
+  assert.match(said(again(nest, { base: [a, mine] }, { data: off(D, b) }), 'nest'), /^Опорного портала.* больше нет\. Выберите другой$/);
+});
+
+test('«Планировать снос» notes what of the other factions it was counted with: nothing of it is a question then', () => {
+  let some = 0;
+  for (const seed of [1, 4, 9, 22, 31, 40]) for (const type of ['max', 'nest']) {
+    const d = district({ kind: KINDS[seed % 4], n: 40, side: 1200, seed, enemy: 0.15, neutral: 0.05, links: 10 });
+    const got = recalc({ recipe: emptyRecipe(type, { ring: d.ring, capture: true }), plan: { shapes: [], route: null, area: null }, data: d, faction: 'res', at: 1_800_000_000_000 });
+    if (!got.next) continue;
+    const { area, shapes } = got.next, now = steps(got.next, [], d), theirs = now.hurdles.filter((h) => !h.mine);
+    assert.deepEqual(cleanRecipe(area), area);
+    const ask = createAsk({ store: createSkyMarks({ storage: createStorage().openTab().storage, bus: createBus() }) }), see = (seen) => { ask.update({ id: 'a', now, plan: 'x', data: d, at: 1_800_000_100_000, seen }); return now.hurdles.filter((h) => !h.mine && ask.isOpen(h)).length; };
+    assert.equal(see(null), theirs.length);
+    assert.equal(see(area.seen ?? null), 0, `seed ${seed}`);
+    some += theirs.length;
+    // it makes no other revision, and nothing is out of date by it
+    const { seen, ...bare } = area;
+    assert.equal(revOf({ type, note: '', shapes, area }), revOf({ type, note: '', shapes, area: bare }));
+    assert.deepEqual(outdated({ type, ...got.next }, recipeOf({ type, ...got.next })), outdated({ type, ...got.next, area: bare }, recipeOf({ type, ...got.next, area: bare })));
+    // going round: nothing is noted
+    assert.equal(again({ type, ...got.next }, { capture: false }, { data: d }).next?.area.seen, undefined);
+  }
+  assert.ok(some > 20, String(some));
 });

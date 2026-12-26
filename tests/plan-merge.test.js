@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readPlan, revOf, round6, writePlan } from '../src/plugins/plan-format.js';
+import { cleanRoute } from '../src/plugins/plan-route.js';
 import { compareVersions, diffLines, mergePast, planDiff, stitch } from '../src/plugins/plan-merge.js';
 import { linkKey } from '../src/game/link-rules.js';
 import { A, B, C, D, OLD, shapes } from './fixtures/old-plans.js';
@@ -160,5 +161,27 @@ test('the difference in words: each kind of change, and a line for the rest', ()
     ['Линки те же, изменены цвета или другие детали']);
   assert.deepEqual(lines({}, { area: OLD.star.area }), ['Изменены область или параметры']);
   assert.deepEqual(lines({}, { note: 'через мост' }), ['Изменена заметка']);
+  assert.deepEqual(diffLines(planDiff(plan(), plan({ note: 'через мост' })), nameOf, { note: false }), [], 'its text is shown beside');
   assert.deepEqual(lines({}, { shapes: [{ ...tri(A, B, C), color: '#ffffff' }] }), ['Линки те же, изменены цвета или другие детали']);
+});
+
+test('the difference in words: what is taken down now, by the names of the portals', () => {
+  const key = (p) => round6(p.lat) + ',' + round6(p.lng), P = { lat: 55.7612345, lng: 37.6 }, Q = { lat: 55.7512345, lng: 37.63, name: 'Паровоз' }, S = { lat: 55.7, lng: 37.5 };
+  const names = new Map([[A, 'Кафе'], [P, 'Мурал'], [S, 'Склад']].map(([p, n]) => [key(p), n])), nameOf = (p) => names.get(key(p)) || '';
+  const route = (raze, more) => ({ route: cleanRoute({ at: [P, Q, S, A], ...(raze && { raze }), ...more }) });
+  const lines = (a, b, more) => diffLines(planDiff(plan(a), plan(b)), nameOf, more), steps = 'Изменены шаги: порядок, остановки или пропуски';
+  const link = [0, 1], other = [1, 2];
+  assert.deepEqual(lines(route([[link, 1]]), route([[link, 0]])), ['Снести «Мурал» вместо «Паровоз»']);
+  assert.deepEqual(lines(route([[link, 1]]), route([[link, 0]]), { virus: () => true }), ['Вирус на «Мурал» вместо «Паровоз»']);
+  assert.deepEqual(lines(route([[link, 1]]), route([[link, 0]], { start: 3 })), ['Снести «Мурал» вместо «Паровоз»', steps]);
+  assert.deepEqual(lines({}, route([[link, 0]])), ['Снести «Мурал»']);
+  assert.deepEqual(lines(route([[link, 0]]), {}), ['Снос «Мурал» больше не выбран']);
+  assert.deepEqual(lines(route([[link, 0]]), route([[link, null]])), ['Снесут другие: раньше «Мурал»']);
+  assert.deepEqual(lines(route([[link, null]]), route([[link, 0]])), ['Снести «Мурал»: раньше это делали другие']);
+  // one portal for several in the way is said once; the same choice listed another way is no change
+  assert.deepEqual(lines(route([[link, 1], [other, 1]]), route([[link, 0], [other, 1]])), ['Снести «Мурал» вместо «Паровоз»']);
+  assert.deepEqual(lines(route([[link, 1], [other, 1]]), route([[other, 1], [link, 1]])), ['Линки те же, изменены цвета или другие детали']);
+  const many = [0, 1, 2, 3].flatMap((x) => [0, 1, 2, 3].filter((y) => y > x).map((y) => [x, y]));
+  assert.deepEqual(lines(route(many.map((e) => [e, e[0]])), route(many.map((e) => [e, e[1]]))).slice(0, 3),
+    ['Снести «Паровоз» вместо «Мурал»', 'Снести «Склад» вместо «Мурал»', 'Снос изменён ещё в местах: 4']);
 });

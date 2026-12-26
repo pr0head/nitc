@@ -20,10 +20,11 @@ import { fan, raysOf, wheel } from './calc-star.js';
 import { pinArrows } from './plan-edits.js';
 import { figures, handEdits } from './plan-figures.js';
 import { cleanShapes, DEF_COLOR, eachSide, sideIds } from './plan-format.js';
-import { cleanRecipe, LIMITS, linksHash, PICK_BOTH, rebased, recipeHash, recipeHashes, tooWide, workedOut, zonesOf } from './plan-recipe.js';
+import { cleanRecipe, LIMITS, linksHash, PICK_BOTH, rebased, recipeHash, recipeHashes, seenOf, tooWide, workedOut, zonesOf } from './plan-recipe.js';
 import { calcOf, changeRoute, copyOrder, openRoute, routeOf } from './plan-route.js';
 import { planSteps } from './plan-steps.js';
 import { putOff } from './plan-ways.js';
+import { round6 } from './plan-text.js';
 import { compareWorth, worthOf } from './plan-worth.js';
 
 // The player's own order and a new calculation: it stays if with it no field is lost and
@@ -38,6 +39,16 @@ const CLOSE = 0.8, FEW = 30;
 class Refusal extends Error { constructor(code, more) { super(code); this.told = { code, ...more }; } }
 const refuse = (code, more = {}) => { throw new Refusal(code, more); };
 
+// The anchors against the map: one that is gone from the game. Those the app has picked are picked anew. A load that
+// is not whole tells nothing
+function whichStand(type, recipe, { portals, shown }) {
+  if (type === 'star' && !recipe.base.length) refuse('gone', { who: 'hub', none: !recipe.anchor });
+  if (!recipe.base.length || shown === 0) return recipe;
+  const spot = (p) => round6(p.lat) + ',' + round6(p.lng), there = new Set(portals.map(spot)), base = recipe.base.filter((p) => !p.auto || there.has(spot(p)));
+  const k = base.findIndex((p) => !there.has(spot(p)));
+  if (k >= 0) refuse('gone', { who: type === 'star' ? 'hub' : 'anchor', k, name: base[k].name });
+  return base.length < recipe.base.length ? { ...recipe, base } : recipe;
+}
 // what the zones have or lack
 function check(type, recipe, g) {
   const max = LIMITS[type], km = tooWide(type, zonesOf(recipe)), { all, theirs, under } = g.zoned;
@@ -118,9 +129,9 @@ function draw({ recipe, ground, start, was, round, links, search, rebased: moved
 // input: {recipe: the parameters now (plan-recipe.js), all said; plan: {shapes, route, area};
 // data; faction; thrown, hold, tasks: as planSteps() takes them; keys: portal's id → how many in hand,
 // null: not known; color: for a plan without shapes; anew: it is «Пересчитать», so as many fields as possible are
-// looked for from nothing, too}. progress(0…1).
+// looked for from nothing, too; at: when it is}. progress(0…1).
 // → {error: {code, …, helps: taking down would}} or {same: nothing better was found, the plan is as it was;
-// next: {shapes, route, area}; stats, was: of the plan now and before, null: it was empty; better: the new one
+// next: {shapes, route, area, hub: the name of the portal with the most links, for as many fields as possible}; stats, was: of the plan now and before, null: it was empty; better: the new one
 // is; lost: what of the player's goes; ask}
 export function recalc(input, progress) {
   try { return work(input, progress); } catch (error) {
@@ -129,10 +140,11 @@ export function recalc(input, progress) {
   }
 }
 
-function work({ recipe, plan, data, faction, thrown = [], hold, tasks = new Map(), keys = null, color = DEF_COLOR, anew = false }, progress) {
+function work({ recipe, plan, data, faction, thrown = [], hold, tasks = new Map(), keys = null, color = DEF_COLOR, anew = false, at: when = 0 }, progress) {
   const { type } = recipe, max = type === 'max', { shapes, route = null } = plan;
   const stock = keys ? (id) => keys.get(id) ?? 0 : undefined, owned = max && recipe.owned;
   if (owned && !keys) refuse('stock');
+  recipe = whichStand(type, recipe, data);
   const count = (it) => planSteps({ shapes: it.shapes, route: it.route, thrown, hold, tasks, faction, data, stock });
   // the links left out counted too: the worth of a drawing is without them
   const whole = (it) => ({ shapes: it.shapes, route: noSkips(it.route) });
@@ -145,7 +157,7 @@ function work({ recipe, plan, data, faction, thrown = [], hold, tasks = new Map(
   const ground = (r) => calcGround({ type, recipe: r, data, faction, roles: open.roles, arrows, thrown: up });
   const mine = [...new Set([...links.values()].flatMap((e) => [e.a.key, e.b.key]))];
   const unchanged = plan.area?.made?.[1] === recipeHash(recipe); // the drawing was made by these parameters
-  const drawn = (r, tell, more) => draw({ recipe: r, ground, links: [...links.values()], search: { stock: owned ? stock : null, fresh: anew || unchanged, ...more }, start: up.length ? null : open.start, was: mine, round: (hub) => roundOf(shapes, hub), rebased: (x) => rebased(plan.area, x), progress: tell });
+  const drawn = (r, tell, more, of = shapes) => draw({ recipe: r, ground, links: [...links.values()], search: { stock: owned ? stock : null, fresh: anew || unchanged, ...more }, start: up.length ? null : open.start, was: mine, round: (hub) => roundOf(of, hub), rebased: (x) => rebased(plan.area, x), progress: tell });
   // what comes of the same parameters with the links in the way taken down, or null; as many fields as possible
   // take long to be found, so there it is only whether there are any
   const razed = (r, tell) => { try { const got = drawn({ ...r, capture: true }, tell, { fresh: true, ...ROUGH }); return got.made && got; } catch (error) { if (error instanceof Refusal) return null; throw error; } };
@@ -245,6 +257,11 @@ function work({ recipe, plan, data, faction, thrown = [], hold, tasks = new Map(
     const every = open.skip.size ? count(whole(plan)) : present, late = new Set(every.total.bad.filter(({ by }) => by.cover).map(({ e }) => e.id));
     if (late.size) tries.push(rest((max ? fine : (list) => list)(todoOf(every).filter((e) => late.has(e.id) || !had.bars.has(e.id))), false));
     for (const less of tries) if (less && (!best || compareWorth(less.value, best.value) < 0) && (!plain || compareWorth(less.value, had) < 0)) { best = less; same = false; }
+    // a fan goes round as the one there is: what is left of it may go another way, and more may come of that
+    if (best && tries.includes(best) && recipe.way === 'fan') {
+      const got = drawn(recipe, undefined, undefined, best.next.shapes).made, more = got && dress(got);
+      if (more && compareWorth(more.value, best.value) < 0) best = more;
+    }
   }
   // No drawing comes of it, but the one there is can be thrown to the end: over a link that only passes, say
   if (!best) {
@@ -252,7 +269,7 @@ function work({ recipe, plan, data, faction, thrown = [], hold, tasks = new Map(
     if (!same) refuse(fresh.none, helped(fresh.none));
   }
   const { next, ids, pins, portals, lost: gone } = best ?? {};
-  const area = (list) => cleanRecipe({ ...recipe, ...(type === 'star' && { anchor: recipe.base[0].id ?? '' }), made: [linksHash(list), ...recipeHashes(recipe)] });
+  const area = (list, of) => cleanRecipe({ ...recipe, ...(type === 'star' && { anchor: recipe.base[0].id ?? '' }), made: [linksHash(list), ...recipeHashes(recipe)], seen: raze ? seenOf(of.hurdles, when) : null });
   // the numbers of «Земля»; less: the fields the links left out cost
   const told = (it, now, all) => { const got = figures(now, recipe); return { ...got, less: got.skipped ? all().total.fields - got.fields : 0 }; };
   // the steps with the links left out: often there already
@@ -260,23 +277,31 @@ function work({ recipe, plan, data, faction, thrown = [], hold, tasks = new Map(
   const zone = { portals: g.zoned.all, theirs: g.zoned.theirs, links: g.zoned.links, under: g.zoned.under };
   const used = same ? new Set(mine) : portals, inPlan = g.list.filter((p) => p.zone && used.has(p.key)).length;
   const was = present && { ...told(plan, present, () => count(whole(plan))), barred: had.bars.size, can: had.fields };
-  const now = same ? was : told(next, counted(next, best.value), () => count(whole(next)));
+  const then = same ? present : counted(next, best.value), now = same ? was : told(next, then, () => count(whole(next)));
   // would there be more with the links in the way taken down
   const more = !raze && zone.theirs + zone.links > 0 && (max ? owned : inPlan < zone.portals) ? razed(recipe, (x) => progress?.(max ? main + 0.07 + (0.93 - main) * x : 0.9)) : null;
   // most of what is left empty of a zone of as many fields as possible is so for them, unless there are too few keys
   const empty = max && !owned && !raze && zone.theirs + zone.links > 0 && emptyShare(g, fresh.made?.fields ?? []) > 0.1;
   const stats = { ...now, zone: { ...zone, used: inPlan }, stopped: !!fresh.made?.stopped, empty, barred: same ? had.bars.size : best.value.bars.size,
     more: !!more && more.made.fields.length > now.fields };
-  if (same) return { same, better, next: { shapes, route, area: area(shapes) }, stats, was, lost: null, ask: false };
+  if (same) return { same, better, next: { shapes, route, area: area(shapes, then) }, stats, was, lost: null, ask: false };
   const marks = up.filter(([a, b]) => !ids.has(linkKey(a, b))).length;
   const lost = {
     edits, marks, ...gone,
     arrows: [...arrows.keys()].filter((id) => !pins.has(id)).length,
     gone: [...links.keys()].filter((id) => !ids.has(id)).length, added: [...ids].filter((id) => !links.has(id)).length,
   };
-  return { same, better, next: { ...next, area: area(next.shapes) }, stats, was, lost, ask: !!present && (!!edits || marks > 0) };
+  return { same, better, next: { ...next, area: area(next.shapes, then), ...(max && { hub: hubName(next.shapes, data.portals) }) }, stats, was, lost, ask: !!present && (!!edits || marks > 0) };
 }
 
+// The name of the portal with the most links, '' if it has none: a plan for as many fields as possible is called by it. Of
+// equal ones that whose key comes first, the same each time
+function hubName(shapes, portals) {
+  const n = new Map();
+  for (const key of [...sideIds(shapes)].flatMap((id) => id.split('|'))) n.set(key, (n.get(key) ?? 0) + 1);
+  const [key] = [...n].reduce((a, b) => (b[1] > a[1] || (b[1] === a[1] && b[0] < a[0]) ? b : a), ['', 0]);
+  return portals.find((p) => coordKey(p) === key)?.name ?? '';
+}
 const noSkips = (route) => (openRoute(route).skip.size ? changeRoute(route, (o) => { o.skip.clear(); }) : route);
 const spotOf = ({ lat, lng, id, name }) => ({ lat, lng, ...(id && { id }), ...(name && { name }) });
 // round the anchor from p to q: which way is the shorter

@@ -74,3 +74,16 @@ test('aborted detail completion is not reused as a current result', async () => 
   assert.deepEqual(calls,[1]);
   assert.equal(result.size,0);
 });
+
+test('М12: the check asked again reads the next ten cards, not the same ones', async () => {
+  const kept=new Map(), hits=[], opts={cached:(id,maxAge)=>(kept.has(id)&&now-kept.get(id).at<maxAge?kept.get(id):null),cooldown:createCooldown()};
+  let now=Date.now();
+  const cards=createCards({...opts,get:async(id)=>{ hits.push(id); kept.set(id,{at:now+hits.length}); return {id}; }});
+  const { signal }=new AbortController(), ids=Array.from({length:25},(_,i)=>`p${i}`), again=async()=>{ now+=1000; const n=await cards.check(ids,signal,true); return [n,hits.splice(0).map((id)=>+id.slice(1)).sort((a,b)=>a-b)]; };
+  const range=(a,b)=>Array.from({length:b-a},(_,i)=>a+i);
+  assert.deepEqual(await again(),[10,range(0,10)]);
+  assert.deepEqual(await again(),[20,range(10,20)]);
+  // the last ones, then those read the longest ago
+  assert.deepEqual(await again(),[25,[...range(0,5),...range(20,25)]]);
+  assert.deepEqual(await again(),[25,range(5,15)]);
+});

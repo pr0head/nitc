@@ -11,7 +11,8 @@
 //
 // The player may say where to begin and where to finish: the step of `start` is
 // the first (without one, the walk begins from there), until something is thrown;
-// the step of `end` waits until no other is left.
+// the step of `end` waits until no other is left. Where the player hasn't said, plan-steps.js
+// has the walk begin and end at every portal and takes the best list.
 //
 // The automatic order walks the portals: next is one not under a closed
 // field, whose links close no field over a portal still to come and lose no
@@ -58,12 +59,19 @@ function throwLinks(links, done, byLink) {
 // the map or not, and their steps go first (after the numbered ones), so that
 // throwing in order moves nothing of what is left.
 // start, end: portal keys. calc: the numbers are those the plan was worked out with, not the
-// player's: then the first step of `start` goes to the front, while nothing is thrown, and the
-// last one of `end` behind all others. world: linkWorld() of the same two, if it is there already.
+// player's: then the first step of `start` goes to the front, while nothing is thrown (after that only
+// the step begun can), and the last one of `end` behind all others. world: linkWorld() of the same two, if it is there already.
 // Returns { steps, manual, lost }, lost: how many of the drawn triangles don't form. Each step
 // lists its portal, links, distance, fields made or lost, drawn or not, and any block from an enclosing field; marks:
 // the marks alone say so, no such field is on the map.
-export function orderSteps(r, data, thrown = [], { start = null, end = null, calc = false, world = linkWorld(r, data) } = {}) {
+export function orderSteps(r, data, thrown = [], { start = null, end = null, ...more } = {}) {
+  const order = createOrder(r, data, thrown, more);
+  return order.checked(order.walk(start, end));
+}
+// The same for several starts and ends: walk(start, end) → the steps in their order, checked(steps) → as
+// orderSteps() returns them, here: the portal of the step begun, of an order worked out. What doesn't depend
+// on the two is worked out once
+export function createOrder(r, data, thrown = [], { calc = false, world = linkWorld(r, data) } = {}) {
   const { fields, covered: seen } = world, initial = new Set(world.initial);
   const byLink = fieldsByLink(fields);
   const known = new Map(r.links.map((e) => [e.id, e]));
@@ -79,100 +87,142 @@ export function orderSteps(r, data, thrown = [], { start = null, end = null, cal
   for (const f of fields) for (const p of f.over) under.get(p).push(f);
   // the numbered links as steps (by number, then portal), the rest by portal
   const manual = r.links.some((e) => e.step != null);
-  const steps = [];
+  const placed = []; // the steps with a place of their own: numbered, thrown, begun
   const byNum = new Map();
   for (const e of r.links.filter((x) => x.step != null).sort((x, y) => x.step - y.step)) {
     const k = e.step + '|' + e.from.key;
-    if (!byNum.has(k)) { byNum.set(k, { portal: e.from, links: [] }); steps.push(byNum.get(k)); }
+    if (!byNum.has(k)) { byNum.set(k, { portal: e.from, links: [] }); placed.push(byNum.get(k)); }
     byNum.get(k).links.push(e);
   }
   const loose = new Map();
   for (const e of r.links.filter((x) => x.step == null)) {
-    const s = steps.find((x) => x.portal === e.from);
+    const s = placed.find((x) => x.portal === e.from);
     if (s) { s.links.push(e); continue; }
     if (!loose.has(e.from)) loose.set(e.from, { portal: e.from, links: [] });
     loose.get(e.from).links.push(e);
   }
-  for (const s of steps) s.links.sort(sortLinks);
-  const done = new Set([...initial,...steps.flatMap((s) => s.links.map((e) => e.id))]);
-  const closed = (f) => f.edges.every((id) => done.has(id));
-  const open = (e) => (byLink.get(e.id) ?? []).filter((f) => !closed(f)).length;
   // of two alike the same one is taken however the plan is drawn, as lines or as triangles
   let rest = [...loose.values()].sort((x, y) => (x.portal.key < y.portal.key ? -1 : 1));
-  for (const s of rest) s.links.sort(sortLinks);
+  for (const s of [...placed, ...rest]) s.links.sort(sortLinks);
   const latest = (s) => Math.max(...s.links.map((e) => mark.get(e.id) ?? -1));
   const gone = rest.filter((s) => s.links.every((e) => mark.has(e.id))).sort((x, y) => latest(x) - latest(y));
   // the step begun, while the last throw was from it
   const begun = rest.filter((s) => marked.length && !gone.includes(s) && latest(s) === marked.length - 1);
-  for (const s of [...gone, ...begun]) {
-    steps.push(s);
-    for (const e of s.links) done.add(e.id);
+  placed.push(...gone, ...begun);
+  // an order worked out: what is thrown goes first too, in the order of the throws
+  const over = (s) => s.links.every((e) => initial.has(e.id));
+  if (calc && marked.length) placed.sort((x, y) => over(y) - over(x) || (over(x) ? latest(x) - latest(y) : 0));
+  const here = calc && marked.length ? placed.find((s) => !over(s) && latest(s) === marked.length - 1) : null;
+  rest = rest.filter((s) => !placed.includes(s));
+
+  // ---- the walk ----
+  // Counted by numbers: a step of `rest` is its index, a field too. When the walk begins, of each field:
+  // how many steps have links of it still to throw; of each link how many open fields it is a side of
+  const done0 = new Set([...initial, ...placed.flatMap((s) => s.links.map((e) => e.id))]);
+  const n = rest.length, at = new Map(rest.map((s, i) => [s.portal, i])), stepOf = new Map(), num = new Map(fields.map((f, i) => [f, i]));
+  const every = [], ends = []; // the links of the steps: [step, link]; portal of step → where it is
+  rest.forEach((s, i) => { ends.push(s.portal); for (const e of s.links) { stepOf.set(e.id, i); every.push(e.id); } });
+  const slot = new Map(every.map((id, i) => [id, i])), home = every.map((id) => stepOf.get(id));
+  const sides = fields.map((f) => f.edges.map((id) => slot.get(id) ?? -1).filter((x) => x >= 0));
+  const turns = fields.map((f) => [...new Set(f.edges.filter((id) => !done0.has(id)).map((id) => stepOf.get(id) ?? -1))]); // -1: never
+  const inside = fields.map((f) => f.over.map((p) => at.get(p) ?? -1).filter((x) => x >= 0));
+  const roof = rest.map((s) => under.get(s.portal).length);
+  const pending0 = turns.map((x) => x.length), open0 = every.map((id) => (byLink.get(id) ?? []).filter((f) => pending0[num.get(f)]).length);
+  const shut0 = rest.map((s) => +(covered.has(s.portal.key) || under.get(s.portal).some((f) => !pending0[num.get(f)])));
+  const apart = new Map(); // from a portal → to each step
+  const road = (p) => { if (!apart.has(p)) apart.set(p, ends.map((q) => far(p, q))); return apart.get(p); };
+  const its = rest.map(() => []); // step → the fields with links of it to throw
+  turns.forEach((of, f) => { for (const i of of) if (i >= 0) its[i].push(f); });
+  // how many fields step i loses if it closes these now
+  const losses = new Map();
+  function losesOf(i, closing) {
+    if (closing.length < 2) return 0;
+    const key = i + ':' + [...closing].sort((x, y) => x - y);
+    if (!losses.has(key)) losses.set(key, countLost(i, closing));
+    return losses.get(key);
   }
-  rest = rest.filter((s) => !steps.includes(s));
-  let last = steps.at(-1)?.portal || null;
-  if (start && !steps.length) {
-    const first = rest.find((s) => s.portal.key === start);
-    if (first) {
-      steps.push(first);
-      for (const e of first.links) done.add(e.id);
-      rest = rest.filter((s) => s !== first);
+  function countLost(i, closing) {
+    const done = new Set(closing.flatMap((f) => fields[f].edges)), now = new Set(closing.map((f) => fields[f])), left = rest[i].links.filter((e) => done.has(e.id) && !done0.has(e.id));
+    for (const e of left) done.delete(e.id);
+    let lost = 0;
+    for (const e of left) {
+      done.add(e.id);
+      const fresh = (byLink.get(e.id) ?? []).filter((f) => now.has(f) && f.edges.every((id) => done.has(id)));
+      if (fresh.length) lost += closedFields(e, fresh).lost.length;
     }
-    last = r.portals.find((p) => p.key === start) || null;
+    return lost;
   }
-  while (rest.length) {
-    const left = new Set(rest.map((s) => s.portal));
-    const able = rest.length > 1 && end !== start ? rest.filter((s) => s.portal.key !== end) : rest;
-    const free = able.filter((s) => !covered.has(s.portal.key) && !under.get(s.portal).some(closed));
-    const safe = free.filter((s) => {
-      const ids = new Set(s.links.map((e) => e.id));
+  function wander(start, end) {
+    const out = [], pending = pending0.slice(), open = open0.slice(), shut = shut0.slice(), took = new Uint8Array(n);
+    const weight = new Float64Array(n), closers = rest.map(() => []), lost = new Array(n).fill(0); // lost: null: to be counted
+    every.forEach((_, x) => { weight[home[x]] += open[x] ** 2; });
+    const ripe = (f) => { const i = turns[f].find((x) => x < 0 || !took[x]); if (i >= 0) { closers[i].push(f); lost[i] = null; } };
+    for (let f = 0; f < fields.length; f++) if (pending[f] === 1) ripe(f);
+    let last = placed[placed.length - 1]?.portal || null;
+    const take = (i) => {
+      took[i] = 1; out.push(rest[i]); last = ends[i];
+      for (const f of its[i]) {
+        if (--pending[f] === 1) ripe(f);
+        else if (!pending[f]) {
+          for (const x of sides[f]) { weight[home[x]] -= 2 * open[x] - 1; open[x]--; }
+          for (const j of inside[f]) shut[j] = 1;
+        }
+      }
+    };
+    if (start && !placed.length) {
+      const first = rest.findIndex((s) => s.portal.key === start);
+      if (first >= 0) take(first);
+      last = r.portals.find((p) => p.key === start) || null;
+    }
+    const over = end !== start ? rest.findIndex((s) => s.portal.key === end) : -1;
+    while (out.length < n) {
+      const only = out.length === n - 1, way = last && road(last);
+      let best = -1, rank = 9;
+      for (let i = 0; i < n; i++) {
+        if (took[i] || (!only && i === over)) continue;
+        // 0: loses nothing, 1: covers nobody still to come, 2: isn't under a field, 3: is
+        let k = 3;
+        if (!shut[i]) k = closers[i].some((f) => inside[f].some((j) => j !== i && !took[j])) ? 2 : (lost[i] ??= losesOf(i, closers[i])) ? 1 : 0;
+        if (k > rank) continue;
+        // a link shared by many open fields counts as their square: the base of
+        // nested fields goes before any of its points (one link in two fields
+        // weighs more than two links in one field each)
+        if (k < rank || weight[i] > weight[best] || (weight[i] === weight[best] && (way ? way[i] < way[best] : roof[i] > roof[best]))) { best = i; rank = k; }
+      }
+      take(best);
+    }
+    return out;
+  }
+  function walk(start = null, end = null) {
+    const steps = [...placed, ...wander(start, end)];
+    if (calc) {
+      const from = steps.findIndex((s) => (marked.length ? s === here : true) && s.portal.key === start), first = steps.findIndex((s) => !over(s));
+      if (from > first) steps.splice(first, 0, ...steps.splice(from, 1));
+      const to = end === start ? -1 : steps.map((s) => s.portal.key === end && !over(s)).lastIndexOf(true);
+      if (to >= 0) steps.push(...steps.splice(to, 1));
+    }
+    return steps;
+  }
 
-      // a field these links close, over a portal still to come
-      return !s.links.some((e) => byLink.get(e.id)?.some((f) => f.over.length && !closed(f) && f.edges.every((id) => done.has(id) || ids.has(id)) &&
-        f.over.some((p) => left.has(p) && p !== s.portal)));
+  // ---- the check, and what each step makes and loses ----
+  function checked(steps) {
+    const done = new Set(initial);
+    const at = new Map(); // field → the step that made it
+    const lostAll = [];
+    steps.forEach((s, i) => {
+      s.n = i + 1;
+      s.dist = i ? far(steps[i - 1].portal, s.portal) : 0;
+      const f = under.get(s.portal).find((x) => at.has(x));
+      const pending = s.links.some((e) => !done.has(e.id));
+      s.bad = pending && covered.has(s.portal.key) ? { by: null, ...(seen.has(s.portal.key) ? {} : { marks: true }) } : pending && f ? { by: at.get(f) } : null;
+      const { made, lost } = throwLinks(s.links, done, byLink);
+      for (const x of lost) x.gone = true;
+      s.fields = made; s.lost = lost;
+      lostAll.push(...lost.filter((x) => !x.implicit)); // a scheme of the area planner promises each triangle it draws
+      for (const x of made) at.set(x, s.n);
     });
-
-    // fields this step would lose
-    const loses = (s) => throwLinks(s.links, new Set(done), byLink).lost.length;
-    const whole = safe.filter((s) => !loses(s));
-    const pool = whole.length ? whole : safe.length ? safe : free.length ? free : able;
-    const score = (s) => [
-      // a link shared by many open fields counts as their square: the base of
-      // nested fields goes before any of its points (one link in two fields
-      // weighs more than two links in one field each)
-      -s.links.reduce((n, e) => n + open(e) ** 2, 0),
-      last ? far(last, s.portal) : -under.get(s.portal).length,
-    ];
-    const better = (x, y) => { const a = score(x), b = score(y); return a[0] !== b[0] ? a[0] < b[0] : a[1] < b[1]; };
-    const pick = pool.reduce((b, s) => (better(s, b) ? s : b));
-    steps.push(pick);
-    for (const e of pick.links) done.add(e.id);
-    rest = rest.filter((s) => s !== pick);
-    last = pick.portal;
+    for (const f of fields) delete f.gone;
+    return { steps, manual, lost: lostAll.length };
   }
-  if (calc) {
-    const from = marked.length ? -1 : steps.findIndex((s) => s.portal.key === start);
-    if (from > 0) steps.unshift(...steps.splice(from, 1));
-    const to = end === start ? -1 : steps.map((s) => s.portal.key === end && s.links.some((e) => !initial.has(e.id))).lastIndexOf(true);
-    if (to >= 0) steps.push(...steps.splice(to, 1));
-  }
-  // the check, and what each step makes and loses
-  done.clear();
-  for (const id of initial) done.add(id);
-  const at = new Map(); // field → the step that made it
-  const lostAll = [];
-  steps.forEach((s, i) => {
-    s.n = i + 1;
-    s.links.sort(sortLinks);
-    s.dist = i ? far(steps[i - 1].portal, s.portal) : 0;
-    const f = under.get(s.portal).find((x) => at.has(x));
-    const pending = s.links.some((e) => !done.has(e.id));
-    s.bad = pending && covered.has(s.portal.key) ? { by: null, ...(seen.has(s.portal.key) ? {} : { marks: true }) } : pending && f ? { by: at.get(f) } : null;
-    const { made, lost } = throwLinks(s.links, done, byLink);
-    for (const x of lost) x.gone = true;
-    s.fields = made; s.lost = lost;
-    lostAll.push(...lost.filter((x) => !x.implicit)); // a scheme of the area planner promises each triangle it draws
-    for (const x of made) at.set(x, s.n);
-  });
-  for (const f of fields) delete f.gone;
-  return { steps, manual, lost: lostAll.length };
+  return { walk, checked, here: here?.portal.key ?? null };
 }

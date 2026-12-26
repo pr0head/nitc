@@ -8,12 +8,12 @@ import { ampsFor, need as takes, soloMean } from './link-plan.js';
 import { lostIn } from './plan-steps.js';
 
 const KEYS_FROM = 3; // fewer keys to a portal are left to the steps
-export const VIRUS = { enl: { kind: 'ada', name: 'ADA Refactor' }, res: { kind: 'jarvis', name: 'JARVIS Virus' } }; // the one that flips a portal of the agent's own faction
-// the item by its name in the game, and what it is
-export const virusName = (faction) => (VIRUS[faction] ? `${VIRUS[faction].name} (вирус)` : 'вирус');
+export const VIRUS = { enl: { kind: 'ada', name: 'ADA' }, res: { kind: 'jarvis', name: 'JARVIS' } }; // the one that flips a portal of the agent's own faction
+// the item: what it is, and its name in the game
+export const virusName = (faction) => ['вирус', VIRUS[faction]?.name].filter(Boolean).join(' ');
 
 // have: null, not known
-export const virusText = (faction, need, have) => `Нужно ${virusName(faction)}: ${need}${have == null ? '' : `, в инвентаре ${have}`}`;
+export const virusText = (faction, need, have) => `Нужно вирусов${VIRUS[faction] ? ` ${VIRUS[faction].name}` : ''}: ${need}${have == null ? '' : `, в инвентаре ${have}`}`;
 
 const byPortal = (links, end) => {
   const out = new Map();

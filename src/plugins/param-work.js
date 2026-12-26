@@ -13,9 +13,9 @@ const TOGETHER_MS = 400;
 const nothing = () => ({ error: null, ask: null, note: null, stale: false });
 
 // plan(): the open one; recipe(): its parameters (plan-recipe.js); book: draw-book.js, its
-// change() and work(); calc: plan-calc.js; facts(): {thrown, hold, tasks, keys, color}; say(text, {undo}):
+// change() and work(); seen(list): of the recipe, the only thing a calculation that found nothing better has to keep; calc: plan-calc.js; facts(): {thrown, hold, tasks, keys, color}; say(text, {undo}):
 // what was done, null: nothing any more; onChange(): something to be drawn anew
-export function createParamWork({ plan, recipe, book, calc, facts, say, onChange, later = setTimeout, never = clearTimeout }) {
+export function createParamWork({ plan, recipe, book, calc, facts, say, onChange, seen = () => {}, later = setTimeout, never = clearTimeout }) {
   let state = nothing(), timer = null, own = false; // own: the calculation is of «Пересчитать», not of a change
   const last = new Map(); // plan → {made, result}: what its last calculation left to be said
 
@@ -45,6 +45,7 @@ export function createParamWork({ plan, recipe, book, calc, facts, say, onChange
     const { next, same } = result;
     // the same drawing, but the anchors were to be picked anew, and those picked are to be kept
     if (!same || !sameRecipe(next.area, plan().area)) book.work(next, own ? 'План возвращён' : undefined);
+    else if (JSON.stringify(next.area?.seen ?? null) !== JSON.stringify(plan().area?.seen ?? null)) seen(next.area?.seen ?? null);
     last.set(plan().id, { made: JSON.stringify(plan().area?.made), result });
     if (!same) say(doneText(what, result, { asked: own, raze: recipe().capture }), { undo: !!result.was });
     else if (own) say(sameText(result));

@@ -8,7 +8,7 @@
 // since the run started (link_create) is done, a task the map asks for no more too; a
 // link destroyed is undone. The player may be ahead of the map and mark a task by a
 // press, the same press takes it back; a throw the map goes on not to show is asked
-// about (link-walk.js). "Обновить" loads the map, COMM and the keys now.
+// about (link-walk.js). "Проверить ещё раз" loads the map, COMM and the keys now.
 // Each step brings the map to its portal, at a zoom showing every portal. A step done
 // stays half a second to be seen so, then the next one not done opens. Since the
 // throws are read from the map, everybody with the same plan sees the same progress.
@@ -40,13 +40,15 @@ import { planPause } from '../api/budget.js';
 import { myPosition } from '../ui/locate.js';
 import { esc } from '../ui/esc.js';
 import { numberPins } from './draw-linkplan.js';
-import { changeText, fieldsText, lostIn, nameOf, pathText, quoted, taskText } from './plan-steps.js';
+import { changeText, costText, fieldsText, isBetter, lostIn, nameOf, pathText, quoted, taskText } from './plan-steps.js';
 import { plural } from './plan-format.js';
 import { virusName } from './plan-problems.js';
 import { checkText, STOCK_MS } from './plan-check.js';
 import { ROUND_MOST, goRound } from './plan-ways.js';
+import { dropOrder, roundGone } from './plan-edits.js';
 import { createWalk, readTasks, thrownOf } from './link-walk.js';
 import { createKeeper } from './walk-keeper.js';
+import { createNext } from './run-next.js';
 import { createActs } from './run-acts.js';
 import { createPresses, findPressed, findStep, markOf } from './run-presses.js';
 import { askHtml, brokenHtml, btn, emptyHtml, waitHtml } from './run-html.js';
@@ -54,12 +56,14 @@ import { mapPins } from './map-pins.js';
 import { createFail } from './run-fail.js';
 import { pauseHtml, pauseUntil, tickPauses } from './pause-line.js';
 import { traceLine, zoneOutlines } from './plan-trace.js';
-import { ROUND_NO, badOf, heldUp, jobWords, lateText, lostText, throwWords } from './run-words.js';
+import { ROUND_NO, badOf, heldUp, jobWords, lateText, lostText, roundText, throwWords } from './run-words.js';
 
 const RING = '#ff8c1a', DONE = '#3fca4a';
 const WALK_M = 2000; // closer than this the route is on foot
 const RECORD = 100; // characters a mark takes in the storage, or more
 const SEEN_MS = 500; // a step is seen done that long
+const TURN_MS = 250; // the page has its new size that long: the map and the panel have theirs
+const TURN_EDGE = 24; // px from the edge of the free part of the map, not to have half of its ring
 
 // the done links of the plan on screen (for the steps list), and their reset
 export const doneTasks = () => readTasks(planMarks.tasks(plans.active()?.id));
@@ -73,8 +77,8 @@ export function resetDone() {
 // loader of the plan's area, around(points): of what lies around these; items(),
 // askItems(): the inventory by kinds; onStep(), onCheck(): the player is at another step,
 // asks for the check; recount(): the steps anew, now; news(): the same, but the player doesn't wait for it; keep(hurdles, alone): «Оставить» in «Не получается», see plan-raze.js; trouble(error): something couldn't be worked
-// out, broken() of what is returned comes of it
-export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, around, items, askItems, onStep, onCheck, recount, news, keep, trouble }) {
+// out, broken() of what is returned comes of it; price(what, done(price)): see plan-prices.js; seen(): the map has shown all of the plan's place
+export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, around, items, askItems, onStep, onCheck, recount, news, keep, trouble, price, seen }) {
   const layer = L.layerGroup(), numbers = mapPins({ pane: markerPane });
   const el = document.createElement('div'), head = document.createElement('div');
   el.className = 'lr-body'; head.className = 'lr-head';
@@ -89,19 +93,16 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
   // the walk has just begun and the plan isn't checked yet: what the check brings may
   // put another step first. Over with the first mark or the player's own move
   let early = false, tapped = false, entered = null; // entered: the plan this place has been opened with
+  let untold = false; // it has never been opened with this plan before: the player knows of no steps that could change
   let later = null, left = null;             // the next step on its way; the throw put off or left out just now
-  // the look at the area; the rest being counted anew; what came of it or of «Обновить», a text or a pause
+  // the look at the area; the rest being counted anew; what came of it or of «Проверить ещё раз», a text or a pause
   let request = null, working = false, report = '', mapless = false, patience = null; // mapless: it is of a load that failed
   let strayId = null, strayIn = '';          // the wrong link shown on the map, and the part of it that was free then
   dock.add('run', { el, title: 'Линковка', head, onFold: () => fail.close() });
 
   const guard = (fn) => (e) => { try { fn(e); } catch (error) { trouble(error); } };
   const steps = () => now?.steps ?? [];
-  const nextOpen = (from) => {
-    const s = steps();
-    for (let k = 0; k < s.length; k++) { const i = (from + k) % s.length; if (!s[i].done) return i; }
-    return -1;
-  };
+  const ahead = createNext(); // «Дальше»
 
   // ---- the marks, whatever place is open ----
   // A mark is shown at once, what comes of it once it is counted, after the page has shown the mark
@@ -201,6 +202,21 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
       paint();
     } catch (error) { working = false; if (shown) trouble(error); }
   }
+  // The list goes round a link that is gone: what the app's own order would give, {now: the steps it was counted by,
+  // gone, cost}, and the way back to it
+  let offer = null;
+  function weighBack() {
+    const gone = now && seen() ? roundGone(input, now) : null;
+    if (!gone) { offer = null; return; }
+    if (offer?.now === now) return;
+    const mine = offer = { now, gone, cost: null };
+    price({ order: true }, (cost) => { mine.cost = cost; if (offer === mine && shown && lp) paint(); });
+  }
+  const backHtml = () => (offer?.cost && isBetter(offer.cost) ? `<div class="lr-beside"><p>${esc(roundText(offer.gone))}</p></div><div class="pg-row">${btn('unorder', `${offer.gone.auto ? 'Вернуть прежний порядок' : 'Сбросить порядок'} · ${costText(offer.cost)}`)}</div>` : '');
+  function unorder() {
+    const cost = offer?.cost;
+    if (cost) edit(dropOrder(input), `Порядок перестроен: ${costText(cost)}`, { keep: true });
+  }
   // whether the load of the map on screen shows the step's links
   const inView = (p) => map.getZoom() >= MAP.minPortalZoom && map.getBounds().contains([p.lat, p.lng]);
   function refresh() {
@@ -209,6 +225,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
     const st = steps()[idx];
     if (st && !inView(st.portal)) around([st.portal, ...st.links.map((e) => e.to)]).then(() => { if (shown) news(); }, () => {});
     if (now?.throws.length) keys.ask();
+    if (checked?.state !== 'busy' && !checked?.wait) onCheck();
     clearTimeout(patience);
     patience = setTimeout(() => { if (reloading) failed('Карта не отвечает. Попробуйте ещё раз'); }, 15000);
   }
@@ -250,17 +267,18 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
     const sight = dock.sees(p), here = `${acts.edits} ${p.key} ${st.links[0]?.id ?? ''}`;
     if (stuck) write(`<div class="lr-scroll">${unkeptHtml()}${rowHtml(st, stuck)}${fail.html({ input, now, s: st, e: stuck })}${fail.looks ? '' : reportHtml()}</div>`, here, stuck.id);
     else {
-      const next = s[nextOpen(idx + 1)];
+      const next = ahead.show(now, st, input);
       write('<div class="lr-scroll">' + unkeptHtml() +
         (asked ? askHtml(lp.links.find((e) => e.id === asked), walk.foreign(asked)) : '') +
         (edited ? '<p class="lr-note" role="status">План изменён, остаток пересчитан</p>' : '') +
-        (finished ? `<div class="lr-fin"><span>Все линки кинуты: ${lp.links.length}, полей:&nbsp;${now.total.fields}</span>${btn('reset', 'Сбросить прогресс')}</div>` : '<div class="lr-check pg-check"></div>') +
+        (finished ? '' : backHtml()) +
+        (finished ? `<div class="lr-fin"><span>Все линки кинуты: ${lp.links.length}, полей:&nbsp;${now.total.fields}</span>${btn('reset', 'Сбросить отметки')}</div>` : '<div class="lr-check pg-check"></div>') +
         metaHtml(st, cut, count) +
         (warn.length ? `<ul class="lr-warn">${warn.map((w) => `<li>${w}</li>`).join('')}</ul>` : '') + restHtml(st, finished) +
         rowsBox(rows = rowsHtml(st)) +
-        (next && next !== st ? `<p class="lr-note">Дальше: ${esc(nameOf(next.portal))}, ${pathText(distanceM([p.lat, p.lng], [next.portal.lat, next.portal.lng]))}</p>` : '') + '</div>' +
+        (next ? `<p class="lr-note">Дальше: ${esc(nameOf(next.portal))}, ${pathText(distanceM([p.lat, p.lng], [next.portal.lat, next.portal.lng]))}</p>` : '') + '</div>' +
         `<div class="lr-nav"><button type="button" class="ui-btn" data-act="prev" title="Предыдущий шаг" aria-label="Предыдущий шаг"${idx ? '' : ' disabled'}>‹</button>` +
-        `<button type="button" class="ui-btn lr-reload" data-act="refresh" title="Загрузить карту и COMM сейчас"${reloading ? ' disabled' : ''}>${reloading ? 'Обновляется…' : '↻ Обновить'}</button>` +
+        `<button type="button" class="ui-btn lr-reload" data-act="refresh" title="Загрузить карту, COMM и ключи сейчас"${reloading ? ' disabled' : ''}>${reloading ? 'Проверяю…' : '↻ Проверить ещё раз'}</button>` +
         `<button type="button" class="ui-btn" data-act="next" title="Следующий шаг" aria-label="Следующий шаг"${idx < s.length - 1 ? '' : ' disabled'}>›</button></div>`, here);
     }
     paintCheck();
@@ -268,6 +286,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
     // the panel has grown over the portal; over the wrong link, see showStray()
     if (sight && !entering && !fail.stray && !dock.sees(p)) dock.center(p);
     showStray(p);
+    if (!dock.moving) watchSight(); // else once it has come
   }
   // The link thrown to the wrong portal: all of it on the map, with the step's portal, and again when
   // the panel takes another part of the map, as it does with the answer; back to the step after it
@@ -327,8 +346,8 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
     if (!keys.stock(STOCK_MS)) warn.push('Сколько у вас ключей, неизвестно');
     const lost = lostIn(now, st);
     if (lost) warn.push(lostText(lost));
-    const ahead = heldUp(now, steps().slice(idx + 1));
-    if (ahead) warn.push(`Впереди ${plural(ahead, 'шаг', 'шага', 'шагов')}, где что-то мешает`);
+    const stuck = heldUp(now, steps().slice(idx + 1));
+    if (stuck) warn.push(`Впереди ${plural(stuck, 'шаг', 'шага', 'шагов')}, где что-то мешает`);
     return warn;
   }
   // another order may help the throws of this step
@@ -343,13 +362,16 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
   const unkeptHtml = () => (noRoom ? '<p class="pg-warn" role="alert">Отметки не сохранены: в браузере нет места. Не закрывайте страницу</p>' : '');
   const reportHtml = () => (report ? `<p class="${mapless ? 'pg-warn' : 'lr-note'}" role="status">${report.until ? pauseHtml(report) : esc(report)}</p>` : '');
 
-  // the check of the plan: nothing to say while a whole one is fresh
+  // The check of the plan: nothing to say while a whole one is fresh, or once the player has gone on from the step it was
+  // said at. It is repeated with the button below
+  let passed = null;
+  const checkKey = (s) => (s ? [s.state, s.why, ...s.missing].join() : null);
   function paintCheck() {
     const box = el.querySelector('.lr-check');
     if (!box) return;
-    const quiet = !checked || (checked.state === 'full' && checked.fresh);
-    const html = quiet ? '' : `<span role="status">${esc(checkText(checked))}</span>` +
-      (checked.state === 'busy' ? '' : btn('check', 'Проверить ещё раз', checked.wait ? ' disabled' : ''));
+    if (checkKey(checked) !== passed) passed = null;
+    const quiet = !checked || passed || (checked.state === 'full' && checked.fresh);
+    const html = quiet ? '' : `<span role="status">${esc(checkText(checked))}</span>`;
     box.hidden = quiet;
     if (box.innerHTML !== html) box.innerHTML = html;
   }
@@ -366,8 +388,8 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
     for (const h of fail.isOpen ? fail.trace : st.tasks.flatMap((t) => t.ends ?? [])) {
       traceLine(h.field ? [...h.ends, h.ends[0]] : h.ends, layer, { ov, pulse: fail.isOpen });
     }
-    const next = steps()[nextOpen(idx + 1)];
-    if (next && next !== st) ring(next.portal, { radius: 12, weight: 2, dashArray: '4,4' });
+    const next = ahead.show(now, st, input);
+    if (next) ring(next.portal, { radius: 12, weight: 2, dashArray: '4,4' });
     numbers.set(numberPins(now));
     ring(st.portal, { radius: 16, weight: 4, className: 'dx-pulse' });
   }
@@ -410,9 +432,29 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
     const p = steps()[idx]?.portal;
     if (p) move(() => dock.center(p, Math.max(map.getZoom(), MAP.minPortalZoom)));
   };
+  // The phone is turned, or the window has another size: the step's portal is brought back, if it was in sight
+  // before; the player may have moved the map away
+  let turned = null, inSight = false;
+  function watchSight() {
+    const p = steps()[idx]?.portal;
+    if (shown && p && !turned) inSight = dock.sees(p);
+  }
+  map.on('moveend', watchSight);
+  map.on('dragstart', () => { inSight = false; }); // till it stops
+  addEventListener('resize', () => {
+    if (!shown) return;
+    clearTimeout(turned);
+    turned = setTimeout(() => {
+      turned = null;
+      const p = steps()[idx]?.portal;
+      if (inSight && p && !entering && !dock.sees(p, -TURN_EDGE)) move(() => dock.center(p));
+      watchSight();
+    }, TURN_MS);
+  });
   // to step i, the map on its portal at a zoom with every portal shown
   function go(i) {
     settleDown();
+    if (i !== idx) { dock.retract(); passed = checkKey(checked); } // both were of the step left
     idx = i; edited = early = false; report = '';
     walk.show(steps(), i, true);
     fail.close();
@@ -437,9 +479,9 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
     yes: (d) => answer(d.e, true), no: (d) => answer(d.e, false),
     to: (d) => { const i = findStep(steps(), d); if (i >= 0) go(i); },
     prev: () => go(Math.max(0, idx - 1)), next: () => go(Math.min(steps().length - 1, idx + 1)),
-    round: recalculate, refresh, check: onCheck, reset: resetDone,
+    round: recalculate, unorder, refresh, reset: resetDone,
   };
-  const AT_ONCE = new Set(['to', 'prev', 'next', 'refresh', 'check', 'reset']);
+  const AT_ONCE = new Set(['to', 'prev', 'next', 'refresh', 'reset']);
   el.addEventListener('click', guard((e) => {
     if (e.target.closest('[data-broken="again"]')) { recount(); return; }
     if (e.target.closest('.plan-empty button')) { goTo('draw'); return; }
@@ -466,7 +508,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
   // The marks of the plan are held against the map from now on
   function follow(id, shapes) {
     if (id != null && walk.on && walk.planId === id) return;
-    stop();
+    stop(); passed = null; ahead.forget();
     if (id != null) walk.start(id, shapes, Date.now(), plans.active()?.route);
   }
 
@@ -478,7 +520,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
       const id = plans.active()?.id ?? null;
       follow(id, shapes);
       const first = entered !== id || id == null;
-      if (first) { entered = id; early = true; }
+      if (first) { entered = id; early = true; untold = !walk.hold.size; }
       tapped = tap;
       shown = entering = true; layer.addTo(map); numbers.addTo(map);
       return (moved = false) => { // once it is here; moved: the map, by the player since
@@ -529,25 +571,26 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
       settleDown(); fail.close(); now = input = lp = null; idx = 0;
       bare(waitHtml());
     },
-    status(status) { checked = status; if (shown && lp) paintCheck(); },
+    status(status) { checked = status; if (shown && lp) { paintCheck(); if (!behind) weighBack(); } },
     update(next, status, from) {
       const was = steps()[idx]?.portal.key, off = left;
-      if (walk.changed() && (walk.thrown.size || walk.tasks.size)) edited = true; // not begun yet, there is no rest of it
+      if (walk.changed() && !untold && (walk.thrown.size || walk.tasks.size)) edited = true; // not begun yet, there is no rest of it
+      if (next) untold = false;
       behind = false;
       now = next; input = from; lp = next?.plan ?? null; checked = status; left = null;
       if (!lp) { settleDown(); presses.clear(); fail.close(); idx = 0; empty(); return; }
       const known = (p) => p.resos != null, s = steps();
-      if (me.agent?.faction) walk.holdOn(lp.links, (e) => known(e.a) && known(e.b));
+      if (me.agent?.faction) walk.holdOn(lp.links, (e) => known(e.a) && known(e.b), now.ends);
       const to = walk.choose(s, early, off), stay = walk.where(s);
       // the step on screen has just been done
       if (stay != null && stay !== to && s[stay].done && !entering && !early && off == null) {
         idx = stay;
         if (s.every((x) => x.done)) settleDown();
-        else later ??= setTimeout(() => { later = null; if (shown && now && !behind && !presses.size) go(walk.choose(steps())); }, SEEN_MS);
+        else later ??= setTimeout(() => { later = null; if (shown && now && !behind && !presses.size) { const i = ahead.after(now, s[stay]); go(i < 0 ? walk.choose(steps()) : i); } }, SEEN_MS);
       } else { settleDown(); idx = to; }
       if (fail.isOpen && !s[idx].todo.some((e) => e.id === fail.id)) fail.close();
       const at = s[idx]?.portal.key;
-      paint();
+      paint(); weighBack();
       if (!entering && was && at !== was && (tapped || !early)) toStep();
       if (!['none', 'busy'].includes(status.state) || status.ready) early = false;
       // once all who wait for the steps have them
