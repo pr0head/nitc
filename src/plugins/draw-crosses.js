@@ -396,7 +396,8 @@ export function createCrossCheck({ container, map, engine, names, ov, markerPane
 
   // ---- the ground ----
   const ground = createGround({ map, dock, plans, ov, pane: markerPane, goTo, card, cardBeside,
-    onCheck: () => look({ hand: true }),
+    // the same as at «Небо» and in the linking: the map on screen is to show what the check tells of
+    onCheck: () => { engine.load(); look({ hand: true }); },
     onKeys: () => { keys.reload(); showGround(); },
     onReset: resetDone, price: steps.price, foresee: steps.foresee, keep, trouble,
   });
