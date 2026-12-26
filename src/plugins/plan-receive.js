@@ -5,6 +5,7 @@ import { plans } from './plans.js';
 import { importPlanBox } from './draw-share.js';
 import { cleanText, fullName, LINKS_MAX, NAME_MAX, readPlan, revOf, round6, uniqueName } from './plan-format.js';
 import { compareVersions, diffLines, planDiff } from './plan-merge.js';
+import { nameOf as oldName } from './plan-legacy.js';
 import { bus } from '../state/bus.js';
 import { alertBox, choiceBox } from '../ui/dialog.js';
 
@@ -84,9 +85,10 @@ async function addPlan(plan, skipped) {
 // shown(): a plan is on screen, the catalog may go
 export async function receivePlan(engine, { color, shown }) {
   const got = await importPlanBox();
-  if (!got?.text.trim()) return;
-  const read = readPlan(got.text, { color });
-  if (read.reason === 'store') { receiveOld(got.text); return; }
+  const text = got?.text.trim(); // an invisible mark at the beginning goes, too
+  if (!text) return;
+  const read = readPlan(text, { color });
+  if (read.reason === 'store') { receiveOld(text); return; }
   if (read.reason === 'newer') {
     choiceBox({ title: 'План из более новой версии NITC', text: 'Обновите страницу и откройте план ещё раз.', buttons: [first({ label: 'OK', value: null })] });
     return;
@@ -94,6 +96,7 @@ export async function receivePlan(engine, { color, shown }) {
   if (!read.ok) { alertBox(REFUSED[read.reason]); return; }
 
   const { plan, numbered, skipped } = read, { id } = plan;
+  if (!numbered && plan.name) Object.assign(plan, oldName(plan.name)); // a name an old version gave by itself, as in the plans moved from there
   const portals = new Map(engine.getData().portals.map((p) => [`${round6(p.lat)},${round6(p.lng)}`, p.name]));
   const nameOf = (p) => portals.get(`${p.lat},${p.lng}`) || '';
   while (numbered) {
