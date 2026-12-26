@@ -29,6 +29,7 @@ import { mountComm } from './comm.js';
 import { mountNavigation } from './rotation.js';
 import { createPin } from './pin.js';
 import { openDeepLink, ownHash } from './deep-link.js';
+import { viewBefore } from './late-part.js';
 import { passLink } from './back.js';
 import { mountScore } from './score.js';
 import { mountAgentCard } from './agent-card.js';
@@ -131,7 +132,9 @@ export function showApp(root) {
   // engine); else, on a first visit, the device location — and if that is
   // unavailable or refused, the default centre from config.
   const pin = createPin(engine.map, engine.getData);
-  const linked = openDeepLink(engine, pin);
+  const before = viewBefore(); // the page loaded itself anew: the map stays where it was
+  const linked = openDeepLink(engine, pin, { still: !!before }) || !!before;
+  if (before) engine.map.setView(before.center, before.zoom, { animate: false });
   bus.on('markCenter', pin.mark);
   mountNavigation(engine, { centerOnStart: firstVisit && !linked }, status);
   // a link pasted into the open tab changes only the hash: no reload. Back to

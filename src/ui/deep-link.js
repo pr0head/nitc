@@ -51,7 +51,8 @@ export const ownHash = (h) => history.state?.nitcHash === h;
 // the current zoom is kept. The link itself is consumed: the open card puts
 // #p= back while it stays open (a reload brings it back), a point keeps #ll=
 // in step through its pin. An address with both opens both.
-export function openDeepLink(engine, pin) {
+// still: the map stays where it is, whatever they open
+export function openDeepLink(engine, pin, { still = false } = {}) {
   const h = location.hash;
   const agent = /^#agent=(.*)$/.exec(h);
   if (agent) {
@@ -73,7 +74,7 @@ export function openDeepLink(engine, pin) {
       pin.show(+q[1], +q[2]);
     } else clearHash();
     if (p[2] === undefined) {
-      bus.emit('openPortal', { portal: { id } });
+      bus.emit('openPortal', { portal: still ? { id, still } : { id } });
       return true;
     }
     const lat = +p[2], lng = +p[3];
@@ -98,6 +99,6 @@ export function focusResolvedPortal(map, requested, detail) {
   if (Number.isFinite(requested.lat) && Number.isFinite(requested.lng)) return false;
   if (!Number.isFinite(detail?.lat) || !Number.isFinite(detail?.lng)
     || Math.abs(detail.lat) > 90 || Math.abs(detail.lng) > 180) return false;
-  map.setView([detail.lat, detail.lng], Math.max(map.getZoom(), 17));
+  if (!requested.still) map.setView([detail.lat, detail.lng], Math.max(map.getZoom(), 17));
   return true;
 }

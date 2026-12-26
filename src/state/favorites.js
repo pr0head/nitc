@@ -54,6 +54,7 @@ const group = (gid) => groups.find((g) => g.id === gid) || null;
 const makeGroup = (name) => ({ id: newId(), name, open: true, shown: true });
 
 export const favorites = {
+  get unsaved() { return unsaved; },
   list() { return model.slice().sort(byLabel); },
   get(id) { return model[idx(id)] || null; },
   has(id) { return id != null && idx(id) >= 0; },

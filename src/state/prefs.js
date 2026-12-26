@@ -108,6 +108,7 @@ for (const freed of ['plansChanged', 'gpsTracksChanged']) bus.on(freed, () => { 
 
 export const prefs = {
   get all() { return state; },
+  get unsaved() { return unsaved; }, // the last change did not fit
   get baseMap() { return state.baseMap; },
   get baseTheme() { return state.baseTheme; },
   get baseTune() { return state.baseTune; },

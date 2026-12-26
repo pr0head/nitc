@@ -3,6 +3,8 @@
 // is worked out by and what comes of it goes through the drawing's book (draw-book.js).
 import { planPause } from '../api/budget.js';
 import { me } from '../state/me.js';
+import { planMarks } from '../state/plan-marks.js';
+import { offerAgain } from '../ui/late-part.js';
 import { coordKey, possibleLinkRangeM } from '../game/link-rules.js';
 import { isCompleteAreaSnapshot } from './area-snapshot.js';
 import { createParamWork } from './param-work.js';
@@ -10,7 +12,8 @@ import { calcWorker, createPlanCalc } from './plan-calc.js';
 import { LIMITS, outgrown, recipeReader, zonesOf } from './plan-recipe.js';
 import { inRing } from './ring.js';
 
-const SAY_MS = 8000;
+const SAY_MS = 8000, LONG_MS = 30_000; // LONG_MS: as in planning-door.js
+const part = () => import('./plan-params.js');
 const coarse = matchMedia('(pointer: coarse)');
 
 // book, crosses (draw-crosses.js), snap, names; ov, pane: where it draws; color(): the drawing tools';
@@ -56,13 +59,28 @@ export function createParamsHost({ map, engine, dock, plans, book, crosses, snap
   function bring(then) {
     const my = asked = {};
     taps = [];
-    loads ||= import('./plan-params.js').catch((error) => { loads = null; throw error; });
-    loads.then((part) => { if (asked === my) { asked = null; build(part); then(); hint(); } }, () => {
+    loads ||= part().catch((error) => { loads = null; throw error; });
+    const long = setTimeout(() => { if (asked === my) missing(true); }, LONG_MS);
+    loads.then((got) => { if (asked === my) { asked = null; build(got); shut?.(); then(); hint(); } }, () => {
       if (asked !== my) return;
       asked = null;
+      const fresh = make && !make.change;
       go({ type: make ? 'cancel' : 'home' });
-      flash('Не удалось загрузить планировщик. Обновите страницу или повторите попытку.');
-    });
+      missing(false, fresh);
+    }).finally(() => clearTimeout(long));
+  }
+  // It has not come. The parameters changed before are in the plan: what a reload would take is said; fresh: a plan was being made
+  let shut = null; // closes the window
+  async function missing(slow, fresh = make && !make.change) {
+    if (shut) return;
+    shut = () => {};
+    const loses = () => (plans.unsaved.length || planMarks.failed ? 'План не сохранён: в браузере нет места, и после обновления страницы изменения пропадут. Сохраните его в файл через «Отправить план» или удалите ненужные планы.' : '');
+    await offerAgain({ title: slow ? '«Параметры» ещё не загрузились' : '«Параметры» не загрузились',
+      text: [slow ? 'Связь медленная или пропала. Можно подождать: если загрузка дойдёт до конца, они откроются сами.' : 'Проверьте интернет.',
+        '«Повторить» обновит страницу, если сервер отвечает.', loses() || 'План и его параметры сохранены.', fresh && 'Новый план нужно будет начать заново.',
+        book.available && '«Отменить» для прежних правок после этого не сработает.'].filter(Boolean).join(' '),
+      load: part, needed: () => !panel, hold(close) { shut = close; }, loses });
+    shut = null;
   }
   function build({ createParams, createSteps }) {
     if (panel) return;

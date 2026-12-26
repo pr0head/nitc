@@ -93,6 +93,13 @@ test('shared portal hashes URL-encode the ID and round-trip without extra parame
   assert.deepEqual(c.moves, []);
 });
 
+test('after the page has loaded itself anew the card opens and the map stays', (t) => {
+  const c = setup(t, `#p=${id}`);
+  assert.equal(openDeepLink(c.engine, c.pin, { still: true }), true);
+  assert.equal(focusResolvedPortal(c.engine.map, opened[0].portal, { id, lat: 55.75, lng: 37.62 }), true);
+  assert.deepEqual(c.moves, []);
+});
+
 test('moves to the portal coordinates returned by the GUID-only card request', (t) => {
   const c = setup(t, `#p=${id}`);
   openDeepLink(c.engine, c.pin);

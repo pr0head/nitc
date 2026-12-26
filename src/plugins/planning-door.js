@@ -2,9 +2,10 @@
 // slow line; it is fetched as soon as the map has had its first answer. Till then «Планы» in the menu waits
 // for it, what the app tells is kept for it, and an open plan comes up by itself when it is there.
 //
-// The file may not come: no connection, or the page is older than the last release and the server
-// has other files now. Then the map works without it, and it is said when «Планы» is pressed, or at once if a
-// plan was open. The plans are safe: they are in the browser, nothing of the planning has touched them.
+// The file may be long on its way: of an open plan it is said that it is loading. Or it doesn't come: no connection, or
+// the page is older than the last release and the server has other files now. Then the map works without it, and it is
+// said when «Планы» is pressed, or at once if a plan was open; what «Повторить» does is ui/late-part.js. The plans
+// are safe: they are in the browser, nothing of the planning has touched them.
 //
 // The styles stay with the map's, in their old order: they are small, and rules of equal weight go by the order.
 import './plans.css';
@@ -18,18 +19,22 @@ import { prefs } from '../state/prefs.js';
 import { backUnder } from '../ui/back.js';
 import { choiceBox } from '../ui/dialog.js';
 import { PLANS } from '../ui/icons.js';
+import { offerAgain } from '../ui/late-part.js';
 
 const LATEST_MS = 5000; // the map has not answered: it is fetched all the same
 const SHOW_MS = 300;    // a shorter wait isn't told of
+const TELL_MS = 1500;   // an open plan is missed
+const LONG_MS = 30_000; // a slow line would have brought it by then, or it hangs: how much has come isn't known
 const NEWS = ['mapData', 'mapFailed', 'commEvents', 'agentLoaded', 'keysChanged', 'modsLearned', 'portalCardBox', 'freeRoom'];
 
-export function mountPlanningDoor(app, engine, menu, { load = () => import('./planning.js'), reload = () => location.reload() } = {}) {
+export function mountPlanningDoor(app, engine, menu, { load = () => import('./planning.js'), reload } = {}) {
   const place = document.createComment('planning'), late = bus.keep(NEWS); // place: where it stands in the page
   app.append(place);
   let open = null;   // opens «Планы», once it is there
-  let coming = null; // the fetch under way
-  let broken = false; // it came and did not start: there is nothing to fetch again
+  let coming = null, slow = false; // the fetch under way; slow: for LONG_MS
+  let broken = false; // it came and did not start
   let asked = false, waiting = null, refused = null; // «Планы» is pressed; waiting, refused: close the window of the wait, of the failure
+  let note = null;   // the line about an open plan
 
   function mount({ mountPlanning }) {
     const last = app.lastChild;
@@ -38,22 +43,31 @@ export function mountPlanningDoor(app, engine, menu, { load = () => import('./pl
     late(() => backUnder(() => mountPlanning(app, engine, { add: (item) => { press = item.onClick; } })));
     while (last.nextSibling) place.before(last.nextSibling);
     open = press;
-    refused?.(null); // it was said that it hasn't come: the connection is back
+    refused?.(); // it was said that it hasn't come
   }
   function bring() {
     if (open || broken) return Promise.resolve();
-    return coming ??= load().then((part) => {
+    if (coming) return coming;
+    const told = setTimeout(tell, TELL_MS), long = setTimeout(() => { slow = true; if (asked || prefs.draw) { waiting?.('long'); refuse(); } }, LONG_MS);
+    return coming = load().then((part) => {
       try { mount(part); } catch (error) { broken = true; throw error; }
-    }).catch((error) => { console.error(error); }).finally(() => { coming = null; });
+    }).catch((error) => { console.error(error); }).finally(() => { coming = null; slow = false; clearTimeout(told); clearTimeout(long); note?.remove(); note = null; });
+  }
+  function tell() {
+    if (!prefs.draw) return;
+    note = document.createElement('div');
+    note.className = 'plan-note'; note.setAttribute('role', 'status'); note.textContent = 'План загружается…';
+    place.before(note);
   }
 
   async function enter() {
     if (open) { open(); return; }
+    if (slow) { refuse(); return; }
     if (asked) return;
     asked = true;
     const timer = setTimeout(() => {
-      choiceBox({ title: 'Планы', text: 'Загружаю…', build(body, done) { waiting = done; }, buttons: [{ label: 'Отмена', value: 'stop' }] })
-        .then((answer) => { waiting = null; if (answer !== 'there') asked = false; });
+      choiceBox({ title: 'Планы', text: 'Загружаю… На медленной связи это займёт до полминуты.', build(body, done) { waiting = done; }, buttons: [{ label: 'Отмена', value: 'stop' }] })
+        .then((answer) => { waiting = null; if (answer !== 'there' && answer !== 'long') asked = false; });
     }, SHOW_MS);
     await bring();
     clearTimeout(timer);
@@ -64,12 +78,13 @@ export function mountPlanningDoor(app, engine, menu, { load = () => import('./pl
   }
   async function refuse() {
     if (refused) return;
-    const answer = await choiceBox({ title: 'Планы не загрузились',
-      text: broken ? 'Обновите страницу. Сами планы целы, они хранятся в браузере.' : 'Проверьте интернет и обновите страницу. Сами планы целы, они хранятся в браузере.',
-      build(body, done) { refused = done; },
-      buttons: [{ label: 'Обновить страницу', value: 'reload', primary: true }, ...(broken ? [] : [{ label: 'Повторить', value: 'again' }]), { label: 'Закрыть', value: null }] });
+    refused = () => {};
+    await offerAgain({ title: broken ? 'Планы не открылись' : slow ? 'Планы ещё не загрузились' : 'Планы не загрузились',
+      text: (slow ? 'Связь медленная или пропала. Можно подождать: если загрузка дойдёт до конца, планы появятся сами. ' : 'Проверьте интернет. ') +
+        '«Повторить» обновит страницу, если сервер отвечает. Сами планы целы, они хранятся в браузере.',
+      load, needed: () => !open, hold(close) { refused = close; }, ...(reload && { reload }) });
     refused = null;
-    if (answer === 'reload') reload(); else if (answer === 'again') enter();
+    if (!open) asked = false; // the wait is given up
   }
 
   menu.add({ icon: PLANS, label: 'Планы', onClick: enter });
@@ -81,7 +96,9 @@ export function mountPlanningDoor(app, engine, menu, { load = () => import('./pl
     begun = true; clearTimeout(timer);
     await bring();
     if (open) return;
-    addEventListener('online', () => bring());
+    // the connection is back: some browsers do fetch it anew, the others need the page loaded, and that is the player's to say
+    let reminded = false;
+    addEventListener('online', async () => { await bring(); if (!open && prefs.draw && !reminded) { reminded = true; refuse(); } });
     if (prefs.draw && !asked) refuse();
   }
   const timer = setTimeout(begin, LATEST_MS);
