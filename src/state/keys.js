@@ -29,7 +29,8 @@ const noticed = new Map(); // link → {ids: the portals a key may be gone of, a
 let progressRefresh = false;
 let progressTimer = null;
 let progressAt = -Infinity;
-let asked = false, askTimer = null; // see ask()
+let asked = false, askGap = 0, askTimer = null; // see ask()
+const askAgain = () => keys.ask({ gap: askGap });
 
 // Coalesce one batch of progress, a load in two minutes at most. Never join a walk
 // that already started: its first pages may predate the change, even if it
@@ -107,13 +108,17 @@ export const keys = {
   // they were not thrown after all
   unnotice(ids) { for (const id of ids) noticed.delete(id); },
   // The player says there are new ones: a load begun after this word, as soon as there is
-  // room for it among the requests
-  ask() {
+  // room for it among the requests. gap: so long after the last one, ms, if that came whole and
+  // no link has been noticed since: a throw is looked at at once
+  ask({ gap = 0 } = {}) {
+    askGap = asked ? Math.min(askGap, gap) : gap;
     asked = true;
     clearTimeout(askTimer);
     if (running) return;
-    const wait = planPause.remaining(pages);
-    if (wait > 0) { failed = pauseNow(); askTimer = setTimeout(keys.ask, wait); } else keys.reload();
+    const wait = planPause.remaining(pages), rest = full && !failed && !noticed.size ? Math.min(askGap, full.at + askGap - Date.now()) : 0;
+    if (wait > Math.max(rest, 0)) { failed = pauseNow(); askTimer = setTimeout(askAgain, wait); }
+    else if (rest > 0) askTimer = setTimeout(askAgain, rest);
+    else keys.reload();
   },
   get(id) { return byId.get(id) || null; },
   qty(id) { return byId.get(id)?.qty || 0; },
@@ -143,7 +148,7 @@ export const keys = {
       if (!loadedAt) state = 'error';
     }).finally(() => {
       running = null;
-      if (asked) keys.ask(); else queueProgressRefresh();
+      if (asked) askAgain(); else queueProgressRefresh();
       bus.emit('keysChanged');
     });
     bus.emit('keysChanged');

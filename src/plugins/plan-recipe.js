@@ -93,6 +93,8 @@ export function cleanRecipe(value) {
     ...(value.capture === true && isSeen(value.seen) && { seen: [...value.seen] }),
   };
 }
+// what the calculation has answered for, or null: it is no good, too. The record stays as it is
+export const seenIn = (area) => cleanRecipe(area)?.seen ?? null;
 // the five that NITC up to 1.8.0 knows
 export function plainRecipe(value) {
   const { ring, mode, anchor, capture, start } = cleanRecipe(value) ?? {};

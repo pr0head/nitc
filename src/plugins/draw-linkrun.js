@@ -8,7 +8,7 @@
 // since the run started (link_create) is done, a task the map asks for no more too; a
 // link destroyed is undone. The player may be ahead of the map and mark a task by a
 // press, the same press takes it back; a throw the map goes on not to show is asked
-// about (link-walk.js). "Проверить ещё раз" loads the map, COMM and the keys now.
+// about (link-walk.js). "Проверить ещё раз" loads the map and COMM now, the keys too, see KEYS_GAP_MS.
 // Each step brings the map to its portal, at a zoom showing every portal. A step done
 // stays half a second to be seen so, then the next one not done opens. Since the
 // throws are read from the map, everybody with the same plan sees the same progress.
@@ -62,6 +62,7 @@ const RING = '#ff8c1a', DONE = '#3fca4a';
 const WALK_M = 2000; // closer than this the route is on foot
 const RECORD = 100; // characters a mark takes in the storage, or more
 const SEEN_MS = 500; // a step is seen done that long
+const KEYS_GAP_MS = 30_000; // «Проверить ещё раз» asks for the keys so often: they are several requests
 const TURN_MS = 250; // the page has its new size that long: the map and the panel have theirs
 const TURN_EDGE = 24; // px from the edge of the free part of the map, not to have half of its ring
 
@@ -226,7 +227,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
     engine.load(); bus.emit('commPoll');
     const st = steps()[idx];
     if (st && !inView(st.portal)) around([st.portal, ...st.links.map((e) => e.to)]).then(() => { if (shown) news(); }, () => {});
-    if (now?.throws.length) { keysAsked = true; keys.ask(); if (keys.failed) paint(); }
+    if (now?.throws.length) { keysAsked = true; keys.ask({ gap: KEYS_GAP_MS }); if (keys.failed) paint(); }
     if (checked?.state !== 'busy' && !checked?.wait) onCheck();
     clearTimeout(patience);
     patience = setTimeout(() => { if (reloading) failed('Карта не отвечает. Попробуйте ещё раз'); }, 15000);
@@ -281,7 +282,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
         rowsBox(rows = rowsHtml(st)) +
         (next ? `<p class="lr-note">${esc(nextText(p, next.portal))}</p>` : '') + '</div>' +
         `<div class="lr-nav"><button type="button" class="ui-btn" data-act="prev" title="Предыдущий шаг" aria-label="Предыдущий шаг"${idx ? '' : ' disabled'}>‹</button>` +
-        `<button type="button" class="ui-btn lr-reload" data-act="refresh" title="Загрузить карту, COMM и ключи сейчас"${reloading ? ' disabled' : ''}>${reloading ? 'Проверяю…' : '↻ Проверить ещё раз'}</button>` +
+        `<button type="button" class="ui-btn lr-reload" data-act="refresh" title="Загрузить карту, COMM и ключи. Ключи — не чаще раза в полминуты"${reloading ? ' disabled' : ''}>${reloading ? 'Проверяю…' : '↻ Проверить ещё раз'}</button>` +
         `<button type="button" class="ui-btn" data-act="next" title="Следующий шаг" aria-label="Следующий шаг"${idx < s.length - 1 ? '' : ' disabled'}>›</button></div>`, here);
     }
     paintCheck();

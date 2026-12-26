@@ -131,3 +131,34 @@ test('the keys have not come: why, and when they can be asked for again; come, n
   await keys.reload();
   assert.equal(keys.failed, null);
 });
+
+test('asked for with a gap: not so soon after a whole load, but once it is over; a link thrown since, a word of new keys or a load that has failed are not waited with', async (t) => {
+  let calls = 0, status = 200;
+  t.mock.method(globalThis, 'fetch', async () => { calls++; return status === 200 ? page([item('X', 5)]) : Response.json({}, { status }); });
+  later(t, 80 * 60_000);
+  await keys.reload();
+  const gap = 300, soon = () => delay(20);
+  calls = 0;
+  keys.ask({ gap }); keys.ask({ gap }); await soon();
+  assert.equal(calls, 0); assert.equal(keys.failed, null);
+  await until(() => calls === 1); await delay(gap + 50);
+  assert.equal(calls, 1, 'for all the presses');
+  await keys.reload(); calls = 0;
+  keys.notice([['thrown', ['X']]]); assert.equal(keys.stock(60_000).sure, false);
+  keys.ask({ gap: 60_000 }); await soon();
+  assert.deepEqual([calls, keys.stock(60_000).sure], [1, true]);
+  keys.ask({ gap: 60_000 }); await soon(); assert.equal(calls, 1);
+  keys.ask(); await soon(); assert.equal(calls, 2);
+  // noticed while one is under way: another at once
+  const going = keys.reload(); keys.notice([['late', ['X']]]); keys.ask({ gap: 60_000 });
+  await going; await soon();
+  assert.deepEqual([calls, keys.stock(60_000).sure], [4, true]);
+  // one put off already, and a word of new keys: at once, and nothing after it
+  keys.ask({ gap }); keys.ask(); await soon(); assert.equal(calls, 5);
+  await delay(gap + 50); assert.equal(calls, 5);
+  const next = keys.reload(); keys.ask(); keys.ask({ gap: 60_000 });
+  await next; await soon(); assert.equal(calls, 7, 'nor does a press put the word off');
+  status = 500; await keys.reload(); assert.ok(keys.failed);
+  status = 200; await api.get('/v1/x'); calls = 0;
+  keys.ask({ gap: 60_000 }); await soon(); assert.equal(calls, 1);
+});

@@ -6,6 +6,7 @@ import { app, close, comm, draw, event, forgetMe, go, groundText, hide, html, le
 import { coordKey, linkKey } from '../src/game/link-rules.js';
 import { planSteps } from '../src/plugins/plan-steps.js';
 import { goRound } from '../src/plugins/plan-ways.js';
+import { keys } from '../src/state/keys.js';
 
 const MIN = 60_000, at = (x, y) => ({ lat: +(55.75 + y / 111_320).toFixed(6), lng: +(37.6 + x / 62_660).toFixed(6) });
 const portal = (id, x, y, faction = 'res') => ({ id, name: id, ...at(x, y), faction, level: 8, resoCount: 8 });
@@ -393,5 +394,33 @@ test('«Проверить ещё раз» in «Линковка» meets the lim
   assert.match(said(), /Ключи не загрузились \. Лимит запросов\. Повторить можно через \d+ с/);
   server.fail = null; await wait(40_000); await pressRun('refresh'); await wait(1000);
   assert.ok(!/Ключи не загрузились/.test(said()), said());
+  await leave();
+});
+
+test('a damaged note of what the calculation has seen: the steps are counted all the same, and the record stays as it is', async () => {
+  for (const seen of [5, 'abc', {}, [1, 2], ['zz'], { join: 1 }]) {
+    await start({ links: [link(X, Y)] });
+    const p = plans(), key = 'nitc.plan.' + p.id, area = { ring: [A, B, C].map(({ lat, lng }) => ({ lat, lng })), mode: 'fields', capture: true, start: '', seen, later: { x: 1 } };
+    const raw = JSON.stringify({ ...JSON.parse(tab.storage.getItem(key)), type: 'max', area, future: 7 });
+    tab.storage.setItem(key, raw); app.plans.heard(key); await pickPlan(p.id);
+    await go('sky'); await wait(2000);
+    assert.ok(!/Не получилось посчитать/.test(text()), JSON.stringify(seen));
+    assert.equal(app.counts.links, 1, JSON.stringify(seen));
+    assert.equal(tab.storage.getItem(key), raw);
+    await leave();
+  }
+});
+
+test('«Проверить ещё раз» in «Линковка» pressed again and again: the keys once in half a minute, a throw just marked is looked at at once', async () => {
+  await start(); await go('run'); await wait(3 * MIN);
+  const loads = () => server.log.filter((x) => x.path === 'me/keys').length;
+  await pressRun('refresh'); await screen(null); await wait(1000);
+  const n = loads();
+  for (let i = 0; i < 5; i++) { await pressRun('refresh'); await screen(null); await wait(3000); }
+  assert.equal(loads(), n);
+  await wait(20_000); assert.equal(loads(), n + 1, 'and once more for them all');
+  const m = loads(); keys.notice([['t', ['A']]]);
+  await pressRun('refresh'); await screen(null); await wait(1000);
+  assert.deepEqual([loads(), keys.stock(MIN).sure], [m + 1, true]);
   await leave();
 });

@@ -28,7 +28,7 @@ import { keys } from '../state/keys.js';
 import { createRun, doneLinks, doneTasks, resetDone } from './draw-linkrun.js';
 import { brokenHtml, emptyHtml, waitHtml } from './run-html.js';
 import { plans } from './plans.js';
-import { recipeReader, zonePoints, zonesOf } from './plan-recipe.js';
+import { recipeReader, seenIn, zonePoints, zonesOf } from './plan-recipe.js';
 import { createAreaSnapshotLoader } from './area-snapshot.js';
 import { calcWorker, FRESH_MS } from './plan-calc.js';
 import { createAside } from './plan-aside.js';
@@ -205,7 +205,7 @@ export function createCrossCheck({ container, map, engine, names, ov, markerPane
 
   // ---- what waits for the player ----
   let counted = { id: null, links: 0, fields: 0, open: null, lost: null, near: null }; // of the last steps; near: the links of the nearest ones
-  const askedOf = ({ now, input }) => { const p = plans.active(), id = p?.id ?? null; return { id, now, plan: planText(id, input.shapes, input.route), data: input.data, at: takenAt, seen: p?.area?.seen ?? null }; };
+  const askedOf = ({ now, input }) => { const p = plans.active(), id = p?.id ?? null; return { id, now, plan: planText(id, input.shapes, input.route), data: input.data, at: takenAt, seen: seenIn(p?.area) }; };
   // The questions by these steps → whether what the player keeps is other than the steps were counted with
   function weighs(now, input) {
     const what = askedOf({ now, input });
