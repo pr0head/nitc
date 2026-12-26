@@ -19,8 +19,9 @@ const TUNES = [['b', 'Яркость'], ['c', 'Контраст'], ['s', 'Нас
 
 export function mountLayers(container, engine) {
   const f = engine.prefs.filters;
-  const { panel } = addToolbarButton(container, { icon: LAYERS_ICON, title: 'Слои и фильтры' });
+  const { panel, close } = addToolbarButton(container, { icon: LAYERS_ICON, title: 'Слои и фильтры', onOpen: () => bus.emit('layersOpened') });
   panel.classList.add('tb-layers');
+  bus.on('toolActivated', (name) => { if (name === 'ruler') close(); });
 
   // column 1: base map, its theme and tune, then the highlight overlay
   const col1 = col();

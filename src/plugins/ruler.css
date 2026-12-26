@@ -1,0 +1,32 @@
+/* A compact mode hint next to the existing right-hand map toolbar. */
+.ruler-status {
+  position: absolute; right: calc(100% + 6px); top: 50%; transform: translateY(-50%);
+  padding: 8px 10px; white-space: nowrap; border-radius: 8px;
+  background: var(--panel-bg); border: 1px solid var(--line);
+  color: var(--text); font: 600 12px var(--font); font-variant-numeric: tabular-nums;
+}
+.ruler-status[hidden] { display: none; }
+@media (max-width: 560px) { .ruler-status { top: 6px; transform: none; } }
+.map.ruler-on { cursor: crosshair; }
+/* While measuring, map objects are only visible, not clickable. The Leaflet
+   container still receives normal clicks, pans, zooms and touch gestures. */
+.map.ruler-on .leaflet-pane, .map.ruler-on .leaflet-pane * { pointer-events: none !important; }
+
+.ruler-status { pointer-events: none; }
+.ruler-next { display: block; color: var(--muted); font: 11px var(--font); margin-top: 3px; }
+.ruler-next[hidden] { display: none; }
+.ruler-point {
+  display: grid; place-items: center; border-radius: 50%;
+  border: 2px solid var(--input); background: var(--accent); color: var(--input);
+  font: 700 11px var(--font); pointer-events: none;
+}
+/* The tracker and seasonal countdown can span the narrow map's second row.
+   Move the ruler below them only when those chips are actually visible. */
+@media (max-width: 900px) {
+  .app:has(.trk-chip:not([hidden]), .ny-count:not([hidden])) .ruler-item {
+    margin-top: calc(52px + var(--safe-t));
+  }
+  .app:has(.trk-chip:not([hidden])):has(.ny-count:not([hidden])) .ruler-item {
+    margin-top: calc(96px + var(--safe-t));
+  }
+}

@@ -5,7 +5,7 @@
 //   bottom-left : COMM (activity log of the visible area); expanded, it covers
 //                 the draw panel
 //   top-centre  : world MU balance; under it, the agent the tracker focuses
-//   top-right   : layers button; the portal card docks in the corner and the
+//   top-right   : layers and ruler; the portal card docks in the corner and the
 //                 button moves to its left while the card is open
 //   bottom-right: my location, zoom, map status (what is shown, load state), attribution
 import { createMap } from '../map/engine.js';
@@ -14,6 +14,7 @@ import { session } from '../state/session.js';
 import { bus } from '../state/bus.js';
 import { prefs } from '../state/prefs.js';
 import { mountLayers } from './layers.js';
+import { mountRuler } from '../plugins/ruler.js';
 import { mountPortalCard } from './portal-card.js';
 import { mountFieldStack } from './field-stack.js';
 import { mountFavorites } from '../plugins/favorites.js';
@@ -80,6 +81,7 @@ export function showApp(root) {
   root.querySelector('.who__brand').insertAdjacentHTML('afterbegin', `<span class="ny-only ny-brand-hat">${HAT}</span>`);
   root.querySelector('.who').insertAdjacentHTML('beforeend', garland());
   mountLayers(app, engine);
+  mountRuler(app, engine);
   mountPlans(engine); // before draw tools: they open the last plan
   mountDrawTools(app, engine, menu);
   mountFavorites(menu, engine);
