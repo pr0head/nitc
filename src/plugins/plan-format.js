@@ -182,9 +182,10 @@ export function planParts(shapes) {
 }
 export const linkCount = (shapes) => planParts(shapes).size;
 
+export const isOne = (n) => n % 10 === 1 && n % 100 !== 11;
 export const plural = (n, one, few, many) => {
   const d = n % 10, h = n % 100;
-  return n + ' ' + (d === 1 && h !== 11 ? one : d >= 2 && d <= 4 && (h < 12 || h > 14) ? few : many);
+  return n + ' ' + (isOne(n) ? one : d >= 2 && d <= 4 && (h < 12 || h > 14) ? few : many);
 };
 export const linksText = (n) => plural(n, 'линк', 'линка', 'линков');
 

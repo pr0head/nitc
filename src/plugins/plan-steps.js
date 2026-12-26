@@ -604,7 +604,7 @@ export function planSteps(input) {
   });
   const steps = arrange(base, spots, chosen.start), sum = tally(steps);
   for (const s of steps) for (const t of s.tasks) for (const h of t.ends ?? []) Object.assign(h, { portal: s.portal, step: s });
-  if (input.advise) advise(hurdles);
+  if (input.advise) advise(hurdles, fallsWith(plan, standing));
   for (const s of steps) {
     s.fields = sum.made.get(s);
     if (s.bad?.by) s.bad = { ...s.bad, by: steps.find((x) => x.i === s.bad.by - 1).n };
@@ -663,17 +663,24 @@ export function planSteps(input) {
 // The portal to flip for each hurdle of the player's own faction that nothing is said about yet, the fewest
 // for all of them, in h.advice. It is advice alone: the hurdle stays till the player picks. None for what the player
 // keeps (h.kept), nor for what is only in the way of throws that can't be made for that; a portal the kept would
-// fall with too is advised only if every end is such a one
-function advise(hurdles) {
+// fall with too is advised only if every end is such a one. up(key): the links of the plan that stand and would fall with
+// the portal, to be thrown again: each weighs as much as a virus
+function advise(hurdles, up) {
   const kept = hurdles.filter(isKept), lost = new Set(kept.flatMap((h) => h.over)), count = new Map(), takes = (key) => count.get(key) ?? 0;
   for (const h of kept) for (const { key } of h.ends) count.set(key, takes(key) + 1);
   const rest = hurdles.filter((h) => h.mine && h.said === undefined && !h.portal && !h.over.every((id) => lost.has(id)));
-  const good = new Map(rest.map((h) => { const free = h.ends.filter((p) => !takes(p.key)); return [h, free.length ? free : h.ends]; })), of = (hs) => hs.map((h) => good.get(h).map((p) => p.key)), cost = (key) => 1 + takes(key);
+  const good = new Map(rest.map((h) => { const free = h.ends.filter((p) => !takes(p.key)); return [h, free.length ? free : h.ends]; })), of = (hs) => hs.map((h) => good.get(h).map((p) => p.key)), cost = (key) => 1 + takes(key) + up(key);
   const flips = new Set(coverOf(of(rest.filter((h) => !h.field)), cost));
   // a field falls with the links more often than not
   for (const key of coverOf(of(rest.filter((h) => h.field && !good.get(h).some((p) => flips.has(p.key)))), cost)) flips.add(key);
   const falls = (p) => rest.filter((h) => h.ends.some((q) => q.key === p.key)).length;
-  for (const h of rest) h.advice = good.get(h).filter((p) => flips.has(p.key)).sort((x, y) => falls(y) - falls(x))[0];
+  for (const h of rest) h.advice = good.get(h).filter((p) => flips.has(p.key)).sort((x, y) => falls(y) - falls(x) || up(x.key) - up(y.key))[0];
+}
+// portal's key → how many of the plan's links that stand fall with it
+export function fallsWith(plan, standing) {
+  const up = new Map();
+  for (const e of plan.links) if (standing.has(e.id)) for (const { key } of [e.a, e.b]) up.set(key, (up.get(key) ?? 0) + 1);
+  return (key) => up.get(key) ?? 0;
 }
 // left to stand by the player, and nothing picked for another takes it down
 export const isKept = (h) => !!h.kept && !h.portal;
@@ -798,13 +805,13 @@ export const fieldsText = (n) => plural(n, 'поле', 'поля', 'полей')
 export const changeText = (n) => (n ? `${n > 0 ? '+' : '−'}${fieldsText(Math.abs(n))}` : 'поля целы');
 export const keysText = (n) => plural(n, 'ключ', 'ключа', 'ключей');
 export function taskText(t) {
-  if (t.kind === 'virus') return 'перекрасить вирусом';
+  if (t.kind === 'virus') return 'применить вирус';
   if (t.kind === 'raze') return 'снести';
   if (t.kind === 'keys') return `взять ${keysText(t.count)}`;
   return t.capture ? (t.enemy ? 'снести и захватить' : 'захватить') : 'поставить 8 резонаторов';
 }
 export function linkBlockText(block) {
   if (!block) return '';
-  if (block.marks) return 'По отметкам портал под полем. Если линки упали, сбросьте прогресс';
+  if (block.marks) return 'По отметкам портал под полем. Если линки упали, сбросьте отметки';
   return block.by == null ? 'Портал уже под полем' : 'Под полем шага ' + block.by + ': отсюда не кинуть';
 }
