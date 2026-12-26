@@ -537,7 +537,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
       now = next; input = from; lp = next?.plan ?? null; checked = status; left = null;
       if (!lp) { settleDown(); presses.clear(); fail.close(); idx = 0; empty(); return; }
       const known = (p) => p.resos != null, s = steps();
-      if (me.agent?.faction) walk.holdOn(lp.links, (e) => known(e.a) && known(e.b));
+      if (me.agent?.faction) walk.holdOn(lp.links, (e) => known(e.a) && known(e.b), now.ends);
       const to = walk.choose(s, early, off), stay = walk.where(s);
       // the step on screen has just been done
       if (stay != null && stay !== to && s[stay].done && !entering && !early && off == null) {

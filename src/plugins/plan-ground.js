@@ -371,7 +371,7 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
   function ask() {
     if (prices.busy) return;
     if (prices.skips(it.problems.filter((p) => p.hurdles).flatMap((p) => p.hurdles.filter((h) => p.hurdles.length === 1 || folds.has(h.id))), paintPrices)) return;
-    const end = spent <= ENDS_MS && [...el.querySelectorAll('[data-edge]:not(:disabled)')].flatMap((s) => [...s.options].filter((o) => o.value && !o.selected).map((o) => [s.dataset.edge, o.value]))
+    const end = spent <= ENDS_MS && [...el.querySelectorAll('[data-edge]:not(:disabled)')].filter((s) => it.now.own || it.now.tried[s.dataset.edge]).flatMap((s) => [...s.options].filter((o) => o.value && !o.selected).map((o) => [s.dataset.edge, o.value]))
       .find((x) => !prices.has(x.join(' ')));
     if (end) prices.count(end.join(' '), { edge: end[0], portal: portalOf(end[1]) }, (ms) => { spent += ms; if (spent <= ENDS_MS) ask(); if (!prices.busy) paintPrices(); });
   }

@@ -114,7 +114,7 @@ export function playLong(seed, stat = {}) {
       for (; k < 5 && t.walk.settle(t.now, { stockAt: t.stock && !t.spent.length ? t.stock.from : null, at: clock }); k++) t.now = count(p);
       if (k === 5) wrong('the marks never settle');
       t.walk.changed();
-      t.walk.holdOn(t.now.plan.links, (e) => e.a.resos != null && e.b.resos != null);
+      t.walk.holdOn(t.now.plan.links, (e) => e.a.resos != null && e.b.resos != null, t.now.ends);
       t.i = t.walk.choose(t.now.steps, false, left);
       if (t.now.steps.length) { t.walk.show(t.now.steps, t.i); read(t); }
     };

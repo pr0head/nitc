@@ -229,7 +229,8 @@ test('«Начать с» and «Закончить на» together leave no thro
       if (got.lost?.edges.length) given.add(got.lost.edges.join());
     }
   }
-  assert.ok(given.has('start,end'), [...given].join(' '));
+  // where to begin stays: with the end free the app finds one that spoils nothing
+  assert.deepEqual([...given], ['end']);
 });
 
 test('Р7: a part thrown, a portal left out: every throw can be made, whatever way the linking went by before', () => {

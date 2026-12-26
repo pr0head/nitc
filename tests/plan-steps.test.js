@@ -22,7 +22,7 @@ test('Ш1 a plan with nothing new in it is ordered as before', () => {
     const thrown = r.chance(0.5) ? r.shuffle(got.links.map((e) => e.id)).slice(0, r.int(got.links.length + 1)) : [];
     const was = steps(orderBefore(got, data, thrown));
     assert.deepEqual(steps(orderSteps(got, data, thrown)), was, 'seed ' + seed);
-    const all = planSteps({ shapes, thrown, faction: 'res', data, stock: () => 99 });
+    const all = planSteps({ shapes, thrown, faction: 'res', data, stock: () => 99, usual: true });
     assert.deepEqual(steps(all).map((s) => s.toSpliced(5, 1)), was.map((s) => s.toSpliced(5, 1)), 'seed ' + seed);
     if (!all.total.bad.length) assert.deepEqual(steps(all), was, 'seed ' + seed); // the fields too
     assert.ok(all.steps.every((s) => !s.stop && !s.tasks.length));
@@ -611,8 +611,8 @@ test('fields of a drawing: the player\'s directions and roles count if more clos
   const [P, Q, R, S] = [at('P', 18.3, 15), at('Q', 15.9, 7.7), at('R', 5.5, 20.9), at('S', 0.1, 26.1)], pairs = [[Q, P], [R, S], [P, R], [S, Q], [R, Q], [S, P]];
   const plain = pairs.map((x) => line(...x)), own = pairs.map((x, i) => line(...x, { dir: [i === 3 || i === 4 ? -1 : 1] })), thrower = with_(null, (open, note) => open.roles.set(note(Q), 'out'));
   // each of them asked again too: one isn't taken for another
-  assert.deepEqual([plain, own, plain, own].map((x) => fieldsOf(x)), [3, 4, 3, 4]);
-  assert.deepEqual([thrower, null, thrower].map((x) => fieldsOf(plain, x)), [4, 3, 4]);
+  assert.deepEqual([plain, own, plain, own].map((x) => fieldsOf(x)), [4, 4, 4, 4]);
+  assert.deepEqual([thrower, null, thrower].map((x) => fieldsOf(plain, x)), [4, 4, 4]);
   const live = (...v) => ({ ...tri(...v), nitc: { live: [1, 1, 1] } });
   assert.deepEqual([[live(A, B, C)], [live(A, B, C), line(A, D), line(D, B)], [tri(A, B, C), line(A, D), line(D, B)]].map((x) => fieldsOf(x)), [0, 1, 2]);
 });

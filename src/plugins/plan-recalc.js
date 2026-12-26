@@ -145,7 +145,7 @@ function work({ recipe, plan, data, faction, thrown = [], hold, tasks = new Map(
   const ground = (r) => calcGround({ type, recipe: r, data, faction, roles: open.roles, arrows, thrown: up });
   const mine = [...new Set([...links.values()].flatMap((e) => [e.a.key, e.b.key]))];
   const unchanged = plan.area?.made?.[1] === recipeHash(recipe); // the drawing was made by these parameters
-  const drawn = (r, tell, more) => draw({ recipe: r, ground, links: [...links.values()], search: { stock: owned ? stock : null, fresh: anew || unchanged, ...more }, start: up.length ? null : open.start, was: mine, round: (hub) => roundOf(shapes, hub), rebased: (x) => rebased(plan.area, x), progress: tell });
+  const drawn = (r, tell, more, of = shapes) => draw({ recipe: r, ground, links: [...links.values()], search: { stock: owned ? stock : null, fresh: anew || unchanged, ...more }, start: up.length ? null : open.start, was: mine, round: (hub) => roundOf(of, hub), rebased: (x) => rebased(plan.area, x), progress: tell });
   // what comes of the same parameters with the links in the way taken down, or null; as many fields as possible
   // take long to be found, so there it is only whether there are any
   const razed = (r, tell) => { try { const got = drawn({ ...r, capture: true }, tell, { fresh: true, ...ROUGH }); return got.made && got; } catch (error) { if (error instanceof Refusal) return null; throw error; } };
@@ -245,6 +245,11 @@ function work({ recipe, plan, data, faction, thrown = [], hold, tasks = new Map(
     const every = open.skip.size ? count(whole(plan)) : present, late = new Set(every.total.bad.filter(({ by }) => by.cover).map(({ e }) => e.id));
     if (late.size) tries.push(rest((max ? fine : (list) => list)(todoOf(every).filter((e) => late.has(e.id) || !had.bars.has(e.id))), false));
     for (const less of tries) if (less && (!best || compareWorth(less.value, best.value) < 0) && (!plain || compareWorth(less.value, had) < 0)) { best = less; same = false; }
+    // a fan goes round as the one there is: what is left of it may go another way, and more may come of that
+    if (best && tries.includes(best) && recipe.way === 'fan') {
+      const got = drawn(recipe, undefined, undefined, best.next.shapes).made, more = got && dress(got);
+      if (more && compareWorth(more.value, best.value) < 0) best = more;
+    }
   }
   // No drawing comes of it, but the one there is can be thrown to the end: over a link that only passes, say
   if (!best) {

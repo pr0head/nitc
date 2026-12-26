@@ -37,6 +37,7 @@ import { coordKey, linkKey, pointSetKey, validPoint } from '../game/link-rules.j
 import { hashOf } from './plan-format.js';
 import { linksOf } from './draw-links.js';
 import { LATE_MS, inside, showsLink } from './plan-sight.js';
+import { GOES } from './plan-steps.js';
 
 // A record: [when, state, its place: a link of the next step of throws and the number it
 // had, all the links and fields the map had of the portal, they fell with it (of a throw: its own
@@ -72,11 +73,11 @@ const pointAt = (key) => { const [lat, lng] = key.split(',').map(Number); return
 export const thrownOf = (ids, tasks) => new Set([...ids, ...[...tasks].filter(([key, r]) => !key.includes(':')).map(([id]) => id)]);
 
 // The held directions as kept: [the hash of the links they are for, {link id: which of its two
-// ends throws, 0 or 1}]. → link id → the portal's key; null: none, or not readable
+// ends throws, 0 or 1}, where the list begins and ends (GOES of plan-steps.js)]. → link id → the portal's key; null: none, or not readable
 function readHold(saved, links) {
-  const [of, ends] = Array.isArray(saved) ? saved : [];
+  const [of, ends, goes] = Array.isArray(saved) ? saved : [];
   if (typeof of !== 'string' || !ends || typeof ends !== 'object' || Array.isArray(ends)) return null;
-  return { of, hold: new Map(Object.entries(ends).filter(([id, i]) => links.has(id) && (i === 0 || i === 1)).map(([id, i]) => [id, id.split('|')[i]])) };
+  return { of, hold: new Map([...Object.entries(ends).filter(([id, i]) => links.has(id) && (i === 0 || i === 1)).map(([id, i]) => [id, id.split('|')[i]]), ...(typeof goes === 'string' ? [[GOES, goes]] : [])]) };
 }
 
 const drawingOf = (links) => [...links.keys()].sort().join(' ');
@@ -148,7 +149,7 @@ export function createWalk({ load, loadTasks = () => ({}), save, loadHold = () =
   }
   const begun = () => thrown.size > 0 || tasks.size > 0;
   let unheld = false; // the directions didn't fit
-  const keepHold = () => { unheld = saveHold(planId, hold.size ? [hashOf(heldFor), Object.fromEntries([...hold].map(([id, key]) => [id, id.split('|').indexOf(key)]))] : null) === false; };
+  const keepHold = () => { unheld = saveHold(planId, hold.size ? [hashOf(heldFor), Object.fromEntries([...hold].filter(([id]) => id !== GOES).map(([id, key]) => [id, id.split('|').indexOf(key)])), ...(hold.has(GOES) ? [hold.get(GOES)] : [])] : null) === false; };
   // the kept directions, unless they are for another drawing and nothing is marked
   function takeHold() {
     const kept = readHold(loadHold(planId), links);
@@ -531,8 +532,10 @@ export function createWalk({ load, loadTasks = () => ({}), save, loadHold = () =
     // portal taken on the way must not turn the links of the step it stands in
     // of those of a role the role itself tells, of those worked out the plan. One of another tab's turned here isn't written:
     // the tabs may know different things of the map, and would turn it for ever
-    holdOn(edges, known) {
+    // goes: where the list begins and ends now
+    holdOn(edges, known, goes = null) {
       let news = false;
+      if (goes != null && hold.get(GOES) !== goes) { news = !heard.has(GOES) || heard.get(GOES) !== hold.get(GOES); hold.set(GOES, goes); }
       for (const e of edges) if (!e.pin && !e.role && !e.calc && !e.held && known(e) && hold.get(e.id) !== e.from.key) { news ||= !heard.has(e.id) || heard.get(e.id) !== hold.get(e.id); hold.set(e.id, e.from.key); }
       if (news && planId != null) keepHold();
     },

@@ -284,7 +284,7 @@ test('kept directions: another drawing frees them while nothing is marked; corre
   const first = n();
   own(g); g.setRoute(changeRoute(null, end)); assert.equal(g.walk.changed(), true); g.turn();
   assert.equal(dirsOf(g), was); // an edit of the steps: no other links
-  g.setRoute(null, more); assert.equal(g.walk.hold.size, 0); g.setRoute(null, [tri(A, B, C)]); assert.equal(g.walk.hold.size, 3); // undone
+  g.setRoute(null, more); assert.equal(g.walk.hold.size, 0); g.setRoute(null, [tri(A, B, C)]); assert.equal(g.walk.hold.size, 4); // undone; with where the list begins and ends
   g.setRoute(null, more); assert.equal(g.walk.changed(), true); g.turn();
   assert.notEqual(dirsOf(g).split(' ').slice(0, 3).join(' '), was);
   assert.notEqual(n(), first);

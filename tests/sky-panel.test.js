@@ -129,7 +129,7 @@ const isAct = (act) => (d) => d.act === act;
 
 test('«Понятно» answers its own question or the whole block, the plan is not touched; answered ones can be answered otherwise', () => {
   const p = sky(input([[X, Y], [Z, Y], [S, T, 'res']]));
-  assert.match(p.html(), /Требует решения: 3<.*Линк вашей фракции S – T пересекает план: 1 линк.*Советуем вирус на «[ST]».*Через «Y» мешают 2 линка.*Снести «Y»: шаг 1.*Отметить все понятными \(2\)/s);
+  assert.match(p.html(), /Требует решения: 3<.*Линк вашей фракции S – T пересекает план: 1 линк.*Советуем вирус на «[ST]».*Через «Y» мешают 2 линка.*Снести «Y»: шаг 2.*Отметить все понятными \(2\)/s);
   assert.ok(!/<select/.test(p.html()), 'the choices are folded');
   p.press((d) => d.act === 'fold' && d.fold.includes('step')); p.press((d) => d.act === 'fold' && d.fold === linkKey(X, Y));
   p.press((d) => d.act === 'ok' && d.h === linkKey(X, Y));
