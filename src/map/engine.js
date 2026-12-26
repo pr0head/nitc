@@ -8,6 +8,7 @@ import './gestures.js';
 import 'leaflet/dist/leaflet.css';
 import { MAP } from '../config.js';
 import { getMap } from '../api/intel.js';
+import { budget } from '../api/budget.js';
 import { preflightCooldown } from '../api/retry-after.js';
 import { adaptMap } from '../adapter/model.js';
 import { makeGroups, render, setGroupOpacity, fieldVisible, portalVisible, fcol, ll } from './render.js';
@@ -143,6 +144,7 @@ export function createMap(el, { onStatus, onPortalClick, onUnauthorized } = {}) 
   let gen = 0;          // generation guard — only the latest load may render
   let inflight = null;  // AbortController of the current request
   let debounce = null;
+  let resume = null;    // the load waiting for the server's pause (429) to end
   let selectedId = null;
   let lastData = null;  // last adapted /map response — filters re-render this, no refetch
 
@@ -219,8 +221,19 @@ export function createMap(el, { onStatus, onPortalClick, onUnauthorized } = {}) 
     }
   }
 
+  // The server asked for a pause: say so, keep what is shown and load the area
+  // in view once it is over.
+  function waitOut(wait) {
+    clearTimeout(resume);
+    resume = setTimeout(() => { if (!document.hidden) load(); }, wait + 50);
+    onStatus?.({ loading: false, error: 'rate_limited', retryAfter: Math.ceil(wait / 1000), zoom: map.getZoom() });
+  }
+
   async function load() {
     clearTimeout(debounce);
+    clearTimeout(resume);
+    const pause = preflightCooldown.remaining();
+    if (pause) { waitOut(pause); return; }
     const my = ++gen;
     inflight?.abort();
     inflight = new AbortController();
@@ -244,7 +257,7 @@ export function createMap(el, { onStatus, onPortalClick, onUnauthorized } = {}) 
       return data;
     } catch (e) {
       if (e?.name === 'AbortError' || my !== gen) return;
-      preflightCooldown.note(e);
+      if (e?.status === 429) { waitOut(preflightCooldown.remaining()); return; }
       if (e?.code === 'unauthorized') { onUnauthorized?.(); return; }
       onStatus?.({ loading: false, error: e?.code || 'request_failed', retryAfter: e?.retryAfter || 0, zoom });
     }
@@ -252,7 +265,7 @@ export function createMap(el, { onStatus, onPortalClick, onUnauthorized } = {}) 
 
   function scheduleLoad() {
     clearTimeout(debounce);
-    debounce = setTimeout(load, MAP.moveDebounceMs);
+    debounce = setTimeout(load, budget.moveDelay());
   }
 
   map.on('moveend', () => {
@@ -379,7 +392,7 @@ export function createMap(el, { onStatus, onPortalClick, onUnauthorized } = {}) 
     return lastData ? { data: lastData, at: lastData.observedAt } : null;
   }
 
-  function destroy() { clearInterval(timer); inflight?.abort(); map.remove(); }
+  function destroy() { clearInterval(timer); clearTimeout(debounce); clearTimeout(resume); inflight?.abort(); map.remove(); }
 
   return {
     map, portalAtPointer, baseMaps: BASE_MAPS, prefs, setBaseMap, setBaseTheme, setBaseTune, resetBaseTune, effectiveDark, baseTuneNow, forceDark,

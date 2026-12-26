@@ -12,7 +12,11 @@
 //   cursor=next            → older pages, until next is empty
 //   after                  → newer events, oldest→newest; keep the returned
 //                            after and read again at once while more=true
-//   bbox change            → drop items and pointers, start over
+//   bbox change            → start over; the old rows and pointers go once the
+//                            new page is in, so a failed load leaves the old feed
+// After a 429 the feed waits out the server's pause, then catches up. Folded on
+// a phone it is out of sight: it follows the map at a slower pace (COMM_HIDDEN)
+// and catches up when opened.
 // A field's MU can arrive later: while a loaded field event still has mu=null
 // the first page is re-read on poll and merged by id (pointers untouched).
 //
@@ -25,8 +29,10 @@
 import L from 'leaflet';
 import { createMapPane } from '../map/panes.js';
 import './comm.css';
-import { MAP, FACTION } from '../config.js';
+import { MAP, COMM_HIDDEN, FACTION } from '../config.js';
 import { getActivity } from '../api/intel.js';
+import { budget } from '../api/budget.js';
+import { preflightCooldown } from '../api/retry-after.js';
 import { adaptEvent } from '../adapter/model.js';
 import { fcol } from '../map/render.js';
 import { geodesicPath, distanceM, fmtLength } from '../map/geo.js';
@@ -86,7 +92,11 @@ export function mountComm(container, engine, menu) {
   let items = [];          // newest first
   const byId = new Map();  // id → event (dedupe, late MU)
   let next = '', after = '';
-  let bbox = null, bboxKey = '';
+  let bbox = null;         // the area of the loaded rows
+  let want = '';           // key of the area loaded or being loaded
+  let stale = true;        // that area is not the one to show, or failed to load
+  let readAt = 0;          // when the feed last asked the server
+  let resume = null;       // the read waiting for the server's pause to end
   let gen = 0, ctrl = null;
   let loading = false, loadingOlder = false, polling = false;
   let err = '';
@@ -113,26 +123,50 @@ export function mountComm(container, engine, menu) {
   function fail(e, my) {
     if (e?.name === 'AbortError' || my !== gen) return;
     if (e?.code === 'unauthorized') { location.reload(); return; }
+    if (e?.status === 429 && paused()) return;
     err = errText(e?.code, e?.retryAfter);
+  }
+
+  // The server's pause after a 429: say so, and read again once it is over.
+  function paused() {
+    const wait = preflightCooldown.remaining();
+    if (!wait) return false;
+    err = errText('rate_limited', Math.ceil(wait / 1000));
+    clearTimeout(resume);
+    resume = setTimeout(() => { if (!document.hidden) refresh(); }, wait + 50);
+    return true;
+  }
+
+  // whatever the feed needs now: the new area's first page, or what is newer
+  function refresh() {
+    clearTimeout(resume);
+    if (paused()) { paint(); return; }
+    if (stale) first(); else poll();
   }
 
   async function first() {
     const my = ++gen;
     ctrl?.abort(); ctrl = new AbortController();
-    bbox = bboxNow(); bboxKey = keyOf(bbox);
-    items = []; byId.clear(); next = ''; after = ''; err = '';
+    const box = bboxNow();
+    want = keyOf(box); stale = false; readAt = Date.now(); err = '';
     loading = true; loadingOlder = false; paint();
     try {
-      const r = await getActivity(bbox, {}, ctrl.signal);
+      const r = await getActivity(box, {}, ctrl.signal);
       if (my !== gen) return;
+      bbox = box; items = []; byId.clear();
       add(r.items); next = r.next || ''; after = r.after || '';
-    } catch (e) { fail(e, my); } finally {
+    } catch (e) {
+      if (my === gen) stale = true;
+      fail(e, my);
+    } finally {
       if (my === gen) { loading = false; paint(); }
     }
   }
 
   async function older() {
     if (!next || loading || loadingOlder) return;
+    const had = err;
+    if (paused()) { if (!had) paint(); return; } // scrolling asks again and again
     const my = gen;
     loadingOlder = true; paint('older');
     try {
@@ -148,7 +182,7 @@ export function mountComm(container, engine, menu) {
     if (polling || loading || !bbox) return;
     // an area that was empty from the start has after="" — just retry page one
     if (!after) { if (!items.length) await first(); return; }
-    polling = true;
+    polling = true; readAt = Date.now();
     const my = gen;
     try {
       let more = true;
@@ -176,18 +210,40 @@ export function mountComm(container, engine, menu) {
   // inside the feed's area keeps the feed, so the list you were reading
   // doesn't vanish under you; a portal outside it brings the new area's feed.
   let keepUntil = 0, deb = null;
+  const onScreen = () => st.open || !phone.matches;
   const inFeed = (p) => !!bbox && p.lat >= bbox.s && p.lat <= bbox.n &&
     [p.lng, p.lng - 360, p.lng + 360].some((x) => x >= bbox.w && x <= bbox.e);
   map.on('moveend', () => {
     clearTimeout(deb);
+    const keep = Date.now() < keepUntil;
     deb = setTimeout(() => {
-      if (Date.now() < keepUntil) { keepUntil = 0; return; }
-      if (keyOf(bboxNow()) !== bboxKey) first();
-    }, MAP.moveDebounceMs);
+      if (keep) { keepUntil = 0; return; }
+      follow();
+    }, onScreen() ? budget.moveDelay() : COMM_HIDDEN.settleMs);
   });
-  setInterval(() => { if (!document.hidden) poll(); }, MAP.refreshMs);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
-  bus.on('commPoll', poll); // the link run's "Обновить": now, not at the next tick
+  // the map's area, if the feed has another one
+  function follow() {
+    if (keyOf(bboxNow()) === want && !stale) return;
+    stale = true;
+    refresh();
+  }
+  // Now, not at the next tick: the feed comes on screen, or the link run's
+  // "Обновить". Out of sight the feed may not have followed the map yet.
+  function catchUp() {
+    clearTimeout(deb);
+    if (keyOf(bboxNow()) !== want) stale = true;
+    refresh();
+  }
+  function tick() {
+    if (document.hidden) return;
+    // a second of slack: timers drift
+    const fresh = Date.now() - readAt < COMM_HIDDEN.refreshMs - 1000;
+    if (!onScreen() && fresh && !stale && !err) return;
+    refresh();
+  }
+  setInterval(tick, MAP.refreshMs);
+  document.addEventListener('visibilitychange', tick);
+  bus.on('commPoll', () => { if (onScreen()) refresh(); else catchUp(); });
 
   // ---- render ----
   const visible = () => items.filter((ev) => {
@@ -293,14 +349,16 @@ export function mountComm(container, engine, menu) {
   function setOpen(open) {
     if (open) backOpen(fold); else backClosed(fold);
     if (st.open === open) return;
+    const was = onScreen();
     st.open = open; prefs.save(); paint('end');
+    if (!was && onScreen()) catchUp();
   }
   if (st.open) backOpen(fold);
   // a focus picked on a phone shows the map, not this full-screen list
   bus.on('agentFocus', (a) => { if (a && phone.matches) setOpen(false); });
   toggleBtn.addEventListener('click', () => setOpen(!st.open));
   shade.addEventListener('click', fold);
-  phone.addEventListener('change', () => paint());
+  phone.addEventListener('change', () => { paint(); if (!phone.matches && !st.open) catchUp(); });
   menu.add({ icon: COMM_ICON, label: 'COMM', onClick: () => setOpen(true) }).classList.add('menu-phone');
   // reaching the top loads the next older page
   listEl.addEventListener('scroll', () => {

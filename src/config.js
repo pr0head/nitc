@@ -26,8 +26,17 @@ export const MAP = {
   center: [55.7558, 37.6173], // Moscow
   zoom: 15,
   minPortalZoom: 15, // below this the API omits portals (links-only LOD)
+  requestsPerMin: 60,
   moveDebounceMs: 350,
+  moveDebounceMaxMs: 2500, // the same wait when the minute's budget is nearly spent
   refreshMs: 30000,
+};
+
+// COMM while its feed is off screen (folded on a phone): only the agent tracker
+// and the link run read it then, so it follows the map at a slower pace.
+export const COMM_HIDDEN = {
+  settleMs: 5000,
+  refreshMs: 60000,
 };
 
 // Agent tracker: how far back COMM events count, the zoom it shows from and

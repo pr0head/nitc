@@ -24,6 +24,7 @@
 // are read when shown (at most once a minute) and by «обновить» — no polling.
 import { FACTION, MAP } from '../config.js';
 import { getScore, getRating, getTerritorial } from '../api/intel.js';
+import { preflightCooldown } from '../api/retry-after.js';
 import { adaptScore, adaptRating, adaptTerritory } from '../adapter/model.js';
 import { fcol } from '../map/render.js';
 import { s2Token, regionName } from '../map/s2.js';
@@ -104,6 +105,7 @@ export function mountScore(container, menu, center) {
   }
 
   async function load() {
+    if (!preflightCooldown.canStart()) return; // the next tick asks again
     try {
       const s = adaptScore(await getScore());
       if (s.status !== 'partial') { last = s; if (s.status === 'ready') lastReady = s; }

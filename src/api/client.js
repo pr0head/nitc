@@ -4,7 +4,8 @@
 import { API_BASE } from '../config.js';
 import { session } from '../state/session.js';
 import { bus } from '../state/bus.js';
-import { retryAfterSeconds } from './retry-after.js';
+import { budget } from './budget.js';
+import { preflightCooldown, retryAfterSeconds } from './retry-after.js';
 
 // Raised for every non-2xx (and network) failure, carrying a stable `code`
 // callers can branch on without parsing messages.
@@ -58,6 +59,7 @@ async function request(method, path, { body, signal, auth = true, etag = false, 
   const cached = etag && etagCache.get(path);
   if (cached) headers['If-None-Match'] = cached.etag;
 
+  if (headers.Authorization) budget.count();
   let res;
   try {
     res = await fetch(url, {
@@ -83,10 +85,12 @@ async function request(method, path, { body, signal, auth = true, etag = false, 
     // the account has not accepted the game's terms: nothing works until it
     // does, in the game app — the map explains it once (app.js)
     if (code === 'legal_required') bus.emit('legalRequired', errOf(data)?.message);
-    throw new ApiError(code, errOf(data)?.message, {
+    const error = new ApiError(code, errOf(data)?.message, {
       status: res.status,
       retryAfter: retryAfterSeconds(res.headers.get('Retry-After')),
     });
+    if (auth) preflightCooldown.note(error); // the login has a limit of its own
+    throw error;
   }
 
   if (etag) {

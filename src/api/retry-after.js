@@ -21,4 +21,7 @@ export function createCooldown(now = Date.now) {
   };
 }
 
+// The pause the server asked for, one for the whole page: the transport notes
+// every 429 here, and whatever loads by itself (map, COMM, score, keys, the
+// planners) waits it out.
 export const preflightCooldown = createCooldown();

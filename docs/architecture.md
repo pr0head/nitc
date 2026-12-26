@@ -15,7 +15,8 @@
 ```
 src/
   api/        transport: fetch+Bearer, ETag-кеш, AbortController, generation-guard,
-              маппинг ошибок (HTTP+error.code), соблюдение Retry-After
+              маппинг ошибок (HTTP+error.code), общая пауза по Retry-After,
+              счётчик своих запросов за минуту (budget)
   adapter/    map/portal/activity JSON -> внутренняя модель; faction-normalize;
               линк по source_portal_id; поле = 3 вершины; антимеридиан/геодезия
   map/        движок + отрисовка (порталы, линки, поля), canvas-оверлей подсветки
@@ -71,14 +72,19 @@ Event   { id:int64, kind, time, actorId, nickname, faction, portals:[{id,name,la
 ## Поток данных
 1. Логин → токен `scope: intel:read` в `localStorage` (перезагрузка не
    разлогинивает); выход — отзыв сессии и сброс.
-2. `moveend`/zoom/`rotate` → debounce ~350 мс → `GET /map` (bbox+целый zoom), abort старого,
-   generation-guard, ETag/304.
+2. `moveend`/zoom/`rotate` → debounce → `GET /map` (bbox+целый zoom), abort старого,
+   generation-guard, ETag/304. Debounce — 350 мс, пока за минуту ушло не больше
+   половины лимита; дальше растёт до 2,5 с (`src/api/budget.js`), COMM ждёт столько же.
 3. Рендер по модели; выбор портала → `GET /portals/{id}` (ETag/304, прежний
    запрос отменяется).
 4. COMM: первая страница без курсора (50 новых→старых); `cursor=next` в прошлое;
-   `after` для новых (старые→новые), дочитывать при `more=true`; сброс курсоров при смене bbox.
+   `after` для новых (старые→новые), дочитывать при `more=true`; при смене bbox лента и курсоры
+   заменяются, когда пришёл ответ. Закрытая на телефоне лента нужна только трекеру и
+   прохождению маршрута: новая область — через 5 с покоя карты, опрос — раз в минуту.
 5. Периодическое обновление ~30 с; пауза на скрытой вкладке; на 401 — сброс сессии и вход.
-6. 429 → код `rate_limited` и `Retry-After` показываются в статусе карты и COMM.
+6. 429 → код `rate_limited` и `Retry-After` показываются в статусе карты и COMM. Пауза общая
+   (`preflightCooldown`): до её конца карта, COMM, счёт, ключи и планировщик сами ничего
+   не запрашивают, потом карта и COMM догружаются.
 
 ## Состояние фич
 Реализованное перечислено в `README.md` («Возможности»); отложенные идеи — в
