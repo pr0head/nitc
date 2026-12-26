@@ -214,7 +214,7 @@ export function createPlanScreen({ container, menu, dock, getColor, onState, loo
     const now = JSON.stringify(what), { own, open, unchecked, empty } = what;
     if (now === shown) return;
     shown = now;
-    const cap = (n) => (n > 99 ? '99+' : n);
+    const cap = (n) => (n > 99 ? '99+' : n), said = () => [...places.querySelectorAll('b')].map((b) => b.textContent).join('|'), was = said();
     const set = (place, text, note) => {
       const b = places.querySelector(`[data-place=${place}]`), title = [PLACE[place][0], note].filter(Boolean).join('. ');
       b.querySelector('b').textContent = text;
@@ -223,7 +223,8 @@ export function createPlanScreen({ container, menu, dock, getColor, onState, loo
     set('draw', own ? '×' + cap(own) : '', own && `Линки плана пересекают друг друга: ${own}`);
     set('sky', (open ? cap(open) : '') + (unchecked ? '?' : ''), [!empty && placeNote(what), watched && (watched === 'on' ? 'Слежение включено' : 'Слежение на паузе')].filter(Boolean).join('. '));
     set('ground', ''); set('run', '');
-    sizes = null; layout();
+    // as wide as before: the row is measured anew at a cost
+    if (said() !== was || !sizes) { sizes = null; layout(); }
   }
   places.querySelector('[data-place=draw] b').className = 'own';
   bus.on('plansChanged', paintName);

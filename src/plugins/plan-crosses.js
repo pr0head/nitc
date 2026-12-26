@@ -56,9 +56,10 @@ export function selfCrossings(plan) {
 
 export function createCrosses({ map, pane }) {
   const layer = L.layerGroup(), dragged = L.layerGroup(); // dragged: crosses of the links being carried
-  let drawn = null, still = null; // still: {own, plan, links}: the edges of the dragged portal and what they may cross
+  let drawn = null, placed = new Map(), still = null; // placed: what is drawn → its marker; still: {own, plan, links}: the edges of the dragged portal and what they may cross
 
-  function marks(pts, col, cls = 'draw-x', into = layer) {
+  // before, after: Maps of what is drawn → its marker, for the same ones to stay
+  function marks(pts, col, cls = 'draw-x', into = layer, before = null, after = null) {
     const ms = [];
     for (const x of pts) {
       const px = map.latLngToContainerPoint(x);
@@ -66,10 +67,13 @@ export function createCrosses({ map, pane }) {
       if (m) m.n++; else ms.push({ x, px, n: 1 });
     }
     for (const m of ms) {
-      L.marker(m.x, {
+      const key = [col, m.x, m.n].join(' '), there = before?.get(key);
+      if (there) { after.set(key, there); continue; }
+      const marker = L.marker(m.x, {
         interactive: false, keyboard: false, pane,
         icon: L.divIcon({ className: cls, iconSize: [14, 14], html: icon(col) + (m.n > 1 ? `<b>${m.n}</b>` : '') }),
       }).addTo(into);
+      after?.set(key, marker);
     }
   }
 
@@ -80,16 +84,19 @@ export function createCrosses({ map, pane }) {
     draw(points, own) {
       const now = [map.getZoom(), points.map((h) => h.x).join(' '), own.map((c) => c.x).join(' ')].join(';');
       if (now === drawn) return;
-      layer.clearLayers(); drawn = now;
-      marks(points.map((h) => h.x), X_LINK);
-      marks(own.map((c) => c.x), X_SELF);
+      drawn = now;
+      const after = new Map();
+      marks(points.map((h) => h.x), X_LINK, 'draw-x', layer, placed, after);
+      marks(own.map((c) => c.x), X_SELF, 'draw-x', layer, placed, after);
+      for (const [key, marker] of placed) if (!after.has(key)) layer.removeLayer(marker);
+      placed = after;
     },
     // Portal key carried to `to`; arcs: the edges of the plan, links(): of the map, points, own: the crossings there are
     carry({ arcs, links, points, own: selves }, key, to) {
       if (!still) {
         const own = new Set(arcs.filter((e) => [e.a, e.b].some((p) => coordKey(p) === key))), ours = new Set(arcs.map((e) => e.spot));
         still = { own: [...own], plan: arcs.filter((e) => !own.has(e)), links: links().filter((q) => !ours.has(q.key)) };
-        layer.clearLayers();
+        layer.clearLayers(); placed = new Map();
         marks(points.filter(({ p }) => !own.has(p)).map((h) => h.x), X_LINK);
         marks(selves.filter(({ i, k }) => !own.has(arcs[i]) && !own.has(arcs[k])).map((c) => c.x), X_SELF);
       }
@@ -101,8 +108,8 @@ export function createCrosses({ map, pane }) {
       marks(across(still.plan), X_SELF, 'draw-x', dragged);
     },
     // it is put down
-    drop() { if (still) { still = drawn = null; dragged.clearLayers(); } },
+    drop() { if (still) { still = drawn = null; layer.clearLayers(); dragged.clearLayers(); } },
     show() { layer.addTo(map); dragged.addTo(map); },
-    hide() { layer.clearLayers(); dragged.clearLayers(); still = drawn = null; map.removeLayer(layer); map.removeLayer(dragged); },
+    hide() { layer.clearLayers(); placed = new Map(); dragged.clearLayers(); still = drawn = null; map.removeLayer(layer); map.removeLayer(dragged); },
   };
 }
