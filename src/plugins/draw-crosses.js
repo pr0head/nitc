@@ -523,7 +523,7 @@ export function createCrossCheck({ container, map, engine, names, ov, markerPane
     showCheck();
   });
   setInterval(() => { if (place === 'sky' && refused?.until) showCheck(); }, 1000);
-  bus.on('mapData', (data) => { loadedAt = Date.now(); reloading = false; refused = null; take(data); check.seen(data); live.watch.seen(data); if (on) compute(); });
+  bus.on('mapData', (data) => { loadedAt = data.observedAt ?? Date.now(); reloading = false; refused = null; take(data); check.seen(data); live.watch.seen(data); if (on) compute(); });
   bus.on('commEvents', (events) => { learn(events.flatMap((e) => e.portals)); const answered = ask.hear(events), known = sight.hear(events); if ((live.hear(events) || known || answered) && on) soon(); });
   // answered in another tab
   addEventListener('storage', (e) => { if ((e.key == null || e.key === SKY_KEY) && ask.sync() && on) { asked(); answered(); } });
