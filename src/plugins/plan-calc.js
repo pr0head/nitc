@@ -15,6 +15,7 @@ import { LIMITS, tooWide, zonePoints, zonesOf } from './plan-recipe.js';
 import { inRing, ringSize } from './ring.js';
 
 export const MOST = 12, FRESH_MS = 60_000;
+const TICK_MS = 5000, SILENT = 6;        // a worker without a word for 30 s won't answer any more: its file didn't come, or it hangs
 const NEAR_KM = 5;                       // all of a plan this wide is one load
 const MARGIN = { star: 0.2, max: 0.2, nest: 0.25 }; // of the zone on each side; a second anchor is looked for that far out
 const AROUND = 0.002;                    // °, a portal by itself
@@ -85,15 +86,19 @@ export function createPlanCalc({ load, links, hand = async () => ({}), agent, wh
   }
 
   function count(my, input) {
+    let tick, silent = 0;
     return new Promise((done) => {
       const w = my.worker = worker();
+      // in ticks, not by the clock: a phone that slept has slept with its worker
+      tick = setInterval(() => { if (++silent >= SILENT) done({ error: { code: 'silent' } }); }, TICK_MS);
       my.controller.signal.addEventListener('abort', () => done(null));
       w.onmessage = ({ data }) => {
+        silent = 0;
         if ('progress' in data) { my.state = { phase: 'count', since: my.state.since, progress: data.progress }; if (run === my) onChange(); } else done(data.result ?? { error: { code: 'worker' } });
       };
       w.onerror = (event) => { event?.preventDefault?.(); done({ error: { code: 'worker' } }); };
       w.postMessage(input);
-    }).finally(() => { my.worker?.terminate(); my.worker = null; });
+    }).finally(() => { clearInterval(tick); my.worker?.terminate(); my.worker = null; });
   }
 
   // recipe, plan, thrown, hold, tasks, keys, color: as recalc() has them, but for a plan by the keys in hand

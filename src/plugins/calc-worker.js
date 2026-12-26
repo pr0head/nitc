@@ -10,6 +10,7 @@ const count = createCounting();
 self.onmessage = ({ data: input }) => {
   if (input.aside) { self.postMessage(count(input.aside)); return; }
   let last = 0;
+  self.postMessage({ progress: 0 }); // it is here: a long calculation isn't taken for a lost one
   try {
     const { shown } = input.data; // when the load was made: it had all there is around its portals
     const data = { ...input.data, whole: () => shown, since: () => shown };
