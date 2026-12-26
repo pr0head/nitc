@@ -270,6 +270,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
     if (stuck) write(`<div class="lr-scroll">${unkeptHtml()}${rowHtml(st, stuck)}${fail.html({ input, now, s: st, e: stuck })}${fail.looks ? '' : reportHtml()}</div>`, here, stuck.id);
     else {
       const next = ahead.show(now, st, input);
+      if (report.until && heldToo()) { report = ''; mapless = false; }
       write('<div class="lr-scroll">' + unkeptHtml() +
         (asked ? askHtml(lp.links.find((e) => e.id === asked), walk.foreign(asked)) : '') +
         (edited ? '<p class="lr-note" role="status">План изменён, остаток пересчитан</p>' : '') +
@@ -368,15 +369,19 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
   // said at. It is repeated with the button below
   let passed = null;
   const checkKey = (s) => (s ? [s.state, s.why, ...s.missing].join() : null);
+  function isQuiet() {
+    if (checkKey(checked) !== passed) passed = null;
+    return !checked || !!passed || (checked.state === 'full' && checked.fresh);
+  }
+  // one pause is told once, by the check: it goes on by itself
+  const heldToo = () => !isQuiet() && tellsPause(checked);
   function paintCheck() {
     const box = el.querySelector('.lr-check');
     if (!box) return;
-    if (checkKey(checked) !== passed) passed = null;
-    const quiet = !checked || passed || (checked.state === 'full' && checked.fresh);
+    const quiet = isQuiet();
     const html = quiet ? '' : `<span role="status">${esc(checkText(checked))}</span>`;
     box.hidden = quiet;
-    // one pause, told once
-    for (const x of el.querySelectorAll('.lr-held')) x.hidden = !quiet && tellsPause(checked);
+    for (const x of el.querySelectorAll('.lr-held')) x.hidden = heldToo();
     if (box.innerHTML !== html) box.innerHTML = html;
   }
 
@@ -575,7 +580,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
       settleDown(); fail.close(); now = input = lp = null; idx = 0;
       bare(waitHtml());
     },
-    status(status) { checked = status; if (shown && lp) { paintCheck(); if (!behind && weighBack()) paint(); } },
+    status(status) { checked = status; if (shown && lp) { paintCheck(); if ((!behind && weighBack()) || (report.until && heldToo() && el.querySelector('.lr-check'))) paint(); } },
     update(next, status, from) {
       const was = steps()[idx]?.portal.key, off = left;
       if (walk.changed() && !untold && (walk.thrown.size || walk.tasks.size)) edited = true; // not begun yet, there is no rest of it

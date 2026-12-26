@@ -11,12 +11,12 @@ export const btn = (act, text, more = '') => `<button type="button" class="ui-bt
 export const askHtml = (e, foreign = false) => `<div class="lr-ask" role="status"><p>${esc(foreign ? `Линк на ${quoted(e.to)}: на карте там чужой линк. Кинули свой?` : `Линк на ${quoted(e.to)} не виден на карте. Кинули?`)}</p>` +
   `<div class="pg-row">${btn('yes', 'Да, линк есть', ` data-e="${esc(e.id)}"`)}${btn('no', 'Нет, снять отметку', ` data-e="${esc(e.id)}"`)}</div></div>`;
 
-// What came of what was asked for: a text, or a pause ({lead: what for, why, until}). What tells of the pause itself is .lr-held: it goes
-// while the line of the check has the same
+// What came of what was asked for: a text, or a pause ({lead: what for, why, until}). Beside a lead
+// the pause is .lr-held: it goes while the line of the check has the same
 export const sayHtml = (what, bad = false) => {
   const cls = bad ? 'pg-warn' : 'lr-note';
   if (typeof what === 'string') return `<p class="${cls}" role="status">${esc(what)}</p>`;
-  return what.lead ? `<p class="${cls}" role="status">${esc(what.lead)}<span class="lr-held">. ${pauseHtml(what)}</span></p>` : `<p class="${cls} lr-held" role="status">${pauseHtml(what)}</p>`;
+  return what.lead ? `<p class="${cls}" role="status">${esc(what.lead)}<span class="lr-held">. ${pauseHtml(what)}</span></p>` : `<p class="${cls}" role="status">${pauseHtml(what)}</p>`;
 };
 
 export const emptyHtml = () => '<div class="plan-empty"><p>В плане пока нет линков.</p><button type="button" class="ui-btn">К рисунку</button></div>';

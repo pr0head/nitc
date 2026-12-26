@@ -378,3 +378,20 @@ test('«Линковка»: the link gone round has fallen; the old order taken 
   assert.ok(!/обходит|Вернуть прежний/.test(panelHtml('run')), panelHtml('run'));
   await leave();
 });
+
+test('«Проверить ещё раз» in «Линковка» meets the limit: one pause is told; the keys alone, and it says so till they come', async () => {
+  await start(); await go('run'); await wait(2000);
+  const said = () => panelHtml('run').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
+  server.fail = () => 429;
+  await wait(3 * MIN); await pressRun('refresh'); await wait(1000);
+  app.bus.emit('mapFailed'); await wait(1000);
+  assert.ok(!/ Лимит запросов\. Повторить/.test(said().replace(/Ключи не загрузились \. Лимит запросов\. Повторить/, '')), said());
+  server.fail = null; await wait(40_000);
+  assert.ok(!/Лимит/.test(said()), said());
+  server.fail = (path) => path === 'me/keys' && 429;
+  await wait(MIN); await pressRun('refresh'); await screen(null); await wait(1000);
+  assert.match(said(), /Ключи не загрузились \. Лимит запросов\. Повторить можно через \d+ с/);
+  server.fail = null; await wait(40_000); await pressRun('refresh'); await wait(1000);
+  assert.ok(!/Ключи не загрузились/.test(said()), said());
+  await leave();
+});

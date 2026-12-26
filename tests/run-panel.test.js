@@ -93,9 +93,9 @@ test('the pause is counted down where it stands, then the button works again', (
   assert.match(pauseHtml({ why: '"><b>', until: 0 }), /data-why="&quot;&gt;&lt;b&gt;"/);
 });
 
-test('what came of «Проверить ещё раз»: the pause alone goes while the check tells of it, the keys stay named', () => {
+test('what came of «Проверить ещё раз»: a text, a pause, the keys with what they wait for', () => {
   const pause = pauseUntil({ why: 'limit', wait: 30_000 });
-  assert.match(sayHtml(pause, true), /^<p class="pg-warn lr-held" role="status"><span data-until/);
+  assert.match(sayHtml(pause, true), /^<p class="pg-warn" role="status"><span data-until/);
   assert.match(sayHtml({ lead: 'Ключи не загрузились', ...pause }), /^<p class="lr-note" role="status">Ключи не загрузились<span class="lr-held">\. <span data-until="\d+"[^>]*>Лимит запросов\. Повторить можно через/);
   assert.equal(sayHtml('<b>'), '<p class="lr-note" role="status">&lt;b&gt;</p>');
   assert.deepEqual([{ state: 'busy', wait: 9 }, { state: 'full', wait: 9 }, { state: 'wait', wait: 9 }, { state: 'busy', wait: 0 }, { state: 'part', wait: 9 }, { state: 'failed', wait: 9 }, null].map(tellsPause), [true, true, true, false, false, false, false]);
