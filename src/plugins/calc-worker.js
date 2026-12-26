@@ -1,6 +1,7 @@
 // The worker of the calculations (plan-calc.js): takes everything at once, asks for nothing,
 // tells how far it is and gives the result of recalc(), or null if it has failed. With {aside}
 // it counts the steps of a plan as it is, and the prices of its changes (plan-aside.js).
+import '../compat.js'; // before all the rest
 import { recalc } from './plan-recalc.js';
 import { createCounting } from './plan-aside.js';
 

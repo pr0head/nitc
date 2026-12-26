@@ -12,6 +12,7 @@
 //
 // What comes in is not trusted: it is checked field by field and has limits, so
 // that no text locks the app up or reaches the page as anything but text.
+import { hasOwn } from '../compat.js';
 import { cleanRecipe } from './plan-recipe.js';
 import { cleanText, hashOf, round6 } from './plan-text.js';
 import { cleanRoute, routeOf } from './plan-route.js';
@@ -112,7 +113,7 @@ export function cleanShapes(list, color) {
 }
 
 const cleanPast = (past) => (Array.isArray(past) ? past.filter((r) => typeof r === 'string' && REV.test(r)).slice(-PAST_MAX) : []);
-const cleanType = (type) => (typeof type === 'string' && Object.hasOwn(TYPES, type) ? type : 'own');
+const cleanType = (type) => (typeof type === 'string' && hasOwn(TYPES, type) ? type : 'own');
 
 // ---- the type by the lines ----
 // The type of a plan that comes with neither a type nor an area. A nest: nothing

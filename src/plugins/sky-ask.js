@@ -12,6 +12,7 @@
 //
 // COMM is read for the place on screen alone, so what it tells first of a link that stands may be long past: that is when
 // the link was thrown, and no news. News is a later throw than the one known, or one after the link was gone.
+import { hasOwn } from '../compat.js';
 import { bus as appBus } from '../state/bus.js';
 import { browserStorage } from '../state/plan-store.js';
 import { coordKey, linkKey, pointSetKey, validPoint } from '../game/link-rules.js';
@@ -42,14 +43,14 @@ export function createSkyMarks({ storage = browserStorage, bus = appBus, now = (
     try { const got = JSON.parse(storage.getItem(KEY) || '{}'); return isRecord(got) ? got : {}; } catch { return {}; }
   }
   const pick = (plans, id) => {
-    const p = Object.hasOwn(plans, id) ? plans[id] : null;
+    const p = hasOwn(plans, id) ? plans[id] : null;
     return new Map(isRecord(p) && isRecord(p.marks) ? Object.entries(p.marks).filter(([, m]) => isMark(m)).map(([key, m]) => [key, [...m, null, null].slice(0, WHY + 1)]) : []);
   };
   function write(plans) {
     const kept = Object.entries(plans).filter(([, p]) => isRecord(p)).sort(([, a], [, b]) => (b.at || 0) - (a.at || 0)).slice(0, PLANS);
     try { storage.setItem(KEY, JSON.stringify(Object.fromEntries(kept))); return true; } catch { return false; }
   }
-  const stoodOf = (plans, id) => cleanStood(Object.hasOwn(plans, id) && isRecord(plans[id]) ? plans[id].stood : null);
+  const stoodOf = (plans, id) => cleanStood(hasOwn(plans, id) && isRecord(plans[id]) ? plans[id].stood : null);
   // both of a plan, or nothing of it
   const write1 = (plans, id, marks, stood) => { if (marks.size || stood) plans[id] = { at: now(), marks: Object.fromEntries([...marks].slice(-MARKS)), ...(stood && { stood }) }; else delete plans[id]; };
   const inMind = new Map();  // what stood, as this page knows it: there may be no room for it
@@ -71,7 +72,7 @@ export function createSkyMarks({ storage = browserStorage, bus = appBus, now = (
     },
     stood(id) { return inMind.get(id) ?? stoodOf(all(), id); },
     setStood(id, stood) { inMind.set(id, stood); const plans = all(); write1(plans, id, pick(plans, id), stood); write(plans); },
-    forget(id) { unsaved.delete(id); inMind.delete(id); const plans = all(); if (Object.hasOwn(plans, id)) { delete plans[id]; write(plans); } },
+    forget(id) { unsaved.delete(id); inMind.delete(id); const plans = all(); if (hasOwn(plans, id)) { delete plans[id]; write(plans); } },
   };
   // a plan that goes on under another id, or a copy of it, takes them along
   bus.on('planForked', ({ from, to }) => { api.save(to, api.get(from)); const stood = api.stood(from); if (stood) api.setStood(to, stood); });

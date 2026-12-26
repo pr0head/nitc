@@ -12,6 +12,7 @@
 // text as last seen in the storage is remembered and compared before a write, so
 // another tab's edit is never written over unnoticed. What to do about it is
 // decided in plans.js.
+import { hasOwn } from '../compat.js';
 import { readOld, stampOf } from '../plugins/plan-legacy.js';
 import { TYPES, VERSION } from '../plugins/plan-format.js';
 import { cleanRoute } from '../plugins/plan-route.js';
@@ -39,7 +40,7 @@ export function readStored(raw, id) {
   if (!p || p.id !== id || !Number.isInteger(p.v) || p.v > VERSION || !Array.isArray(p.shapes)) return null;
   const { route: said, ...rest } = p, route = cleanRoute(said);
   return {
-    ...rest, type: Object.hasOwn(TYPES, p.type) ? p.type : 'own', name: String(p.name ?? ''), auto: p.auto === true,
+    ...rest, type: hasOwn(TYPES, p.type) ? p.type : 'own', name: String(p.name ?? ''), auto: p.auto === true,
     note: String(p.note ?? ''), view: p.view ?? null, area: p.area ?? null, past: Array.isArray(p.past) ? p.past : [], ...(route && { route }),
   };
 }
@@ -152,7 +153,7 @@ export function createPlanStore({ storage = browserStorage } = {}) {
         const raw = read(OLD);
         if (raw === null) return false;
         const { records, broken } = readOld(raw);
-        if (broken || !records.every((r) => Object.hasOwn(seen, r.id) && seen[r.id][1] === stampOf(r))) return false;
+        if (broken || !records.every((r) => hasOwn(seen, r.id) && seen[r.id][1] === stampOf(r))) return false;
         return drop(OLD);
       },
     },

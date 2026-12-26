@@ -9,6 +9,7 @@
 //
 // A throw COMM has told of may fall before the map is looked at there: COMM's word of the fall is enough then.
 // A link gone without a word of COMM may be the map's mistake: it is lost after another look (doubt()). No DOM here.
+import { hasOwn } from '../compat.js';
 import { distanceM } from '../map/geo.js';
 import { coordKey, latLng, linkKey, pointSetKey, validPoint } from '../game/link-rules.js';
 import { holdOf } from './link-plan.js';
@@ -471,7 +472,7 @@ export function cleanKept(x) {
   if (typeof x?.id !== 'string') return null;
   const list = (v, ok) => (Array.isArray(v) ? v.filter((y) => { try { return ok(y); } catch { return false; } }) : []);
   const ids = (v) => Array.isArray(v) && v.every((y) => typeof y?.[0] === 'string' && spots(y[1]));
-  return { id: x.id, feed: list(x.feed, (y) => typeof y.key === 'string' && Number.isFinite(y.at) && Object.hasOwn(FEED, y.type) && FEED[y.type](y)).slice(0, FEED_MOST), times: list(x.times, (y) => typeof y[0] === 'string' && isTime(y[1])),
+  return { id: x.id, feed: list(x.feed, (y) => typeof y.key === 'string' && Number.isFinite(y.at) && hasOwn(FEED, y.type) && FEED[y.type](y)).slice(0, FEED_MOST), times: list(x.times, (y) => typeof y[0] === 'string' && isTime(y[1])),
     lost: list(x.lost, (y) => typeof y.id === 'string' && spots(y.ends) && isTime(y)).map(spanned),
     taken: list(x.taken, (y) => typeof y.key === 'string' && isSpot(y.p) && ids(y.ids) && isTime(y)).map((y) => ({ ...spanned(y), blind: y.blind === true, bare: y.bare === true, anew: isAnew(y.anew) ? y.anew : null })),
     up: list(x.up, (y) => typeof y[0] === 'string' && Number.isFinite(y[1])), hold: list(x.hold, (y) => typeof y[0] === 'string' && ['mine', 'neu', 'enemy'].includes(y[1]?.side) && Number.isFinite(y[1].at)) };

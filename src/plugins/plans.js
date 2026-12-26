@@ -21,6 +21,7 @@
 //
 // The plans of NITC 1.7.7 come over from their own store (plan-legacy.js) at the
 // start and each time that version writes it.
+import { hasOwn } from '../compat.js';
 import { bus as appBus } from '../state/bus.js';
 import { createPlanStore, OLD, PLAN } from '../state/plan-store.js';
 import { autoName, cleanText, NAME_MAX, newId, revOf, tooBig, uniqueName, validId, VERSION } from './plan-format.js';
@@ -174,7 +175,7 @@ export function createPlans({ store = createPlanStore(), bus = appBus, now = () 
   const { legacy } = store;
   const step = (record) => {
     const seen = legacy.seen();
-    return stepOld(record, Object.hasOwn(seen, record.id) ? seen[record.id] : undefined, legacy.at, { now: now() });
+    return stepOld(record, hasOwn(seen, record.id) ? seen[record.id] : undefined, legacy.at, { now: now() });
   };
   // the plans just written by a transfer are news to this tab, as another tab's
   // would be; a plan beside the entry's own gets a copy of its marks
