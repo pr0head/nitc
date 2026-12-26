@@ -30,6 +30,7 @@ import { mountComm } from './comm.js';
 import { mountNavigation } from './rotation.js';
 import { createPin } from './pin.js';
 import { openDeepLink, ownHash } from './deep-link.js';
+import { passLink } from './back.js';
 import { mountScore } from './score.js';
 import { mountAgentCard } from './agent-card.js';
 import { mountNewYear, HAT, garland } from './new-year.js';
@@ -140,7 +141,7 @@ export function showApp(root) {
   // their parts of it back in step.
   addEventListener('hashchange', () => {
     if (ownHash(location.hash)) { pin.sync(); bus.emit('syncAddress'); }
-    else openDeepLink(engine, pin);
+    else { passLink(); openDeepLink(engine, pin); }
   });
   mountNoRoom();
   offerUpdate();

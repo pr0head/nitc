@@ -13,7 +13,7 @@ import { openRoute } from '../src/plugins/plan-route.js';
 import { linkKey } from '../src/game/link-rules.js';
 
 globalThis.addEventListener ??= () => {};
-globalThis.history ??= { pushState() {}, back() {} };
+globalThis.history ??= { pushState() {}, replaceState() {}, back() {} };
 const { createFail } = await import('../src/plugins/run-fail.js');
 
 const at = (id, lat, lng, faction = 'res', name = id) => ({ id, name, lat: 55.7 + lat / 1000, lng: 37.6 + lng / 1000, faction, level: 8, resoCount: 8 });

@@ -86,8 +86,8 @@ export function createPlanScreen({ container, menu, dock, getColor, onState, loo
     onState(state, was, ev);
     // Back: the upper entry first, a deep one put back while there is more to leave
     if (!deep(state)) backClosed(home);
-    if (state.shown) backOpen(hide); else backClosed(hide);
-    if (deep(state)) backOpen(home);
+    if (state.shown) backOpen(hide, { stays: true }); else backClosed(hide);
+    if (deep(state)) backOpen(home, { stays: true });
     if (got.look) look(got.look === 'whole');
     if (got.catalog) openPlans({ color: getColor() });
   }
