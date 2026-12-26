@@ -15,10 +15,10 @@ export const shapesOf = (lines) => lines.map(([a, b]) => ({ type: 'polyline', co
 
 export function createNewsRig({ tab = createStorage().openTab(), session = new Map(), me = 'me', ...options }) {
   const r = createRig(options), { clock, parts } = r, now = () => clock.t, sight = createSight();
-  Object.assign(r, { sight, lines: options.lines, thrown: new Set(), route: null, faction: 'res', me, heard: [], tab, session });
+  Object.assign(r, { sight, lines: options.lines, thrown: new Set(), route: null, faction: 'res', me, heard: [], silences: [], tab, session });
   r.store = createSkyMarks({ storage: tab.storage, bus: createBus(), now });
   r.ask = createAsk({ store: r.store, clock: now });
-  r.news = createNews({ me: () => r.me, watch: r.watch, ask: r.ask, clock: now, seenAt: { link: (id) => sight.world().seenAt(id), portal: (key) => sight.seenAt(key) }, crossed: sight.crossed, byHand: (s) => s.links.some((e) => r.thrown.has(e.id)),
+  r.news = createNews({ me: () => r.me, watch: r.watch, ask: r.ask, clock: now, seenAt: { link: (id) => sight.world().seenAt(id), portal: (key) => sight.seenAt(key) }, crossed: sight.crossed, silent: () => r.silences.push(clock.t), byHand: (s) => s.links.some((e) => r.thrown.has(e.id)),
     stood: { get: r.store.stood, set: r.store.setStood }, kept: { get: () => JSON.parse(session.get('news') ?? 'null'), set: (x) => session.set('news', JSON.stringify(x)) } });
   r.count = () => {
     sight.watch(r.plan.id, shapesOf(r.lines));

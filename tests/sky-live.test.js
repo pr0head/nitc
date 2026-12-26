@@ -2,7 +2,7 @@
 // See fixtures/sky-app.js
 import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { account, answerHour, app, blind, close, comm, escapable, event, forgetMe, draw, go, happens, hide, hour, html, leave, maps, openPlan, pick, press, reload, reopen, screen, server, sound, state, stopWatching, tell, text, wait, whoami } from './fixtures/sky-app.js';
+import { account, answerHour, app, blind, close, comm, escapable, event, forgetMe, draw, go, happens, hide, hour, html, leave, maps, openPlan, pick, press, reload, reopen, screen, server, sound, state, stopWatching, tell, text, view, wait, whoami } from './fixtures/sky-app.js';
 import { linkKey } from '../src/game/link-rules.js';
 import { planMarks } from '../src/state/plan-marks.js';
 
@@ -370,6 +370,37 @@ test('Т5: loaded anew it goes on with the feed, the questions\' times and the r
   await start(); await reload(undefined, 120 * MIN); await go('sky');
   assert.match(state(), /^Слежение остановлено в \d\d:\d\d$/);
 });
+test('Т5: a link of the plan falls, a portal is taken seconds before the page is loaded anew: a message and a sound after it, with the time', async () => {
+  for (const [does, said, line] of [[() => drops(A, B, 'res', { who: 'f1' }), 'Упал линк плана A – B', /\d\d:\d\d Упал линк плана A – B/],
+    [() => { Object.assign(server.world.portals.find((p) => p.id === 'A'), { faction: 'enl' }); server.world.links = []; happens('capture', 'enl', [A], { who: 'f1' }); }, 'Противник захватил «A»: упало линков плана 2', /\d\d:\d\d Противник захватил «A»: упало линков плана 2/]]) {
+    await start({ links: [link(A, B, 'res'), link(A, C, 'res')] }); await wait(4 * MIN); sound.rung = 0;
+    does(); if (app.told.length) throw new Error('too soon');
+    await reload(); await tell('click'); await wait(2 * MIN);
+    assert.deepEqual([app.told.filter((x) => !/^Слежение работает/.test(x)), app.counts.open], [[said], 1]); assert.equal(sound.rung, 1);
+    await go('sky'); assert.match(text(), line);
+  }
+});
+test('on a phone what came under COMM is told of once COMM is closed, if it is a question still; on a computer at once', async () => {
+  try {
+    view.phone = view.comm = true;
+    await start({ place: null }); sound.rung = 0; throws(X, Y); await wait(MIN + 5000);
+    assert.deepEqual([app.told, app.counts.open, sound.rung], [[], 1, 1], 'the sound doesn\'t wait');
+    await wait(2 * MIN); view.comm = false; await wait(1000);
+    assert.deepEqual(app.told, ['Новая помеха: линк Почта – Гидрант пересёк план']); await wait(30_000); assert.equal(app.told.length, 1);
+    view.comm = true; await start({ place: null }); throws(X, Y); await wait(MIN + 5000); drops(X, Y); await wait(MIN + 5000); view.comm = false; await wait(5000);
+    assert.deepEqual(app.told, [], 'it is gone by then');
+    view.comm = true; view.phone = false; await start({ place: null }); throws(X, Y); await until(() => app.told.length); assert.equal(app.told.length, 1);
+  } finally { view.phone = view.comm = false; }
+});
+test('COMM falls silent about the other faction: the words go back to the map\'s, till COMM tells of a newer link', async () => {
+  await start({ place: 'sky' }); await comm(event('link_create', 'enl', Date.now(), X, Z)); await wait(12 * MIN);
+  assert.match(state(), /^● Слежу · (только что|\d+ с назад)$/); assert.doesNotMatch(text(), /COMM пока/);
+  server.world.links.push(link(X, Y)); await until(() => app.counts.open, 300); assert.equal(app.counts.open, 1);
+  assert.match(state(), /^● Слежу · (только что|\d+ с назад)$/); await wait(7 * MIN);
+  assert.match(state(), /^● Слежу · карта: /); assert.match(text(), /COMM пока не показала линков другой фракции/);
+  await comm(event('link_create', 'enl', Date.now() - 40 * MIN, X, Z)); await wait(3000); assert.match(state(), /карта: /, 'an old one proves nothing');
+  await comm(event('link_create', 'enl', Date.now(), X, Z)); await wait(3000); assert.match(state(), /^● Слежу · (только что|\d+ с назад)$/);
+});
 test('Т5: loaded anew at «Рисунок» and never at another place: the marks are taken all the same; stopped by hand it doesn\'t go on', async () => {
   await start();
   await reload(); await wait(3000);
@@ -427,6 +458,8 @@ test('without a connection for long it is said once at another place, not every 
   assert.match(app.told[0], /^Слежение на паузе: нет связи\. Повторю через/);
   await go('sky');
   assert.match(state(), /^Пауза: нет связи\. Повторю через/);
+  // the server is back, however long it took
+  server.fail = null; await wait(6 * MIN); assert.match(state(), /^● Слежу/);
 });
 
 test('«Отметить все понятными» is of what was there before; what came is above it with its time', async () => {

@@ -25,13 +25,15 @@ const el = () => {
     setAttribute() {}, removeAttribute() {}, getBoundingClientRect: () => ({ left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }), querySelector(s) { if (!found.has(s)) found.set(s, el()); return found.get(s); }, querySelectorAll: () => [], getElementsByTagName: () => [], closest: () => null };
   return it;
 };
-const page = listeners(), doc = { ...listeners(), documentElement: el(), body: el(), head: el(), activeElement: null, hidden: false, createElement: el, createElementNS: el, createTextNode: el, querySelector: () => null, getElementById: () => null };
+// a phone; COMM is open, over all of its screen there
+export const view = { phone: false, comm: false };
+const page = listeners(), doc = { ...listeners(), documentElement: el(), body: el(), head: el(), activeElement: null, hidden: false, createElement: el, createElementNS: el, createTextNode: el, querySelector: (s) => (s === '.comm--open' && view.comm ? el() : null), getElementById: () => null };
 export const disk = createStorage(), tab = disk.openTab(), kept = createStorage(), memory = kept.openTab().storage; // memory: what the tab alone remembers
 // how many times it has sounded; a page not touched yet has it asleep
 export const sound = { rung: 0 };
 class AudioContext { state = 'running'; currentTime = 0; destination = {}; createGain() { return { gain: { setValueAtTime() {}, linearRampToValueAtTime() {} }, connect() {} }; } createOscillator() { sound.rung += 0.5; return { frequency: {}, connect() {}, start() {}, stop() {} }; } }
 Object.assign(globalThis, {
-  window: globalThis, AudioContext, devicePixelRatio: 1, addEventListener: page.addEventListener, removeEventListener: page.removeEventListener, matchMedia: () => ({ matches: false, addEventListener() {} }),
+  window: globalThis, AudioContext, devicePixelRatio: 1, addEventListener: page.addEventListener, removeEventListener: page.removeEventListener, matchMedia: (q) => ({ get matches() { return view.phone && /560px/.test(q); }, addEventListener() {} }),
   requestAnimationFrame: (fn) => setTimeout(fn, 0), cancelAnimationFrame: (id) => clearTimeout(id), localStorage: tab.storage, sessionStorage: memory, location: new URL('https://x.test/nitc/'), document: doc,
 });
 const L = (await import('leaflet')).default;

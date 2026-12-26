@@ -439,3 +439,123 @@ test('what a break has brought is counted a little after it is over: no sound, a
   // and what comes later is news
   await run(r, 3 * MIN); r.throw(Z, W); await run(r, 65 * SEC); assert.equal(r.rings, 1);
 });
+
+// ---- one trouble, one question, one message, one sound, with the map behind COMM ----
+const four = () => [own(A, B), own(B, C), own(B, D), own(A, C)];
+// what is told is told only if it is a question still, as in the page: → the messages; gone: for how many seconds it was no question once it was one
+function witness(r) {
+  const it = { said: [], dry: 0, gone: 0, seen: false }, fresh = new Set(); r.onHeard = (x) => fresh.add(x);
+  it.second = () => {
+    for (const x of fresh) if (r.news.lost.some((y) => (y.key ?? y.id) === (x.x?.key ?? x.x?.id))) it.said.push(newsTitle(r.now, [x])); else it.dry++;
+    fresh.clear(); if (r.news.lost.some((y) => y.kind === 'portal')) it.seen = true; else if (it.seen) it.gone++;
+  };
+  return it;
+}
+const raze = (r, p) => take(r, p, 'neu', { kind: 'neutralize', actorId: 'f1' });
+test('П1: taken 200 to 350 s after it was taken down, the map showing it before COMM tells: another trouble, with its own time and name', async () => {
+  for (const gap of [200, 230, 260, 290, 320, 350]) for (const moves of [false, true]) {
+    const r = await started(small({ links: four() })), it = witness(r), go = (s) => run(r, s * SEC, (t) => { if (moves && t % (20 * SEC) === 0) r.screen(around); it.second(); });
+    raze(r, B); await go(gap); const t = r.clock.t; take(r, B, 'enl', { actorId: 'f2' }); await go(240);
+    const [x, ...more] = r.news.lost;
+    assert.deepEqual([it.said, it.dry, r.rings], [['Портал «П b» снесли: упало линков плана 3', 'Противник захватил «П b»'], 0, 2], `${gap} ${moves}`);
+    assert.deepEqual([more.length, x.at, x.who, anewText(x)], [0, t + 500, 'f2', 'Новое: портал захвачен'], `${gap} ${moves}`);
+  }
+});
+test('П1: the player\'s own capture is not the reason of the other faction\'s', async () => {
+  const r = await started(small({ links: four() }));
+  r.event('capture', [B], { faction: 'res', actorId: 'me' }); await run(r, 130 * SEC); take(r, B, 'enl', { silent: true }); r.screen(around); await run(r, 5 * SEC);
+  const [x] = r.news.lost; assert.deepEqual([x.held, x.who, x.nick, r.rings], [true, null, '', 1]);
+  r.event('capture', [B], { actorId: 'f2', time: r.clock.t - 6 * SEC }); await run(r, 65 * SEC);
+  assert.deepEqual([r.news.lost[0].who, r.news.lost.length, r.rings], ['f2', 1, 1], 'COMM tells who it was, and that is no other trouble');
+});
+for (const mapLate of [20, 25, 45, 90]) test(`П2: the map ${mapLate} s behind, taken down and taken within a minute: the question stays, with a word for the sound`, async () => {
+  for (const gap of [3, 15, 30, 60]) for (const moves of [false, true]) {
+    const r = await started(small({ mapLate: mapLate * SEC, links: four() })), it = witness(r), go = (s) => run(r, s * SEC, (t) => { if (moves && t % (20 * SEC) === 0) r.screen(around); it.second(); });
+    raze(r, B); await go(gap); take(r, B, 'enl', { actorId: 'f2' }); await go(6 * 60);
+    const [x, ...more] = r.news.lost;
+    assert.deepEqual([it.said.length, it.dry, it.gone, r.rings], [1, 0, 0, 1], `${gap} ${moves}: ${it.said}`);
+    assert.deepEqual([more.length, x.held, x.ids.length], [0, true, 3], `${gap} ${moves}`);
+  }
+});
+for (const mapLate of [0, 20, 45, 90]) test(`П2: the map ${mapLate} s behind, won back for a minute and lost again: another trouble, never «nothing in the way»`, async () => {
+  for (const ours of [20, 45, 60, 90]) for (const moves of [false, true]) for (const shift of ours < 60 ? [0, 25, 45] : [0]) {
+    const r = await started(small({ mapLate: mapLate * SEC, links: four() }), 3 * MIN + shift * SEC), it = witness(r), go = (s) => run(r, s * SEC, (t) => { if (moves && t % (20 * SEC) === 0) r.screen(around); it.second(); });
+    take(r, B, 'enl', { actorId: 'f1' }); await go(130); take(r, B, 'res', { actorId: 'mate' }); await go(ours); const t = r.clock.t; take(r, B, 'enl', { actorId: 'f2' }); await go(6 * 60);
+    assert.deepEqual([it.said.length, it.dry, r.rings, r.news.lost[0]?.held, r.news.lost[0]?.who, r.news.lost[0]?.at], [2, 0, 2, true, 'f2', t + 500], `${ours} ${moves}: ${it.said}`);
+  }
+});
+test('П2: evenings of troubles at a portal, by chance, the map 0 to 90 s behind: each has one question, one message, one sound', async () => {
+  for (let seed = 1; seed <= 40; seed++) {
+    const g = rng(seed * 104729), mapLate = [0, 20, 45, 90][seed % 4], r = await started(small({ mapLate: mapLate * SEC, links: four() })), it = witness(r), phase = g.int(20), moves = g.chance(0.5);
+    const go = (s) => run(r, s * SEC, (t) => { if (moves && (t / SEC | 0) % 20 === phase) r.screen(around); it.second(); });
+    await go(g.int(60)); const back = g.chance(0.4), gap = [3 + g.int(57), 61 + g.int(110), 185 + g.int(216)][g.int(3)]; let n;
+    if (back) { take(r, B, 'enl', { actorId: 'f1' }); await go(70 + g.int(260)); take(r, B, 'res', { actorId: 'mate' }); await go(30 + g.int(90)); n = 2; } else { raze(r, B); await go(gap); n = gap > 180 ? 2 : 1; }
+    take(r, B, 'enl', { actorId: 'f2' }); await go(7 * 60);
+    assert.deepEqual([it.said.length, it.dry, r.rings, r.news.lost.length, r.news.lost[0]?.held, n === 1 || r.news.lost[0]?.who === 'f2'], [n, 0, n, 1, true, true], `${seed}: ${mapLate} s, ${back ? 'back' : gap}: ${it.said}`);
+  }
+});
+test('П3: three to ten minutes without an answer, COMM or the map failing first: what came is told of aloud, once', async () => {
+  for (const no of [{ code: 'origin_denied' }, { status: 500, code: 'server_error' }]) for (const ms of [3 * MIN, 10 * MIN]) for (const first of ['comm', 'map']) {
+    const r = await started(small({ links: four() })), it = witness(r), t = r.clock.t; r.fail = (k) => (r.clock.t < t + ms && (k === first || r.clock.t > t + 3 * SEC) ? no : null);
+    await run(r, 100 * SEC); take(r, B, 'enl'); await run(r, ms + 5 * MIN, it.second);
+    assert.deepEqual([r.watch.on, it.said, it.dry, r.rings], [true, ['Противник захватил «П b»: упало линков плана 3'], 0, 1], `${JSON.stringify(no)} ${ms / MIN} ${first}`);
+  }
+});
+test('Т5: a link fallen, a portal taken or taken down seconds before the page is loaded anew: after it a message with the time and the name', async () => {
+  const words = { link: 'Упал линк плана П a – П b', portal: 'Противник захватил «П b»: упало линков плана 3', raze: 'Портал «П b» снесли: упало линков плана 3' };
+  let n = 0;
+  for (const what of ['link', 'portal', 'raze']) for (const before of [0, 4, 9, 14]) for (const leaves of [true, false]) for (const reads of [false, true]) {
+    const r = await started(small({ links: four() })), t = r.clock.t, had = r.rings;
+    if (what === 'link') r.drop(linkKey(A, B), { actorId: 'f1' }); else if (what === 'portal') take(r, B, 'enl', { actorId: 'f1' }); else raze(r, B);
+    await run(r, before * SEC); if (r.rings > had) continue; // told of already
+    const kept = JSON.parse(JSON.stringify(r.watch.record())); if (leaves) r.news.leave();
+    const q = small({ world: r.world, clock: { t: r.clock.t + 3 * SEC }, tab: r.tab, session: r.session }), it = witness(q);
+    const e = q.event({ link: 'link_destroy', portal: 'capture', raze: 'neutralize' }[what], what === 'link' ? [A, B] : [B], { actorId: 'f1', time: t + 500 });
+    if (reads) q.news.hear([e]); // the page has read it for itself, before it was known who the player is
+    q.start({ kept }); await flush(); q.screen(around); it.second(); await run(q, 3 * MIN, it.second);
+    assert.deepEqual([it.said, it.dry, q.rings], [[words[what]], 0, 1], `${what} ${before} ${leaves} ${reads}`);
+    const [x] = q.news.lost; assert.deepEqual([x.at, x.nick, q.news.lost.length], [t + 500, 'Кто-то', 1], `${what} ${before} ${leaves}`); n++;
+  }
+  assert.ok(n >= 12, `${n}`);
+});
+test('a loss found while the portals have no names yet is named once they have', async () => {
+  const r = small({ links: four() }), names = r.world.portals.map((p) => p.name); r.change((w) => { w.portals = w.portals.map((p) => ({ ...p, name: '' })); }); await started(r);
+  r.drop(linkKey(A, C), { actorId: 'f3' }); await run(r, 65 * SEC); take(r, B, 'enl'); await run(r, 65 * SEC);
+  assert.deepEqual([r.news.lost.map((x) => lossTitle(x)).sort()], [['Противник захватил портал без имени: упало линков плана 3', 'Упал линк плана без имени – без имени']]);
+  r.change((w) => { w.portals = w.portals.map((p, i) => ({ ...p, name: names[i] })); }); r.screen(around); await run(r, 2 * SEC);
+  assert.deepEqual([r.news.lost.map((x) => lossTitle(x)).sort(), r.news.lost.flatMap((x) => x.ids ?? []).flatMap(([, ends]) => ends.map((p) => p.name)).includes('')], [['Противник захватил «П b»: упало линков плана 3', 'Упал линк плана П a – П c'], false]);
+});
+test('found by the map and told of aloud, then read by the page itself, then by the watching: still one sound', async () => {
+  for (const what of ['link', 'portal', 'both']) {
+    const r = await started(small({ links: four() })), t = r.clock.t, had = r.rings;
+    if (what === 'portal') take(r, B, 'enl', { silent: true }); else r.drop(linkKey(A, B), { silent: true });
+    r.screen(around); await run(r, 45 * SEC); r.screen(around); await run(r, 20 * SEC); assert.equal(r.rings, had + 1, what);
+    if (what === 'both') { take(r, B, 'enl', { silent: true }); r.screen(around); await run(r, 15 * SEC); }
+    const e = what === 'link' ? r.event('link_destroy', [A, B], { actorId: 'f1', time: t + 500 }) : r.event('capture', [B], { actorId: 'f1', time: t + 500 }); r.hear([e]);
+    await run(r, 3 * MIN); assert.deepEqual([r.rings, r.news.lost.length, r.news.lost[0].at], [had + 1, 1, t + 500], what);
+  }
+});
+test('Т5: seconds before the page is loaded anew a link falls untold by COMM, a portal with no link yet is taken: they are news after it as well', async () => {
+  for (const what of ['link', 'portal']) {
+    const r = await started(small({ links: [own(B, C)] })), t = r.clock.t; if (what === 'link') r.drop(linkKey(B, C), { silent: true }); else take(r, A, 'enl', { actorId: 'f1' });
+    const kept = JSON.parse(JSON.stringify(r.watch.record())); r.news.leave();
+    const q = small({ world: r.world, clock: { t: t + 3 * SEC }, tab: r.tab, session: r.session }), it = witness(q); if (what === 'portal') q.event('capture', [A], { actorId: 'f1', time: t + 500 });
+    q.start({ kept }); await flush(); await run(q, 5 * MIN, it.second);
+    assert.deepEqual([it.said, it.dry, q.rings], [[what === 'link' ? 'Упал линк плана П b – П c' : 'Противник захватил «П a»'], 0, 1], what);
+  }
+});
+test('COMM falls silent about the other faction: known by the first link the map finds, once; not by one COMM tells of late, one far off, or one that was there', async () => {
+  const lost = async (does, more) => { const r = small(more); r.start(); await flush(); await run(r, 9 * MIN); const t = r.clock.t; does(r); await run(r, 16 * MIN); return r.silences.map((x) => (x - t) / MIN); };
+  const [first, ...again] = await lost((r) => { r.throw(X, Y, { silent: true }); r.throw(Z, W, { silent: true }); }); assert.ok(first > 5 && first < 9 && !again.length, `${first} ${again}`);
+  assert.deepEqual(await lost((r) => r.throw(X, Y)), []);
+  assert.deepEqual(await lost((r) => r.throw(X, Y), { commLate: 4 * MIN }), []);
+  assert.deepEqual(await lost((r) => r.throw(X, { ...at(0.5, 60, 'far'), faction: 'enl' }, { silent: true })), []);
+  assert.deepEqual(await lost(() => {}, { links: [foe(X, Y)] }), []);
+  assert.deepEqual(await lost((r) => r.throw(X, D, { faction: 'res', silent: true })), [], 'its own faction\'s');
+  // the page has read of it by itself
+  assert.deepEqual(await lost((r) => { r.throw(X, Y, { silent: true }); r.news.hear([{ id: 'own', kind: 'link_create', time: r.clock.t, faction: 'enl', actorId: 'foe', nick: 'Кто-то', portals: [X, Y] }]); }), []);
+});
+test('stopped and begun again: a link that came in between is the first look\'s, without a sound', async () => {
+  const r = await started(small(), 5 * MIN); r.watch.stop(); await run(r, 5 * MIN); r.throw(X, Y, { silent: true }); await run(r, 20 * MIN);
+  r.start(); await flush(); await run(r, 5 * MIN); assert.deepEqual([r.open(), r.rings], [1, 0]);
+});

@@ -22,7 +22,7 @@ import { createChime } from '../state/chime.js';
 import { clock } from './plan-check.js';
 import { createTrust } from './sky-trust.js';
 import { endedText, newsTitle, OTHER_TAB, watchText } from './sky-words.js';
-import { narrow } from '../ui/phone.js';
+import { narrow, phone } from '../ui/phone.js';
 
 const TOLD_MS = 8000, FIRST_MS = 10_000;
 const ALIVE_MS = 30_000; // how often the tab writes that it is there
@@ -78,7 +78,7 @@ export function createLive({ parts, sight, ask, askNames = () => {}, load, check
   function remember(how) { wrote = Date.now(); if (watch.on) write(WATCH, { ...watch.record(), how, wrote, who: who = me.agent?.id ?? who }); }
   // a page on its way out is told to be hidden as well, after that: it has left all the same
   let leaving = false;
-  addEventListener('pagehide', () => { leaving = true; if (watch.on) { remember('left'); news.keep(); } });
+  addEventListener('pagehide', () => { leaving = true; if (watch.on) { remember('left'); news.leave(); } });
   let who = null, waits = null; // whose the watching is; waits: the timer, till the page knows who the player is
   function resume() {
     begun = true;
@@ -111,6 +111,7 @@ export function createLive({ parts, sight, ask, askNames = () => {}, load, check
 
   const news = createNews({
     me: () => me.agent?.id ?? null, watch, ask, seenAt: { link: (id) => sight.world().seenAt(id), portal: sight.seenAt }, covered, crossed: sight.crossed,
+    silent() { if (trust.lose()) repaint(); },
     byHand: (step) => { const marks = hands(); return step.links.some((e) => ['hand', 'sure'].includes(marks.get(e.id)?.state)); },
     stood: { get: skyMarks.stood, set: skyMarks.setStood }, kept: { get() { const x = read(NEWS); return alien(x) ? null : x; }, set: (x) => write(NEWS, x && { ...x, who: whose(read(NEWS)) }) }, onChange: () => repaint(),
   });
@@ -118,14 +119,16 @@ export function createLive({ parts, sight, ask, askNames = () => {}, load, check
   // ---- what is said ----
   const say = (text, ms, button) => { told = []; dock.say('sky', { text, ...(button && { button }) }, ms); };
   const isOpen = ({ kind, h, x }) => (kind === 'hurdle' ? !!steps()?.hurdles.some((y) => y.id === h.id && ask.isOpen(y)) : news.lost.some((y) => (kind === 'link' ? y.id === x.id : y.key === x.key)));
+  // COMM takes all of a phone's screen: what is said waits under it
+  const under = () => phone.matches && !!document.querySelector('.comm--open');
   function tell() {
     unnamed = [];
-    if (!heard.length || away() || gesture() || !steps()) return;
+    if (!heard.length || away() || gesture() || under() || !steps()) return;
     if (place() === 'sky') { heard = []; return; }
     const now = steps(), all = [...(Date.now() < till ? told : []), ...heard].filter(isOpen).map((it) => (it.h ? { ...it, h: now.hurdles.find((h) => h.id === it.h.id) } : it));
-    // a link the map has shown before COMM: its ends are to be named first
-    const { h } = all.length === 1 ? all[0] : {};
-    if (h && !h.field && h.ends.some((p) => !p.name) && Date.now() - heardAt < NAMES_MS) { unnamed = h.ends.filter((p) => !p.name); askNames(); return; }
+    // a link the map has shown before COMM, a portal of the plan in a page just loaded: they are to be named first
+    const { h, x } = all.length === 1 ? all[0] : {}, nameless = (h ? (h.field ? [] : h.ends) : x ? x.ends ?? [x.p] : []).filter((p) => !p.name);
+    if (nameless.length && Date.now() - heardAt < NAMES_MS) { unnamed = nameless; askNames(); return; }
     heard = [];
     if (!all.length) return;
     say(newsTitle(now, all), TOLD_MS, { label: 'Что делать', onClick() { point(all.at(-1)); goSky(); } });
