@@ -385,7 +385,8 @@ export function createSkyWatch({ parts, plan, activity, load, pause, limited = (
       // whoever has been refused
       if (limited()) { slowTill = t + CALM_MS; may(t); }
       if (on.ask != null) { on.ask -= gap; if (on.ask <= 0) { stop('hour'); return; } } else if (!was && (on.worked += gap) >= HOUR_MS) { on.ask = ANSWER_MS; onChange(); }
-      if (!comm.busy && t >= comm.at + every(t) && may(t)) read();
+      // after an error COMM is asked when it was promised, not in its usual turn
+      if (!comm.busy && t >= (fails ? Math.min(retryAt, comm.at + every(t)) : comm.at + every(t)) && may(t)) read();
       lookAt(t);
       goRound(t);
       if (was !== isHeld(t)) onChange();
@@ -445,10 +446,11 @@ export function createSkyWatch({ parts, plan, activity, load, pause, limited = (
     // whether a long break is still being made up for
     get hurries() { return !!hurry || !!comm?.back; },
     // missed: a stretch of COMM was left unread, and the map hasn't gone round since; trusted: see trusts()
-    // → {state: 'off' | 'busy': begins | 'on' | 'held': can't ask | 'rest' | 'stopped', at: the last answer, held: {until, why}, stopped: {at, why}, ask: ms, flood}
+    // → {state: 'off' | 'busy': begins | 'on' | 'held': can't ask | 'rest' | 'stopped', at: the last answer, held: {until, 0: it is being asked for now; why}, stopped: {at, why}, ask: ms, flood}
     status() {
-      const state = !on ? (stopped ? 'stopped' : 'off') : on.rest ? 'rest' : !on.locked ? 'busy' : isHeld() ? 'held' : 'on';
-      return { state, at: okAt, since: on?.since ?? 0, held: state === 'held' ? held : null, stopped, ask: on?.ask ?? null, flood, missed: flood || !!comm?.hole, trusted: trusts() };
+      const trying = !isHeld() && (fails > 0 || forced); // nothing has answered since the error
+      const state = !on ? (stopped ? 'stopped' : 'off') : on.rest ? 'rest' : !on.locked ? 'busy' : isHeld() || trying ? 'held' : 'on';
+      return { state, at: okAt, since: on?.since ?? 0, held: state !== 'held' ? null : trying ? { until: 0, why: failWhy } : held, stopped, ask: on?.ask ?? null, flood, missed: flood || !!comm?.hole, trusted: trusts() };
     },
   };
 }

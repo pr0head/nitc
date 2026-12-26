@@ -71,6 +71,19 @@ test('Н3: the map finds the links gone, then whose the portal is: still one que
   assert.equal(r.rings, rings);
   assert.equal(rings, 1);
 });
+test('Н3: links gone by the map alone join the question of their portal once the map shows it, taken down too, or never seen before', async () => {
+  for (const [faction, seen] of [['neu', true], ['neu', false], ['enl', false]]) {
+    const r = small({ links: [own(A, B), own(B, D)], near: [] }); r.screen(around, seen ? 15 : 13); r.start(); await flush(); await run(r, 3 * MIN + 5 * SEC);
+    take(r, B, faction, { silent: true }); r.screen(around, 13); await run(r, 35 * SEC); r.screen(around, 13); await run(r, 12 * SEC);
+    assert.deepEqual([r.news.lost.map((x) => x.kind), r.rings], [['link', 'link'], 1], `${faction} ${seen}`);
+    r.screen(around, 15); await run(r, 2 * SEC);
+    assert.deepEqual([r.news.lost.map((x) => [x.kind, x.held, x.ids?.length]), r.rings], [[['portal', faction === 'enl', 2]], 1], `${faction} ${seen}`);
+    await run(r, 10 * MIN); assert.deepEqual([r.news.count, r.rings], [1, 1]);
+  }
+  // a link that fell long before the portal was taken down stays apart
+  const r = await started(small({ links: [own(A, B)], near: [] })); r.drop(linkKey(A, B), { silent: true }); r.screen(around); await run(r, 65 * SEC); r.screen(around); await run(r, 20 * MIN); r.screen(around);
+  take(r, B, 'neu', { silent: true }); await run(r, 10 * MIN); r.screen(around); await run(r, 2 * SEC); assert.deepEqual(r.news.lost.map((x) => x.kind), ['link']);
+});
 // what each loss was told as: the kind, how many links are new in it
 const saidOf = (r) => { const all = []; r.onHeard = (x) => all.push(newsTitle(r.now, [x])); return all; };
 test('И3: a loss at a portal asked about already is another trouble after three minutes: its own time, message and sound, and the question says what is new', async () => {

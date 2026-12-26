@@ -43,7 +43,7 @@ export function createNews({ me, watch, ask, seenAt, covered = () => [], crossed
   let feed = [], times = new Map();                    // hurdle → {at, nick, born: when it was noticed, loud}
   let lost = new Map(), taken = new Map();             // link → {id, ends, at, nick, born, loud}; portal → {key, p, held, bare, ids, anew, …the same}, see lose()
   let told = new Map();                                // link or portal → the last loss of it told of, see toldOf()
-  let up = new Map(), hold = new Map();                // link of the plan that stands → when the map last showed it; portal → {side, at: when it was last seen so}
+  let up = new Map(), hold = new Map();                // link of the plan that stands → when the map last showed it; portal → {side, at: when it was last seen so, mine: and when the player's side had it, 0: never}
   let thrown = new Map();                              // link COMM has told of since, the map hasn't shown it yet → when it was thrown
   let beforeAt = 0;                                    // when that was
   let before = null;                                   // hashes of the links that stood when the plan was last watched, not looked at yet
@@ -143,7 +143,7 @@ export function createNews({ me, watch, ask, seenAt, covered = () => [], crossed
     for (const p of now.plan.portals) {
       const side = sideOf(p, now.faction), was = hold.get(p.key), seen = seenAt.portal(p.key);
       if (side == null) continue;
-      if (was || seen >= since) hold.set(p.key, { side, at: seen });
+      if (was || seen >= since) hold.set(p.key, { side, at: seen, mine: side === 'mine' ? seen : was?.mine ?? 0 });
       if (side !== 'mine') off.set(p.key, seen);
       // what doesn't leave it as it is isn't the reason of that
       const had = taken.get(p.key), e = fell.get(p.key), fits = e && after(e, now.faction) === side ? e : null, cause = fits && was && e.time > was.at - SKEW_MS ? e : null;
@@ -153,6 +153,11 @@ export function createNews({ me, watch, ask, seenAt, covered = () => [], crossed
         else if (fits && fits.time > had.to - SKEW_MS && ((had.blind && !isMine(fits)) || again(p.key, had, fits))) take(p, { cause: fits, held: true, at, loud: fits.how === 'news' }, heard);
       }
       if (had && !had.held && side === 'neu' && had.blind && fits && !isMine(fits) && fits.time > had.from - SKEW_MS) take(p, { cause: fits, held: false, at, loud: false }, heard);
+      // the links were noticed first, and the portal is seen only now
+      if (!had && side !== 'mine' && !(side === 'enemy' && was && was.side !== side && left.has(p.key))) {
+        const own = [...lost.values()].filter((l) => l.blind && l.id.split('|').includes(p.key) && l.to >= (was?.mine ?? 0));
+        if (own.length) { take(p, { cause, held: side === 'enemy', at, from: was?.mine || at, loud: !!cause && isNews(cause) && own.every((l) => l.mute) }, heard); continue; }
+      }
       if (!was || was.side === side) continue;
       if (side === 'enemy' && left.has(p.key)) { if (!had) take(p, { cause, held: true, at, from: was.at, loud: cause ? cause.how === 'news' : was.at >= since }, heard); continue; }
       if (!isMine(cause) && !had) say({ key: `owner ${p.key}`, type: 'owner', side, p: spotOf(p), at: cause?.time ?? at });
