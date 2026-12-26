@@ -222,6 +222,24 @@ test('a reload takes nothing away: what is not saved stops it, a track being rec
   let left = 2; assert.deepEqual(await run({ needed: () => left-- > 1 }), [0, undefined]);
   disk.delete('nitc.token'); assert.deepEqual(await run({}), [0, 'Браузер не сохранил']);
   disk.set('nitc.token', 'ngi_test');
-  localStorage.full = true; prefs.set({ zz: 1 }); assert.deepEqual(await run({}), [0, 'Настройки карты не']);
+  localStorage.full = true; prefs.set({ zz: 1 });
+  assert.deepEqual(await run({}), [0, 'Последние настройки карты']);
+  assert.deepEqual(await run({ then: true }), [1, 'Последние настройки карты'], 'the settings alone don\'t forbid it');
+  assert.deepEqual(await run({ loses: () => 'План не сохранён' }), [0, 'План не сохранён']);
+  localStorage.full = false; assert.deepEqual(await run({}), [1, undefined], 'they fit by now');
+  localStorage.full = true; prefs.set({ zz: 2 });
   favorites.add({ id: 'p1', name: 'x', lat: 1, lng: 1 }); assert.deepEqual(await run({}), [0, 'Избранное не сохранено:']);
+});
+
+test('the page is loaded anew only after our own Back has landed: it would go to the entry before', async () => {
+  bus.emit('plansChanged'); // there is room again
+  box.open = []; const log = [], card = () => {};
+  net({ [FILE]: 'export {}' });
+  const done = offerAgain({ title: 'Т', text: 'первый', load: PART, reload: () => log.push('reload') });
+  history.state = { nitc: true };
+  backOpen(card); backClosed(card); // on its way
+  box.open[0].done(true); await done;
+  assert.deepEqual(log, []);
+  heard.get('popstate')();
+  assert.deepEqual(log, ['reload']);
 });

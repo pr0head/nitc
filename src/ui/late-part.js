@@ -50,12 +50,10 @@ export async function there(load, signal) {
 
 // what is only in this page and would be gone; '' if nothing
 function lost() {
-  if (prefs.unsaved) prefs.save();
   let kept = false;
   try { kept = localStorage.getItem('nitc.token') === session.token; } catch { /* blocked */ }
   if (!kept) return 'Браузер не сохранил вход: после обновления страницы придётся войти заново. Если это не страшно, обновите её сами.';
   if (favorites.unsaved) return 'Избранное не сохранено: в браузере нет места, и после обновления страницы изменения пропадут. Удалите ненужные планы или треки.';
-  if (prefs.unsaved) return 'Настройки карты не сохранены: в браузере нет места, и после обновления страницы они пропадут. Удалите ненужные планы или треки.';
   return '';
 }
 
@@ -78,6 +76,9 @@ export async function offerAgain({ title, text, load, needed = () => true, loses
     if (asking.signal.aborted || !needed()) return;
     if (!ready) { say = 'Сервер не отвечает или не отдаёт нужный файл. Страница осталась как есть. Проверьте интернет и повторите.'; continue; }
     if (getRec().state !== 'off' && !await confirmBox('Идёт запись трека. Приложение продолжит её, пока страница обновляется. Обновить страницу?', 'Обновить')) return;
+    // with no room: they can be set again, and without this part there may be no way to make room
+    if (prefs.unsaved) prefs.save();
+    if (prefs.unsaved && !await confirmBox('Последние настройки карты не сохранены: в браузере нет места. После обновления страницы вернутся прежние слои, фильтры и другие настройки. Всё равно обновить?', 'Обновить')) return;
     if (!needed() || lost() || loses()) continue;
     // the map as it is: an address with a portal or a point would take it there
     writeTab(VIEW, prefs.view);
