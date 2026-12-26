@@ -7,7 +7,7 @@ const isSame = (s, { key, ids }) => s.portal.key === key && [...idsOf(s).ids].so
 // next is the one behind it. now: planSteps()
 export function nextOf(now, st) {
   const s = now.steps, left = s.filter((x) => x !== st && !x.done), i = s.indexOf(st);
-  return (!now.own && st.links.length ? left[0] : left.find((x) => s.indexOf(x) > i) ?? left.at(-1)) ?? null;
+  return (!now.own && st.links.length ? left[0] : left.find((x) => s.indexOf(x) > i) ?? left[left.length - 1]) ?? null;
 }
 
 export function createNext() {

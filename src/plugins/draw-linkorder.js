@@ -158,7 +158,7 @@ export function createOrder(r, data, thrown = [], { calc = false, world = linkWo
     every.forEach((_, x) => { weight[home[x]] += open[x] ** 2; });
     const ripe = (f) => { const i = turns[f].find((x) => x < 0 || !took[x]); if (i >= 0) { closers[i].push(f); lost[i] = null; } };
     for (let f = 0; f < fields.length; f++) if (pending[f] === 1) ripe(f);
-    let last = placed.at(-1)?.portal || null;
+    let last = placed[placed.length - 1]?.portal || null;
     const take = (i) => {
       took[i] = 1; out.push(rest[i]); last = ends[i];
       for (const f of its[i]) {

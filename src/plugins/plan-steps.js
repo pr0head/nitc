@@ -318,7 +318,7 @@ export function planSteps(input) {
     // Where a portal will stand is known if it throws or the player has put it; of the others
     // the one needed soonest goes first, or the player's pick if the hurdle is in the way before
     // the step of the last throw is where the player stands: what is left to do there is still its own
-    const here = steps.find((s) => s.links.some((e) => e.id === up.at(-1)));
+    const here = steps.find((s) => s.links.some((e) => e.id === up[up.length - 1]));
     const ownStep = (key, due) => steps.find((s) => (s.todo.length || s === here) && s.i <= due && s.portal.key === key);
     const falls = hurdles.filter((h) => h.from.length), due = (key) => jobs.get(key).due, giver = new Map(); // hurdle → the key of its job
     const stands = new Map([...jobs.keys()].map((key) => {
@@ -441,7 +441,7 @@ export function planSteps(input) {
     for (const [key, list] of kept(needed)) for (const t of list) {
       const { spot, step, at: time } = tasks.get(t.key), beside = (s) => s.tasks.some((x) => step?.includes(x.key));
       const own = seq.find((s) => s.portal.key === key && (s.stop ? beside(s) : s.links.some((e) => e.id === step)));
-      if (own) { const n = front.get(own) ?? 0; own.tasks = own.tasks.toSpliced(n, 0, t); front.set(own, n + 1); continue; }
+      if (own) { const n = front.get(own) ?? 0; own.tasks = [...own.tasks.slice(0, n), t, ...own.tasks.slice(n)]; front.set(own, n + 1); continue; }
       const same = stops.find((s) => s.portal.key === key && (beside(s) || s.with.has(t.key)));
       if (!same) { stops.push({ portal: spotAt(key, t.name), links: [], todo: [], tasks: [t], ids: new Set(), stop: true, bad: null, lost: [], put: spot, time, with: new Set(step) }); continue; }
       same.tasks.push(t);

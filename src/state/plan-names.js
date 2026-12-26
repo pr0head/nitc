@@ -14,7 +14,7 @@ export function createPlanNames({ storage = browserStorage, bus = appBus, now = 
   const api = {
     // → Map portal's key → {name, id}
     get(id) {
-      const plans = all(), own = Object.hasOwn(plans, id) ? plans[id] : null;
+      const plans = all(), own = Object.prototype.hasOwnProperty.call(plans, id) ? plans[id] : null;
       return new Map(Object.entries(isRecord(own?.names) ? own.names : {}).filter(([, x]) => Array.isArray(x) && typeof x[0] === 'string' && x[0] && (x[1] === undefined || typeof x[1] === 'string'))
         .map(([key, [name, portal]]) => [key, { name: name.slice(0, NAME_MAX), ...(portal && { id: portal }) }]));
     },
