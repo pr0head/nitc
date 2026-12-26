@@ -63,6 +63,7 @@ const WALK_M = 2000; // closer than this the route is on foot
 const RECORD = 100; // characters a mark takes in the storage, or more
 const SEEN_MS = 500; // a step is seen done that long
 const TURN_MS = 250; // the page has its new size that long: the map and the panel have theirs
+const TURN_EDGE = 24; // px from the edge of the free part of the map, not to have half of its ring
 
 // the done links of the plan on screen (for the steps list), and their reset
 export const doneTasks = () => readTasks(planMarks.tasks(plans.active()?.id));
@@ -439,13 +440,14 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
     if (shown && p && !turned) inSight = dock.sees(p);
   }
   map.on('moveend', watchSight);
+  map.on('dragstart', () => { inSight = false; }); // till it stops
   addEventListener('resize', () => {
     if (!shown) return;
     clearTimeout(turned);
     turned = setTimeout(() => {
       turned = null;
       const p = steps()[idx]?.portal;
-      if (inSight && p && !entering && !dock.sees(p)) move(() => dock.center(p));
+      if (inSight && p && !entering && !dock.sees(p, -TURN_EDGE)) move(() => dock.center(p));
       watchSight();
     }, TURN_MS);
   });
