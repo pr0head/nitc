@@ -6,12 +6,30 @@ import { arcsCross, greatArc } from '../map/geo.js';
 import { coordKey, pairKey } from '../game/link-rules.js';
 
 export const X_LINK = '#ff2d2d', X_SELF = '#e0b000';
-const MERGE_PX = 8;
+const MERGE_PX = 8, MOST = 500; // no more marks of a colour than MOST: a plan can cross itself a hundred thousand times
 const icon = (col) => `<svg width="14" height="14" viewBox="0 0 14 14"><path d="M3 3l8 8M11 3l-8 8" stroke="#fff" stroke-width="5" stroke-linecap="round"/><path d="M3 3l8 8M11 3l-8 8" stroke="${col}" stroke-width="2.5" stroke-linecap="round"/></svg>`;
 
 // an edge by where its ends are, either way round: a plan edge snapped onto
 // portals and the link between them get the same one
 const spot = (a, b) => pairKey(coordKey(a), coordKey(b));
+
+// points on the screen → [{x, px, n}]: those close by as one. More than MOST: by squares, wider ones until they are few
+export function merged(pts) {
+  let ms = [];
+  for (const p of pts) {
+    const m = ms.find((k) => k.px.distanceTo(p.px) < MERGE_PX);
+    if (m) m.n++; else if (ms.push({ ...p, n: 1 }) > MOST) break;
+  }
+  for (let size = MERGE_PX * 2; ms.length > MOST; size *= 2) {
+    const cells = new Map();
+    for (const p of pts) {
+      const key = `${Math.floor(p.px.x / size)},${Math.floor(p.px.y / size)}`, m = cells.get(key);
+      if (m) m.n++; else cells.set(key, { ...p, n: 1 });
+    }
+    ms = [...cells.values()];
+  }
+  return ms;
+}
 
 // plan shapes → their edges as arcs (a shared side of nested fields once)
 export function planArcs(model) {
@@ -60,13 +78,7 @@ export function createCrosses({ map, pane }) {
 
   // before, after: Maps of what is drawn → its marker, for the same ones to stay
   function marks(pts, col, cls = 'draw-x', into = layer, before = null, after = null) {
-    const ms = [];
-    for (const x of pts) {
-      const px = map.latLngToContainerPoint(x);
-      const m = ms.find((k) => k.px.distanceTo(px) < MERGE_PX);
-      if (m) m.n++; else ms.push({ x, px, n: 1 });
-    }
-    for (const m of ms) {
+    for (const m of merged(pts.map((x) => ({ x, px: map.latLngToContainerPoint(x) })))) {
       const key = [col, m.x, m.n].join(' '), there = before?.get(key);
       if (there) { after.set(key, there); continue; }
       const marker = L.marker(m.x, {
