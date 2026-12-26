@@ -20,7 +20,7 @@ import { fan, raysOf, wheel } from './calc-star.js';
 import { pinArrows } from './plan-edits.js';
 import { figures, handEdits } from './plan-figures.js';
 import { cleanShapes, DEF_COLOR, eachSide, sideIds } from './plan-format.js';
-import { cleanRecipe, LIMITS, linksHash, PICK_BOTH, rebased, recipeHash, recipeHashes, tooWide, workedOut, zonesOf } from './plan-recipe.js';
+import { cleanRecipe, LIMITS, linksHash, PICK_BOTH, rebased, recipeHash, recipeHashes, seenOf, tooWide, workedOut, zonesOf } from './plan-recipe.js';
 import { calcOf, changeRoute, copyOrder, openRoute, routeOf } from './plan-route.js';
 import { planSteps } from './plan-steps.js';
 import { putOff } from './plan-ways.js';
@@ -129,7 +129,7 @@ function draw({ recipe, ground, start, was, round, links, search, rebased: moved
 // input: {recipe: the parameters now (plan-recipe.js), all said; plan: {shapes, route, area};
 // data; faction; thrown, hold, tasks: as planSteps() takes them; keys: portal's id → how many in hand,
 // null: not known; color: for a plan without shapes; anew: it is «Пересчитать», so as many fields as possible are
-// looked for from nothing, too}. progress(0…1).
+// looked for from nothing, too; at: when it is}. progress(0…1).
 // → {error: {code, …, helps: taking down would}} or {same: nothing better was found, the plan is as it was;
 // next: {shapes, route, area, hub: the name of the portal with the most links, for as many fields as possible}; stats, was: of the plan now and before, null: it was empty; better: the new one
 // is; lost: what of the player's goes; ask}
@@ -140,7 +140,7 @@ export function recalc(input, progress) {
   }
 }
 
-function work({ recipe, plan, data, faction, thrown = [], hold, tasks = new Map(), keys = null, color = DEF_COLOR, anew = false }, progress) {
+function work({ recipe, plan, data, faction, thrown = [], hold, tasks = new Map(), keys = null, color = DEF_COLOR, anew = false, at: when = 0 }, progress) {
   const { type } = recipe, max = type === 'max', { shapes, route = null } = plan;
   const stock = keys ? (id) => keys.get(id) ?? 0 : undefined, owned = max && recipe.owned;
   if (owned && !keys) refuse('stock');
@@ -269,7 +269,7 @@ function work({ recipe, plan, data, faction, thrown = [], hold, tasks = new Map(
     if (!same) refuse(fresh.none, helped(fresh.none));
   }
   const { next, ids, pins, portals, lost: gone } = best ?? {};
-  const area = (list) => cleanRecipe({ ...recipe, ...(type === 'star' && { anchor: recipe.base[0].id ?? '' }), made: [linksHash(list), ...recipeHashes(recipe)] });
+  const area = (list, of) => cleanRecipe({ ...recipe, ...(type === 'star' && { anchor: recipe.base[0].id ?? '' }), made: [linksHash(list), ...recipeHashes(recipe)], seen: raze ? seenOf(of.hurdles, when) : null });
   // the numbers of «Земля»; less: the fields the links left out cost
   const told = (it, now, all) => { const got = figures(now, recipe); return { ...got, less: got.skipped ? all().total.fields - got.fields : 0 }; };
   // the steps with the links left out: often there already
@@ -277,21 +277,21 @@ function work({ recipe, plan, data, faction, thrown = [], hold, tasks = new Map(
   const zone = { portals: g.zoned.all, theirs: g.zoned.theirs, links: g.zoned.links, under: g.zoned.under };
   const used = same ? new Set(mine) : portals, inPlan = g.list.filter((p) => p.zone && used.has(p.key)).length;
   const was = present && { ...told(plan, present, () => count(whole(plan))), barred: had.bars.size, can: had.fields };
-  const now = same ? was : told(next, counted(next, best.value), () => count(whole(next)));
+  const then = same ? present : counted(next, best.value), now = same ? was : told(next, then, () => count(whole(next)));
   // would there be more with the links in the way taken down
   const more = !raze && zone.theirs + zone.links > 0 && (max ? owned : inPlan < zone.portals) ? razed(recipe, (x) => progress?.(max ? main + 0.07 + (0.93 - main) * x : 0.9)) : null;
   // most of what is left empty of a zone of as many fields as possible is so for them, unless there are too few keys
   const empty = max && !owned && !raze && zone.theirs + zone.links > 0 && emptyShare(g, fresh.made?.fields ?? []) > 0.1;
   const stats = { ...now, zone: { ...zone, used: inPlan }, stopped: !!fresh.made?.stopped, empty, barred: same ? had.bars.size : best.value.bars.size,
     more: !!more && more.made.fields.length > now.fields };
-  if (same) return { same, better, next: { shapes, route, area: area(shapes) }, stats, was, lost: null, ask: false };
+  if (same) return { same, better, next: { shapes, route, area: area(shapes, then) }, stats, was, lost: null, ask: false };
   const marks = up.filter(([a, b]) => !ids.has(linkKey(a, b))).length;
   const lost = {
     edits, marks, ...gone,
     arrows: [...arrows.keys()].filter((id) => !pins.has(id)).length,
     gone: [...links.keys()].filter((id) => !ids.has(id)).length, added: [...ids].filter((id) => !links.has(id)).length,
   };
-  return { same, better, next: { ...next, area: area(next.shapes), ...(max && { hub: hubName(next.shapes, data.portals) }) }, stats, was, lost, ask: !!present && (!!edits || marks > 0) };
+  return { same, better, next: { ...next, area: area(next.shapes, then), ...(max && { hub: hubName(next.shapes, data.portals) }) }, stats, was, lost, ask: !!present && (!!edits || marks > 0) };
 }
 
 // The name of the portal with the most links, '' if it has none: a plan for as many fields as possible is called by it. Of

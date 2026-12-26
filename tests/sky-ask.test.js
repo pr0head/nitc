@@ -6,6 +6,7 @@ import { planSteps } from '../src/plugins/plan-steps.js';
 import { setRaze } from '../src/plugins/plan-edits.js';
 import { planText } from '../src/plugins/plan-question.js';
 import { readPlan, revOf, writePlan } from '../src/plugins/plan-format.js';
+import { cleanRecipe, seenOf } from '../src/plugins/plan-recipe.js';
 import { compareVersions } from '../src/plugins/plan-merge.js';
 import { coordKey, linkKey } from '../src/game/link-rules.js';
 import { createStorage } from './fixtures/storage.js';
@@ -34,7 +35,7 @@ function app({ links = [link(E, F)], tab = createStorage().openTab(), skew = 0, 
     return it.now = planSteps(input);
   };
   // a load of the map, ms after the last thing
-  it.load = (ms = 30_000) => { it.time += ms; const now = it.count(); return it.ask.update({ id: it.id, now, plan: planText(it.id, it.shapes, it.route), data: it.input.data, at: it.time, whole: it.whole }); };
+  it.load = (ms = 30_000) => { it.time += ms; const now = it.count(); return it.ask.update({ id: it.id, now, plan: planText(it.id, it.shapes, it.route), data: it.input.data, at: it.time, whole: it.whole, seen: it.seen ?? null }); };
   it.event = (kind, ...portals) => it.ask.hear([{ kind, time: real(), portals, faction: 'enl' }]);
   it.of = (a, b) => it.now.hurdles.find((h) => h.id === linkKey(a, b));
   it.open = () => it.now.hurdles.filter(it.ask.isOpen).map((h) => h.ends.map((p) => p.id).join('')).sort();
@@ -507,4 +508,100 @@ test('a plan deleted takes its answers with it, one that goes on under another i
   assert.deepEqual(it.open(), []);
   it.store.forget('p');
   assert.deepEqual([it.store.get('p').size, it.store.get('q').size], [0, 1]);
+});
+
+// ---- «Планировать снос»: the calculation has answered ----
+// the app with what a calculation of now has seen
+const calculated = (it) => { it.seen = seenOf(it.now.hurdles, it.time); };
+
+test('what the calculation has planned to take down is no question; what is new since is', () => {
+  const it = app({ links: [link(E, F), link(G, H)] });
+  assert.equal(it.open().length, 2, 'without it both are asked about');
+  calculated(it); it.load();
+  assert.deepEqual([it.open(), it.ask.count(it.now), it.now.hurdles.length], [[], 0, 2]);
+  it.load(); it.reload(); it.load();
+  assert.deepEqual(it.open(), [], 'after a reload');
+  it.links = [...it.links, link(E, K)]; it.load();
+  assert.deepEqual(it.open(), ['EK'], 'a link the calculation has not seen');
+  it.links = it.links.slice(0, 2); it.load();
+  assert.deepEqual(it.open(), []);
+  // calculated with it: answered
+  it.links = [...it.links, link(E, K)]; it.load(); assert.deepEqual(it.open(), ['EK']);
+  calculated(it); it.load();
+  assert.deepEqual(it.open(), [], 'the next calculation has seen it');
+  // going round everything: nothing is answered but by the player
+  it.ask.accept([it.of(E, F)], it.time);
+  it.seen = null; it.load();
+  assert.deepEqual(it.open(), ['EK', 'GH'].sort());
+});
+
+test('an answer of the calculation opens again as the others do, and is used up', () => {
+  const it = app({ links: [link(E, F), link(G, H)] });
+  calculated(it); it.load();
+  // fell and thrown again
+  it.time += MIN; it.event('link_destroy', E, F); it.links = [link(G, H)]; it.load();
+  it.time += MIN; it.event('link_create', E, F); it.links = [link(E, F), link(G, H)]; it.load();
+  assert.deepEqual([it.open(), it.ask.why(it.of(E, F))], [['EF'], 'made']);
+  // away once more: the mark goes, the answer doesn't come back
+  it.links = [link(G, H)]; it.load(); it.reload(); it.load();
+  it.links = [link(E, F), link(G, H)]; it.load();
+  assert.deepEqual(it.open(), ['EF']);
+  // the other faction's: of the player's own now
+  it.links = [link(E, F), link(G, H, 'res')]; it.load();
+  assert.ok(it.open().includes('GH'));
+  // thrown after the calculation, before the plan was first looked at
+  const late = app({ links: [link(E, F)] });
+  calculated(late); late.time += MIN; late.event('link_create', E, F); late.id = 'q'; late.load();
+  assert.deepEqual(late.open(), ['EF']);
+});
+
+test('the calculation answers for the throws it has seen in the way, not for one more', () => {
+  const it = app({ links: [link(E, F)] });
+  calculated(it); it.load();
+  assert.deepEqual(it.open(), []);
+  const more = enemy('M', 480, -900);
+  it.shapes = [...it.shapes, { type: 'polyline', color: '#a24ac3', latLngs: [portalAt('N', 200, -100), portalAt('O', 900, -120)].map(({ lat, lng }) => ({ lat, lng })) }];
+  it.land.set(coordKey(more), more); it.load();
+  assert.deepEqual([it.open(), it.ask.why(it.of(E, F))], [['EF'], 'throws']);
+  calculated(it); it.load();
+  assert.deepEqual(it.open(), []);
+  // seen by another device for the first time, with more throws than then
+  it.seen = [it.seen[0], it.seen[1].replace(/:\d+$/, ':1')]; it.id = 'q'; it.load();
+  assert.ok(it.of(E, F).over.length > 1);
+  assert.deepEqual(it.open(), ['EF']);
+});
+
+test('a link of the player’s own faction is asked about all the same; an answer picked and taken back is the calculation’s again', () => {
+  const it = app({ links: [link(E, F), link(G, H, 'res')] });
+  calculated(it); it.load();
+  assert.equal(it.seen.length, 2, 'only that of the other faction is noted');
+  assert.deepEqual([it.open(), it.of(G, H).portal ?? null], [['GH'], null]);
+  it.raze(it.of(E, F), it.of(E, F).ends[0]); it.load();
+  assert.deepEqual([it.of(E, F).said !== undefined, it.ask.isOpen(it.of(E, F))], [true, false]);
+  it.route = null; it.load();
+  assert.equal(it.ask.isOpen(it.of(E, F)), false);
+});
+
+test('it holds in a second tab, for a copy and for the receiver of the plan, and the revision knows nothing of it', () => {
+  const browser = createStorage(), it = app({ tab: browser.openTab() });
+  calculated(it); it.load();
+  const two = app({ tab: browser.openTab() });
+  two.seen = it.seen; two.load();
+  assert.deepEqual(two.open(), []);
+  // used up in one tab, so it is in the other
+  it.time += MIN; it.event('link_destroy', E, F); it.links = []; it.load();
+  it.time += MIN; it.event('link_create', E, F); it.links = [link(E, F)]; it.load();
+  assert.deepEqual(it.open(), ['EF']);
+  two.ask.sync(); two.load();
+  assert.deepEqual(two.open(), ['EF']);
+  // by chat: the marks stay on the device, the recipe goes
+  const area = cleanRecipe({ mode: 'fields', ring: [A, B, C].map(({ lat, lng }) => ({ lat, lng })), capture: true, anchor: '', start: '', seen: it.seen });
+  const plan = { id: 'pabcdef01', type: 'max', name: 'Центр', note: '', area, shapes: it.shapes, route: null, updated: T0, past: [] };
+  assert.deepEqual(area.seen, it.seen);
+  const got = readPlan(writePlan(plan)), read = got.plan ?? got.plans?.[0] ?? got;
+  assert.deepEqual(read.area.seen, it.seen);
+  const { seen, ...before } = area;
+  assert.deepEqual([revOf(plan), revOf({ ...plan, area: null }) === revOf(plan)], [revOf({ ...plan, area: before }), false]);
+  const other = app(); other.seen = read.area.seen; other.load();
+  assert.deepEqual(other.open(), []);
 });

@@ -204,7 +204,7 @@ export function createCrossCheck({ container, map, engine, names, ov, markerPane
 
   // ---- what waits for the player ----
   let counted = { id: null, links: 0, fields: 0, open: null, lost: null, near: null }; // of the last steps; near: the links of the nearest ones
-  const askedOf = ({ now, input }) => { const id = plans.active()?.id ?? null; return { id, now, plan: planText(id, input.shapes, input.route), data: input.data, at: takenAt }; };
+  const askedOf = ({ now, input }) => { const p = plans.active(), id = p?.id ?? null; return { id, now, plan: planText(id, input.shapes, input.route), data: input.data, at: takenAt, seen: p?.area?.seen ?? null }; };
   // The questions by these steps → whether what the player keeps is other than the steps were counted with
   function weighs(now, input) {
     const what = askedOf({ now, input });

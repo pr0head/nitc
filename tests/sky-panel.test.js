@@ -467,6 +467,10 @@ test('the count at the place and the strip of «Рисунок»', () => {
   assert.deepEqual([title({ open: 0 }), title({ open: 0, asOf: THEN })], ['Мешают линки: 7, всё решено, проверено не всё', 'Мешают линки: 7, на 13:55 всё решено']);
   assert.deepEqual([title(), title({ open: 0, unchecked: false }), title({ open: null }), title({ links: 0, fields: 1, open: 1 }), title({ links: 0, open: 0 })],
     ['Мешают линки: 7, ждут решения: 2', 'Мешают линки: 7, всё решено', 'Мешают линки: 7', 'Мешают поля: 1, ждут решения: 1', undefined]);
+  // asked for only while something waits
+  const rest = (open, more) => { const { text, buttons } = restText({ empty: false, own: 0, ...n, open, ...more }, {}); return [text, buttons[0].label]; };
+  assert.deepEqual([rest(2), rest(0), rest(null), rest(0, { lost: { throws: 1, links: 1, fields: 0 } })],
+    [['Их нужно убрать или обойти.', 'Что делать'], ['Решения можно посмотреть и изменить в «Небе».', 'Показать'], ['', 'Показать'], ['Решения можно посмотреть и изменить в «Небе».', 'Показать']]);
 });
 test('a large plan, its nearest steps are seen: no «?», but nothing is said of all of it, at the place and on the strip', () => {
   const n = { empty: false, own: 0, open: 0, links: 1, fields: 0, unchecked: false, partly: true, asOf: 0 }, title = (more) => restText({ ...n, ...more }, {})?.title;

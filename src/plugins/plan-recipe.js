@@ -20,6 +20,9 @@
 //   owned    only links whose keys are in hand
 //   made     [hash of the links, of the parameters, of the base alone] as the last calculation left
 //            them; the first 'old': the plan is of before, its drawing goes with those parameters
+//   seen     with capture: ['<when>', '<hash of its id>:<throws it was across>', …], what of the other factions
+//            the last calculation has planned to take down: an answer «Небо» doesn't ask for (sky-ask.js). It is
+//            no parameter and not part of the revision
 //
 // The five stand first and in this order, always: the revisions of old plans depend on it.
 // The value may be anybody's: it is checked field by field, and a broken new one takes
@@ -40,7 +43,7 @@ export const PICK_BOTH = 150; // portals in the zones for both anchors of a nest
 export const ZONES_MAX = 3, OUT_MAX = 300;
 export const MODE_OF = { star: 'star', nest: 'layers', max: 'fields' };
 export const TYPE_OF = { star: 'star', layers: 'nest', fields: 'max' };
-const OLD = 'old', ID_MAX = 64, NAME_MAX = 200, HASH = /^[a-z0-9]{1,16}$/;
+const OLD = 'old', ID_MAX = 64, NAME_MAX = 200, HASH = /^[a-z0-9]{1,16}$/, SEEN = /^[a-z0-9]{1,16}:\d{1,4}$/, SEEN_MAX = 500;
 
 const cut = (n) => +n.toFixed(7);
 const bare = ({ lat, lng }) => ({ lat, lng });
@@ -61,6 +64,12 @@ function cleanPortals(list, max, auto = false) {
   return out;
 }
 
+const isSeen = (x) => Array.isArray(x) && x.length > 1 && x.length <= SEEN_MAX + 1 && HASH.test(x[0]) && x.every((h, i) => typeof h === 'string' && (!i || SEEN.test(h)));
+// hurdles: of planSteps(), by a calculation made at that time
+export function seenOf(hurdles, at) {
+  const list = hurdles.filter((h) => !h.mine && h.portal).slice(0, SEEN_MAX).map((h) => `${hashOf(h.id)}:${Math.min(h.over.length, 9999)}`);
+  return list.length ? [at.toString(36), ...list] : null;
+}
 // → the recipe to keep, or null: there is none in it
 export function cleanRecipe(value) {
   if (!value || typeof value !== 'object') return null;
@@ -81,6 +90,7 @@ export function cleanRecipe(value) {
     ...(out.length && { out }),
     ...(mode === 'fields' && value.owned === true && { owned: true }),
     ...(Array.isArray(value.made) && value.made.length === 3 && value.made.every((h) => typeof h === 'string' && HASH.test(h)) && { made: [...value.made] }),
+    ...(value.capture === true && isSeen(value.seen) && { seen: [...value.seen] }),
   };
 }
 // the five that NITC up to 1.8.0 knows
@@ -91,10 +101,10 @@ export function plainRecipe(value) {
 
 // ---- in the app ----
 // Every parameter said: {type, ring or null, rings, base, tie, way, out, owned, capture,
-// anchor, start, made or null}. cleanRecipe() takes it as it is
+// anchor, start, made or null, seen or null}. cleanRecipe() takes it as it is
 const open = (type, r = {}) => ({
   type, mode: MODE_OF[type], ring: r.ring ?? null, rings: r.rings ?? [], base: r.base ?? [],
-  tie: type === 'nest' && (r.tie ?? !!r.base), way: type === 'star' && r.way === 'fan' ? 'fan' : 'wheel', out: r.out ?? [], owned: type === 'max' && !!r.owned, capture: r.capture ?? false, anchor: r.anchor ?? '', start: r.start ?? '', made: r.made ?? null,
+  tie: type === 'nest' && (r.tie ?? !!r.base), way: type === 'star' && r.way === 'fan' ? 'fan' : 'wheel', out: r.out ?? [], owned: type === 'max' && !!r.owned, capture: r.capture ?? false, anchor: r.anchor ?? '', start: r.start ?? '', made: r.made ?? null, seen: r.seen ?? null,
 });
 // of a plan about to be made
 export const emptyRecipe = (type, said) => open(type, { tie: true, way: 'fan', ...said });
@@ -192,7 +202,7 @@ export function moveStart(area, route, find) {
 
 // ---- told apart ----
 const spot = (p) => `${round6(p.lat)},${round6(p.lng)}`;
-const without = ({ made, ...rest }) => rest;
+const without = ({ made, seen, ...rest }) => rest;
 // the drawing is a calculation's, whatever was done to it since
 export const workedOut = (area) => !!area?.made && area.made[0] !== OLD;
 // A plan of old whose parameters are about to change: with them it is noted what the drawing was made by

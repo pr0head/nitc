@@ -201,12 +201,14 @@ export function sentParts(plan) {
   return steps ? { ...sent, route: steps } : sent;
 }
 
+// the recipe without what the calculation has seen
+export const unseen = (area) => { if (!area?.seen) return area; const { seen, ...rest } = area; return rest; };
 // The plan's revision: the same for the sender and the receiver. The name is
-// not part of it: each player may call the plan their own way. A plan without a
+// not part of it: each player may call the plan their own way; nor is what the calculation has seen. A plan without a
 // route must keep the revision it has always had.
 export function revOf(plan) {
   const { type, note, area, shapes, route } = sentParts(plan);
-  return hashOf(JSON.stringify([type, note, area, shapes, ...(route ? [route] : [])]));
+  return hashOf(JSON.stringify([type, note, unseen(area), shapes, ...(route ? [route] : [])]));
 }
 
 // ---- sending and reading ----

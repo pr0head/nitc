@@ -8,7 +8,7 @@ import { figures } from '../src/plugins/plan-figures.js';
 import { recalc } from '../src/plugins/plan-recalc.js';
 import { emptyRecipe, recipeReader } from '../src/plugins/plan-recipe.js';
 import { planSteps } from '../src/plugins/plan-steps.js';
-import { autoName, isDayName, sideIds } from '../src/plugins/plan-format.js';
+import { autoName, isDayName, revOf, sideIds } from '../src/plugins/plan-format.js';
 import { coordKey } from '../src/game/link-rules.js';
 import { district } from './fixtures/districts.js';
 import { middle } from './fixtures/calc-run.js';
@@ -23,7 +23,7 @@ async function open({ type = 'star', said = {} } = {}) {
   const book = createDrawBook({ plans, portals: () => D.portals, at: (p) => byKey.get(coordKey(p)), save: (s) => bus.emit('drawChanged', s), settled() {} });
   bus.on('drawLoad', (s) => book.load(s));
   bus.on('routeChanged', () => book.take(plans.active()?.shapes ?? []));
-  const u = { world, t, plans, book, said: [], thrown: [], error: null, runs: 0, waits: [], timers: [], recipe: recipeReader(plans.active, () => D.portals),
+  const u = { world, t, plans, book, said: [], thrown: [], error: null, runs: 0, clock: 1_800_000_000_000, waits: [], timers: [], recipe: recipeReader(plans.active, () => D.portals),
     get plan() { return plans.active(); },
     async land() { for (const fn of u.timers.splice(0)) fn(); for (const go of u.waits.splice(0)) go(); await tick(); await tick(); },
     all: () => structuredClone({ shapes: u.plan.shapes, route: u.plan.route ?? null, area: u.plan.area, name: u.plan.name }),
@@ -34,9 +34,9 @@ async function open({ type = 'star', said = {} } = {}) {
     stop() { running?.(null); running = null; },
     start(input) {
       calc.stop(); u.runs++; u.input = input;
-      return new Promise((done) => { running = done; u.waits.push(() => { if (running !== done) return; running = null; done(u.error ? { error: u.error } : recalc({ ...input, data: D, faction: 'res' })); }); });
+      return new Promise((done) => { running = done; u.waits.push(() => { if (running !== done) return; running = null; done(u.error ? { error: u.error } : recalc({ ...input, data: u.data ?? D, faction: 'res', at: ++u.clock })); }); });
     } };
-  u.work = createParamWork({ plan: plans.active, recipe: u.recipe, book, calc, facts: () => ({ thrown: u.thrown, tasks: new Map(), color: '#a24ac3' }), onChange() {},
+  u.work = createParamWork({ plan: plans.active, recipe: u.recipe, book, calc, facts: () => ({ thrown: u.thrown, tasks: new Map(), color: '#a24ac3' }), onChange() {}, seen: (list) => plans.setSeen(list),
     say: (text, more) => text && u.said.push([text, !!more?.undo]), later: (fn) => { u.timers.push(fn); return fn; }, never: (fn) => { u.timers = u.timers.filter((f) => f !== fn); } });
   plans.startTyped(type, emptyRecipe(type, { ring: D.ring, base: type === 'star' ? [middle(D)] : [], ...said }));
   u.work.run({ what: 'План рассчитан' });
@@ -284,4 +284,21 @@ test('«Максимум полей» is called by the portal with the most link
   // no name on the map
   const { name } = first; first.name = '';
   try { const bare = await open({ type: 'max' }); assert.equal(bare.plan.name, autoName({ now: bare.plan.created })); } finally { first.name = name; }
+});
+
+test('«Пересчитать» finds nothing better, but a link is new on the map: the answer to it is noted, no version and no undo of it', async () => {
+  const u = await open({ type: 'max', said: { capture: true } });
+  u.work.run(); await u.land();
+  const first = u.all(), rev = revOf(u.plan), { updated } = u.plan;
+  assert.equal(u.plan.area.seen, undefined);
+  const now = planSteps({ shapes: u.plan.shapes, route: u.plan.route, thrown: [], faction: 'res', data: D }), e = now.plan.links.at(-1);
+  // its ends are far outside the zone
+  const mid = { lat: (e.a.lat + e.b.lat) / 2, lng: (e.a.lng + e.b.lng) / 2 }, off = { lat: 0.05, lng: 0.031 };
+  const [a, b] = [1, -1].map((k, i) => ({ id: `new${i}`, name: `new${i}`, level: 1, faction: 'enl', lat: mid.lat + k * off.lat, lng: mid.lng + k * off.lng }));
+  u.data = { ...D, portals: [...D.portals, a, b], links: [{ id: 'n', a, b, faction: 'enl' }] };
+  u.work.run(); await u.land();
+  assert.match(u.said.at(-1)[0], /^План не изменился/);
+  assert.equal(u.plan.area.seen?.length, 2);
+  assert.deepEqual([revOf(u.plan), u.plan.updated, u.plan.shapes], [rev, updated, first.shapes]);
+  assert.deepEqual(u.world.plan(u.plan.id).area.seen, u.plan.area.seen, 'it is in the storage');
 });

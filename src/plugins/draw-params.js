@@ -27,6 +27,7 @@ export function createParamsHost({ map, engine, dock, plans, book, crosses, snap
       change(...args) { dock.retract(); book.change(...args); crosses.update(book.shapes); hint(); },
       work(...args) { dock.retract(); book.work(...args); redraw(); },
     },
+    seen: (list) => plans.setSeen(list),
     say: (text, { undo: back } = {}) => dock.say('flash', text && { text, ...(back && { button: { label: 'Отменить', onClick: undo } }) }, SAY_MS),
     onChange: () => soon(),
   });

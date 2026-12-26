@@ -314,6 +314,14 @@ export function createPlans({ store = createPlanStore(), bus = appBus, now = () 
       p.updated = now();
       save(p);
     },
+    // What the last calculation of the open plan has seen (plan-recipe.js): nothing of the player's, no new version
+    setSeen(seen) {
+      const p = activePlan();
+      if (!p?.area) return;
+      p.area = cleanRecipe({ ...p.area, seen });
+      save(p, { auto: true });
+      bus.emit('routeChanged');
+    },
     // The name and the note, what is left out or not changed stays; an empty name
     // is not taken. shown: a copy of the plan as the player saw it while writing.
     // If another tab has changed the same field since, or deleted the plan, both
