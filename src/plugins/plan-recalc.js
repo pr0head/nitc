@@ -131,7 +131,7 @@ function draw({ recipe, ground, start, was, round, links, search, rebased: moved
 // null: not known; color: for a plan without shapes; anew: it is «Пересчитать», so as many fields as possible are
 // looked for from nothing, too}. progress(0…1).
 // → {error: {code, …, helps: taking down would}} or {same: nothing better was found, the plan is as it was;
-// next: {shapes, route, area}; stats, was: of the plan now and before, null: it was empty; better: the new one
+// next: {shapes, route, area, hub: the name of the portal with the most links, for as many fields as possible}; stats, was: of the plan now and before, null: it was empty; better: the new one
 // is; lost: what of the player's goes; ask}
 export function recalc(input, progress) {
   try { return work(input, progress); } catch (error) {
@@ -291,9 +291,17 @@ function work({ recipe, plan, data, faction, thrown = [], hold, tasks = new Map(
     arrows: [...arrows.keys()].filter((id) => !pins.has(id)).length,
     gone: [...links.keys()].filter((id) => !ids.has(id)).length, added: [...ids].filter((id) => !links.has(id)).length,
   };
-  return { same, better, next: { ...next, area: area(next.shapes) }, stats, was, lost, ask: !!present && (!!edits || marks > 0) };
+  return { same, better, next: { ...next, area: area(next.shapes), ...(max && { hub: hubName(next.shapes, data.portals) }) }, stats, was, lost, ask: !!present && (!!edits || marks > 0) };
 }
 
+// The name of the portal with the most links, '' if it has none: a plan for as many fields as possible is called by it. Of
+// equal ones that whose key comes first, the same each time
+function hubName(shapes, portals) {
+  const n = new Map();
+  for (const key of [...sideIds(shapes)].flatMap((id) => id.split('|'))) n.set(key, (n.get(key) ?? 0) + 1);
+  const [key] = [...n].reduce((a, b) => (b[1] > a[1] || (b[1] === a[1] && b[0] < a[0]) ? b : a), ['', 0]);
+  return portals.find((p) => coordKey(p) === key)?.name ?? '';
+}
 const noSkips = (route) => (openRoute(route).skip.size ? changeRoute(route, (o) => { o.skip.clear(); }) : route);
 const spotOf = ({ lat, lng, id, name }) => ({ lat, lng, ...(id && { id }), ...(name && { name }) });
 // round the anchor from p to q: which way is the shorter

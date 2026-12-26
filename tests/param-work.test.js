@@ -8,6 +8,7 @@ import { figures } from '../src/plugins/plan-figures.js';
 import { recalc } from '../src/plugins/plan-recalc.js';
 import { emptyRecipe, recipeReader } from '../src/plugins/plan-recipe.js';
 import { planSteps } from '../src/plugins/plan-steps.js';
+import { autoName, isDayName, sideIds } from '../src/plugins/plan-format.js';
 import { coordKey } from '../src/game/link-rules.js';
 import { district } from './fixtures/districts.js';
 import { middle } from './fixtures/calc-run.js';
@@ -254,4 +255,33 @@ test('an empty «Максимум» with its contour alone, as the version befor
   assert.equal(u.plan.id, id);
   assert.ok(u.plan.shapes.length > 10);
   assert.equal(u.plans.list().length, n, 'no second plan of it');
+});
+
+test('«Максимум полей» is called by the portal with the most links: a name typed, a plan saved before and one without such a name keep theirs', async () => {
+  const degree = (u) => { const n = new Map(); for (const id of sideIds(u.plan.shapes)) for (const k of id.split('|')) n.set(k, (n.get(k) ?? 0) + 1); return n; };
+  const top = (u) => { const n = degree(u), most = Math.max(...n.values()), key = [...n].filter(([, x]) => x === most).map(([k]) => k).sort()[0]; return D.portals.find((p) => coordKey(p) === key); };
+  const u = await open({ type: 'max' }), first = top(u);
+  assert.equal(u.plan.name, first.name); assert.equal(u.plan.auto, true);
+  // worked out anew it goes with the drawing, and back with an undo
+  u.work.change('Портал возвращён', { ...u.recipe(), out: [first] }, 'x'); await u.land();
+  assert.equal(u.plan.name, top(u).name); assert.notEqual(u.plan.name, first.name);
+  u.work.undo(); u.book.undo();
+  assert.equal(u.plan.name, first.name);
+  // a second plan of the same place
+  u.plans.startTyped('max', emptyRecipe('max', { ring: D.ring })); u.work.run({ what: 'x' }); await u.land();
+  assert.equal(u.plan.name, `${first.name} (2)`);
+  const { area } = u.plan; u.work.run(); await u.land();
+  assert.deepEqual([u.plan.name, u.plan.area.made], [`${first.name} (2)`, area.made]);
+  // the player's own
+  u.plans.setText(u.plan.id, { name: 'Ночь' }); u.work.change('Портал возвращён', { ...u.recipe(), out: [first] }, 'x'); await u.land();
+  assert.deepEqual([u.plan.name, u.plan.auto], ['Ночь', false]);
+  // of before, by its day
+  const old = await open({ type: 'max' }), day = autoName({ now: old.plan.created });
+  old.plan.name = `${day} (3)`;
+  assert.deepEqual([day, '1 мая 2025', 'Импорт 3 дек.', 'Кафе', '9 мая у парка'].map(isDayName), [true, true, true, false, false]);
+  old.work.change('Портал возвращён', { ...old.recipe(), out: [first] }, 'x'); await old.land();
+  assert.equal(old.plan.name, `${day} (3)`);
+  // no name on the map
+  const { name } = first; first.name = '';
+  try { const bare = await open({ type: 'max' }); assert.equal(bare.plan.name, autoName({ now: bare.plan.created })); } finally { first.name = name; }
 });

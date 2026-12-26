@@ -272,6 +272,8 @@ export function dayText(ts, now = Date.now()) {
 export const autoName = ({ now = Date.now(), anchor = '', imported = false } = {}) =>
   cleanText(anchor, NAME_MAX) || (imported ? 'Импорт ' : '') + dayText(now, now);
 
+// a name of the kind autoName() gives with no portal, whenever it was
+export const isDayName = (name) => new RegExp(`^(Импорт )?\\d{1,2} (${MONTHS.join('|').replace(/\./g, '\\.')})( \\d{4})?$`).test(name);
 // name, or with the first free number: «Кафе (2)»; taken: the names in use
 export function uniqueName(name, taken) {
   const names = new Set(taken);
