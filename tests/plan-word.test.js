@@ -9,7 +9,7 @@ register('data:text/javascript,' + encodeURIComponent(
 const media = { '(max-width: 560px)': false }, SIZE = { 'plan-tools': [44, 300], 'plan-dock': [360, 500], 'plan-strip': [300, 60], 'plan-note': [300, 30], 'plan-note plan-word': [280, 40] };
 const el = (left = 0, top = 60) => {
   const found = new Map(), it = { style: { setProperty() {} }, classList: { add() {}, remove() {}, toggle() {}, contains: () => false }, kids: [], hidden: false, className: '',
-    append(...k) { it.kids.push(...k); }, prepend() {}, after() {}, replaceChildren(...k) { it.kids = k; }, addEventListener() {}, setAttribute() {}, getBoundingClientRect: () => ({ left: it.offsetLeft, top: it.offsetTop, width: it.offsetWidth, height: it.offsetHeight }),
+    append(...k) { it.kids.push(...k); }, prepend() {}, after() {}, replaceChildren(...k) { it.kids = k; }, addEventListener() {}, setAttribute() {}, contains: () => false, getBoundingClientRect: () => ({ left: it.offsetLeft, top: it.offsetTop, width: it.offsetWidth, height: it.offsetHeight }),
     get offsetLeft() { return parseFloat(it.style.left) || left; }, get offsetTop() { return parseFloat(it.style.top) || top; }, get offsetWidth() { return it.hidden ? 0 : SIZE[it.className]?.[0] ?? 0; }, get offsetHeight() { return it.hidden ? 0 : SIZE[it.className]?.[1] ?? 0; },
     querySelector(s) { if (!found.has(s)) found.set(s, el()); return found.get(s); }, querySelectorAll: () => [], clientWidth: 1440 };
   return it;
@@ -49,6 +49,23 @@ test('a card beside the panel leaves no room: at the bottom; on an upright phone
   dock.open('ground'); outer.clientWidth = 1000; dock.place(); trouble(); assert.deepEqual([word.style.left, word.style.top, word.style.bottom], ['10px', 'auto', '10px']);
   document.querySelectorAll = () => []; media['(max-width: 560px)'] = true; outer.clientWidth = 360; dock.place();
   assert.deepEqual([word.style.left, word.style.maxWidth, word.style.top, word.style.bottom], ['10px', '290px', '', '']);
+});
+test('beside a card it lies where nothing is to be pressed, over the panel or the card; if it is all buttons, at the bottom, and a press on it goes no further', () => {
+  media['(max-width: 560px)'] = false; outer.clientWidth = 740; outer.clientHeight = 360;
+  const at = (left, top, width, height) => ({ getBoundingClientRect: () => ({ left, top, right: left + width, bottom: top + height, width, height }) }), was = outer.getBoundingClientRect;
+  outer.getBoundingClientRect = () => ({ left: 0, top: 0, right: 740, bottom: 360, width: 740, height: 360 });
+  const card = at(400, 60, 330, 290), over = (...keys) => { document.querySelectorAll = (s) => (s.startsWith('.pd:not') ? [card] : s.startsWith('button') ? keys : []); dock.open('ground'); dock.place(); trouble(); const r = [word.style.left, word.style.top, word.style.bottom, on.at(-1)]; dock.say('sky', null); return r; };
+  const on = []; word.classList.toggle = (c, is) => { if (c === 'over') on.push(is); };
+  // the message is 280 × 40
+  assert.deepEqual(over(), ['10px', 'auto', '10px', true]);
+  assert.deepEqual(over(at(20, 310, 100, 36)), ['10px', 'auto', '52px', true], 'over the button at the bottom');
+  assert.deepEqual(over(at(20, 310, 100, 36), at(200, 250, 60, 40)), ['10px', 'auto', '112px', true], 'the room between the two is too low');
+  assert.deepEqual(over(at(20, 310, 100, 36), at(20, 200, 60, 40)), ['10px', 'auto', '52px', true], 'here it is enough');
+  assert.deepEqual(over(at(20, 4, 200, 350), at(410, 310, 0, 0)), ['400px', 'auto', '10px', true], 'the panel is all buttons: over the card');
+  assert.deepEqual(over(at(20, 4, 200, 350), at(410, 4, 300, 350)), ['10px', 'auto', '10px', true], 'there is no such place');
+  document.querySelectorAll = () => []; dock.place(); trouble(); assert.deepEqual([word.style.bottom, on.at(-1)], ['', false], 'with room beside the panel the map under it takes the presses'); dock.say('sky', null);
+  outer.getBoundingClientRect = was;
+  assert.match(readFileSync(new URL('../src/plugins/plan-dock.css', import.meta.url), 'utf8'), /\.plan-word\.over \{ pointer-events: auto; /);
 });
 test('the question of the hour is over all that may cover the screen', () => {
   const src = new URL('../src/', import.meta.url), css = readdirSync(src, { recursive: true }).filter((f) => f.endsWith('.css')).map((f) => readFileSync(new URL(f.replaceAll('\\', '/'), src), 'utf8')).join('\n');

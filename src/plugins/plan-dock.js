@@ -23,6 +23,7 @@ const TINY = 340; // less than this over the keyboard: only the field and the li
 const EDGE = 10, GAP = 8, WIDE = 360, LOW = 330;
 const MOST = 0.8; // of a plan in sight: enough not to zoom out for the rest
 const WORD = 340, LEAST = 220, RIGHT = 60; // of what the watching says: as wide, no narrower; the buttons of the map on the right
+const PRESSED = 'button, select, input, textarea, a[href], summary, label, [role=button], [data-act]';
 const FOLD = 'nitc.lp.fold'; // the linking stays folded between visits
 
 export function createPlanDock({ container, map }) {
@@ -115,8 +116,20 @@ export function createPlanDock({ container, map }) {
     shownIn = where; shownWhat = print;
     put(where.querySelector('.plan-said'), now);
   }
-  // Over the map: beside what stands on the left, up to the card; under what stands at the top there. No room
-  // between them: at the bottom left. The strip may have the same button already
+  // No room between the panel and the card: over one of the two, as low as nothing to be pressed is under it, → how far from the bottom.
+  // There is no such place: at the bottom, and a press on the text goes no further
+  function over() {
+    const box = container.getBoundingClientRect(), w = word.offsetWidth, h = word.offsetHeight, most = container.clientHeight - EDGE - h;
+    const keys = [...document.querySelectorAll(PRESSED)].filter((el) => !word.contains(el)).map((el) => el.getBoundingClientRect()).filter((b) => b.width > 0 && b.height > 0)
+      .map((b) => ({ left: b.left - box.left, right: b.right - box.left, from: box.bottom - b.bottom, to: box.bottom - b.top })).sort((a, b) => a.from - b.from);
+    for (const left of [EDGE, Math.min(cardLeft() ?? EDGE, container.clientWidth - EDGE - w)]) {
+      let up = EDGE;
+      for (const k of keys) if (k.left < left + w && k.right > left && k.from < up + h && k.to > up) up = k.to + 2;
+      if (up <= most) return { left, up };
+    }
+    return { left: EDGE, up: EDGE };
+  }
+  // Over the map: beside what stands on the left, up to the card; under what stands at the top there. The strip may have the same button already
   let wordOf = null, wordSame = false;
   function voice(card) {
     const { sky } = heard, same = !strip.hidden && [...strip.querySelectorAll('.ps-row button')].some((b) => b.textContent === sky?.button?.label);
@@ -127,9 +140,10 @@ export function createPlanDock({ container, map }) {
     const left = upright ? EDGE : Math.max(EDGE, ...[tools, dock, tall() && strip].filter(shown).map((el) => right(el) + GAP));
     const width = Math.min(WORD, (upright || card == null ? container.clientWidth - RIGHT : card - GAP) - left), low = width < LEAST;
     const { style } = word;
+    word.classList.toggle('over', low);
     style.left = (low ? EDGE : left) + 'px'; style.maxWidth = (low ? WORD : width) + 'px';
-    style.top = low ? 'auto' : ''; style.bottom = low ? EDGE + 'px' : '';
-    if (low) return;
+    style.top = low ? 'auto' : ''; style.bottom = '';
+    if (low) { const at = over(); style.left = at.left + 'px'; style.bottom = at.up + 'px'; return; }
     const lies = (el) => shown(el) && el.offsetLeft < left + word.offsetWidth && right(el) > left && el.offsetTop < word.offsetTop + word.offsetHeight + GAP;
     for (const el of [note, container.querySelector('.trk-chip'), strip, container.querySelector('.sky-hour')]) {
       if (lies(el) && el.offsetTop + el.offsetHeight > word.offsetTop - GAP) style.top = el.offsetTop + el.offsetHeight + GAP + 'px';
