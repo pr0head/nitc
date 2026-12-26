@@ -535,3 +535,9 @@ test('what the map has shown is known up to COMM\'s last word, if the watching h
   r.fail = null; r.away = true; await run(r, 20 * MIN); r.away = false; await run(r, 3 * MIN);
   assert.equal(r.watch.knownAt(seen), seen, 'the break has parted them');
 });
+test('Л2: a place too crowded to be shown whole is asked for again in ten minutes', async () => {
+  const { portals, lines } = wideArea(1, 1, 9), crowd = Array.from({ length: 30 }, (_, i) => { const a = at(0.3 + i * 0.001, 0.3, 'm' + i), b = at(0.3 + i * 0.001, 0.301, 'n' + i); return { id: linkKey(a, b), a, b, faction: 'enl' }; });
+  const most = { links: 20 }, r = createRig({ portals, lines, most, world: { portals, links: crowd, fields: [] } });
+  r.watch.start(); await run(r, 15 * MIN); assert.equal(r.parts.links(), false);
+  most.links = 1000; await run(r, 14 * MIN); assert.equal(r.parts.links(), true);
+});

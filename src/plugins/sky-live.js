@@ -84,8 +84,9 @@ export function createLive({ parts, sight, ask, askNames = () => {}, load, check
     begun = true;
     if (me.agent || !read(WATCH)) goOn(); else waits = setTimeout(goOn, WHO_MS);
   }
-  function another() {
-    if (watch.on) { watch.stop(); watch.forgetStop(); say('Слежение остановлено: вы вошли под другим аккаунтом', TOLD_MS); }
+  function another(ran = watch.on) {
+    if (watch.on) { watch.stop(); watch.forgetStop(); }
+    if (ran) say('Слежение остановлено: вы вошли под другим аккаунтом', TOLD_MS);
     note = who = null; heard = []; forgetWatch(); news.clear();
   }
   bus.on('agentLoaded', () => {
@@ -96,7 +97,7 @@ export function createLive({ parts, sight, ask, askNames = () => {}, load, check
     clearTimeout(waits); waits = null;
     const was = read(WATCH), kept = cleanRecord(was), t = Date.now();
     write(WATCH, null);
-    if (alien(was)) { another(); return; }
+    if (alien(was)) { another(true); return; }
     who = typeof was?.who === 'string' ? was.who : null;
     if (!kept || kept.id !== idNow() || empty()) return;
     const goesOn = was.how === 'left' || (was.how === 'hidden' && document.wasDiscarded);

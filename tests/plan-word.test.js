@@ -1,6 +1,7 @@
 // What the watching has noticed lies over the free part of the map and moves nothing (plan-dock.js)
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
 import { register } from 'node:module';
 
 register('data:text/javascript,' + encodeURIComponent(
@@ -48,4 +49,9 @@ test('a card beside the panel leaves no room: at the bottom; on an upright phone
   dock.open('ground'); outer.clientWidth = 1000; dock.place(); trouble(); assert.deepEqual([word.style.left, word.style.top, word.style.bottom], ['10px', 'auto', '10px']);
   document.querySelectorAll = () => []; media['(max-width: 560px)'] = true; outer.clientWidth = 360; dock.place();
   assert.deepEqual([word.style.left, word.style.maxWidth, word.style.top, word.style.bottom], ['10px', '290px', '', '']);
+});
+test('the question of the hour is over all that may cover the screen', () => {
+  const src = new URL('../src/', import.meta.url), css = readdirSync(src, { recursive: true }).filter((f) => f.endsWith('.css')).map((f) => readFileSync(new URL(f.replaceAll('\\', '/'), src), 'utf8')).join('\n');
+  const own = +/\.sky-hour \{[^}]*z-index: (\d+)/.exec(css)[1], others = [...css.replace(/\.sky-hour \{[^}]*\}/, '').matchAll(/z-index: (\d{1,4});/g)].map((m) => +m[1]);
+  assert.ok(others.length > 20 && Math.max(...others) < own, `${own}, ${Math.max(...others)}`);
 });

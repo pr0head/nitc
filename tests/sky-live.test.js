@@ -184,9 +184,9 @@ test('another account: the watching ends, the feed and what it knew are cleared'
     await start({ links: [link(A, C, 'res')] }); throws(X, Y); happens('capture', 'enl', [portal('n', 300, 100, 'enl')]); await until(() => app.told.length); await wait(MIN);
     await go('sky'); assert.match(text(), /К сведению \| \d\d:\d\d Противник рядом/); await go(null);
     // the page is loaded anew under it; who the player is it may learn later
-    account({ id: 'foe', faction: 'green' }); if (late) await reload(); else { await whoami(); await reload(); }
+    account({ id: 'foe', faction: 'green' }); const told = []; if (late) await reload(); else { await whoami(); told.push(...app.told); await reload(); }
     if (late) { forgetMe(); await reload(); await wait(3000); server.log = []; await wait(2 * MIN); await whoami(); }
-    await wait(2 * MIN); await go('sky');
+    await wait(2 * MIN); told.push(...app.told); assert.equal(told.filter((x) => x === 'Слежение остановлено: вы вошли под другим аккаунтом').length, 1, told.join()); await go('sky');
     assert.doesNotMatch(text(), /Противник рядом|\d\d:\d\d (Линк|Упал)/); assert.doesNotMatch(state(), /^● Слежу/);
     server.log = []; await go(null); await wait(3 * MIN); assert.equal(asks('activity'), 0, 'nothing is asked for');
     assert.equal(sessionStorage.getItem('nitc.sky.watch'), null);

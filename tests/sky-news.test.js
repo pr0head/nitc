@@ -420,3 +420,22 @@ test('Л4: an invented hour of throws and falls, COMM up to a minute late, the m
   }
   assert.ok(asked > 20 && fell > 20, `${asked} ${fell}`);
 });
+test('a link of one\'s own faction the map has found, and COMM doesn\'t answer: it is told of in 70 seconds, not later', async () => {
+  const r = await started(small()); await run(r, 5 * SEC); r.fail = (kind) => (kind === 'comm' ? { status: 500, code: 'server_error' } : null);
+  await run(r, 60 * SEC); r.change((w) => w.links.push({ ...foe(X, Y), faction: 'res' })); r.screen(around); assert.deepEqual([r.open(), r.rings], [1, 0]);
+  await run(r, 65 * SEC); assert.equal(r.rings, 0);
+  await run(r, 8 * SEC); assert.equal(r.rings, 1);
+});
+test('the feed keeps the last fifty', async () => {
+  const r = await started(small()), K = { ...at(-0.24, 0, 'k'), faction: 'enl' };
+  for (let i = 0; i < 60; i++) { r.event('capture', [K], { actorId: 'f' + i }); await run(r, 5 * SEC); }
+  await run(r, MIN); assert.equal(r.feed().length, 50); assert.ok(r.feed()[0].at > r.feed()[49].at);
+});
+test('what a break has brought is counted a little after it is over: no sound, and it is in the line about the break', async () => {
+  const r = await started(small()), { count } = r; let late = false; r.count = () => (late ? r.now : count());
+  r.away = true; r.watch.tick(); await run(r, MIN); r.clock.t += 60 * MIN; r.throw(X, Y); r.clock.t += 59 * MIN; late = true; r.away = false;
+  for (let i = 0; i < 300 && (i < 5 || r.watch.hurries); i++) await run(r, SEC);
+  await run(r, 10 * SEC); late = false; r.count(); assert.deepEqual([r.open(), r.rings, r.feed('away').map(feedText)], [1, 0, ['Пока вас не было (2 ч): новых помех 1']]);
+  // and what comes later is news
+  await run(r, 3 * MIN); r.throw(Z, W); await run(r, 65 * SEC); assert.equal(r.rings, 1);
+});
