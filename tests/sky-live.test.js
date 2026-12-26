@@ -241,6 +241,28 @@ test('a question that comes while a message is on screen is told of with it', as
   assert.equal(app.told.at(-1), 'Новых вопросов в «Небе»: 2');
 });
 
+test('a link the map has shown before COMM: the message waits for the names of its ends, no longer than eight seconds', async () => {
+  for (const named of [true, false]) {
+    await start(); server.nameless = true; if (!named) server.fail = (path) => path.startsWith('portals/') && 500;
+    const rang = sound.rung; server.log = [];
+    // portals no load and no key has told of
+    const P = portal('P' + named, 500, -6000, 'enl', 'Почта'), Q = portal('Q' + named, 480, 6000, 'enl', 'Гидрант'); server.world.portals.push(P, Q); server.world.links.push(link(P, Q)); await until(() => sound.rung > rang, 200); assert.ok(sound.rung > rang);
+    if (!named) { assert.deepEqual(app.told, []); await wait(6000); assert.deepEqual(app.told, []); }
+    await wait(3000);
+    assert.equal(app.told.length, 1, app.told.join()); assert.match(app.told[0], named ? /^Новая помеха: линк Почта – Гидрант пересёк план$/ : /[Бб]ез имени/);
+    assert.equal(sound.rung, rang + 1); assert.equal(server.log.filter((x) => x.path.startsWith('portals/')).length, 2);
+    server.nameless = false; server.fail = null;
+  }
+});
+test('«Небо» opened by its own button while a message is on screen opens at the question told of', async () => {
+  const E = portal('E', 500, -200, 'enl', 'Старый'), F = portal('F', 450, 300, 'enl', 'Знакомый');
+  await start({ portals: [E, F], links: [link(E, F)] }); throws(X, Y); await until(() => app.told.length); assert.equal(app.told.length, 1);
+  await go('sky'); assert.match(html(), /sky-q on[ "][^>]*><button[^>]*>[^<]*Почта/); assert.equal(app.said.sky, null); await go(null);
+  // the message has gone: as ever
+  drops(X, Y); await wait(3 * MIN); app.told = []; throws(X, Y); await until(() => app.told.length); assert.equal(app.told.length, 1);
+  await wait(20_000); await go('sky'); assert.match(text(), /Почта/); assert.doesNotMatch(html(), /sky-q on/);
+});
+
 test('another plan, no lines left: the watching ends and says so; an edit doesn\'t end it', async () => {
   await start();
   await draw([tri(A, B, C), { type: 'polyline', color: '#a24ac3', latLngs: [at(0, 0), at(200, 700)] }]); await wait(3000);

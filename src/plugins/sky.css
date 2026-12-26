@@ -22,9 +22,9 @@
 .sky-event > .ui-icon { flex: none; }
 .sky-title:hover, .sky-q.on .sky-title, .sky-self .pg-thing.on { color: var(--accent); }
 .sky-ask > .pg-row:last-child, .sky-self .pg-row { margin-bottom: 6px; }
-/* the question of the hour: over an expanded COMM, under the dialogs */
+/* the question of the hour: over whatever takes the whole screen, COMM and the dialogs too: it has a minute to be answered */
 .sky-hour {
-  position: absolute; top: var(--plan-top); right: 60px; z-index: 1100; box-sizing: border-box; width: 300px; padding: 10px 12px 12px;
+  position: absolute; top: var(--plan-top); right: 60px; z-index: 1600; box-sizing: border-box; width: 300px; padding: 10px 12px 12px;
   background: var(--panel-bg); border: 1px solid var(--warn); border-radius: 10px; box-shadow: 0 6px 26px #000a; font-size: 13px; line-height: 1.4; color: var(--text);
 }
 .sky-hour[hidden], .sky-hour [hidden] { display: none; }
@@ -45,6 +45,7 @@
   .sky-advice, .sky-advice > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sky-advice:has(> span) { display: flex; }
   .sky-advice > span { flex: 0 1 auto; min-width: 0; }
+  .sky-toll.sky-brief { -webkit-line-clamp: 1; }
 }
 /* on any phone the warning gives way to the buttons */
 @media (max-width: 560px), (max-height: 500px) {

@@ -110,7 +110,7 @@ export function createCrossCheck({ container, map, engine, names, ov, markerPane
   });
 
   // The watching: it works at every place, so with it on the marks and the questions are kept up at every one
-  const live = createLive({ parts, sight, ask, dock, container, onLive, goSky, gesture, place: () => place, shown: () => on, empty: () => empty,
+  const live = createLive({ parts, sight, ask, askNames: () => askNames(), dock, container, onLive, goSky, gesture, place: () => place, shown: () => on, empty: () => empty,
     load: async (...what) => { const data = await fetchDetail(...what); soon(); return data; }, checking: () => check.busy,
     steps: () => steps.now, open: () => (walked() ? run.walk.place?.open?.key : null), hands: () => (walked() ? run.walk.tasks : new Map()), lines: () => crossed?.drawn ?? [],
     point: (what) => sky.point(what), compute: () => soon(), resumed() { due = true; soon(); }, repaint: (line) => { if (place === 'sky') if (line) sky.line(); else { showCheck(); sky.paint(); } },
@@ -349,12 +349,13 @@ export function createCrossCheck({ container, map, engine, names, ov, markerPane
     onNews() { if (on) compute(); },
   });
   function askNames() {
-    if (!place || place === 'params' || !now || document.hidden) { ends.want([]); return; }
+    const told = document.hidden ? [] : live.unnamed;
+    if (!place || place === 'params' || !now || document.hidden) { ends.want(told); return; }
     const { state, ready } = check.status(checked());
     if (needsCheck() && state === 'busy' && !ready) return;
     // the sky speaks of the links themselves, by both their ends
     const { hurdles } = now, far = place === 'sky' ? hurdles.filter(ask.isOpen).slice(0, NAMED).flatMap((h) => h.ends) : [];
-    ends.want([...hurdles.flatMap((h) => (h.mine && !h.portal ? h.ends : [h.portal])), ...far].filter((p) => p && !p.name));
+    ends.want([...hurdles.flatMap((h) => (h.mine && !h.portal ? h.ends : [h.portal])), ...far, ...told].filter((p) => p && !p.name));
   }
   const NAMED = 10; // questions
   const needsCheck = () => ['sky', 'ground', 'run'].includes(place);

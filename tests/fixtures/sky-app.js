@@ -59,7 +59,7 @@ globalThis.fetch = async (url, { signal } = {}) => {
   if (no) return say({ error: { code: { 429: 'rate_limited', 403: 'forbidden', 451: 'legal_required' }[no] ?? 'server_error' } }, no);
   if (path === 'map') { const [w, s, e, n] = u.searchParams.get('bbox').split(',').map(Number); return say(raw.map(fake().answer({ w, s, e, n }, +u.searchParams.get('zoom')))); }
   if (path === 'me') return server.me ? say({ agent: { id: 'me', nickname: 'Игрок', faction: 'blue', effective_level: 8, ...server.agent } }) : say({ error: { code: 'server_error' } }, 500);
-  if (path === 'me/keys') return say({ items: server.world.portals.map((p) => ({ portal_id: p.id, name: p.name, position: pos(p), quantity: 9, available_quantity: 9, contained_quantity: 0 })), next_cursor: '' });
+  if (path === 'me/keys') return say({ items: (server.nameless ? [] : server.world.portals).map((p) => ({ portal_id: p.id, name: p.name, position: pos(p), quantity: 9, available_quantity: 9, contained_quantity: 0 })), next_cursor: '' });
   if (path === 'activity') {
     const [w, s, e, n] = u.searchParams.get('bbox').split(',').map(Number), after = u.searchParams.get('after');
     const there = server.feed.filter((x) => Date.parse(x.time) + server.commLate <= Date.now() && ((p) => p.latitude >= s && p.latitude <= n && p.longitude >= w && p.longitude <= e)(x.portals[0]));
@@ -115,7 +115,7 @@ async function read(bbox, zoom, signal) { const observedAt = Date.now(); return 
 const engine = { getData: () => data, getSnapshot: () => data && { data, at: data.observedAt }, loadDetail: read, load() {} };
 const panels = {}, dock = { add: (key, what) => { panels[key] = what.el; }, say(slot, what) { app.said[slot] = what; if (what) app.told.push(what.text); }, fit: (p) => app.moves.push(p), center() {}, setFold() {}, sees: () => true, free: () => ({}), folded: false, cardFits: false };
 export const app = { said: {}, told: [], moves: [], busy: false, counts: null, place: null, bus, plans, me, map, dock };
-const build = () => createCrossCheck({ container: { append(it) { app.hour = it; } }, map, engine, names: { at: (p) => server.world.portals.find((x) => x.lat === p.lat && x.lng === p.lng) }, ov: {}, markerPane: 'p', dock, goTo() {}, recipe: () => emptyRecipe('max'), onParams() {}, onCounts: (n) => { app.counts = n; }, gesture: () => app.busy, goSky() { app.place = 'sky'; cross.open('sky', { tap: false }); } });
+const build = () => createCrossCheck({ container: { append(it) { app.hour = it; } }, map, engine, names: { at: (p) => !server.nameless && server.world.portals.find((x) => x.lat === p.lat && x.lng === p.lng) }, ov: {}, markerPane: 'p', dock, goTo() {}, recipe: () => emptyRecipe('max'), onParams() {}, onCounts: (n) => { app.counts = n; }, gesture: () => app.busy, goSky() { app.place = 'sky'; cross.open('sky', { tap: false }); } });
 let cross = build();
 plans.attach(map);
 

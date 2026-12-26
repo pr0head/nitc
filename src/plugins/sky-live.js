@@ -27,15 +27,17 @@ import { narrow } from '../ui/phone.js';
 const TOLD_MS = 8000, FIRST_MS = 10_000;
 const ALIVE_MS = 30_000; // how often the tab writes that it is there
 const WHO_MS = 10_000;   // so long a page loaded anew waits to learn who the player is before it goes on
+const NAMES_MS = 8000;   // so long a message waits for the names of the ends of a link
 const HELD_MS = 60_000; // a pause of the watching so long is told of at the other places
 
 // parts, sight, ask: of draw-crosses.js; load(box, zoom, signal) → the map there, told to all; checking(): the check goes on;
 // steps(): those of now or null; open(): the portal of the step open in the linking, its key; hands(): what the player has marked: throw → its record;
 // lines(): the links of the plan as drawn; shown(): the plan is on screen; empty(): it has no links; place(): the one open; gesture(): a finger draws or drags;
-// goSky(): «Небо» opens, the map stays; point(what): to that question; compute(): what is known has changed; resumed(): the watching goes on after the page was loaded anew; repaint(line): only what is said, line: of the state alone; onLive(state): it is 'on', 'held' in a pause or off, null; dock: plan-dock.js
-export function createLive({ parts, sight, ask, load, checking, steps, open, hands, lines, shown, empty, place, gesture, goSky, point, compute, resumed, repaint, onLive = () => {}, dock, container }) {
+// askNames(): the names of unnamed() are to be asked for; goSky(): «Небо» opens, the map stays; point(what): to that question; compute(): what is known has changed; resumed(): the watching goes on after the page was loaded anew; repaint(line): only what is said, line: of the state alone; onLive(state): it is 'on', 'held' in a pause or off, null; dock: plan-dock.js
+export function createLive({ parts, sight, ask, askNames = () => {}, load, checking, steps, open, hands, lines, shown, empty, place, gesture, goSky, point, compute, resumed, repaint, onLive = () => {}, dock, container }) {
   let name = '', near = [], how;    // the plan watched; its nearest steps; how: of the events on their way to the page
   let heard = [], told = [], till = 0; // [{kind, h | x}]: not told yet; in the message on screen, and till when
+  let heardAt = 0, unnamed = []; // since when there is something to tell; the ends whose names it waits for
   let hinted = false, heldAt = 0, okAt = 0, asked = false, seenEnd = 0; // asked: the question of the hour is on screen; seenEnd: the end the player has read of
   let begun = false, wrote = 0, note = null; // begun: the plan has been on screen since the page was loaded; note: why it doesn't go on after that, {id: of the plan, other: another tab has it, or at: when it ended}
   const chime = createChime();
@@ -116,16 +118,20 @@ export function createLive({ parts, sight, ask, load, checking, steps, open, han
   const say = (text, ms, button) => { told = []; dock.say('sky', { text, ...(button && { button }) }, ms); };
   const isOpen = ({ kind, h, x }) => (kind === 'hurdle' ? !!steps()?.hurdles.some((y) => y.id === h.id && ask.isOpen(y)) : news.lost.some((y) => (kind === 'link' ? y.id === x.id : y.key === x.key)));
   function tell() {
+    unnamed = [];
     if (!heard.length || away() || gesture() || !steps()) return;
     if (place() === 'sky') { heard = []; return; }
     const now = steps(), all = [...(Date.now() < till ? told : []), ...heard].filter(isOpen).map((it) => (it.h ? { ...it, h: now.hurdles.find((h) => h.id === it.h.id) } : it));
+    // a link the map has shown before COMM: its ends are to be named first
+    const { h } = all.length === 1 ? all[0] : {};
+    if (h && !h.field && h.ends.some((p) => !p.name) && Date.now() - heardAt < NAMES_MS) { unnamed = h.ends.filter((p) => !p.name); askNames(); return; }
     heard = [];
     if (!all.length) return;
     say(newsTitle(now, all), TOLD_MS, { label: 'Что делать', onClick() { point(all.at(-1)); goSky(); } });
     told = all; till = Date.now() + TOLD_MS;
   }
   const hush = () => { told = []; till = 0; dock.say('sky', null); };
-  const hear = (list) => { if (list.length) { heard.push(...list); chime.ring(); tell(); } };
+  const hear = (list) => { if (list.length) { if (!heard.length) heardAt = Date.now(); heard.push(...list); chime.ring(); tell(); } };
   function stopped(why) {
     heard = []; write(WATCH, null);
     if (why === 'plan') { say(`Слежение за планом «${name}» остановлено`, TOLD_MS); watch.forgetStop(); }
@@ -217,8 +223,13 @@ export function createLive({ parts, sight, ask, load, checking, steps, open, han
       tick();
       if (!on && works) say('Слежение на паузе, пока план скрыт', 5000);
     },
-    // «Небо» has opened: what a message has told stands there
-    entered() { heard = []; if (told.length) hush(); },
+    // «Небо» has opened: what a message tells stands there, and it opens at the last of it
+    entered() {
+      const last = heard.at(-1) ?? (Date.now() < till ? told.at(-1) : null);
+      if (last) point(last);
+      heard = unnamed = []; if (told.length) hush();
+    },
+    get unnamed() { return unnamed; },
     // as of when the map is known, see knownAt() of sky-watch.js
     knownAt: watch.knownAt,
     get on() { return watch.on; },

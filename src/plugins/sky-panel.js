@@ -29,7 +29,7 @@ import { copyText } from './draw-share.js';
 import { portalHash } from '../ui/deep-link.js';
 import { COPY, SOUND } from '../ui/icons.js';
 
-const BLOCKS = 5, SELF_ROWS = 30, FEED_ROWS = 10;
+const BLOCKS = 5, SELF_ROWS = 30, FEED_ROWS = 10, LONG = 100; // LONG: a title of four lines
 const FALLS = 5;         // more links of the plan gone at once are one question
 const NEW_MS = 10_000;   // so long what has come is marked as new
 const RING_KILL = '#ff2d2d', RING_FLIP = '#ffb86b';
@@ -162,9 +162,9 @@ export function createSky({ dock, plans, ov, marks, ask, goTo, bringIn, cardBesi
     return `<p class="sky-advice" title="${esc(text)}">${end < 0 || end === text.length - 1 ? esc(text) : `<span>${esc(text.slice(0, end))}</span>${esc(text.slice(end))}`}</p>`;
   }
   function groupHtml(g, open, { at = 0, born = 0 } = {}) {
-    const { now } = it, { hurdles, portal } = g, on = isOn(hurdles), more = folds.has(g.key), advice = adviceText(now, g, { kept: !open && hurdles.every(ask.isKept), turned: open && hurdles.some((h) => ask.why(h) === 'side') }), mine = open && now.faction && hurdles[0].mine, again = open && againText(g, ask.why), toll = mine && portal ? tollText(now, portal, hurdles) : '';
-    return `<div class="pg-item sky-q${on ? ' on' : ''}${isNew(born) ? ' new' : ''}"><button type="button" class="sky-title" data-act="trace"${idsAttr(hurdles)}>${esc(timed(at) + titleText(now, g))}</button>` +
-      (again ? line(esc(again), 'pg-warn') : '') + (advice ? (mine ? adviceHtml(advice) : line(esc(advice))) : '') + (toll ? `<p class="pg-warn sky-toll" title="${esc(toll)}">${esc(toll)}</p>` : '') + (mine ? line(esc(priceText(now, g))) : '') +
+    const { now } = it, { hurdles, portal } = g, title = timed(at) + titleText(now, g), on = isOn(hurdles), more = folds.has(g.key), advice = adviceText(now, g, { kept: !open && hurdles.every(ask.isKept), turned: open && hurdles.some((h) => ask.why(h) === 'side') }), mine = open && now.faction && hurdles[0].mine, again = open && againText(g, ask.why), toll = mine && portal ? tollText(now, portal, hurdles) : '';
+    return `<div class="pg-item sky-q${on ? ' on' : ''}${isNew(born) ? ' new' : ''}"><button type="button" class="sky-title" data-act="trace"${idsAttr(hurdles)}>${esc(title)}</button>` +
+      (again ? line(esc(again), 'pg-warn') : '') + (advice ? (mine ? adviceHtml(advice) : line(esc(advice))) : '') + (toll ? `<p class="pg-warn sky-toll${again && title.length > LONG ? ' sky-brief' : ''}" title="${esc(toll)}">${esc(toll)}</p>` : '') + (mine ? line(esc(priceText(now, g))) : '') +
       row(...(open && now.faction ? answers(hurdles) : []), btn('trace', 'Показать', `${idsAttr(hurdles)} aria-pressed="${on && !focus.led}"`),
         now.faction && btn('fold', `Ещё ${more ? '▴' : '▾'}`, ` data-fold="${esc(g.key)}" aria-expanded="${more}"`)) +
       (more ? `<div class="pg-part">${moreHtml(g, open)}</div>` : '') + '</div>';
