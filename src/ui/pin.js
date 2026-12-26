@@ -9,7 +9,8 @@
 // portals under it remain clickable. Dragging the centre moves the point (the
 // map stands still, its coordinates ride above while dragging); a tap opens a
 // small menu: copy a link to the point as it is now (on a touch screen with a
-// system share sheet: share it), or its coordinates, or hide it. The address
+// system share sheet, or in the Android app: share it), or its coordinates, or
+// hide it. The address
 // keeps #ll= in step with the point, so a reload brings it back. Back closes
 // the layers opened since and returns entries holding an older #ll= of ours:
 // those are history, not a new link — ownHash() in deep-link.js tells them
@@ -48,7 +49,9 @@ const LABEL_GAP = 12;   // px from the portal to its distance, out along the lin
 const LABEL_H = 18;     // a distance label's box, for the overlap test
 const PIN_R = 26;       // the reticle's box half-side the labels keep off
 const LIST_MAX = 12;    // rows in the menu's "in range" list
-const SHARE = coarsePointer && !!navigator.share; // a phone: the system share sheet
+// the Android app lends its share sheet (an older app has none: copy)
+const shell = typeof window.NitcShell?.shareText === 'function' ? window.NitcShell : null;
+const SHARE = !!shell || (coarsePointer && !!navigator.share); // a phone: the system share sheet
 
 // getData: the loaded viewport (its portals)
 export function createPin(map, getData) {
@@ -225,6 +228,7 @@ export function createPin(map, getData) {
   // the share sheet; cancelling it is no error, a refusal falls back to copying
   function share(btn) {
     const url = link();
+    if (shell) { shell.shareText(url); map.closePopup(menu); return; }
     navigator.share({ url }).then(() => map.closePopup(menu),
       (e) => { if (e.name !== 'AbortError') copy(btn, url, 'Скопируйте ссылку:'); });
   }

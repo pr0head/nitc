@@ -456,6 +456,22 @@ public class MainActivity extends Activity {
             shareFileAs(name, text, "application/json");
         }
 
+        // a text (a link to a place) to the share sheet
+        @JavascriptInterface
+        public void shareText(String text) {
+            if (text == null || text.isEmpty()) return;
+            ui.post(() -> {
+                Uri page = web.getUrl() == null ? null : Uri.parse(web.getUrl());
+                if (page == null || !isOurs(page)) return;
+                try {
+                    startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND)
+                        .setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null));
+                } catch (ActivityNotFoundException ignored) {
+                    // nothing to share with
+                }
+            });
+        }
+
         // any file with its type (a track: application/gpx+xml)
         @JavascriptInterface
         public void shareFileAs(String name, String text, String mime) {
