@@ -48,7 +48,7 @@ import { ROUND_MOST, goRound } from './plan-ways.js';
 import { dropOrder, roundGone } from './plan-edits.js';
 import { createWalk, readTasks, thrownOf } from './link-walk.js';
 import { createKeeper } from './walk-keeper.js';
-import { createNext, nextOf } from './run-next.js';
+import { createNext } from './run-next.js';
 import { createActs } from './run-acts.js';
 import { createPresses, findPressed, findStep, markOf } from './run-presses.js';
 import { askHtml, brokenHtml, btn, emptyHtml, waitHtml } from './run-html.js';
@@ -267,7 +267,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
     const sight = dock.sees(p), here = `${acts.edits} ${p.key} ${st.links[0]?.id ?? ''}`;
     if (stuck) write(`<div class="lr-scroll">${unkeptHtml()}${rowHtml(st, stuck)}${fail.html({ input, now, s: st, e: stuck })}${fail.looks ? '' : reportHtml()}</div>`, here, stuck.id);
     else {
-      const next = ahead.show(now, st);
+      const next = ahead.show(now, st, input);
       write('<div class="lr-scroll">' + unkeptHtml() +
         (asked ? askHtml(lp.links.find((e) => e.id === asked), walk.foreign(asked)) : '') +
         (edited ? '<p class="lr-note" role="status">План изменён, остаток пересчитан</p>' : '') +
@@ -388,7 +388,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
     for (const h of fail.isOpen ? fail.trace : st.tasks.flatMap((t) => t.ends ?? [])) {
       traceLine(h.field ? [...h.ends, h.ends[0]] : h.ends, layer, { ov, pulse: fail.isOpen });
     }
-    const next = nextOf(now, st);
+    const next = ahead.show(now, st, input);
     if (next) ring(next.portal, { radius: 12, weight: 2, dashArray: '4,4' });
     numbers.set(numberPins(now));
     ring(st.portal, { radius: 16, weight: 4, className: 'dx-pulse' });
