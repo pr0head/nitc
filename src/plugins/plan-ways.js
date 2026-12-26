@@ -8,6 +8,7 @@ import { GAME } from '../config.js';
 import { coordKey, linkKey, validPoint } from '../game/link-rules.js';
 import { keepOrder, priceOf, setRaze, skipLinks, turnLink } from './plan-edits.js';
 import { reach } from './link-plan.js';
+import { changeRoute } from './plan-route.js';
 import { planSteps } from './plan-steps.js';
 import { inside } from './plan-sight.js';
 import { remainingRoute } from './route-rest.js';
@@ -123,7 +124,10 @@ export function goRound(input, now, data, h = null) {
   for (const s of route.steps) steps.push({ portal: s.portal, links: s.links });
   let first = true;
   for (const { e } of late) { if (first) steps.push({ portal: e.from, links: [e] }); else put(e); first = false; }
-  const got = result(input, now, keepOrder(input, steps, { app: true }), clear(input, now, h));
+  const list = keepOrder(input, steps, { app: true, round: h?.ends });
+  // those that are gone are not gone round any more
+  if (!h) list.route = changeRoute(list.route, (open) => { for (const id of open.round) if (!now.onMap(id)) open.round.delete(id); });
+  const got = result(input, now, list, clear(input, now, h));
   if (!h) {
     const worse = got.after.total.bad.length - now.total.bad.length || now.total.fields - got.after.total.fields;
     if (worse >= 0) return { why: 'same' };

@@ -11,20 +11,29 @@ const idOf = (e) => thingKey([coordKey(e.a ?? e.from), coordKey(e.b ?? e.to)]);
 // input: what planSteps() took. The order written is the very one its price was
 // counted by; a stop done has its place from its mark. app: the app pins it, on the way to
 // something else the player has asked for: a list of the player's own stays theirs. late: the
-// throw put off; set: the throws the player has given a place of their own
-export const keepOrder = ({ shapes, route = null }, steps, { app = false, late = null, set = [] } = {}) => {
+// throw put off; set: the throws the player has given a place of their own; round: the ends of the link on the map it goes round
+export const keepOrder = ({ shapes, route = null }, steps, { app = false, late = null, set = [], round = null } = {}) => {
   const was = openRoute(route), auto = app && (!was.steps || was.auto);
   const next = pinOrder(shapes, route, steps.filter((s) => !(s.stop && s.done)).map((s) => ({ p: spotOf(s.portal), to: s.links.map((e) => spotOf(e.to)) })));
-  return { ...next, route: changeRoute(next.route, (open) => {
+  return { ...next, route: changeRoute(next.route, (open, note) => {
     open.auto = auto;
     if (late) open.late.add(idOf(late));
     for (const e of set) open.late.delete(idOf(e));
+    if (!app) open.round.clear();
+    if (round) open.round.add(thingKey(round.map(note)));
     // the player's list says itself where to begin and to finish
     if (!auto) open.start = open.end = null;
   }) };
 };
 // back to the order the app chooses
 export const dropOrder = ({ shapes, route = null }) => pinOrder(shapes, route, null);
+// The links the list goes round, if none of them is on the map any more and there is still something to throw → {links:
+// [their ends], auto: the list was the app's before too}, else null. The map is to have shown all of the plan's place
+export function roundGone({ route = null }, now) {
+  const { steps, round, points, auto } = openRoute(route);
+  if (!steps || !round.size || !now.throws.length || [...round].some(now.onMap)) return null;
+  return { links: [...round].map((id) => id.split('|').map((key) => points.get(key))), auto };
+}
 
 // the links left out, the rest thrown in the order there is: one worked out holds by itself,
 // any other is pinned

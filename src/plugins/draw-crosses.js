@@ -106,7 +106,7 @@ export function createCrossCheck({ container, map, engine, names, ov, markerPane
     items: () => items(), askItems,
     onStep: () => look({ step: true }),
     onCheck: () => look({ hand: true }),
-    recount: () => compute({ here: true }), news: () => compute(), keep, trouble,
+    recount: () => compute({ here: true }), news: () => compute(), keep, trouble, price: (...what) => steps.price(...what), seen: () => parts.links(),
   });
 
   // The watching: it works at every place, so with it on the marks and the questions are kept up at every one
@@ -404,7 +404,7 @@ export function createCrossCheck({ container, map, engine, names, ov, markerPane
     if (place !== 'ground') return;
     if (now) {
       const done = new Set(thrown()), { links } = now.plan;
-      ground.update({ input: steps.input, now, problems: problems(), status: check.status(checked()), items: inv, keysState: keys.state, stock: keys.stock(STOCK_MS), level: me.agent?.level || 0,
+      ground.update({ input: steps.input, now, problems: problems(), status: check.status(checked()), items: inv, keysState: keys.state, stock: keys.stock(STOCK_MS), level: me.agent?.level || 0, seen: parts.links(),
         progress: [links.filter((e) => done.has(e.id)).length, links.length], draw: paintRings });
     }
     paint();

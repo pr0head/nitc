@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { planSteps } from '../src/plugins/plan-steps.js';
-import { setRaze } from '../src/plugins/plan-edits.js';
+import { dropOrder, roundGone, setRaze } from '../src/plugins/plan-edits.js';
+import { priceFor } from '../src/plugins/plan-prices.js';
+import { changeRoute, cleanRoute, openRoute, thingKey } from '../src/plugins/plan-route.js';
 import { flip, goRound, strays } from '../src/plugins/plan-ways.js';
 import { randomWar, rng, walkSteps, withStray } from './fixtures/random-plans.js';
 import { arcsCross, greatArc } from '../src/map/geo.js';
@@ -118,4 +120,29 @@ test('whose link it is: of the step\'s portal first, one spoken of already isn\'
   assert.ok(flip(input, now, { ...zone(input.data), bbox: { w: 37.6, s: 55.7, e: 37.7, n: 55.8 } }, h, h.ends.find((p) => p.key === key(S))).far);
   const said = planSteps({ ...input, ...way.change });
   assert.deepEqual(strays(said, said.steps[0]).map((x) => x.id), [linkKey(U, V)]);
+});
+
+test('В4 the order gone round a link: the link is answered, gone it gives the old order back at the price told', () => {
+  let better = 0, kept = 0;
+  for (const { input, now, h, data, tell } of cases(700)) {
+    const way = goRound(input, now, data, h), then = { ...input, ...way.change }, after = planSteps(then), it = after.hurdles.find((x) => x.id === h.id);
+    if (it) { kept++; assert.deepEqual([it.round, it.kept, it.portal], [true, true, null], tell); }
+    assert.equal(roundGone(then, after), null, tell + 'it stands');
+    // sent to another player, or read anew
+    assert.deepEqual(cleanRoute(JSON.parse(JSON.stringify(then.route))), then.route, tell);
+    // it has fallen
+    const clean = { ...then, data: { ...then.data, links: then.data.links.filter((l) => linkKey(l.a, l.b) !== h.id) } }, free = planSteps(clean), gone = roundGone(clean, free);
+    assert.equal(gone.links.map((l) => linkKey(...l)).join(), h.id, tell); assert.equal(gone.auto, openRoute(way.change.route).auto, tell);
+    const cost = priceFor(clean, free, { order: true }), back = planSteps({ ...clean, ...dropOrder(clean) });
+    assert.deepEqual([back.total.fields - free.total.fields, back.total.path - free.total.path], [cost.fields, cost.path], tell);
+    if (cost.fields > 0) better++;
+    assert.equal(roundGone({ ...clean, ...dropOrder(clean) }, back), null, tell);
+    // a throw drawn since and in its way: a question again
+    const [e] = after.throws.filter((x) => it?.over.includes(x.id));
+    if (e) {
+      const less = changeRoute(then.route, (o) => { o.steps = o.steps.map(({ p, to }) => ({ p, to: to.filter((q) => thingKey([p, q]) !== e.id) })).filter((s) => s.to.length); });
+      assert.equal(planSteps({ ...then, route: less }).hurdles.find((x) => x.id === h.id).round, undefined, tell);
+    }
+  }
+  assert.ok(better > 20 && kept > 300, `${better} ${kept}`);
 });

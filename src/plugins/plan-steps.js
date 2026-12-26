@@ -205,7 +205,9 @@ export function planSteps(input) {
   // ends nothing that was not there then
   for (const h of hurdles) {
     h.others = !!faction && h.said === null;
-    if (h.mine && h.said === undefined && input.kept?.includes(h.id)) h.kept = true;
+    // the list goes round it: it stays, by the player's word as well, unless it is in the way of a throw that isn't of the list
+    if (h.mine && h.said === undefined && open.round.has(h.id) && h.over.every((id) => list.links.has(id))) h.round = true;
+    if (h.round || (h.mine && h.said === undefined && input.kept?.includes(h.id))) h.kept = true;
     h.from = !faction || h.others ? [] : h.ends.map((p) => p.key).filter((k) => (h.mine ? virus.has(k) : leaving.has(k) || razed.has(k) || virus.has(k)));
   }
 
@@ -803,6 +805,10 @@ export const cap = (text) => text[0].toUpperCase() + text.slice(1);
 export const pathText = (m) => (Math.abs(m) >= 1000 ? (m / 1000).toFixed(Math.abs(m) >= 100000 ? 0 : 1).replace('.', ',') + ' км' : Math.round(m) + ' м');
 export const fieldsText = (n) => plural(n, 'поле', 'поля', 'полей');
 export const changeText = (n) => (n ? `${n > 0 ? '+' : '−'}${fieldsText(Math.abs(n))}` : 'поля целы');
+// how the path changes, and what a change of the order comes to: {path, fields} of plan-prices.js
+export const signedPath = (m) => (Math.abs(m) < 0.5 ? 'путь тот же' : `путь ${m > 0 ? '+' : '−'}${pathText(Math.abs(m))}`);
+export const costText = (c) => `${signedPath(c.path)}${c.fields ? `, ${changeText(c.fields)}` : ''}`;
+export const isBetter = (c) => c.fields > 0 || (c.fields === 0 && c.path < -0.5);
 export const keysText = (n) => plural(n, 'ключ', 'ключа', 'ключей');
 export function taskText(t) {
   if (t.kind === 'virus') return 'применить вирус';

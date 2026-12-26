@@ -73,6 +73,8 @@ export function backWords(way, e) {
     cover: `${way.n ? `на шаге ${way.n} ` : ''}портал накроет поле`, other: `тогда не кинуть линк на ${way.to ? onto(way.to) : ''}` }[way.why] };
 }
 export const flipWords = (way, p, advised = false) => ({ text: `Вирус на ${onto(p)}${advised ? ' · советуем' : ''}`, price: `${way.fall ? `упадёт линков плана: ${way.fall}, ` : ''}${changeText(way.fields)}` });
+// the links an order goes round are gone, see roundGone() of plan-edits.js
+export const roundText = ({ links }) => (links.length > 1 ? 'Порядок обходит линки, которых больше нет' : `Порядок обходит ${linkName(links[0])}, а его больше нет`);
 export const ROUND_NO = {
   long: 'Для пересчёта план должен быть до 180 линков',
   incomplete: 'Для пересчёта нужен полный снимок области. Порядок не изменён',

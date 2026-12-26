@@ -24,6 +24,7 @@ const { createAsk, createSkyMarks } = await import('../src/plugins/sky-ask.js');
 const { tollText } = await import('../src/plugins/plan-raze.js');
 const { planProblems } = await import('../src/plugins/plan-problems.js');
 const { planSteps } = await import('../src/plugins/plan-steps.js');
+const { goRound } = await import('../src/plugins/plan-ways.js');
 const { priceFor } = await import('../src/plugins/plan-prices.js');
 const { adviceText, calmText, checkedText, groupsOf, lostOf, placeNote, priceText, stateText, sumOf, titleText, toDoText } = await import('../src/plugins/sky-words.js');
 const { restText } = await import('../src/plugins/draw-strip.js');
@@ -527,4 +528,24 @@ test('В6: nothing is left of the plan to do: «План построен», the
   assert.ok(!/линковку|Нажмите стрелку|Проблем нет/.test(built), built);
   assert.match(built, /title="Отмечено линков: 3 из 3">Сбросить отметки</);
   assert.ok(!/План построен/.test(part)); assert.match(part, /Продолжить линковку.*Сбросить отметки/s); assert.match(part, /Нажмите стрелку/);
+});
+
+test('В4: a link gone round is answered at «Небо» for as long as the order goes round it; gone, «Земля» offers the old order with its price', () => {
+  // D takes a link from every corner; the one of A is crossed by S1 – T1, and so is a side
+  const D = own('D', 520, 330), S1 = own('S1', 150, 330), T1 = own('T1', 330, 100), stray = linkKey(S1, T1);
+  const given = input([[S1, T1, 'res']], [D, S1, T1]);
+  given.shapes.push(...[A, B, C].map((p) => ({ type: 'polyline', color: '#a24ac3', latLngs: [p, D].map(({ lat, lng }) => ({ lat, lng })) })));
+  const now = planSteps(given), h = now.hurdles.find((x) => x.id === stray), whole = { ...given.data, observedAt: 1, bbox: { w: 30, s: 50, e: 45, n: 60 }, lod: { has_portals: true, min_link_length_m: 0 }, truncated: {} };
+  const { route, shapes } = goRound(given, now, whole, h).change, round = { ...given, route, shapes };
+  const p = sky(round);
+  assert.equal(p.ask.count(p.now), 0); assert.match(p.html(), /Вопросов нет\. Из-за ваших линков не кинуть линков плана: 2/);
+  assert.equal(sky(given).ask.count(now), 1, 'taken back it is a question');
+  const free = { ...round, data: { ...given.data, links: [] } }, g = ground(free);
+  assert.match(g.html(), /Сбросить порядок · путь/); assert.ok(!/обходит/.test(g.html()), 'not seen yet');
+  const shown = (seen) => { g.it.update({ input: free, now: planSteps(free), problems: [], status: FULL, items: null, keysState: 'ready', stock: null, level: 8, progress: [0, 6], seen, draw() {} }); return g.html(); };
+  const text = shown(true);
+  assert.match(text, /Порядок обходит линк «(S1|T1)» – «(S1|T1)», а его больше нет.*>Вернуть прежний порядок · путь [^<]*</s, text);
+  assert.ok(!/Сбросить порядок/.test(text), 'once');
+  g.press(isAct('unorder'));
+  assert.equal(JSON.parse(g.routes.at(-1))[0], null); assert.match(g.said.at(-1).text, /^Порядок перестроен/);
 });

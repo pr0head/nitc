@@ -3,7 +3,7 @@
 // changes. A question is open till the map shows its cause gone, the player has picked an answer, which the plan
 // keeps (plan-route.js), or has pressed «Понятно», which is kept here, on this device: the plan and its version
 // stay as they are. One of the player's own faction is left standing with that («Оставить»), and has no question
-// while it falls with the virus picked for another.
+// while it falls with the virus picked for another, nor while the order goes round it («Обойти»).
 //
 // It opens again when something has happened to the thing itself: it is of another faction, COMM tells it was made anew, it was away from the map for
 // ten minutes, it is in the way of a throw it wasn't in the way of, or the map, not the player, has changed the advice. Of
@@ -100,7 +100,7 @@ export function createAsk({ store = skyMarks, clock = () => Date.now() } = {}) {
   const markOf = (h, at, how) => [throwOf(h), 0, Math.floor(at / DAY), adviceOf(h), throwsOf(h), how, clock(), sideOf(h), null];
   const but = (m, what) => m.map((x, i) => (i in what ? what[i] : x));
   const goesAlong = (h) => h.mine && h.said === undefined && !!h.portal;
-  const isOpen = (h) => { const m = marks.get(h.id); return !goesAlong(h) && (m ? m[HOW] >= 2 : h.said === undefined); };
+  const isOpen = (h) => { const m = marks.get(h.id); return !goesAlong(h) && !h.round && (m ? m[HOW] >= 2 : h.said === undefined); };
 
   const fallOf = (h) => Math.max(...[h.id, ...h.ends.map((p) => p.key), ...(h.field ? h.ends.map((p, i) => linkKey(p, h.ends[(i + 1) % 3])) : [])].map((key) => fell.get(key) ?? 0));
   // when the one that stands was made, as far as is known: 0, it isn't, what COMM told of was the one before it
