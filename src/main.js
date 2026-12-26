@@ -3,6 +3,7 @@
 //   no token → login
 // Logout or a 401 later (token revoked server-side) reloads the page, which
 // lands back here with no token → login.
+import './compat.js'; // before all the rest
 import './ui/styles.css';
 import { session } from './state/session.js';
 import { forgetWatch } from './state/watch-memory.js';

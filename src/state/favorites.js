@@ -9,6 +9,7 @@
 // A portal may sit in several groups (a rival's home can also be an op target)
 // or in none ("Без группы"). Emits 'favoritesChanged'.
 import { bus } from './bus.js';
+import { isQuota } from './quota.js';
 
 const KEY = 'nitc.fav';
 const GKEY = 'nitc.favGroups';
@@ -31,20 +32,29 @@ const idx = (id) => model.findIndex((f) => String(f.id) === String(id));
 export const favLabel = (f) => (f.title || '').trim() || 'Портал без названия';
 const byLabel = (a, b) => favLabel(a).localeCompare(favLabel(b), undefined, { sensitivity: 'base', numeric: true });
 
-function changed() {
+let unsaved = false; // the last change did not fit
+function save() {
+  const was = unsaved;
   try {
     localStorage.setItem(KEY, JSON.stringify(model));
     localStorage.setItem(GKEY, JSON.stringify(groups));
     localStorage.setItem(NKEY, noneShown ? '1' : '0');
-  } catch { /* storage blocked */ }
+    unsaved = false;
+  } catch (e) { unsaved = isQuota(e); /* else the storage is blocked */ }
+  if (unsaved && !was) bus.emit('saveFailed', 'favorites');
+}
+function changed() {
+  save();
   bus.emit('favoritesChanged', model);
 }
+for (const freed of ['plansChanged', 'gpsTracksChanged']) bus.on(freed, () => { if (unsaved) save(); });
 
 const newId = () => 'g' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const group = (gid) => groups.find((g) => g.id === gid) || null;
 const makeGroup = (name) => ({ id: newId(), name, open: true, shown: true });
 
 export const favorites = {
+  get unsaved() { return unsaved; },
   list() { return model.slice().sort(byLabel); },
   get(id) { return model[idx(id)] || null; },
   has(id) { return id != null && idx(id) >= 0; },

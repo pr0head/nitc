@@ -90,7 +90,7 @@
 .draw-x { background: none; border: 0; pointer-events: none; }
 .draw-x svg { display: block; }
 .draw-x b {
-  position: absolute; left: 11px; top: -7px; font: 700 10px var(--font); color: #fff;
+  position: absolute; left: 11px; top: -7px; font: 700 11px var(--font); color: #fff;
   text-shadow: 0 0 2px #000, 0 0 2px #000, 0 0 2px #000;
 }
 /* the panel of «Небо» and «Земля» */
@@ -254,7 +254,7 @@ button.pg-far:hover { color: var(--accent); text-decoration: underline; }
 .lr-body > .lr-slow { bottom: 0; border-radius: 0 0 9px 9px; }
 .lr-nav { flex: none; display: flex; gap: 6px; padding: 6px; border-top: 1px solid var(--line); }
 .lr-nav .ui-btn { min-width: 48px; min-height: 38px; font-size: 13px; }
-.lr-nav .ui-btn:not(.lr-reload) { font-size: 18px; }
+.lr-nav .ui-btn:not(.lr-reload) { font-size: 14px; }
 .lr-nav .lr-reload { flex: 1; color: var(--accent); }
 /* «Не получается» (run-fail.js) */
 .lr-fail { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin-top: 6px; padding: 7px; background: var(--input); border: 1px solid var(--line); border-radius: 8px; color: var(--muted); }

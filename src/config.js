@@ -66,3 +66,6 @@ export const GAME = {
   // resonators one agent may deploy on a portal, by level
   resoPerAgent: { 8: 1, 7: 1, 6: 2, 5: 2, 4: 4, 3: 4, 2: 4, 1: 8 },
 };
+
+// a plan or a track as text, at most: more than a browser stores
+export const TEXT_MAX = 5 * 1024 * 1024;

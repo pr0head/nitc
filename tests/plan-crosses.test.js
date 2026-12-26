@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 
 Object.assign(globalThis, { window: globalThis, devicePixelRatio: 1, addEventListener() {}, document: { documentElement: { style: {} }, createElement: () => ({ style: {}, getContext: () => null }) } });
 const L = (await import('leaflet')).default;
-const { createCrosses, X_LINK, X_SELF } = await import('../src/plugins/plan-crosses.js');
+const { createCrosses, merged, X_LINK, X_SELF } = await import('../src/plugins/plan-crosses.js');
 
 function rig() {
   let zoom = 15; const layers = [], group = L.layerGroup;
@@ -34,4 +34,12 @@ test('a portal carried: its crosses go along, and after it all are there once', 
   r.crosses.carry({ arcs: [edge], links: () => [], points: at(1, 2), own: [] }, 'none', a); assert.equal(r.put().length, 2);
   r.crosses.drop(); r.crosses.draw(at(1, 2), []); assert.deepEqual(r.put().map((m) => m.at), ['1,0', '2,0']);
   r.end();
+});
+
+test('a plan that crosses itself very many times: a few hundred marks, their numbers tell of all; up to there each by itself', () => {
+  const grid = (n) => Array.from({ length: n * n }, (_, i) => ({ x: i, px: L.point((i % n) * 20, Math.floor(i / n) * 20) }));
+  assert.equal(merged(grid(20)).length, 400);
+  const many = merged(grid(300));
+  assert.ok(many.length <= 500 && many.length > 50, `${many.length} marks`);
+  assert.equal(many.reduce((all, m) => all + m.n, 0), 90_000);
 });

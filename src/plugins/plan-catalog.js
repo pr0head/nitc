@@ -20,7 +20,7 @@ import { TRASH } from '../ui/icons.js';
 let modal = null;
 let drawColor; // the draw tools' colour, for a plan that comes without its own
 
-export function openPlans({ color } = {}) { drawColor = color; renderList(); modal.open(); }
+export function openPlans({ color } = {}) { drawColor = color; tight = isTight(); renderList(); modal.open(); }
 
 // the ways to make a plan, a card each. The steps of a type are over the map (plan-create.js)
 const CARDS = [
@@ -127,6 +127,11 @@ async function notSaved(id) {
   if (answer) sendPlan(id);
 }
 
+// The copy of the old plans is there and little room is left beside it: asked when the catalog opens
+const LITTLE = 500_000; // characters, of about five million
+const isTight = () => plans.hasOld && !planMarks.room(LITTLE);
+let tight = false;
+
 // The old store may go only once the player has it as a file. unsaved: the plan
 // whose edit did not fit
 async function makeRoom(unsaved) {
@@ -144,6 +149,8 @@ async function makeRoom(unsaved) {
   told = true; // what is still unsaved after it is told of below
   const left = plans.freeOld();
   if (left) await alertBox(`Места всё равно не хватает. Не поместились планы: ${left}. Они остались в браузере. Удалите ненужные планы или треки и попробуйте ещё раз.`);
+  tight = isTight();
+  if (modal.isOpen) renderList();
   const [still] = plans.unsaved;
   if (still) notSaved(still.id); else told = planMarks.failed;
 }
@@ -158,6 +165,7 @@ function watchStorage() {
     // asked before leaving only while something would be lost
     if (unsaved) addEventListener('beforeunload', onLeave); else removeEventListener('beforeunload', onLeave);
   });
+  bus.on('freeRoom', () => { if (plans.hasOld) makeRoom(); });
   bus.on('toolActivated', (name) => {
     if (name !== 'draw' || waitingTold || !plans.waiting) return;
     waitingTold = true;
@@ -175,7 +183,8 @@ function whenText(ts) {
 // fields: null while they aren't counted, NaN: they can't be
 function metaHtml(p, unsaved, fields) {
   return esc([p.shapes.length ? (fields == null ? '' : (Number.isNaN(fields) ? 'поля не посчитались' : fieldsText(fields)) + ', ') + linksText(linkCount(p.shapes)) : 'пусто', whenText(p.updated),
-    p.note && 'есть заметка'].filter(Boolean).join(', ')) + (unsaved ? ', <b class="plan-bad">не сохранён</b>' : '');
+    p.note && 'есть заметка'].filter(Boolean).join(', ')) + (unsaved ? ', <b class="plan-bad">не сохранён</b>' : '') +
+    (plans.isDamaged(p.id) ? ', <b class="plan-bad">часть плана повреждена</b>' : '');
 }
 // The fields of a plan come of the whole order of its throws, a part of a second for a big
 // one on a phone: the list opens at once, and what isn't counted yet comes row by row
@@ -195,8 +204,11 @@ function countRest(rows) {
 }
 function renderList() {
   const items = plans.list(), unsaved = plans.unsaved, open = plans.active()?.id;
-  room.hidden = !plans.waiting;
-  room.firstChild.textContent = `Не поместились планы из прежней версии: ${plans.waiting}`;
+  room.hidden = !(plans.waiting || plans.oldUnread || tight);
+  room.lastChild.hidden = !plans.waiting && !tight;
+  room.firstChild.textContent = plans.waiting ? `Не поместились планы из прежней версии: ${plans.waiting}`
+    : plans.oldUnread ? 'Планы из прежней версии не удалось прочитать. Они остались в браузере без изменений.'
+      : 'В браузере мало места. Часть его занимает копия планов из прежней версии.';
   if (!items.length) {
     modal.list.innerHTML = '<div class="lm-empty">Планов пока нет. Нажмите «Новый план» или «Импорт», чтобы добавить присланный.</div>';
     return;

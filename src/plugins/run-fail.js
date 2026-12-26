@@ -137,7 +137,7 @@ export function createFail({ edit, look, items, askItems, refresh, keep, onChang
       close();
       id = e.id; all = false; zone = null;
       reason = now.hurdles.some((h) => h.over.includes(e.id)) || badOf(now, e) ? 'cross' : 'key';
-      backOpen(back);
+      backOpen(back, { stays: true });
       onChange();
     },
     close,

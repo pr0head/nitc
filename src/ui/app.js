@@ -19,8 +19,7 @@ import { mountPortalCard } from './portal-card.js';
 import { mountFieldStack } from './field-stack.js';
 import { mountFavorites } from '../plugins/favorites.js';
 import { mountGpsTracks } from '../plugins/gps-tracks.js';
-import { mountPlans } from '../plugins/plan-catalog.js';
-import { mountDrawTools } from '../plugins/draw-tools.js';
+import { mountPlanningDoor } from '../plugins/planning-door.js';
 import { mountInventory } from '../plugins/inventory.js';
 import { mountTracker } from '../plugins/tracker.js';
 import { keys } from '../state/keys.js';
@@ -30,12 +29,15 @@ import { mountComm } from './comm.js';
 import { mountNavigation } from './rotation.js';
 import { createPin } from './pin.js';
 import { openDeepLink, ownHash } from './deep-link.js';
+import { viewBefore } from './late-part.js';
+import { passLink } from './back.js';
 import { mountScore } from './score.js';
 import { mountAgentCard } from './agent-card.js';
 import { mountNewYear, HAT, garland } from './new-year.js';
 import { mountXmSignal } from './xm-signal.js';
 import { fcol } from '../map/render.js';
 import { createMenu } from './menu.js';
+import { mountNoRoom } from './no-room.js';
 import { confirmBox } from './dialog.js';
 import { esc } from './esc.js';
 import { APK_URL, inAndroidApp, version, releaseUrl, appUpdate } from './android.js';
@@ -79,8 +81,7 @@ export function showApp(root) {
   root.querySelector('.who__brand').insertAdjacentHTML('afterbegin', `<span class="ny-only ny-brand-hat">${HAT}</span>`);
   root.querySelector('.who').insertAdjacentHTML('beforeend', garland());
   mountLayers(app, engine);
-  mountPlans(engine); // before draw tools: they open the last plan
-  mountDrawTools(app, engine, menu);
+  mountPlanningDoor(app, engine, menu); // «Планы»: the planning itself comes when the map is up
   mountFavorites(menu, engine);
   mountGpsTracks(menu, engine); // before the field stack: a tap on a track is its
   mountInventory(menu, engine);
@@ -131,7 +132,9 @@ export function showApp(root) {
   // engine); else, on a first visit, the device location — and if that is
   // unavailable or refused, the default centre from config.
   const pin = createPin(engine.map, engine.getData);
-  const linked = openDeepLink(engine, pin);
+  const before = viewBefore(); // the page loaded itself anew: the map stays where it was
+  const linked = openDeepLink(engine, pin, { still: !!before }) || !!before;
+  if (before) engine.map.setView(before.center, before.zoom, { animate: false });
   bus.on('markCenter', pin.mark);
   mountNavigation(engine, { centerOnStart: firstVisit && !linked }, status);
   // a link pasted into the open tab changes only the hash: no reload. Back to
@@ -139,8 +142,9 @@ export function showApp(root) {
   // their parts of it back in step.
   addEventListener('hashchange', () => {
     if (ownHash(location.hash)) { pin.sync(); bus.emit('syncAddress'); }
-    else openDeepLink(engine, pin);
+    else { passLink(); openDeepLink(engine, pin); }
   });
+  mountNoRoom();
   offerUpdate();
   watchLegal();
   return engine;

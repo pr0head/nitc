@@ -8,17 +8,27 @@
 //   backClosed(close) — the layer closed by other means
 //   afterBack(fn)     — fn once our pending back() calls have landed: an
 //                       address written before then would be undone by them
+//   backUnder(fn)     — the layers opened in fn go under those there are: a part of
+//                       the app that has come late (plugins/planning-door.js)
+//   passLink()        — a link was put into the open tab. It is an entry of its own,
+//                       not a Back: the topmost layer makes way for what it opens,
+//                       but one opened with {stays: true} (a place of the plan)
 const stack = []; // close functions, the newest last
 let skip = 0;     // our own history.back() calls: their popstate is not a Back
 let owed = 0;     // entries for layers opened while such a call is in flight
 let waiting = []; // afterBack() callbacks
+let floor = null; // backUnder(): where the next layer goes
+const staying = new WeakSet();
 
 // a new entry repeats the current address, and with it the tag deep-link.js puts on it
-const push = () => history.pushState({ ...history.state, nitc: true }, '');
+const push = () => { claim(); history.pushState({ ...history.state, nitc: true }, ''); };
+// an entry without our mark is one we haven't met: a link's
+const claim = () => { if (!history.state?.nitc) history.replaceState({ ...history.state, nitc: true }, ''); };
 
-export function backOpen(close) {
+export function backOpen(close, { stays = false } = {}) {
   if (stack.includes(close)) return;
-  stack.push(close);
+  if (stays) staying.add(close);
+  if (floor == null) stack.push(close); else stack.splice(floor++, 0, close);
   // pushing now would race the pending back() and lose the new entry
   if (skip) owed++; else push();
 }
@@ -36,7 +46,21 @@ export function backClosed(close) {
   history.back();
 }
 
+export function backUnder(fn) {
+  floor = 0;
+  try { return fn(); } finally { floor = null; }
+}
+
+export function passLink() {
+  const top = stack[stack.length - 1], { href } = location;
+  if (!top || staying.has(top)) return;
+  stack.pop();
+  top();
+  if (location.href !== href) history.replaceState(history.state, '', href); // a card takes its #p= along
+}
+
 addEventListener('popstate', () => {
+  if (!history.state?.nitc) { claim(); return; }
   if (skip) {
     if (--skip === 0) {
       for (; owed; owed--) push();

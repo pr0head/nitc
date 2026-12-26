@@ -115,7 +115,7 @@ const map = { containerPointToLatLng: (p) => L.CRS.EPSG3857.pointToLatLng(L.poin
 let data = null;
 async function read(bbox, zoom, signal) { const observedAt = Date.now(); return { ...adaptMap(await getMap(bbox, zoom, signal, { etag: false, probe: false })), bbox, observedAt }; }
 const engine = { getData: () => data, getSnapshot: () => data && { data, at: data.observedAt }, loadDetail: read, load() {} };
-const panels = {}, dock = { add: (key, what) => { panels[key] = what.el; }, say(slot, what) { app.said[slot] = what; if (what) app.told.push(what.text); }, fit: (p) => app.moves.push(p), center() {}, setFold() {}, sees: () => true, free: () => ({}), folded: false, cardFits: false };
+const panels = {}, heads = {}, dock = { add: (key, what) => { panels[key] = what.el; heads[key] = what.head; }, say(slot, what) { app.said[slot] = what; if (what) app.told.push(what.text); }, fit: (p) => app.moves.push(p), center() {}, setFold() {}, sees: () => true, free: () => ({}), folded: false, cardFits: false };
 export const app = { said: {}, told: [], moves: [], busy: false, counts: null, place: null, bus, plans, me, map, dock };
 const build = () => createCrossCheck({ container: { append(it) { app.hour = it; } }, map, engine, names: { at: (p) => !server.nameless && server.world.portals.find((x) => x.lat === p.lat && x.lng === p.lng) }, ov: {}, markerPane: 'p', dock, goTo() {}, recipe: () => emptyRecipe('max'), onParams() {}, onCounts: (n) => { app.counts = n; }, gesture: () => app.busy, goSky() { app.place = 'sky'; cross.open('sky', { tap: false }); } });
 let cross = build();
@@ -150,6 +150,7 @@ export const account = (agent) => { server.agent = agent; };
 const all = (it) => [it.innerHTML, ...it.kids.map(all)].join('\n');
 const sky = () => panels.sky.kids[0];
 export const html = () => all(sky());
+export const panelHtml = (key) => (heads[key] ? all(heads[key]) : '') + all(panels[key]);
 export const groundText = () => all(panels.sky.kids[1]).replace(/<option[^>]*selected>/g, '✓').replace(/<[^>]*>/g, '|').replace(/[|\s]*\|[|\s]*/g, ' | ');
 export const text = () => html().replace(/<[^>]*>/g, '|').replace(/[|\s]*\|[|\s]*/g, ' | ');
 export const state = () => /role="status"[^>]*>([^<]*)</.exec(html())?.[1];

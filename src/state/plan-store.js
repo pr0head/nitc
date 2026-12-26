@@ -5,16 +5,22 @@
 //                     taken from the store of NITC 1.7.7 (plugins/plan-legacy.js)
 // and that store itself, 'nitc.plans', which is only read here but for keepOld()
 // and expire(). The zone NITC 1.8.0 kept till it was drawn to the end, 'nitc.area.draft',
-// is read by nobody now and removed.
+// is read by nobody now: it is for that version, should it be back, and goes with its store.
 //
 // A key per plan: an edit writes only its own plan, two tabs on different plans
 // don't meet, and one that does not fit leaves the others intact. Each plan's
 // text as last seen in the storage is remembered and compared before a write, so
 // another tab's edit is never written over unnoticed. What to do about it is
 // decided in plans.js.
+//
+// A damaged record is shown by what is sound in it. The text itself stays as it is
+// till the player changes the plan: what the app writes by itself is let go (put).
+import { hasOwn } from '../compat.js';
 import { readOld, stampOf } from '../plugins/plan-legacy.js';
-import { TYPES, VERSION } from '../plugins/plan-format.js';
+import { cleanNitc, TYPES, validShape, VERSION } from '../plugins/plan-format.js';
+import { cleanRecipe } from '../plugins/plan-recipe.js';
 import { cleanRoute } from '../plugins/plan-route.js';
+import { validPoint } from '../game/link-rules.js';
 
 export const PLAN = 'nitc.plan.';
 const OPEN = 'nitc.plans.open', SEEN = 'nitc.plans.old';
@@ -31,15 +37,29 @@ export const browserStorage = {
   removeItem: (k) => localStorage.removeItem(k),
 };
 
+const points = (list) => list == null || (Array.isArray(list) && list.every(validPoint));
+const LISTS = ['dir', 'step', 'seq', 'live', 'ink', 'calc', 'pin'];
+// what the rest of the app takes for granted
+const soundNitc = (n) => n == null || (points(n.capture) && LISTS.every((k) => n[k] == null || Array.isArray(n[k])));
+const soundArea = (a) => a == null || (typeof a === 'object' && [a.ring, a.base, a.out, ...(Array.isArray(a.rings) ? a.rings : [a.rings])].every(points));
+const soundView = (v) => v == null || (validPoint(v) && Number.isFinite(v.zoom));
+
 // A stored text → the plan, brought to the present format, or null: not a plan,
-// or one of a later version. Unknown fields stay.
-export function readStored(raw, id) {
+// or one of a later version. Unknown fields stay. damaged(): called if a part of it is
+// no good and has been left out
+export function readStored(raw, id, damaged = () => {}) {
   let p = null;
   try { p = JSON.parse(raw); } catch { /* broken */ }
   if (!p || p.id !== id || !Number.isInteger(p.v) || p.v > VERSION || !Array.isArray(p.shapes)) return null;
+  if (!p.shapes.every((s) => validShape(s) && soundNitc(s.nitc)) || !soundArea(p.area) || !soundView(p.view)) {
+    damaged();
+    p.shapes = p.shapes.filter(validShape).map((s) => (soundNitc(s.nitc) ? s : { ...s, nitc: cleanNitc(s) }));
+    if (!soundArea(p.area)) p.area = cleanRecipe(p.area);
+    if (!soundView(p.view)) p.view = null;
+  }
   const { route: said, ...rest } = p, route = cleanRoute(said);
   return {
-    ...rest, type: Object.hasOwn(TYPES, p.type) ? p.type : 'own', name: String(p.name ?? ''), auto: p.auto === true,
+    ...rest, type: hasOwn(TYPES, p.type) ? p.type : 'own', name: String(p.name ?? ''), auto: p.auto === true,
     note: String(p.note ?? ''), view: p.view ?? null, area: p.area ?? null, past: Array.isArray(p.past) ? p.past : [], ...(route && { route }),
   };
 }
@@ -48,11 +68,13 @@ export function createPlanStore({ storage = browserStorage } = {}) {
   const plans = new Map(); // id → the plan as this tab has it
   const texts = new Map(); // id → its text as last seen in the storage
   const unsaved = new Set(); // ids whose last change did not fit
+  const damaged = new Set(); // ids whose text in the storage is damaged
 
   const read = (key) => { try { return storage.getItem(key); } catch { return null; } };
   const write = (key, text) => { try { storage.setItem(key, text); return true; } catch { return false; } };
   const drop = (key) => { try { storage.removeItem(key); return true; } catch { return false; } };
-  const forget = (id) => { plans.delete(id); texts.delete(id); unsaved.delete(id); };
+  const dropOld = () => { drop(DRAFT); return drop(OLD); };
+  const forget = (id) => { plans.delete(id); texts.delete(id); unsaved.delete(id); damaged.delete(id); };
 
   function readSeen() {
     try {
@@ -64,8 +86,7 @@ export function createPlanStore({ storage = browserStorage } = {}) {
 
   const store = {
     load() {
-      plans.clear(); texts.clear(); unsaved.clear();
-      if (read(DRAFT) !== null) drop(DRAFT);
+      plans.clear(); texts.clear(); unsaved.clear(); damaged.clear();
       let ids = [];
       try {
         for (let i = 0; i < storage.length; i++) { const k = storage.key(i); if (k?.startsWith(PLAN)) ids.push(k.slice(PLAN.length)); }
@@ -79,17 +100,19 @@ export function createPlanStore({ storage = browserStorage } = {}) {
 
     // → 'ok'; 'fail': no room or no storage, the plan stays unsaved; 'changed' or
     // 'gone': another tab has written or removed it since, nothing is done.
-    // quiet: a write that may be lost (the place on the map)
-    put(plan, { quiet = false } = {}) {
+    // quiet: a write that may be lost (the place on the map); auto: not the player's doing. Neither
+    // goes over a damaged text
+    put(plan, { quiet = false, auto = false } = {}) {
       const { id } = plan, key = PLAN + id;
       const failed = () => { if (!quiet) unsaved.add(id); return 'fail'; };
       let now;
       try { now = storage.getItem(key); } catch { plans.set(id, plan); return failed(); }
       if (now !== (texts.get(id) ?? null)) return now === null ? 'gone' : 'changed';
       plans.set(id, plan);
+      if (damaged.has(id) && (quiet || auto)) return 'ok';
       const text = JSON.stringify(plan);
       if (text !== now && !write(key, text)) return failed();
-      texts.set(id, text); unsaved.delete(id);
+      texts.set(id, text); unsaved.delete(id); damaged.delete(id);
       return 'ok';
     },
     // the plan as the storage has it now and as it was when last seen here
@@ -103,8 +126,8 @@ export function createPlanStore({ storage = browserStorage } = {}) {
     // the storage's plan in place of this tab's → the plan, or null: gone, or not for us
     take(id) {
       store.accept(id);
-      unsaved.delete(id);
-      const plan = readStored(texts.get(id) ?? null, id);
+      unsaved.delete(id); damaged.delete(id);
+      const plan = readStored(texts.get(id) ?? null, id, () => damaged.add(id));
       if (plan) plans.set(id, plan); else plans.delete(id);
       return plan;
     },
@@ -116,6 +139,7 @@ export function createPlanStore({ storage = browserStorage } = {}) {
     },
     forget,
     get unsaved() { return [...unsaved]; },
+    isDamaged: (id) => damaged.has(id),
     openId(id) {
       if (id === undefined) return read(OPEN);
       if (id === read(OPEN)) return id;
@@ -142,7 +166,7 @@ export function createPlanStore({ storage = browserStorage } = {}) {
       },
       // the old store with these entries only; none: the key goes
       keepOld(records, active = null) {
-        return records.length ? write(OLD, JSON.stringify({ active, plans: records })) : drop(OLD);
+        return records.length ? write(OLD, JSON.stringify({ active, plans: records })) : dropOld();
       },
       // The old store goes by itself once nothing has been taken from it for 60
       // days, and only when every plan in it is here
@@ -152,8 +176,8 @@ export function createPlanStore({ storage = browserStorage } = {}) {
         const raw = read(OLD);
         if (raw === null) return false;
         const { records, broken } = readOld(raw);
-        if (broken || !records.every((r) => Object.hasOwn(seen, r.id) && seen[r.id][1] === stampOf(r))) return false;
-        return drop(OLD);
+        if (broken || !records.every((r) => hasOwn(seen, r.id) && seen[r.id][1] === stampOf(r))) return false;
+        return dropOld();
       },
     },
   };

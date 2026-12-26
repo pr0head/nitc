@@ -84,6 +84,7 @@ function refusal(error, type) {
     case 'cut': return { text: `Карта зоны загружена не полностью. ${wide}`, retry: true };
     case 'load': return error.wait > 0 ? { pause: { why: error.why, wait: error.wait }, retry: true } : { text: 'Не удалось загрузить карту зоны. Проверьте сеть и повторите', retry: true };
     case 'changed': return { text: 'План изменился, нажмите «Пересчитать»' };
+    case 'silent': return { text: 'Расчёт не отвечает. Проверьте сеть и повторите', retry: true };
     default: return { text: 'Не удалось посчитать план. Попробуйте ещё раз', retry: true };
   }
 }

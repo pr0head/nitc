@@ -100,6 +100,26 @@ test('З4: stopped while the answers come, or by the next one: nothing comes of 
   assert.equal(two.next.area.way, undefined);
 });
 
+test('a worker that says nothing for half a minute is given up; one that goes on is waited for', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const made = [], s = server(district({ n: 30, seed: 1 }));
+  const calc = calcOn(s, { worker: () => { const w = { terminate() { w.dead = true; }, postMessage() { w.asked?.(); } }; w.got = new Promise((ok) => { w.asked = ok; }); made.push(w); return w; } });
+  let result;
+  calc.start(star(s.d)).then((r) => { result = r; });
+  while (!made.length) await new Promise((ok) => { setImmediate(ok); });
+  const [w] = made, pass = async (ms) => { t.mock.timers.tick(ms); await new Promise((ok) => { setImmediate(ok); }); };
+  await w.got;
+  await pass(25_000);
+  w.onmessage({ data: { progress: 0 } });
+  await pass(29_000);
+  assert.equal(result, undefined, 'it has just said something');
+  assert.equal(calc.state.phase, 'count');
+  await pass(6000);
+  assert.deepEqual(result, { error: { code: 'silent' } });
+  assert.equal(w.dead, true);
+  assert.equal(calc.state, null);
+});
+
 test('stopped while it counts: the worker is ended', async () => {
   const made = [], s = server(district({ n: 30, seed: 1 }));
   const calc = calcOn(s, { worker: () => { const w = { terminate() { w.dead = true; }, postMessage() { queueMicrotask(() => { w.onmessage({ data: { progress: 0.4 } }); calc.stop(); }); } }; made.push(w); return w; } });

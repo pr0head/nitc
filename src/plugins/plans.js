@@ -21,6 +21,7 @@
 //
 // The plans of NITC 1.7.7 come over from their own store (plan-legacy.js) at the
 // start and each time that version writes it.
+import { hasOwn } from '../compat.js';
 import { bus as appBus } from '../state/bus.js';
 import { createPlanStore, OLD, PLAN } from '../state/plan-store.js';
 import { autoName, cleanText, NAME_MAX, newId, revOf, tooBig, uniqueName, validId, VERSION } from './plan-format.js';
@@ -43,6 +44,7 @@ export function createPlans({ store = createPlanStore(), bus = appBus, now = () 
   let drawn = '[]'; // the open plan's shapes as last kept or shown: a save with nothing new is told by it
   let held = false; // the open plan's route was changed with an edit of the drawing about to come
   let waiting = 0; // old plans that did not fit and stay where they were
+  let unread = false; // the old store is there and can't be read
 
   const activePlan = () => (active ? store.get(active) : null);
   const notice = (text) => bus.emit('planNotice', text);
@@ -73,12 +75,14 @@ export function createPlans({ store = createPlanStore(), bus = appBus, now = () 
   // map), another tab's version goes first; quiet: may be lost
   function save(plan, { auto = false, quiet = false } = {}) {
     const { id } = plan, was = isUnsaved(id);
-    const got = store.put(plan, { quiet });
+    const mends = store.isDamaged(id) && !auto && !quiet;
+    const got = store.put(plan, { quiet, auto });
     if (got === 'changed' || got === 'gone') {
       if (auto && !was) take(id); else settle(plan);
     } else if (got === 'fail') {
       if (!quiet) bus.emit('planSaveFailed', { id });
-    } else if (was && !store.unsaved.length) notice('План сохранён');
+    } else if (mends) notice('План сохранён без повреждённых линий');
+    else if (was && !store.unsaved.length) notice('План сохранён');
     changed();
   }
 
@@ -174,7 +178,7 @@ export function createPlans({ store = createPlanStore(), bus = appBus, now = () 
   const { legacy } = store;
   const step = (record) => {
     const seen = legacy.seen();
-    return stepOld(record, Object.hasOwn(seen, record.id) ? seen[record.id] : undefined, legacy.at, { now: now() });
+    return stepOld(record, hasOwn(seen, record.id) ? seen[record.id] : undefined, legacy.at, { now: now() });
   };
   // the plans just written by a transfer are news to this tab, as another tab's
   // would be; a plan beside the entry's own gets a copy of its marks
@@ -189,6 +193,7 @@ export function createPlans({ store = createPlanStore(), bus = appBus, now = () 
 
   function syncOld() {
     const { records, active: open, broken, skipped } = readOld(legacy.raw());
+    unread = broken;
     if (broken) console.warn('nitc.plans: not readable, left as it is');
     if (skipped) console.warn('nitc.plans: entries or shapes left out as invalid:', skipped);
     const done = [];
@@ -218,9 +223,11 @@ export function createPlans({ store = createPlanStore(), bus = appBus, now = () 
     list: () => store.all().sort((a, b) => (b.updated || 0) - (a.updated || 0)),
     active: activePlan,
     get: store.get,
+    isDamaged: store.isDamaged,
     // plans whose last change is only in memory, and old ones waiting for room
     get unsaved() { return store.unsaved.map(store.get); },
     get waiting() { return waiting; },
+    get oldUnread() { return unread; },
     // is the old store there and readable: room that can be freed
     get hasOld() { const raw = legacy.raw(); return raw !== null && !readOld(raw).broken; },
     oldText: () => legacy.raw(),

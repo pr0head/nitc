@@ -37,7 +37,7 @@ export function readOld(raw) {
 }
 
 // «Звезда 2026-12-14 10:33» → «14 дек., 10:33»: the type stands before the name now
-function nameOf(name, now) {
+export function nameOf(name, now = Date.now()) {
   const m = AUTO_NAME.exec(name);
   if (!m) return { name, auto: false };
   const ts = new Date(+m[2], m[3] - 1, +m[4], +m[5], +m[6]).getTime();

@@ -13,6 +13,7 @@
 // records are written first and go first, and reading writes nothing.
 //
 // A plan that splits in two takes its marks along ('planForked').
+import { hasOwn } from '../compat.js';
 import { bus as appBus } from './bus.js';
 import { browserStorage } from './plan-store.js';
 
@@ -25,14 +26,14 @@ export function createPlanMarks({ storage = browserStorage, bus = appBus } = {})
   function all(key) {
     try { return JSON.parse(storage.getItem(key) || '{}') || {}; } catch { return {}; }
   }
-  const pick = (marks, id, ok) => (Object.hasOwn(marks, id) && ok(marks[id]) ? marks[id] : null);
+  const pick = (marks, id, ok) => (hasOwn(marks, id) && ok(marks[id]) ? marks[id] : null);
   function write(key, marks) {
     try { storage.setItem(key, JSON.stringify(marks)); return true; } catch { return false; }
   }
   function put(key, id, value) {
     const marks = all(key);
     if (value) marks[id] = value;
-    else if (Object.hasOwn(marks, id)) delete marks[id];
+    else if (hasOwn(marks, id)) delete marks[id];
     else return true;
     return write(key, marks);
   }

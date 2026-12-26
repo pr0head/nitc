@@ -7,7 +7,7 @@
 // its own: the app lends them (window.NitcShell, and its file chooser). An
 // older app has neither: there the box keeps to the clipboard.
 import { openModal } from '../ui/dialog.js';
-import { TEXT_MAX } from './plan-format.js';
+import { TEXT_MAX } from '../config.js';
 
 // a chat message's limit (Telegram's)
 const MESSAGE_MAX = 4096;

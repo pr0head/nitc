@@ -582,7 +582,7 @@ export function mountPortalCard(engine) {
       const moved = focusResolvedPortal(map, p, d);
       if (moved) selectPortal(d);
       render(d);
-      if (moved && narrow.matches) keepInView(d);
+      if (moved && narrow.matches && !p.still) keepInView(d);
     } catch (e) {
       if (e?.name === 'AbortError' || my !== reqId) return;
       bodyEl.innerHTML = (e?.code === 'portal_not_found' || e?.code === 'not_found')

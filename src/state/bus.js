@@ -30,6 +30,8 @@
 //                                   open already), received one (added) or made an
 //                                   empty one (made): show it
 //   planSaveFailed {id}             a plan or its marks did not fit the storage
+//   saveFailed  what                'favorites' or 'prefs' did not fit the storage
+//   freeRoom                        the player wants the copy of the old plans gone
 //   planMarksKept                   the marks that did not fit are kept now
 //   planNotice  text                a line about a plan for the planning screen
 //   mapData     data                the map loaded a viewport (adapted)
@@ -44,6 +46,7 @@
 //   disableNewYear                  switch the New Year dress-up off (layers panel)
 //   newYearChanged                  the New Year dress-up switched (tracker pins)
 const handlers = new Map();
+const MOST = 12;
 
 export const bus = {
   on(ev, fn) {
@@ -54,6 +57,25 @@ export const bus = {
     for (const fn of handlers.get(ev) || []) {
       try { fn(data); } catch (e) { console.error(ev, e); }
     }
+  },
+  // For a part of the app that comes late: what these events tell from now on is kept, the last MOST
+  // of each. → late(mount): mounts it and tells its handlers, and nobody else, what it has missed
+  keep(names) {
+    let told = [];
+    const keeper = new Map(names.map((ev) => [ev, (data) => {
+      told.push([ev, data]);
+      if (told.filter(([e]) => e === ev).length > MOST) told.splice(told.findIndex(([e]) => e === ev), 1);
+    }]));
+    for (const [ev, fn] of keeper) this.on(ev, fn);
+    return (mount) => {
+      const had = new Map(names.map((ev) => [ev, new Set(handlers.get(ev))])), missed = told;
+      told = [];
+      for (const [ev, fn] of keeper) handlers.set(ev, handlers.get(ev).filter((f) => f !== fn));
+      mount();
+      for (const [ev, data] of missed) {
+        for (const fn of handlers.get(ev)) if (!had.get(ev).has(fn)) try { fn(data); } catch (e) { console.error(ev, e); }
+      }
+    };
   },
 };
 

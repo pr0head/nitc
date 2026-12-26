@@ -12,18 +12,19 @@
 //
 // What comes in is not trusted: it is checked field by field and has limits, so
 // that no text locks the app up or reaches the page as anything but text.
+import { hasOwn } from '../compat.js';
+import { TEXT_MAX } from '../config.js';
 import { cleanRecipe } from './plan-recipe.js';
 import { cleanText, hashOf, round6 } from './plan-text.js';
 import { cleanRoute, routeOf } from './plan-route.js';
 import { coordKey, fieldSize, fieldTest, pairKey, validPoint } from '../game/link-rules.js';
 
-export { cleanText, hashOf, round6 };
+export { cleanText, hashOf, round6, TEXT_MAX };
 export const VERSION = 2;
 export const TYPES = { own: 'Свой рисунок', star: 'Звезда', nest: 'Матрёшка', max: 'Максимум полей' };
 export const DEF_COLOR = '#a24ac3'; // as IITC DrawTools: shapes without a colour of their own get it too
 
 export const NAME_MAX = 80, NOTE_MAX = 1000, PAST_MAX = 20;
-export const TEXT_MAX = 5 * 1024 * 1024; // more than a browser stores
 // the steps of 1000 links take a third of a second to work out, a phone several times that
 export const SHAPES_MAX = 1000, LINKS_MAX = 1000;
 // all vertices, repeats counted: a side drawn twice is one link, but is drawn twice
@@ -112,7 +113,7 @@ export function cleanShapes(list, color) {
 }
 
 const cleanPast = (past) => (Array.isArray(past) ? past.filter((r) => typeof r === 'string' && REV.test(r)).slice(-PAST_MAX) : []);
-const cleanType = (type) => (typeof type === 'string' && Object.hasOwn(TYPES, type) ? type : 'own');
+const cleanType = (type) => (typeof type === 'string' && hasOwn(TYPES, type) ? type : 'own');
 
 // ---- the type by the lines ----
 // The type of a plan that comes with neither a type nor an area. A nest: nothing
