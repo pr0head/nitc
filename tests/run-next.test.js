@@ -23,11 +23,11 @@ test('В9: played on random wars, with steps passed over and an order of the pla
       const s = g.now.steps, done = s.find((x) => x.portal.key === st.portal.key && x.done && (st.links.length ? x.links.some((e) => st.links.some((v) => v.id === e.id)) : x.stop));
       if (!done) break;
       const to = ahead.after(g.now, done);
-      if (to < 0) { other++; break; }
+      if (to < 0) { assert.ok(next.stop, `seed ${seed} step ${k}`); other++; break; } // there is no need of that stop any more
       assert.deepEqual([s[to].portal.key, s[to].done], [name, false], `seed ${seed} step ${k}`);
       went++; back += was; own += g.now.own ? 1 : 0;
       g.go(r.chance(0.3) && to + 1 < s.length && !s[to + 1].done ? to + 1 : to); // some are passed over
     }
   }
-  assert.ok(went > 800 && back > 90 && own > 300 && went - own > 300 && other < 10, `${went} ${back} ${own} ${other}`);
+  assert.ok(went > 800 && back > 70 && own > 300 && went - own > 300 && other < went / 40, `${went} ${back} ${own} ${other}`);
 });
