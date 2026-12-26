@@ -30,6 +30,8 @@
 //                                   open already), received one (added) or made an
 //                                   empty one (made): show it
 //   planSaveFailed {id}             a plan or its marks did not fit the storage
+//   saveFailed  what                'favorites' or 'prefs' did not fit the storage
+//   freeRoom                        the player wants the copy of the old plans gone
 //   planMarksKept                   the marks that did not fit are kept now
 //   planNotice  text                a line about a plan for the planning screen
 //   mapData     data                the map loaded a viewport (adapted)

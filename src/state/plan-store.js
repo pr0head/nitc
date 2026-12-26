@@ -5,7 +5,7 @@
 //                     taken from the store of NITC 1.7.7 (plugins/plan-legacy.js)
 // and that store itself, 'nitc.plans', which is only read here but for keepOld()
 // and expire(). The zone NITC 1.8.0 kept till it was drawn to the end, 'nitc.area.draft',
-// is read by nobody now and removed.
+// is read by nobody now: it is for that version, should it be back, and goes with its store.
 //
 // A key per plan: an edit writes only its own plan, two tabs on different plans
 // don't meet, and one that does not fit leaves the others intact. Each plan's
@@ -73,6 +73,7 @@ export function createPlanStore({ storage = browserStorage } = {}) {
   const read = (key) => { try { return storage.getItem(key); } catch { return null; } };
   const write = (key, text) => { try { storage.setItem(key, text); return true; } catch { return false; } };
   const drop = (key) => { try { storage.removeItem(key); return true; } catch { return false; } };
+  const dropOld = () => { drop(DRAFT); return drop(OLD); };
   const forget = (id) => { plans.delete(id); texts.delete(id); unsaved.delete(id); damaged.delete(id); };
 
   function readSeen() {
@@ -86,7 +87,6 @@ export function createPlanStore({ storage = browserStorage } = {}) {
   const store = {
     load() {
       plans.clear(); texts.clear(); unsaved.clear(); damaged.clear();
-      if (read(DRAFT) !== null) drop(DRAFT);
       let ids = [];
       try {
         for (let i = 0; i < storage.length; i++) { const k = storage.key(i); if (k?.startsWith(PLAN)) ids.push(k.slice(PLAN.length)); }
@@ -166,7 +166,7 @@ export function createPlanStore({ storage = browserStorage } = {}) {
       },
       // the old store with these entries only; none: the key goes
       keepOld(records, active = null) {
-        return records.length ? write(OLD, JSON.stringify({ active, plans: records })) : drop(OLD);
+        return records.length ? write(OLD, JSON.stringify({ active, plans: records })) : dropOld();
       },
       // The old store goes by itself once nothing has been taken from it for 60
       // days, and only when every plan in it is here
@@ -177,7 +177,7 @@ export function createPlanStore({ storage = browserStorage } = {}) {
         if (raw === null) return false;
         const { records, broken } = readOld(raw);
         if (broken || !records.every((r) => hasOwn(seen, r.id) && seen[r.id][1] === stampOf(r))) return false;
-        return drop(OLD);
+        return dropOld();
       },
     },
   };

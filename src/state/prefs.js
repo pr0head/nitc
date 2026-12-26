@@ -1,6 +1,8 @@
 // Persisted UI preferences: base map, overlays and controls. localStorage only,
 // per-viewer convenience — safe to come back empty (private mode, cleared data).
 import { cleanPlace } from '../plugins/plan-state.js';
+import { bus } from './bus.js';
+import { isQuota } from './quota.js';
 
 const KEY = 'nitc.prefs';
 // the place of the planning by itself: older versions write the rest anew without it
@@ -101,6 +103,9 @@ function loadFilters(s, d) {
 let state = load();
 try { if (localStorage.getItem(PLACE) == null) localStorage.setItem(PLACE, state.planPlace); } catch { /* ignore */ }
 
+let unsaved = false; // the last change did not fit
+for (const freed of ['plansChanged', 'gpsTracksChanged']) bus.on(freed, () => { if (unsaved) prefs.save(); });
+
 export const prefs = {
   get all() { return state; },
   get baseMap() { return state.baseMap; },
@@ -122,6 +127,9 @@ export const prefs = {
     this.save();
   },
   save() {
-    try { localStorage.setItem(KEY, JSON.stringify(state)); localStorage.setItem(PLACE, state.planPlace); } catch { /* ignore */ }
+    try { localStorage.setItem(KEY, JSON.stringify(state)); localStorage.setItem(PLACE, state.planPlace); unsaved = false; } catch (e) {
+      unsaved = isQuota(e); // else the storage is blocked
+      if (unsaved) bus.emit('saveFailed', 'prefs');
+    }
   },
 };

@@ -20,6 +20,7 @@ import { toGpx, parseGpx, thinTrack, fmtDistance, fmtDuration, gpxFileName } fro
 import * as recorder from './gps-recorder.js';
 import { shareOrDownload } from './draw-share.js';
 import { createListModal, confirmBox, promptBox, alertBox, openModal } from '../ui/dialog.js';
+import { noRoom } from '../ui/no-room.js';
 import { esc } from '../ui/esc.js';
 import { TRASH, PENCIL } from '../ui/icons.js';
 import { APK_URL, inAndroidApp, androidBrowser } from '../ui/android.js';
@@ -233,7 +234,7 @@ export function mountGpsTracks(menu, engine) {
     try {
       gpsTracks.add({ id, name, created: Date.now(), source: 'gpx', segs: thinTrack(r.segs, MAX_POINTS), wpts: r.wpts });
     } catch (err) {
-      alertBox(err?.message === 'quota' ? 'Не хватает места для трека: удалите старые треки.' : 'Не удалось сохранить трек.');
+      if (err?.message === 'quota') noRoom('Для трека не хватает места.'); else alertBox('Не удалось сохранить трек.');
       return;
     }
     fit(id, false);
@@ -268,8 +269,8 @@ export function mountGpsTracks(menu, engine) {
       if (why !== 'restore') alertBox(`Не удалось начать запись трека: ${failed}.`);
     } else if (r.quota) {
       if (why === 'restore') return;
-      confirmBox('Не хватает места для трека: удалите старые треки или экспортируйте этот.', 'Экспорт GPX', 'Закрыть')
-        .then((ok) => { if (ok) exportGpx(r.name, r.segs); });
+      noRoom('Для трека не хватает места. Его можно экспортировать.', [{ label: 'Экспорт GPX', value: 'gpx' }])
+        .then((answer) => { if (answer === 'gpx') exportGpx(r.name, r.segs); });
     } else if (r.short && why !== 'restore') {
       alertBox('Трек слишком короткий, не сохранён.');
     } else if (r.saved && r.interrupted) {

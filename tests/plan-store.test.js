@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createPlanStore } from '../src/state/plan-store.js';
 import { createStorage } from './fixtures/storage.js';
 import { A, B, OLD, shapes } from './fixtures/old-plans.js';
-import { createWorld, lineNo } from './fixtures/tabs.js';
+import { createWorld, DAY, lineNo } from './fixtures/tabs.js';
 
 const { line } = shapes;
 const plan = (id, extra) => ({ v: 2, id, type: 'own', name: id, auto: false, note: '', created: 1, updated: 1, view: null, shapes: [line(A, B)], area: null, past: [], ...extra });
@@ -52,14 +52,16 @@ test('a damaged plan: what is sound in it is shown, the text stays till the play
   assert.deepEqual([world.disk.data.get(key), full.plans.isDamaged(id), full.plans.unsaved.length], [text, true, 1]);
 });
 
-test('the zone 1.8.0 kept till it was drawn to the end is removed, and nothing is written where there is none', () => {
-  const disk = createStorage(), tab = disk.openTab(), store = createPlanStore({ storage: tab.storage });
-  disk.data.set('nitc.area.draft', '{"ring":[]}'); disk.data.set('nitc.draw', '[]');
-  store.load();
-  assert.deepEqual([...disk.data.keys()], ['nitc.draw']);
-  tab.crashAfter = 0;
-  store.load();
-  assert.equal(tab.dead, false);
+test('the zone 1.8.0 kept till it was drawn to the end is there for that version, and goes with its store', () => {
+  const world = createWorld(), draft = () => world.disk.data.has('nitc.area.draft');
+  world.old([Object.values(OLD)[0]]); world.disk.data.set('nitc.area.draft', '{"ring":[]}');
+  const t = world.openNew();
+  assert.equal(draft(), true);
+  assert.equal(t.store.legacy.expire(world.time + 61 * DAY), true);
+  assert.deepEqual([draft(), world.disk.data.has('nitc.plans')], [false, false]);
+  world.old([Object.values(OLD)[1]]); world.disk.data.set('nitc.area.draft', '{"ring":[]}');
+  assert.equal(world.openNew().plans.freeOld(), 0);
+  assert.deepEqual([draft(), world.disk.data.has('nitc.plans')], [false, false]);
 });
 
 const FORK = ' (из другой вкладки)';

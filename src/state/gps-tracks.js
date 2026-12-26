@@ -13,6 +13,7 @@
 // The recording in progress lives in memory only (the app keeps the points):
 // getRec()/setRec() → 'gpsRecChanged'.
 import { bus } from './bus.js';
+import { isQuota } from './quota.js';
 import { trackLength, trackDuration } from '../plugins/gpx.js';
 
 const KEY = 'nitc.gpsTracks';
@@ -38,7 +39,6 @@ function save() {
   bus.emit('gpsTracksChanged');
 }
 
-const isQuota = (e) => e && (e.name === 'QuotaExceededError' || e.code === 22 || e.code === 1014);
 const r6 = (v) => Math.round(v * 1e6) / 1e6;
 const r1 = (v) => Math.round(v * 10) / 10;
 const cleanSegs = (segs) => (segs || [])

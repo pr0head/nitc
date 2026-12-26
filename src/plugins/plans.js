@@ -44,6 +44,7 @@ export function createPlans({ store = createPlanStore(), bus = appBus, now = () 
   let drawn = '[]'; // the open plan's shapes as last kept or shown: a save with nothing new is told by it
   let held = false; // the open plan's route was changed with an edit of the drawing about to come
   let waiting = 0; // old plans that did not fit and stay where they were
+  let unread = false; // the old store is there and can't be read
 
   const activePlan = () => (active ? store.get(active) : null);
   const notice = (text) => bus.emit('planNotice', text);
@@ -192,6 +193,7 @@ export function createPlans({ store = createPlanStore(), bus = appBus, now = () 
 
   function syncOld() {
     const { records, active: open, broken, skipped } = readOld(legacy.raw());
+    unread = broken;
     if (broken) console.warn('nitc.plans: not readable, left as it is');
     if (skipped) console.warn('nitc.plans: entries or shapes left out as invalid:', skipped);
     const done = [];
@@ -225,6 +227,7 @@ export function createPlans({ store = createPlanStore(), bus = appBus, now = () 
     // plans whose last change is only in memory, and old ones waiting for room
     get unsaved() { return store.unsaved.map(store.get); },
     get waiting() { return waiting; },
+    get oldUnread() { return unread; },
     // is the old store there and readable: room that can be freed
     get hasOld() { const raw = legacy.raw(); return raw !== null && !readOld(raw).broken; },
     oldText: () => legacy.raw(),

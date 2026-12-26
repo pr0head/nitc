@@ -36,6 +36,7 @@ import { mountNewYear, HAT, garland } from './new-year.js';
 import { mountXmSignal } from './xm-signal.js';
 import { fcol } from '../map/render.js';
 import { createMenu } from './menu.js';
+import { mountNoRoom } from './no-room.js';
 import { confirmBox } from './dialog.js';
 import { esc } from './esc.js';
 import { APK_URL, inAndroidApp, version, releaseUrl, appUpdate } from './android.js';
@@ -141,6 +142,7 @@ export function showApp(root) {
     if (ownHash(location.hash)) { pin.sync(); bus.emit('syncAddress'); }
     else openDeepLink(engine, pin);
   });
+  mountNoRoom();
   offerUpdate();
   watchLegal();
   return engine;
