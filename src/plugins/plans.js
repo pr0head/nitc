@@ -305,12 +305,12 @@ export function createPlans({ store = createPlanStore(), bus = appBus, now = () 
       openNew(make({ type, name: uniqueName(autoName({ now: now(), anchor: nameOf(area) }), names(type)), area, view: view() }));
     },
     // The parameters of the open plan. The name it has by default follows its portals; name:
-    // this one instead; hub: the portal a plan for as many fields as possible is called by; one that has had the day
-    // for a name with a drawing keeps it. save: false — part of an edit, which the next 'drawChanged' saves
+    // this one instead; hub: the portal a plan for as many fields as possible is called by, at its first calculation:
+    // one with a drawing or with such a name keeps what it has. save: false — part of an edit, which the next 'drawChanged' saves
     setRecipe(recipe, { save: write = true, name, hub = '' } = {}) {
       const p = activePlan();
       if (!p) return;
-      const was = JSON.stringify([p.area ?? null, p.name]), bare = p.name.replace(/ \(\d+\)$/, ''), said = nameOf(recipe) || (p.shapes.length && isDayName(bare) ? '' : hub);
+      const was = JSON.stringify([p.area ?? null, p.name]), bare = p.name.replace(/ \(\d+\)$/, ''), said = nameOf(recipe) || (!p.shapes.length && isDayName(bare) ? hub : '');
       p.area = cleanRecipe(recipe);
       if (name) p.name = name;
       else if (p.auto && said && bare !== cleanText(said, NAME_MAX)) {
