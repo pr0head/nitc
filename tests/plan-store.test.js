@@ -26,6 +26,32 @@ test('a plan of a later version or a broken one is neither shown nor touched', (
   assert.deepEqual(disk.json('nitc.plan.pextra00001').steps, [1]);
 });
 
+test('a damaged plan: what is sound in it is shown, the text stays till the player changes the plan', () => {
+  const { world, a, id } = two(), good = [lineNo(1), lineNo(2)];
+  const bad = [null, {}, 5, { type: 'polyline' }, { type: 'polyline', latLngs: [A, null] }, { ...lineNo(7), nitc: { capture: [null] } }, { ...lineNo(8), nitc: { dir: 'x', pin: [1] } }];
+  const text = JSON.stringify({ ...world.plan(id), shapes: [good[0], ...bad, good[1]], area: { mode: 'star', ring: [null], base: 5 }, view: { lat: 'x' } }), key = 'nitc.plan.' + id;
+  world.disk.data.set(key, text);
+  a.close();
+  const t = world.openNew(), p = t.plans.active();
+  assert.deepEqual([p.id, p.shapes.map((s) => s.latLngs[0].lat), p.area, p.view], [id, [1, 7, 8, 2].map((n) => lineNo(n).latLngs[0].lat), null, null]);
+  assert.deepEqual([t.plans.list().length, t.plans.isDamaged(id), t.model.length], [1, true, 4]);
+  // all that is written with no change of the plan by the player
+  t.settle((m) => { m[0].latLngs[0] = { lat: 1, lng: 1 }; });
+  t.plans.markSent(id); t.plans.start({ name: 'Музей' }); t.plans.select(id); t.plans.retry(); t.plans.duplicate(id);
+  t.draw(() => {}); t.deliver();
+  assert.equal(world.disk.data.get(key), text);
+  const again = world.openNew();
+  assert.equal(again.plans.isDamaged(id), true); again.close();
+  t.draw((m) => m.push(lineNo(9)));
+  assert.deepEqual([count(world, id), t.plans.isDamaged(id), t.notices.at(-1)], [5, false, 'План сохранён без повреждённых линий']);
+  assert.equal(world.openNew().plans.isDamaged(id), false);
+  // no room for the change: nothing is lost by it
+  world.disk.data.set(key, text);
+  const full = world.openNew(); world.disk.setLimit(10);
+  full.plans.select(id); full.draw((m) => m.push(lineNo(9), lineNo(10), lineNo(11)));
+  assert.deepEqual([world.disk.data.get(key), full.plans.isDamaged(id), full.plans.unsaved.length], [text, true, 1]);
+});
+
 test('the zone 1.8.0 kept till it was drawn to the end is removed, and nothing is written where there is none', () => {
   const disk = createStorage(), tab = disk.openTab(), store = createPlanStore({ storage: tab.storage });
   disk.data.set('nitc.area.draft', '{"ring":[]}'); disk.data.set('nitc.draw', '[]');

@@ -175,7 +175,8 @@ function whenText(ts) {
 // fields: null while they aren't counted, NaN: they can't be
 function metaHtml(p, unsaved, fields) {
   return esc([p.shapes.length ? (fields == null ? '' : (Number.isNaN(fields) ? 'поля не посчитались' : fieldsText(fields)) + ', ') + linksText(linkCount(p.shapes)) : 'пусто', whenText(p.updated),
-    p.note && 'есть заметка'].filter(Boolean).join(', ')) + (unsaved ? ', <b class="plan-bad">не сохранён</b>' : '');
+    p.note && 'есть заметка'].filter(Boolean).join(', ')) + (unsaved ? ', <b class="plan-bad">не сохранён</b>' : '') +
+    (plans.isDamaged(p.id) ? ', <b class="plan-bad">часть плана повреждена</b>' : '');
 }
 // The fields of a plan come of the whole order of its throws, a part of a second for a big
 // one on a phone: the list opens at once, and what isn't counted yet comes row by row

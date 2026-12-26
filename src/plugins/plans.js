@@ -74,12 +74,14 @@ export function createPlans({ store = createPlanStore(), bus = appBus, now = () 
   // map), another tab's version goes first; quiet: may be lost
   function save(plan, { auto = false, quiet = false } = {}) {
     const { id } = plan, was = isUnsaved(id);
-    const got = store.put(plan, { quiet });
+    const mends = store.isDamaged(id) && !auto && !quiet;
+    const got = store.put(plan, { quiet, auto });
     if (got === 'changed' || got === 'gone') {
       if (auto && !was) take(id); else settle(plan);
     } else if (got === 'fail') {
       if (!quiet) bus.emit('planSaveFailed', { id });
-    } else if (was && !store.unsaved.length) notice('План сохранён');
+    } else if (mends) notice('План сохранён без повреждённых линий');
+    else if (was && !store.unsaved.length) notice('План сохранён');
     changed();
   }
 
@@ -219,6 +221,7 @@ export function createPlans({ store = createPlanStore(), bus = appBus, now = () 
     list: () => store.all().sort((a, b) => (b.updated || 0) - (a.updated || 0)),
     active: activePlan,
     get: store.get,
+    isDamaged: store.isDamaged,
     // plans whose last change is only in memory, and old ones waiting for room
     get unsaved() { return store.unsaved.map(store.get); },
     get waiting() { return waiting; },
