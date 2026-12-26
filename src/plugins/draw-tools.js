@@ -105,10 +105,13 @@ export function mountDrawTools(container, engine, menu) {
   const keepNames = () => { keeps ??= setTimeout(() => { keeps = null; const id = plans.active()?.id; if (id && book.shapes.length) names.keep(id, book.shapes.flatMap((s) => s.latLngs)); }, 1000); };
   for (const told of ['mapData', 'drawLoad', 'drawSettled', 'drawChanged']) bus.on(told, keepNames);
   // a plan switch (or its new version) replaces the model wholesale
-  bus.on('drawLoad', (arr) => {
+  function loadPlan(shapes) {
     const id = plans.active()?.id;
     if (id) names.recall(id);
-    book.load(Array.isArray(arr) ? arr : []);
+    book.load(shapes);
+  }
+  bus.on('drawLoad', (arr) => {
+    loadPlan(Array.isArray(arr) ? arr : []);
     setTool(null); redraw();
     screen.go({ type: 'loaded', id: plans.active()?.id ?? null });
   });
@@ -309,6 +312,6 @@ export function mountDrawTools(container, engine, menu) {
     edit('Рисунок восстановлен', []);
   }
 
-  book.load(plans.active()?.shapes ?? []);
+  loadPlan(plans.active()?.shapes ?? []);
   screen.start();
 }
