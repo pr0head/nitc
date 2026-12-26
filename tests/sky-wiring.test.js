@@ -2,7 +2,7 @@
 // passes, the page is hidden or the plan changes. See fixtures/sky-app.js
 import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { app, close, comm, draw, event, forgetMe, go, groundText, hide, html, leave, maps, openPlan, pick, pickPlan, press, reopen, screen, server, sleep, state, tab, tell, text, wait, whoami } from './fixtures/sky-app.js';
+import { app, close, comm, draw, event, forgetMe, go, groundText, hide, html, leave, maps, openPlan, panelHtml, pick, pickPlan, press, reopen, screen, server, sleep, state, tab, tell, text, wait, whoami } from './fixtures/sky-app.js';
 import { linkKey } from '../src/game/link-rules.js';
 
 const MIN = 60_000, at = (x, y) => ({ lat: +(55.75 + y / 111_320).toFixed(6), lng: +(37.6 + x / 62_660).toFixed(6) });
@@ -331,4 +331,16 @@ test('events of COMM as the server gives them: when a link was thrown is no news
   await comm(event('link_create', 'enl', Date.now(), Y, X)); await wait(1000);
   assert.equal(app.counts.open, 1);
   assert.match(text(), /Линк кинули заново/);
+});
+
+test('«Линковка»: the names of the portals are text', async () => {
+  const bad = (p) => ({ ...p, name: `<img src=x title="${p.id}" onerror=alert(1)>` }), was = server.world;
+  await start();
+  server.world = { ...server.world, portals: server.world.portals.map(bad) };
+  await screen({ w: 37.59, s: 55.74, e: 37.63, n: 55.77 });
+  await go('run'); await wait(2000);
+  const said = panelHtml('run');
+  assert.match(said, /<b class="ui-title">&lt;img src=x title=&quot;[ABC]&quot; onerror=alert\(1\)&gt;<\/b>/);
+  assert.ok(!said.includes('<img'), said);
+  await leave(); server.world = was;
 });
