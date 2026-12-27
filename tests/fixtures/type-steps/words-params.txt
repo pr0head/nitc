@@ -1,7 +1,7 @@
 # звезда, веер
 расчёт: есть
 имя: «Пd24»
-хранится: ring,mode,anchor,capture,start,base,way,made,seen 1v2010q8cgn
+хранится: ring,mode,anchor,capture,start,base,way,made,seen,held 1v2010q8cgn
 числа: {"fields":64,"links":78,"path":9244.954902899064,"ap":104414,"portals":30,"bad":0,"skipped":0,"used":30}
   <p class="pp-main">Полей: 64 · линков: 78 · путь 9,2 км</p>
   <p class="pp-more">Порталов в зоне: 30, в плане: 30, ≈ 104 414 AP</p>
@@ -47,7 +47,7 @@
 # звезда, колесо
 расчёт: есть
 имя: «Пd24»
-хранится: ring,mode,anchor,capture,start,base,made,seen 288fmp2ewpk
+хранится: ring,mode,anchor,capture,start,base,made,seen,held 288fmp2ewpk
 числа: {"fields":29,"links":58,"path":8258.844814410624,"ap":54404,"portals":30,"bad":0,"skipped":0,"used":30}
   <p class="pp-main">Полей: 29 · линков: 58 · путь 8,3 км</p>
   <p class="pp-more">Порталов в зоне: 30, в плане: 30, ≈ 54 404 AP</p>
@@ -136,7 +136,7 @@
 # матрёшка
 расчёт: есть
 имя: «Пd16 – Пd26»
-хранится: ring,mode,capture,start,base,made no4qn73ax9
+хранится: ring,mode,capture,start,base,made,held no4qn73ax9
 числа: {"fields":20,"links":23,"path":3571.391686439385,"ap":32199,"portals":10,"bad":0,"skipped":0,"layers":8,"sizes":[0.010577832356536808,0.6133411020285487],"used":10}
   <p class="pp-main">Слоёв: 8 · от 0,01 до 0,61 км²</p>
   <p class="pp-more">Порталов: 10, линков: 23, ≈ 32 199 AP</p>
@@ -186,7 +186,7 @@
 # матрёшка, опорники подобраны
 расчёт: есть
 имя: «Пd16 – Пd26»
-хранится: ring,mode,capture,start,base,made,seen wi29d6l28b
+хранится: ring,mode,capture,start,base,made,seen,held wi29d6l28b
 числа: {"fields":23,"links":26,"path":4486.593443841548,"ap":36888,"portals":11,"bad":0,"skipped":0,"layers":9,"sizes":[0.010577832356536808,0.8119777675082323],"used":11}
   <p class="pp-main">Слоёв: 9 · от 0,01 до 0,81 км²</p>
   <p class="pp-more">Порталов: 11, линков: 26, ≈ 36 888 AP</p>
@@ -242,7 +242,7 @@
 # матрёшка, один опорник
 расчёт: есть
 имя: «Пd16 – Пd15»
-хранится: ring,mode,capture,start,base,made q0muv1p7me
+хранится: ring,mode,capture,start,base,made,held q0muv1p7me
 числа: {"fields":23,"links":26,"path":3026.4079604414655,"ap":36888,"portals":11,"bad":0,"skipped":0,"layers":9,"sizes":[0.005617617801975717,0.6973440545445186],"used":11}
   <p class="pp-main">Слоёв: 9 · от 0,01 до 0,70 км²</p>
   <p class="pp-more">Порталов: 11, линков: 26, ≈ 36 888 AP</p>
@@ -296,7 +296,7 @@
 # матрёшка, две зоны
 расчёт: есть
 имя: «Пd16 – Пd26»
-хранится: ring,mode,capture,start,rings,names,base,made 1ijtm5txpir
+хранится: ring,mode,capture,start,rings,names,base,made,held 1ijtm5txpir
 числа: {"fields":20,"links":23,"path":3571.391686439385,"ap":32199,"portals":10,"bad":0,"skipped":0,"layers":8,"sizes":[0.010577832356536808,0.6133411020285487],"used":10}
   <p class="pp-main">Слоёв: 8 · от 0,01 до 0,61 км²</p>
   <p class="pp-more">Порталов: 10, линков: 23, ≈ 32 199 AP</p>
@@ -360,7 +360,7 @@
 # матрёшка, пять зон
 расчёт: есть
 имя: «Пd6 – Пd8»
-хранится: ring,mode,capture,start,rings,base,made 22kpzrkdfa0
+хранится: ring,mode,capture,start,rings,base,made,held 22kpzrkdfa0
 числа: {"fields":26,"links":29,"path":3722.7930818548475,"ap":41577,"portals":12,"bad":0,"skipped":0,"layers":10,"sizes":[0.0030697171003366457,0.38619164233036846],"used":12}
   <p class="pp-main">Слоёв: 10 · от 0,01 до 0,39 км²</p>
   <p class="pp-more">Порталов: 12, линков: 29, ≈ 41 577 AP</p>
@@ -464,7 +464,7 @@
 # максимум
 расчёт: есть
 имя: «»
-хранится: ring,mode,capture,start,made,seen 29bf83fwr46
+хранится: ring,mode,capture,start,made,seen,held 29bf83fwr46
 числа: {"fields":70,"links":78,"path":9786.66007165922,"ap":111914,"portals":30,"bad":0,"skipped":0,"used":30}
   <p class="pp-main">Полей: 70 · линков: 78 · путь 9,8 км</p>
   <p class="pp-more">Порталов в зоне: 30, в плане: 30, ≈ 111 914 AP</p>
@@ -503,7 +503,7 @@
 # один проход
 расчёт: есть
 имя: «»
-хранится: ring,mode,capture,start,pass,out,made,seen 1a2qi7mjker
+хранится: ring,mode,capture,start,pass,out,made,seen,held 1a2qi7mjker
 числа: {"fields":55,"links":67,"path":6039.768908946369,"ap":89721,"portals":26,"bad":0,"skipped":0,"used":26}
   <p class="pp-main">Полей: 55 · линков: 67 · путь 6,0 км</p>
   <p class="pp-more">Порталов в зоне: 30, в плане: 26, ≈ 89 721 AP</p>

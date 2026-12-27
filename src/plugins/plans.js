@@ -321,11 +321,11 @@ export function createPlans({ store = createPlanStore(), bus = appBus, now = () 
       p.updated = now();
       save(p);
     },
-    // What the last calculation of the open plan has seen (plan-recipe.js): nothing of the player's, no new version
-    setSeen(seen) {
+    // What the last calculation of the open plan has seen and counted (plan-recipe.js): nothing of the player's, no new version
+    setSeen({ seen, held }) {
       const p = activePlan();
       if (!p?.area) return;
-      p.area = cleanRecipe({ ...p.area, seen });
+      p.area = cleanRecipe({ ...p.area, seen, held });
       save(p, { auto: true });
       bus.emit('routeChanged');
     },

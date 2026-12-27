@@ -36,7 +36,7 @@ export function createParamsHost({ map, engine, dock, plans, book, crosses, snap
       rename(...args) { book.rename(...args); hint(); },
       drop(...args) { dock.retract(); book.drop(...args); redraw(); },
     },
-    seen: (list) => plans.setSeen(list),
+    seen: (it) => plans.setSeen(it),
     say: (text, { undo: back } = {}) => dock.say('flash', text && { text, ...(back && { button: { label: 'Отменить', onClick: undo } }) }, SAY_MS),
     onChange: () => soon(),
   });
@@ -57,8 +57,8 @@ export function createParamsHost({ map, engine, dock, plans, book, crosses, snap
   function inZones(r) {
     const zones = zonesOf(r), data = engine.getData();
     if (!zones.length || !isCompleteAreaSnapshot(zones.flat(), data)) return null;
-    const has = zones.map(inRing), out = new Set(r.out.map(coordKey));
-    return data.portals.filter((p) => !out.has(coordKey(p)) && has.some((fn) => fn(p))).length;
+    const has = zones.map(inRing);
+    return data.portals.filter((p) => has.some((fn) => fn(p))).length;
   }
 
   // the portals of these shapes, the plan's, that are in no zone of it

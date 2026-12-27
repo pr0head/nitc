@@ -22,6 +22,8 @@
 //   seen     with capture: ['<when>', '<hash of its id>:<throws it was across>', …], what of the other factions
 //            the last calculation has planned to take down: an answer «Небо» doesn't ask for (sky-ask.js). It is
 //            no parameter and not part of the revision
+//   held     ['<hash of the zones>', how many portals were in them] at the last calculation: the map on screen may not
+//            show the whole zone. No parameter and not part of the revision either
 //
 // The five stand first and in this order, always: the revisions of old plans depend on it.
 // The value may be anybody's: it is checked field by field, and a broken new one takes
@@ -63,6 +65,7 @@ export function seenOf(hurdles, at) {
   const list = hurdles.filter((h) => !h.mine && h.portal).slice(0, SEEN_MAX).map((h) => `${hashOf(h.id)}:${Math.min(h.over.length, 9999)}`);
   return list.length ? [at.toString(36), ...list] : null;
 }
+const isHeld = (x) => Array.isArray(x) && x.length === 2 && typeof x[0] === 'string' && HASH.test(x[0]) && Number.isInteger(x[1]) && x[1] >= 0 && x[1] < 1e6;
 // → the recipe to keep, or null: there is none in it
 export function cleanRecipe(value) {
   if (!value || typeof value !== 'object') return null;
@@ -89,6 +92,7 @@ export function cleanRecipe(value) {
     ...(out.length && { out }),
     ...(Array.isArray(value.made) && value.made.length === 3 && value.made.every((h) => typeof h === 'string' && HASH.test(h)) && { made: [...value.made] }),
     ...(value.capture === true && isSeen(value.seen) && { seen: [...value.seen] }),
+    ...(isHeld(value.held) && { held: [...value.held] }),
   };
 }
 // what the calculation has answered for, or null: it is no good, too. The record stays as it is
@@ -101,10 +105,10 @@ export function plainRecipe(value) {
 
 // ---- in the app ----
 // Every parameter said: {type, ring or null, rings, names, base, tie, way, pass, out, capture,
-// anchor, start, made or null, seen or null}. cleanRecipe() takes it as it is
+// anchor, start, made or null, seen or null, held or null}. cleanRecipe() takes it as it is
 const open = (type, r = {}) => ({
   type, mode: MODE_OF[type], ring: r.ring ?? null, rings: r.rings ?? [], names: r.names ?? [], base: r.base ?? [],
-  ...NONE, ...Object.fromEntries(KINDS[type].own.map((o) => [o.key, o.open(r)])), out: r.out ?? [], capture: !!KINDS[type].razes || (r.capture ?? false), anchor: r.anchor ?? '', start: r.start ?? '', made: r.made ?? null, seen: r.seen ?? null,
+  ...NONE, ...Object.fromEntries(KINDS[type].own.map((o) => [o.key, o.open(r)])), out: r.out ?? [], capture: !!KINDS[type].razes || (r.capture ?? false), anchor: r.anchor ?? '', start: r.start ?? '', made: r.made ?? null, seen: r.seen ?? null, held: r.held ?? null,
 });
 // of a plan about to be made
 export const emptyRecipe = (type, said) => open(type, { ...Object.fromEntries(KINDS[type].own.map((o) => [o.key, o.fresh])), ...said });
@@ -179,7 +183,7 @@ export function moveStart(area, route, find) {
 
 // ---- told apart ----
 const spot = (p) => `${round6(p.lat)},${round6(p.lng)}`;
-const without = ({ made, seen, ...rest }) => rest;
+const without = ({ made, seen, held, ...rest }) => rest;
 // the drawing is a calculation's, whatever was done to it since
 export const workedOut = (area) => !!area?.made && area.made[0] !== OLD;
 // A plan of old whose parameters are about to change: with them it is noted what the drawing was made by
@@ -205,6 +209,10 @@ export function recipeHash(recipe) {
   const more = KINDS[type].own.filter(({ key, none }) => !['tie', 'way'].includes(key) && r[key] !== none).map(({ key }) => [key, r[key]]);
   return hashOf(JSON.stringify([type, zonesOf(r).map((z) => z.map(spot)), r.base.map(spot), r.capture, r.tie, r.way, r.out.map(spot).sort(), false, ...more]));
 }
+// how many portals the zones hold, as the last calculation has counted them; null: not counted, or the zones have been changed since
+const zonesHash = (recipe) => hashOf(JSON.stringify(zonesOf(recipe).map((z) => z.map(spot))));
+export const heldOf = (recipe, n) => [zonesHash(recipe), n];
+export const heldIn = (recipe) => (recipe?.held?.[0] === zonesHash(recipe) ? recipe.held[1] : null);
 const baseHash = (base) => hashOf(base.map(spot).sort().join());
 // the two of `made`
 export const recipeHashes = (recipe) => [recipeHash(recipe), baseHash(recipe.base)];

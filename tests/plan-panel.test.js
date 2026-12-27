@@ -26,7 +26,7 @@ function panel(plan, more = {}) {
   let box = null;
   const recipe = () => ({ ...recipeOf(plan), ...more.recipe });
   const it = createParams({ map, dock: { add: (_, o) => { box = o.el; }, fit: (p, how) => fits.push([p, how]), setFold() {} }, ov: {}, pane: 'p', nameAt: () => '', idAt: (p) => p.id, card: (p) => cards.push(p), plan: () => plan, recipe, work,
-    numbers: () => ({ fresh: more.fresh ?? true, now: numbersOf(stepsOf(plan), recipe()) }), known: () => 30, portalAt: () => ({}), pick() {}, undo() {}, goTo() {}, flash() {}, tooBig: () => null, pale() {}, beyond: () => more.beyond ?? [] });
+    numbers: () => ({ fresh: more.fresh ?? true, now: numbersOf(stepsOf(plan), recipe()) }), known: () => (more.known === undefined ? 30 : more.known), portalAt: () => ({}), pick() {}, undo() {}, goTo() {}, flash() {}, tooBig: () => null, pale() {}, beyond: () => more.beyond ?? [] });
   it.show();
   const [state, sum, body] = box.firstChild.kids, foot = box.kids.find((k) => k.className === 'pp-foot');
   return { it, work, fits, cards, state, sum, body, foot };
@@ -41,6 +41,20 @@ test('the numbers under the first line: the portals and the experience; those of
   const other = panel(p, { changed: true, fresh: false, recipe: { base: [D.portals.find((q) => q !== hub)] } });
   assert.match(other.sum.innerHTML, /^<p class="pp-main">Полей: /);
   assert.equal(other.sum.classes.has('pp-old'), true, 'numbers being counted anew are pale');
+});
+
+test('how many portals the zone holds is kept from the calculation: the map needn\'t show all of it', () => {
+  const p = star(), sum = (more, plan = p) => { const s = panel(plan, more); s.it.hide(); return s.sum.innerHTML; };
+  assert.equal(p.area.held[1], 30);
+  assert.match(sum({ known: null }), /Порталов в зоне: 30, в плане: 30, ≈/);
+  assert.match(sum({ known: 12 }), /Порталов в зоне: 30, в плане: 30, ≈/, 'as it was counted, whatever part of it is seen');
+  // the zone is another now: by the map, and without it only what the plan has
+  const ring = recipeOf(p).ring.map((q, i) => (i ? q : { ...q, lat: q.lat + 0.001 }));
+  assert.match(sum({ known: 31, recipe: { ring } }), /Порталов в зоне: 31, /);
+  assert.match(sum({ known: null, recipe: { ring } }), />Порталов в плане: \d+, ≈/);
+  // a plan worked out before it was kept
+  const { held, ...area } = p.area;
+  assert.match(sum({ known: null }, { ...p, area }), />Порталов в плане: 30, ≈/);
 });
 
 test('the card of the comparison tells what of it is what on the map; the map has it so', () => {

@@ -20,7 +20,7 @@ import { nameInRow } from './name-row.js';
 import { linksOf } from './draw-links.js';
 import { beyondText, compareText, errorText, moreText, nestMore, nestText, notesText, roundText, staleText, sumText } from './param-words.js';
 import { heldHtml, pauseHtml, pauseUntil, tickPauses, waitAttr } from './pause-line.js';
-import { OUT_MAX, rebased, ZONE_NAME_MAX, zoneNames, zonePoints, zonesOf } from './plan-recipe.js';
+import { heldIn, OUT_MAX, rebased, ZONE_NAME_MAX, zoneNames, zonePoints, zonesOf } from './plan-recipe.js';
 import { KINDS } from './plan-types.js';
 import { inRing, stretched } from './ring.js';
 
@@ -116,8 +116,8 @@ export function createParams({ map, dock, ov, pane, nameAt, idAt, card, plan, re
   }
   const crosses = (r) => r.base.length === 2 && zonesOf(r).some((z) => new Set(z.map((p) => fieldBank(r.base[0], r.base[1], p)).filter(Boolean)).size > 1);
   function zoneOf(r, { used }) {
-    const all = work.last?.stats.zone.portals ?? known(r);
-    return all == null ? null : { portals: all, used };
+    const all = heldIn(r) ?? known(r); // none is less than the plan has: a portal may be new there
+    return { portals: all == null ? null : Math.max(all, used), used };
   }
   function sumHtml(r) {
     const got = numbers(), { last } = work;

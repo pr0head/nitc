@@ -43,13 +43,14 @@ export function createParamWork({ plan, recipe, book, calc, facts, say, onChange
     else take(result, what);
     onChange();
   }
+  const noted = (area) => JSON.stringify([area?.seen ?? null, area?.held ?? null]);
   // told: the player has just read what would be lost
   function take(result, what, { told = false } = {}) {
     const { same } = result, next = { ...result.next, area: namedAs(result.next.area, plan().area) };
     pending.clear();
     // the same drawing, but the anchors were to be picked anew, and those picked are to be kept
     if (!same || !sameRecipe(next.area, plan().area)) book.work(next, own ? 'План возвращён' : undefined);
-    else if (JSON.stringify(next.area?.seen ?? null) !== JSON.stringify(plan().area?.seen ?? null)) seen(next.area?.seen ?? null);
+    else if (noted(next.area) !== noted(plan().area)) seen({ seen: next.area?.seen ?? null, held: next.area?.held ?? null });
     last.set(plan().id, { made: JSON.stringify(plan().area?.made), result });
     if (!same) { const text = doneText(what, told ? { ...result, lost: null } : result, { asked: own, raze: recipe().capture }); if (text) say(text, { undo: !!result.was }); }
     else if (own) say(sameText(result));

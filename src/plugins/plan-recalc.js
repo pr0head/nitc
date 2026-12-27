@@ -23,7 +23,7 @@ import { MAKERS } from './calc-types.js';
 import { dropArrows, pinArrows } from './plan-edits.js';
 import { figures, handEdits } from './plan-figures.js';
 import { cleanShapes, DEF_COLOR, eachSide, sideIds } from './plan-format.js';
-import { cleanRecipe, LIMITS, linksHash, rebased, recipeHash, recipeHashes, seenOf, tooWide, workedOut, zonesOf } from './plan-recipe.js';
+import { cleanRecipe, heldOf, LIMITS, linksHash, rebased, recipeHash, recipeHashes, seenOf, tooWide, workedOut, zonesOf } from './plan-recipe.js';
 import { calcOf, changeRoute, copyOrder, openRoute, routeOf } from './plan-route.js';
 import { planSteps } from './plan-steps.js';
 import { KINDS } from './plan-types.js';
@@ -231,7 +231,7 @@ function work({ recipe, plan, data, faction, thrown = [], hold, tasks = new Map(
     if (!same) refuse(fresh.none, helped(fresh.none));
   }
   const { next, ids, pins, portals, lost: gone } = best ?? {};
-  const area = (list, of) => cleanRecipe({ ...recipe, ...(KINDS[type].anchors === 1 && { anchor: recipe.base[0].id ?? '' }), made: [linksHash(list), ...recipeHashes(recipe)], seen: raze ? seenOf(of.hurdles, when) : null });
+  const area = (list, of) => cleanRecipe({ ...recipe, ...(KINDS[type].anchors === 1 && { anchor: recipe.base[0].id ?? '' }), made: [linksHash(list), ...recipeHashes(recipe)], seen: raze ? seenOf(of.hurdles, when) : null, held: heldOf(recipe, g.zoned.all) });
   // the numbers of «Земля»; less: the fields the links left out cost
   const told = (it, now, all) => { const got = figures(now, recipe); return { ...got, less: got.skipped ? all().total.fields - got.fields : 0 }; };
   // the steps with the links left out: often there already

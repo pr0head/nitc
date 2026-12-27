@@ -17,9 +17,9 @@ export function nestText({ layers, sizes, skipped }) {
   const [least, most] = (sizes ?? []).map(km2);
   return [`Слоёв: ${num(layers)}`, sizes && (least === most ? `${most} км²` : `от ${least} до ${most} км²`), skipped > 0 && `пропущено линков: ${num(skipped)}`].filter(Boolean).join(' · ');
 }
-// zone: {portals, used}, null: not known; used: the plan's portals in the zone
+// zone: {portals, used}; portals: null if not known; used: the plan's portals in the zone
 export function moreText(s, zone) {
-  return [zone && `Порталов в зоне: ${num(zone.portals)}, в плане: ${num(zone.used)}`, apText(s),
+  return [zone.portals == null ? `Порталов в плане: ${num(zone.used)}` : `Порталов в зоне: ${num(zone.portals)}, в плане: ${num(zone.used)}`, apText(s),
     s.skipped > 0 && `пропущено линков: ${num(s.skipped)}`].filter(Boolean).join(', ');
 }
 export const nestMore = (s) => `Порталов: ${num(s.portals)}, линков: ${num(s.links)}, ${apText(s)}`;

@@ -11,6 +11,7 @@ import { emptyRecipe, recipeReader } from '../src/plugins/plan-recipe.js';
 import { planSteps } from '../src/plugins/plan-steps.js';
 import { autoName, isDayName, revOf, sideIds } from '../src/plugins/plan-format.js';
 import { coordKey } from '../src/game/link-rules.js';
+import { inRing } from '../src/plugins/ring.js';
 import { district } from './fixtures/districts.js';
 import { middle } from './fixtures/calc-run.js';
 import { createWorld } from './fixtures/tabs.js';
@@ -37,7 +38,7 @@ async function open({ type = 'star', said = {} } = {}) {
       calc.stop(); u.runs++; u.input = input;
       return new Promise((done) => { running = done; u.waits.push(() => { if (running !== done) return; running = null; done(u.error ? { error: u.error } : recalc({ ...input, data: u.data ?? D, faction: 'res', at: ++u.clock })); }); });
     } };
-  u.work = createParamWork({ plan: plans.active, recipe: u.recipe, book, calc, facts: () => ({ thrown: u.thrown, tasks: new Map(), color: '#a24ac3' }), onChange() {}, seen: (list) => plans.setSeen(list),
+  u.work = createParamWork({ plan: plans.active, recipe: u.recipe, book, calc, facts: () => ({ thrown: u.thrown, tasks: new Map(), color: '#a24ac3' }), onChange() {}, seen: (it) => plans.setSeen(it),
     say: (text, more) => text && u.said.push([text, !!more?.undo]), later: (fn) => { u.timers.push(fn); return fn; }, never: (fn) => { u.timers = u.timers.filter((f) => f !== fn); } });
   plans.startTyped(type, emptyRecipe(type, { ring: D.ring, base: type === 'star' ? [middle(D)] : [], ...said }));
   u.work.run({ what: 'План рассчитан' });
@@ -344,6 +345,19 @@ test('«Пересчитать» finds nothing better, but a link is new on the 
   assert.equal(u.plan.area.seen?.length, 2);
   assert.deepEqual([revOf(u.plan), u.plan.updated, u.plan.shapes], [rev, updated, first.shapes]);
   assert.deepEqual(u.world.plan(u.plan.id).area.seen, u.plan.area.seen, 'it is in the storage');
+});
+
+test('a plan of before is told how many portals its zone holds by «Пересчитать», though nothing else comes of it: the same revision', async () => {
+  const u = await open({ type: 'max' });
+  u.work.run(); await u.land();
+  const { held } = u.plan.area, rev = revOf(u.plan), { updated } = u.plan;
+  assert.equal(held[1], D.portals.filter(inRing(u.plan.area.ring)).length);
+  u.plans.setSeen({ seen: null, held: null });
+  assert.deepEqual([u.plan.area.held, revOf(u.plan)], [undefined, rev]);
+  u.work.run(); await u.land();
+  assert.match(u.said.at(-1)[0], /^План не изменился/);
+  assert.deepEqual([u.plan.area.held, revOf(u.plan), u.plan.updated], [held, rev, updated]);
+  assert.deepEqual(u.world.plan(u.plan.id).area.held, held, 'it is in the storage');
 });
 
 test('a zone is called anew: no calculation, one step of the undo; while a calculation goes on it is not lost', async () => {
