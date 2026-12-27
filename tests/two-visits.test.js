@@ -4,7 +4,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { coordKey } from '../src/game/link-rules.js';
 import { arrowPlaces } from '../src/plugins/draw-linkplan.js';
-import { setEdge, setRole } from '../src/plugins/plan-edits.js';
+import { createWalk } from '../src/plugins/link-walk.js';
+import { keepOrder, setEdge, setRole } from '../src/plugins/plan-edits.js';
+import { endPlace } from '../src/plugins/plan-prices.js';
 import { recalc } from '../src/plugins/plan-recalc.js';
 import { emptyRecipe } from '../src/plugins/plan-recipe.js';
 import { GOES, planSteps } from '../src/plugins/plan-steps.js';
@@ -72,6 +74,37 @@ test('the portal to begin at is the first of the list whenever there is somethin
     assert.deepEqual(now.total.bad, [], tell);
     // taken, and come back to once
     for (const k of throwers) assert.ok(now.steps.filter((s) => s.portal.key === k).length <= (k === key ? 2 : 3), tell);
+  }
+});
+
+test('the portal to begin at is the first whatever is marked at another one', () => {
+  for (let seed = 1; seed <= 12; seed++) for (const count of [0, 1]) {
+    const data = zone(seed, false), { input } = planOf('nest', data, count), keys = new Map(data.portals.map((p) => [p.id, 0])), was = planSteps({ ...input, keys });
+    for (const s of was.steps.slice(0, 2)) for (const t of s.tasks) {
+      const walk = createWalk({ load: () => [], save() {}, saveHold() {}, team: () => 'res' });
+      walk.start('p', input.shapes, 1, null);
+      walk.press({ t, s, now: was, at: 1 });
+      for (const p of data.portals.slice(0, 2)) {
+        const now = planSteps({ ...input, ...setEdge(input, 'start', p), keys, tasks: walk.tasks }), there = now.steps.filter((x) => x.portal.key === coordKey(p));
+        if (there.some((x) => x.tasks.some((y) => !y.mark))) assert.equal(now.steps.find((x) => !x.done).portal.key, coordKey(p), `${seed} ${count} ${t.key}`);
+      }
+    }
+  }
+});
+
+test('the list pinned: the same steps, and either anchor can be put first, at the price told', () => {
+  for (let seed = 1; seed <= 12; seed++) for (const count of [0, 1, 2]) for (const begin of [null, 0, 1]) {
+    const data = zone(seed, false), { input: it } = planOf('nest', data, count, begin), input = { ...it, keys: new Map(data.portals.map((p) => [p.id, 0])) }, tell = `${seed} ${count} ${begin}`;
+    const list = (now) => now.steps.map((s) => [s.portal.key, s.stop ? 'stop' : s.todo.map((e) => e.to.key).join()].join('>')), was = planSteps(input), pinned = { ...input, ...keepOrder(input, was.steps) }, now = planSteps(pinned);
+    assert.ok(now.own);
+    assert.deepEqual(list(now), list(was), tell);
+    for (const p of data.portals.slice(0, 2)) {
+      const to = endPlace(now, 'start', coordKey(p));
+      if (!to) { assert.equal(now.steps[0].portal.key, coordKey(p), tell); continue; }
+      const next = planSteps({ ...pinned, ...keepOrder(pinned, to.steps) });
+      assert.equal(next.steps[0].portal.key, coordKey(p), tell);
+      assert.deepEqual([next.total.fields - now.total.fields, Math.round(next.total.path - now.total.path)], [to.fields, Math.round(to.path)], tell);
+    }
   }
 });
 

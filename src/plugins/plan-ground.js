@@ -102,8 +102,10 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
   const rebuilt = (after) => `Порядок перестроен: путь ${pathText(after.total.path)}, ${changeText(diff(after))}`;
   function move(s, at) {
     const to = it.now.places(s).find((p) => p.at === at);
-    if (!to) return;
-    edit(keepOrder(input(), to.steps, { set: s.links }), () => `Шаг перенесён. ${signed(to.path)[0].toUpperCase()}${signed(to.path).slice(1)}, ${changeText(to.fields)}`);
+    if (to) moved({ ...to, step: s });
+  }
+  function moved(to) {
+    edit(keepOrder(input(), to.steps, { set: to.step.links }), () => `Шаг перенесён. ${signed(to.path)[0].toUpperCase()}${signed(to.path).slice(1)}, ${changeText(to.fields)}`);
   }
   // with a list of the player's the ends are moved in it
   function edge(which, key) {
@@ -115,7 +117,7 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
       return;
     }
     const to = endPlace(now, which, key);
-    if (to) move(to.step, to.at);
+    if (to) moved(to);
   }
   function giveBack(ids) {
     const change = returnLinks(input(), ids), cost = priceOf(input(), it.now, change);
@@ -309,7 +311,7 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
       (now.own ? '' : option('', 'Авто', !value)) + (lean ? of.filter((p) => p.key === value) : of).map((p) => option(p.key, nameOf(p) + (p.key === value ? '' : cost(which, p)), p.key === value)).join('') + '</select></label>';
     if (throwing.length) parts.push(`<div class="pg-edges">${edges('start', 'Начать с', start, begun && !now.own)}${edges('end', 'Закончить на', end)}</div>`);
     const first = throwing[0];
-    if (!now.own && start && !begun && first?.stop && first.portal.key !== start) parts.push(line(esc(`Сначала остановка: ${first.tasks.map(taskText).join(', ')} ${quoted(first.portal)}`)));
+    if (!now.own && start && !begun && first && first.portal.key !== start) parts.push(line(esc(`На первом портале пока нечего делать: ${quoted(portalOf(start) ?? {})} готов. Сначала ${quoted(first.portal)}`)));
 
     return parts.join('');
   }

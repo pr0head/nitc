@@ -136,7 +136,7 @@ export function seenOf(model, data) {
 // seen: seenOf() of the page, where it isn't this one that has the loads
 // → the plan's portals, directed links and fields; the order is draw-linkorder.js's
 export function planLinks(model, data, { faction = null, hold, route = null, stands = () => false, sent, seen = null } = {}) {
-  const { roles, start, skip: said } = openRoute(route), skip = new Set([...said].filter((id) => !stands(id)));
+  const { roles, start, steps, skip: said } = openRoute(route), skip = new Set([...said].filter((id) => !stands(id)));
   const placed = orderOf(model, route).links;
   if (!seen) learn(data);
 
@@ -177,7 +177,7 @@ export function planLinks(model, data, { faction = null, hold, route = null, sta
       }
       e.sides.push({ s, i, first: a });
       if (e.pin == null && (d === 0 || d === 1)) e.pin = d === 1 ? a : b; // the first shape that says wins
-      if (c) e.calc ??= c > 0 ? a : b;
+      if (c && !e.calc) { e.calc = c > 0 ? a : b; e.turn = Math.abs(c); }
     }
     if (s.type === 'polygon' && n === 3) {
       const ps = v.map(portal);
@@ -193,9 +193,9 @@ export function planLinks(model, data, { faction = null, hold, route = null, sta
   const skipped = [...edges.values()].filter((e) => skip.has(e.id));
   // the link more triangles have than any other
   const sides = new Map();
-  for (const f of start ? fields.values() : []) for (const id of f.edges) sides.set(id, (sides.get(id) ?? 0) + 1);
+  for (const f of start || steps ? fields.values() : []) for (const id of f.edges) sides.set(id, (sides.get(id) ?? 0) + 1);
   const [most, next] = [...sides].sort((x, y) => y[1] - x[1]), base = most && most[1] > (next?.[1] ?? 0) ? most[0] : null;
-  directLinks(links, [...portals.values()], { begin: start, base, hold, stands, sent, roles, ours: (p) => holdOf(p, faction) === 'mine', reach, limit: GAME.outLinks });
+  directLinks(links, [...portals.values()], { begin: start, base, listed: base && steps?.find(({ p, to }) => to.some((q) => pairKey(p, q) === base))?.p, hold, stands, sent, roles, ours: (p) => holdOf(p, faction) === 'mine', reach, limit: GAME.outLinks });
   for (const e of links) e.from.longest = Math.max(e.from.longest, e.len);
 
   const list = [...portals.values()].sort((x, y) => y.inc - x.inc || y.out - x.out || y.longest - x.longest);

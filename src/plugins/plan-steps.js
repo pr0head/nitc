@@ -366,10 +366,17 @@ export function planSteps(input) {
     // the stop of its own the player has begun with other tasks of this job → [the link of the
     // next step of throws, its number]
     const begunAs = ({ portal, tasks: list }) => [...tasks].find(([key, r]) => r.spot && Array.isArray(r.step) && key.endsWith(':' + portal.key) && list.some((t) => r.step.includes(t.key)))?.[1].spot;
+    // A stop of the player's list at a portal that throws later in it stays apart while something is to do between the two
+    const apart = (key, own) => {
+      const k = spots.findIndex((s) => s.key === key);
+      return !!own && k >= 0 && (steps.some((s) => s.todo.length && s.i >= spots[k].at && s.i < own.i)
+        || spots.some((s, x) => x > k && s.at <= own.i && Number.isFinite(jobs.get(s.key)?.due) && !ownStep(s.key, jobs.get(s.key).due)));
+    };
+    const joined = (job) => { const own = begunAs(job) ? null : ownStep(job.portal.key, job.due); return apart(job.portal.key, own) ? null : own; };
     const seq = steps.slice(), stops = [];
     for (const job of jobs.values()) {
       if (!Number.isFinite(job.due)) continue;
-      const own = begunAs(job) ? null : ownStep(job.portal.key, job.due);
+      const own = joined(job);
       if (own) { own.tasks = job.tasks; job.step = own; continue; }
       stops.push(job.step = { portal: job.portal, links: [], todo: [], tasks: job.tasks, ids: job.ids, due: job.due, stop: true, bad: null, lost: [], spot: spots.findIndex((s) => s.key === job.portal.key) });
     }
@@ -427,20 +434,22 @@ export function planSteps(input) {
       changed = false;
       for (const j of jobs.values()) {
         if (!j.step?.stop) continue;
-        const gone = j.tasks.every(idle), own = gone ? null : ownStep(j.portal.key, j.due);
-        if (!gone && (!own || begunAs(j))) continue;
+        const gone = j.tasks.every(idle), own = gone ? null : joined(j);
+        if (!gone && !own) continue;
         seq.splice(seq.indexOf(j.step), 1);
         if (own) own.tasks = j.tasks;
         j.step = own;
         changed = true;
       }
     }
-    // The player begins at a portal whose own step can't be the first, for what it needs is done elsewhere: what is to
-    // do at the portal itself is done first all the same, its throws are come back for
+    // The portal the player begins at is the first of what is left, whatever is marked elsewhere. If its own step can't
+    // be, for what it needs is done elsewhere, what is to do at the portal itself is done first, its throws are come back for
     const own0 = starts && starts === open.start ? jobs.get(starts) : null;
-    if (own0?.step && !own0.step.stop && own0.tasks.length && seq.indexOf(own0.step) > first0()) {
+    const from = first0();
+    if (own0?.step?.stop) seq.splice(from, 0, ...seq.splice(seq.indexOf(own0.step), 1));
+    else if (own0?.step && own0.tasks.length && seq.indexOf(own0.step) > from) {
       own0.step.tasks = [];
-      seq.splice(first0(), 0, own0.step = { portal: own0.portal, links: [], todo: [], tasks: own0.tasks, ids: own0.ids, due: own0.due, stop: true, bad: null, lost: [], spot: -1 });
+      seq.splice(from, 0, own0.step = { portal: own0.portal, links: [], todo: [], tasks: own0.tasks, ids: own0.ids, due: own0.due, stop: true, bad: null, lost: [], spot: -1 });
     }
     for (const { step, ids, due: last } of jobs.values()) if (step) { step.ids = ids; if (step.stop) { step.due = last; step.late = step.want > last; } }
     return number(settled(seq, new Set([...jobs.values()].flatMap((j) => (j.step ? j.tasks.map((t) => t.key) : [])))));

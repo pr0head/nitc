@@ -9,7 +9,11 @@ import { planSteps } from './plan-steps.js';
 export function endPlace(now, which, key) {
   const mine = now.steps.filter((s) => s.portal.key === key && !s.done), s = which === 'start' ? mine[0] : mine.at(-1);
   const all = s ? now.places(s) : [], to = which === 'start' ? all[0] : all.at(-1);
-  return to && { ...to, step: s };
+  if (which !== 'start' || !s || (to ? to.steps : now.steps).find((x) => !x.done)?.portal.key === key || !s.tasks.some((t) => !t.mark)) return to && { ...to, step: s };
+  // its throws have to wait for another portal: what is to do there goes first by itself
+  const rest = (to ? to.steps : now.steps).filter((x) => x !== s || !x.stop), k = rest.findIndex((x) => !x.done);
+  const got = now.reorder([...rest.slice(0, k), { portal: s.portal, links: [], todo: [], tasks: [], stop: true, bad: null, lost: [] }, ...rest.slice(k)]);
+  return { at: k, step: s, steps: got.steps, path: got.path - now.total.path, fields: got.fields - now.total.fields };
 }
 // what: {skip: [links]} → fields, null: not to be told; {edge: 'start' or 'end', portal: {key, …}} → {path,
 // fields} or null: no such place; {order: true}: of the list dropped, → the same. All as it changes
