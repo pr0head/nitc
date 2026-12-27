@@ -18,7 +18,7 @@ import { createContour } from './area-contour.js';
 import { drawingInk } from './draw-color.js';
 import { nameInRow } from './name-row.js';
 import { linksOf } from './draw-links.js';
-import { beyondText, compareText, errorText, moreText, nestText, notesText, roundText, staleText, sumText } from './param-words.js';
+import { beyondText, compareText, errorText, moreText, nestMore, nestText, notesText, roundText, staleText, sumText } from './param-words.js';
 import { heldHtml, pauseHtml, pauseUntil, tickPauses, waitAttr } from './pause-line.js';
 import { OUT_MAX, rebased, ZONE_NAME_MAX, zoneNames, zonePoints, zonesOf } from './plan-recipe.js';
 import { KINDS } from './plan-types.js';
@@ -122,10 +122,10 @@ export function createParams({ map, dock, ov, pane, nameAt, idAt, card, plan, re
   function sumHtml(r) {
     const got = numbers(), { last } = work;
     if (!plan().shapes.length || !got) return '';
-    const { now } = got, { keys, ...all } = now;
+    const { now } = got;
     // of the anchors as they are now the drawing of before says nothing
-    const nest = now.layers > 0 && !rebased(plan().area, r), s = work.changed ? all : now, more = !nest && moreText(s, zoneOf(r, now));
-    return `<p class="pp-main">${nest ? nestText(now) : sumText(s)}</p>${more ? `<p class="pp-more">${more}</p>` : ''}` +
+    const nest = now.layers > 0 && !rebased(plan().area, r), more = nest ? nestMore(now) : moreText(now, zoneOf(r, now));
+    return `<p class="pp-main">${nest ? nestText(now) : sumText(now)}</p><p class="pp-more">${more}</p>` +
       notesText(last ?? {}, zoneNames(r), r.type).map((t) => `<p class="pp-note">${esc(t)}</p>`).join('');
   }
   const row = (p, more, acts, card = '') => `<div class="pp-row"><span class="pp-name">${card ? `<button type="button" class="pp-to" ${card} title="Открыть карточку портала">${esc(nameOf(p))}</button>` : `<b title="${esc(nameOf(p))}">${esc(nameOf(p))}</b>`}${more ? `<small>${more}</small>` : ''}</span>${acts}</div>`;

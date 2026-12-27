@@ -444,7 +444,7 @@ test('a link that stood before the plan has fallen and is left out, then stands 
 
 test('what is told of a plan: the numbers of «Земля», and whether it was made by these parameters', () => {
   const p = plan('fan'), f = figures(steps(p), recipeOf(p));
-  assert.equal(f.keys, steps(p).plan.links.filter((e) => e.to.key === coordKey(p.area.base[0])).length);
+  assert.deepEqual([f.fields, f.ap], [steps(p).total.fields, steps(p).total.ap]);
   assert.equal(outdated(p, recipeOf(p)), false);
   assert.equal(outdated(p, { ...recipeOf(p), way: 'wheel' }), true);
   const n = plan('nest');

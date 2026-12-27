@@ -11,7 +11,7 @@ const quoted = (name) => (name ? ` «${name}»` : '');
 
 // «128 полей» goes with the colon wherever two numbers stand side by side
 export const sumText = (s) => `Полей: ${num(s.fields)} · линков: ${num(s.links)} · путь ${pathText(s.path)}`;
-// a nest is its layers and how large they are; the rest is in «Земля»
+// a nest is its layers and how large they are; what it is built of goes under it, see nestMore()
 const km2 = (x) => (x < 1 ? Math.max(x, 0.01).toFixed(2).replace('.', ',') : km(x));
 export function nestText({ layers, sizes, skipped }) {
   const [least, most] = (sizes ?? []).map(km2);
@@ -19,9 +19,12 @@ export function nestText({ layers, sizes, skipped }) {
 }
 // zone: {portals, used}, null: not known; used: the plan's portals in the zone
 export function moreText(s, zone) {
-  return [zone && `Порталов в зоне: ${num(zone.portals)}, в плане: ${num(zone.used)}`, s.keys != null && `ключей опоры: ${num(s.keys)}`,
-    s.skipped > 0 && `пропущено линков: ${num(s.skipped)}`].filter(Boolean).join(', ').replace(/^./, (c) => c.toUpperCase());
+  return [zone && `Порталов в зоне: ${num(zone.portals)}, в плане: ${num(zone.used)}`, apText(s),
+    s.skipped > 0 && `пропущено линков: ${num(s.skipped)}`].filter(Boolean).join(', ');
 }
+export const nestMore = (s) => `Порталов: ${num(s.portals)}, линков: ${num(s.links)}, ${apText(s)}`;
+// for the links and the fields, as «Земля» has it
+const apText = ({ ap }) => `≈ ${num(ap)} AP`;
 export const changeOf = (was, now) => (was == null ? `Полей: ${num(now)}` : was === now ? `Полей по-прежнему ${num(now)}` : `Полей: ${num(was)} → ${num(now)}`);
 
 const EDGE = { start: 'Начать с', end: 'Закончить на' };

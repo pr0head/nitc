@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createDrawBook } from '../src/plugins/draw-book.js';
 import { createParamWork } from '../src/plugins/param-work.js';
-import { compareText, doneText, errorText, lostText, moreText, nestText, notesText, sameText, staleText, sumText } from '../src/plugins/param-words.js';
+import { compareText, doneText, errorText, lostText, moreText, nestMore, nestText, notesText, sameText, staleText, sumText } from '../src/plugins/param-words.js';
 import { removeLinks } from '../src/plugins/draw-links.js';
 import { figures } from '../src/plugins/plan-figures.js';
 import { recalc } from '../src/plugins/plan-recalc.js';
@@ -212,7 +212,8 @@ const typeOf = (code) => Object.keys(KINDS).find((type) => KINDS[type].refusals?
 test('the words: numbers, the comparison, every refusal has a text of its own', async () => {
   const u = await open(), now = planSteps({ shapes: u.plan.shapes, route: null, thrown: [], faction: 'res', data: D }), s = figures(now, u.recipe());
   assert.match(sumText(s), /^Полей: \d+ · линков: \d+ · путь \d+,\d км$/);
-  assert.match(moreText(s, { portals: 60, used: 59 }), /^Порталов в зоне: 60, в плане: 59, ключей опоры: \d+$/);
+  assert.match(moreText(s, { portals: 60, used: 59 }), /^Порталов в зоне: 60, в плане: 59, ≈ \d+\s\d+ AP$/);
+  assert.equal(nestMore({ portals: 21, links: 60, ap: 1250 }), 'Порталов: 21, линков: 60, ≈ 1\u00a0250 AP');
   const lost = { edits: 'old', marks: 0, order: { fields: 6, bad: 0 }, late: 2, arrows: 1, edges: ['start'], away: [], roles: 0, skips: 0, gone: 1, added: 2 };
   const { title, lines } = compareText({ better: true, was: { fields: 122, links: 160, path: 21000 }, stats: { fields: 128, links: 163, path: 17900 }, lost });
   assert.equal(title, 'Пересчитать план?');

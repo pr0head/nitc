@@ -16,8 +16,7 @@ export const star = {
     control: { title: 'Что построить', list: [['fan', '<b>Веер</b><span>больше полей</span>'], ['wheel', '<b>Колесо</b><span>меньше бросков</span>']], undo: 'Способ прежний' } }],
   ground: {}, razes: true,
   baseOf: ({ shapes, anchor, portals }) => hubOf(shapes, anchor, portals),
-  // to the anchor, all of them
-  numbers: ({ links, base }) => (base.length === 1 ? { keys: links.filter((e) => e.to.key === base[0]).length } : {}),
+  numbers: () => ({}),
   refusals: {
     outside: (e, { quoted }) => `Опора${quoted(e.name)} вне зоны. Передвиньте зону или выберите другую`,
     under: (e, { quoted }) => `Опора${quoted(e.name)} накрыта полем, линк к ней не кинуть. Выберите другую`,

@@ -32,14 +32,13 @@ function panel(plan, more = {}) {
   return { it, work, fits, cards, state, sum, body, foot };
 }
 
-test('the keys and the layers are of the drawing: with another anchor said and not worked out yet they aren\'t shown', () => {
-  const p = star(), n = figures(stepsOf(p), recipeOf(p)).keys, shown = panel(p);
-  assert.match(shown.sum.innerHTML, new RegExp(`ключей опоры: ${n}`));
-  assert.match(shown.sum.innerHTML, /Порталов в зоне: 30, в плане: 30/);
+test('the numbers under the first line: the portals and the experience; those of the drawing there is while another anchor is worked out', () => {
+  const p = star(), n = figures(stepsOf(p), recipeOf(p)), shown = panel(p);
+  assert.equal(n.ap, n.links * 313 + n.fields * 1250);
+  assert.ok(shown.sum.innerHTML.includes(`Порталов в зоне: 30, в плане: 30, ≈ ${n.ap.toLocaleString('ru-RU')} AP</p>`), shown.sum.innerHTML);
   assert.equal(shown.sum.classes.has('pp-old'), false);
   shown.it.hide();
   const other = panel(p, { changed: true, fresh: false, recipe: { base: [D.portals.find((q) => q !== hub)] } });
-  assert.doesNotMatch(other.sum.innerHTML, /ключей/);
   assert.match(other.sum.innerHTML, /^<p class="pp-main">Полей: /);
   assert.equal(other.sum.classes.has('pp-old'), true, 'numbers being counted anew are pale');
 });

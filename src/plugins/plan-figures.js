@@ -31,13 +31,13 @@ export function outsideZone(shapes, recipe, thrown = []) {
 // the drawing was made by other parameters than these
 export const outdated = ({ shapes }, recipe) => !!shapes.length && !!recipe.made && recipeHash(recipe) !== recipe.made[1];
 
-// now: planSteps() of the plan; recipe: its parameters. fields, path: as in «Земля»; what else, is by the type
+// now: planSteps() of the plan; recipe: its parameters. fields, path, ap: as in «Земля»; what else, is by the type
 // (`numbers` of plan-types.js)
 export function figures(now, recipe) {
   const { total, plan } = now, base = recipe.base.map(coordKey), all = [...plan.links, ...plan.skipped];
   const spots = new Map(all.flatMap((e) => [[e.a.key, e.a], [e.b.key, e.b]]));
   return {
-    fields: total.fields, links: plan.links.length, path: total.path, bad: total.bad.length, skipped: plan.skipped.length,
+    fields: total.fields, links: plan.links.length, path: total.path, ap: total.ap, portals: plan.portals.length, bad: total.bad.length, skipped: plan.skipped.length,
     ...KINDS[recipe.type].numbers({ links: plan.links, all, spots, base, recipe }), // all: the links left out too
   };
 }
