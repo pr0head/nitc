@@ -3,11 +3,9 @@
 // right. It shows which types a change has touched: a change made for one is to leave the others as they are.
 //
 // The lines are in fixtures/type-steps/. When a change is meant:
-//   UPDATE=1 node --test tests/type-steps.test.js
+//   UPDATE=1 node --test tests/type-steps.test.js tests/type-words.test.js
 // writes them anew, and git diff shows what it has done to each type.
 import test from 'node:test';
-import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { recalc } from '../src/plugins/plan-recalc.js';
 import { figures } from '../src/plugins/plan-figures.js';
 import { cleanRecipe, emptyRecipe, recipeOf } from '../src/plugins/plan-recipe.js';
@@ -20,8 +18,8 @@ import { district, portalAt, square } from './fixtures/districts.js';
 import { middle } from './fixtures/calc-run.js';
 import { graphText } from './fixtures/same-steps.js';
 import { randomPlan, rng } from './fixtures/random-plans.js';
+import { same } from './fixtures/written.js';
 
-const DIR = new URL('./fixtures/type-steps/', import.meta.url);
 const calm = district({ n: 34, side: 1600, seed: 11 });
 const busy = district({ kind: 'clusters', n: 40, side: 2200, seed: 5, enemy: 0.2, links: 7, own: 3, low: 0.2 });
 const streets = district({ kind: 'streets', n: 36, side: 1800, seed: 8, enemy: 0.1, links: 4 });
@@ -118,11 +116,5 @@ function drawing(seed) {
     .map(([what, change]) => said(what, planSteps({ ...it, ...change }), id))].join('\n');
 }
 
-function same(name, text) {
-  const file = new URL(`${name}.txt`, DIR);
-  if (process.env.UPDATE) { mkdirSync(DIR, { recursive: true }); writeFileSync(file, text + '\n'); return; }
-  const was = readFileSync(file, 'utf8').replace(/\r\n/g, '\n').trimEnd().split('\n'), is = text.split('\n'), off = is.findIndex((x, i) => x !== was[i]);
-  assert.ok(off < 0 && is.length === was.length, `«${name}» isn't what it was. Line ${off + 1}, ${is.slice(0, off + 1).findLast((x) => x.startsWith('#'))}\nwas: ${was[off]}\nnow: ${is[off]}`);
-}
 for (const [name, list] of Object.entries(PLANS)) test(`${name}: the plans and the steps as they were written down`, () => same(name, list.map(tale).join('\n\n')));
 test('own: the steps of drawings as they were written down', () => same('own', Array.from({ length: 12 }, (_, i) => drawing(i + 1)).join('\n\n')));
