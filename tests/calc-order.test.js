@@ -152,7 +152,7 @@ test('Р5 edits of the drawing: the throws of the other links whole, the way bac
 });
 
 test('Р6 where to begin and to finish: one step of the calculated order moves, with a price', () => {
-  let priced = 0, moved = 0;
+  let priced = 0, moved = 0, kept = 0;
   for (let seed = 1; seed <= 500; seed++) {
     const r = rng(seed), { input } = asCalculated(calcPlan(r, { size: 9 })), now = planSteps(input), order = now.steps.map((s) => s.portal.key), tell = 'seed ' + seed;
     if (order.length < 3) continue;
@@ -161,7 +161,11 @@ test('Р6 where to begin and to finish: one step of the calculated order moves, 
     assert.deepEqual(first.now.steps.map((x) => x.portal.key).filter((k, j, all) => !j || all[j - 1] !== k),
       [key, ...order.filter((_, j) => j !== i)].filter((k, j, all) => !j || all[j - 1] !== k), tell);
     const last = go(input, setEdge(input, 'end', s.portal));
-    assert.equal(last.now.steps.at(-1).portal.key, key, tell);
+    // but the base of a nest isn't put off: of the fields over it only one on each side would be made
+    const over = new Map();
+    for (const f of last.now.plan.triangles) for (const id of f.edges) over.set(id, (over.get(id) ?? 0) + 1);
+    const [most, next] = [...over].sort((x, y) => y[1] - x[1]), base = most?.[1] >= 4 && most[1] > (next?.[1] ?? 0) && last.now.steps.filter((x) => x.portal.key === key).at(-1).links.some((e) => e.id === most[0]);
+    if (base) { kept++; assert.deepEqual(ways(last.now), ways(now), tell); } else assert.equal(last.now.steps.at(-1).portal.key, key, tell);
     moved++;
     priced += first.now.total.fields !== now.total.fields || last.now.total.fields !== now.total.fields;
     assert.equal(first.now.own, false);
@@ -170,9 +174,9 @@ test('Р6 where to begin and to finish: one step of the calculated order moves, 
     // the linking begun: the beginning is no more, the end is
     const thrown = [now.steps[0].links[0].id];
     assert.deepEqual(ways(planSteps({ ...first.input, thrown })), ways(planSteps({ ...input, thrown })), tell);
-    if (key !== order[0]) assert.equal(planSteps({ ...last.input, thrown }).steps.at(-1).portal.key, key, tell);
+    if (key !== order[0] && !base) assert.equal(planSteps({ ...last.input, thrown }).steps.at(-1).portal.key, key, tell);
   }
-  assert.ok(moved > 300 && priced > 50, `${moved} ${priced}`);
+  assert.ok(moved > 300 && priced > 50 && kept > 0 && kept < 25, `${moved} ${priced} ${kept}`);
 });
 
 test('Р8 who has pinned the list: every way to it', () => {

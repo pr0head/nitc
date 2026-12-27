@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { coordKey } from '../src/game/link-rules.js';
 import { arrowPlaces } from '../src/plugins/draw-linkplan.js';
 import { createWalk } from '../src/plugins/link-walk.js';
-import { dropOrder, keepOrder, sayRole, setEdge, setRole } from '../src/plugins/plan-edits.js';
+import { dropOrder, edgesOf, keepOrder, sayEdge, sayRole, setEdge, setRole } from '../src/plugins/plan-edits.js';
 import { endPlace } from '../src/plugins/plan-prices.js';
 import { recalc } from '../src/plugins/plan-recalc.js';
 import { emptyRecipe } from '../src/plugins/plan-recipe.js';
@@ -81,6 +81,26 @@ test('worked out anew with a portal to begin at: a longer way is not kept for be
     const path = (it) => planSteps({ ...bare, shapes: it.shapes, route: it.route }).total.path;
     assert.ok(path(next) <= path(fresh) + 1, `${seed}: ${path(next)} > ${path(fresh)}`);
   }
+});
+
+test('roles, the beginning and the end pressed in any order: no field is lost, nobody goes back and forth', () => {
+  let ends = 0;
+  for (let seed = 1; seed <= 120; seed++) {
+    const r = rng(seed), data = zone(1 + r.int(20), r.chance(0.3)), { base, bare } = formerOf('nest', data), keys = r.chance(0.3) ? null : new Map(data.portals.map((p) => [p.id, r.int(3)]));
+    for (const p of data.portals) if (r.chance(0.4)) Object.assign(p, { faction: 'res', level: 8, resoCount: 8 });
+    let it = { ...bare, keys }, tell = 'seed ' + seed;
+    const whole = planSteps(it).total.fields;
+    if (whole < 12) continue; // a nest of a few layers has no base to speak of
+    for (let k = 0; k < 6; k++) {
+      const p = r.pick(base), which = r.pick(['start', 'end']), role = r.pick(['in', 'out', null]);
+      if (r.chance(0.5)) { it = { ...it, ...sayEdge(it, which, p) }; tell += ` ${which} ${p.id}`; } else { it = { ...it, ...sayRole(it, p, role) }; tell += ` ${p.id} ${role}`; }
+      const now = planSteps(it), { start, end } = edgesOf(it.route);
+      assert.deepEqual([now.total.fields, now.total.bad], [whole, []], tell);
+      for (const b of base) assert.ok(visits(now, coordKey(b)) <= 2, tell);
+      ends += !!start && !!end;
+    }
+  }
+  assert.ok(ends > 60, String(ends));
 });
 
 test('portals ready with their keys in hand: once is enough', () => {

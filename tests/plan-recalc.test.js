@@ -230,10 +230,11 @@ test('«Начать с» and «Закончить на» together leave no thro
       const got = again(q, { capture: true }, { data: d });
       assert.equal(steps(got.next, [], d).total.bad.length, 0, `${what} ${seed} ${i}`);
       if (got.lost?.edges.length) given.add(got.lost.edges.join());
+      // where to begin is given up for more fields alone, never for a plan of fewer than with nothing said
+      if (got.lost?.edges.includes('start')) assert.ok(steps(got.next, [], d).total.fields >= steps(p, [], d).total.fields, `${what} ${seed} ${i}`);
     }
   }
-  // where to begin stays: with the end free the app finds one that spoils nothing
-  assert.deepEqual([...given], ['end']);
+  assert.ok(given.has('end') && given.has('start'), [...given].join('; '));
 });
 
 test('Р7: a part thrown, a portal left out: every throw can be made, whatever way the linking went by before', () => {

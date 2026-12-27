@@ -16,7 +16,7 @@ import { coordKey, linkRangeM } from '../game/link-rules.js';
 import { esc } from '../ui/esc.js';
 import { ampsText, arrowPins, numberPins, troubled, wayText } from './draw-linkplan.js';
 import { need } from './link-plan.js';
-import { edgesOf, dropArrows, dropOrder, keepOrder, priceOf, returnLinks, rolesOf, roundGone, sayRole, setEdge, turnLink } from './plan-edits.js';
+import { edgesOf, dropArrows, dropOrder, keepOrder, priceOf, returnLinks, rolesOf, roundGone, sayEdge, sayRole, turnLink } from './plan-edits.js';
 import { checkText, clearText } from './plan-check.js';
 import { cap, changeText, costText, fieldsText, isBetter, keysText, linkBlockText, nameOf, pathText, quoted, shortText, signedPath as signed, taskText, thingsText } from './plan-steps.js';
 import { VIRUS, virusText } from './plan-problems.js';
@@ -33,6 +33,7 @@ import { calcOf } from './plan-route.js';
 
 const RING = '#ff8c1a';
 const ROWS = 5; // of one kind shown at once
+const SHARE = 'Если вас несколько, ключи можно поделить';
 const ENDS_MS = 1500; // so much for the prices of the ends
 const ROLE = { in: 'Принимает', out: 'Кидает', auto: 'Авто' };
 const one = (n) => n % 10 === 1 && n % 100 !== 11;
@@ -111,7 +112,7 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
   function edge(which, key) {
     const { now } = it;
     if (!now.own) {
-      const p = key ? portalOf(key) : null, change = setEdge(input(), which, p), kept = edgesOf(change.route);
+      const p = key ? portalOf(key) : null, change = sayEdge(input(), which, p), kept = edgesOf(change.route);
       edit(change, (after) => rebuilt(after) + (key && kept[which] !== key ? '. Начало и конец на одном портале: конец выбирает приложение' : '') +
         (which === 'start' && key && worthAnew(plans.active(), key, after, diff(after)) ? '. Чтобы построить план от этого портала, нажмите «Пересчитать» в «Параметрах»' : ''));
       return;
@@ -216,22 +217,37 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
   }
   // nothing is left to be done
   const built = () => it.now.plan.links.length > 0 && !it.now.throws.length && it.now.steps.every((s) => s.done);
+  // the anchors of a nest or a star, in the order of its parameters, while there is something to throw
+  function anchorsOf() {
+    const plan = plans.active(), recipe = plan && it.now.throws.length ? recipeOf(plan) : null;
+    return recipe && ['nest', 'star'].includes(recipe.type) ? recipe.base.map((p) => it.now.plan.portals.find((q) => q.key === coordKey(p))).filter(Boolean) : [];
+  }
   // problems, in their order; more than ROWS of a kind are folded
   function lookHtml() {
     const parts = ['<h4>На что обратить внимание</h4>'], kinds = new Map();
     const wrong = it.problems.filter((p) => !p.ok), fine = it.problems.filter((p) => p.ok);
     if (roundLine()) parts.push(`<div class="pg-item">${roundLine()}</div>`);
     else if (!wrong.length) parts.push(`<p class="pg-clear">${built() ? 'План построен' : esc(clearText(it.status))}</p>`);
-    for (const p of wrong) { if (!kinds.has(p.code)) kinds.set(p.code, []); kinds.get(p.code).push(p); }
+    // the anchors have a place of their own, whatever they lack; others that lack keys alone are one line
+    const anchors = anchorsOf(), keys = new Set(anchors.map((p) => p.key)), own = (p) => p.code === 'portal' && keys.has(p.portal.key);
+    const few = anchors.length ? wrong.filter((p) => p.code === 'portal' && !own(p) && !p.out && !p.range) : [], rest = fine.filter((p) => !own(p));
+    if (wrong.length && wrong.every(own) && !roundLine()) parts.length = 0;
+    for (const p of wrong) if (!own(p) && !few.includes(p)) { if (!kinds.has(p.code)) kinds.set(p.code, []); kinds.get(p.code).push(p); }
     for (const [kind, rows] of kinds) {
       const shown = more.has(kind) ? rows : rows.slice(0, ROWS);
       parts.push(...shown.map((p) => `<div class="pg-item">${WORDS[p.code](p)}</div>`));
       if (rows.length > shown.length) parts.push(btn('more', `Ещё ${rows.length - shown.length}`, ` data-kind="${kind}"`));
-      if (rows.some((p) => p.keys?.miss)) parts.push(line('Если вас несколько, ключи можно поделить'));
+      if (!anchors.length && rows.some((p) => p.keys?.miss)) parts.push(line(SHARE));
     }
-    const unpack = fine.reduce((s, p) => s + p.keys.unpack, 0);
-    parts.push(fold('keys', `Ключей хватает: ${plural(fine.length, 'портал', 'портала', 'порталов')}${unpack ? `, ${keysText(unpack)} в капсулах` : ''}`, fine.length,
-      () => fine.map((p) => `<div class="pg-item">${portalHtml(p)}</div>`).join('')));
+    if (few.length) parts.push(fold('few', `Не хватает ключей у вершин: ${few.length}, всего ${keysText(few.reduce((s, p) => s + p.keys.miss, 0))}`, few.length,
+      () => few.map((p) => `<div class="pg-item">${portalHtml(p)}</div>`).join('')));
+    if (anchors.length) {
+      parts.push(`<h4>${anchors.length > 1 ? 'Опорные порталы' : 'Опорный портал'}</h4>`, ...anchors.map((portal) => `<div class="pg-item">${portalHtml(it.problems.find((p) => own(p) && p.portal.key === portal.key) ?? { portal, alone: true })}</div>`));
+      if (wrong.some((p) => p.keys?.miss)) parts.push(line(SHARE));
+    }
+    const unpack = rest.reduce((s, p) => s + p.keys.unpack, 0);
+    parts.push(fold('keys', `Ключей хватает: ${plural(rest.length, 'портал', 'портала', 'порталов')}${unpack ? `, ${keysText(unpack)} в капсулах` : ''}`, rest.length,
+      () => rest.map((p) => `<div class="pg-item">${portalHtml(p)}</div>`).join('')));
     return parts.join('');
   }
   // What is in the way: a block for each portal it falls with, one choice for all of it.
@@ -312,6 +328,8 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
     if (throwing.length) parts.push(`<div class="pg-edges">${edges('start', 'Начать с', start, begun && !now.own)}${edges('end', 'Закончить на', end)}</div>`);
     const first = throwing[0];
     if (!now.own && start && !begun && first && first.portal.key !== start) parts.push(line(esc(`На первом портале пока нечего делать: ${quoted(portalOf(start) ?? {})} готов. Сначала ${quoted(first.portal)}`)));
+    const last = throwing[throwing.length - 1], to = !now.own && end && last?.portal.key !== end && portalOf(end);
+    if (to) parts.push(line(esc(`В конце на ${quoted(to)} кидать нечего, последним будет ${quoted(last.portal)}` + (rolesOf(input().route).get(end) === 'out' ? '' : '. Чтобы закончить там, выберите ему «Кидает»'))));
 
     return parts.join('');
   }

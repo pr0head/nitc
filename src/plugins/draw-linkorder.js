@@ -11,7 +11,7 @@
 //
 // The player may say where to begin and where to finish: the step of `start` is
 // the first (without one, the walk begins from there), until something is thrown;
-// the step of `end` waits until no other is left. Where the player hasn't said, plan-steps.js
+// the step of `end` waits until no other is left, unless the base of a nest is thrown in it. Where the player hasn't said, plan-steps.js
 // has the walk begin and end at every portal and takes the best list.
 //
 // The automatic order walks the portals: next is one not under a closed
@@ -37,6 +37,7 @@ import { closedFields } from '../game/link-rules.js';
 
 const far = (a, b) => distanceM([a.lat, a.lng], [b.lat, b.lng]);
 
+const NEST = 4; // fields over one link
 // steps of one portal in a row are one
 const inRow = (list) => list.reduce((to, s) => { if (to[to.length - 1]?.portal === s.portal) to[to.length - 1].links.push(...s.links); else to.push(s); return to; }, []);
 
@@ -68,7 +69,7 @@ function throwLinks(links, done, byLink) {
 // start, end: portal keys. calc: the numbers are those the plan was worked out with, not the
 // player's: then steps of one portal in a row are one, the first step of `start` goes to the front, while nothing is thrown (after that only
 // the step begun can), and the last one of `end` behind all others. out: the keys of the portals said to throw; ready(p):
-// p can be thrown to at once, its key is in hand; fresh: nothing of the plan is done yet; begin: the portal the player begins at. world: linkWorld() of the same two, if it is there already.
+// p can be thrown to at once, its key is in hand; fresh: nothing of the plan is done yet; begin, finish: the portals the player begins and finishes at. world: linkWorld() of the same two, if it is there already.
 // Returns { steps, manual, lost }, lost: how many of the drawn triangles don't form. Each step
 // lists its portal, links, distance, fields made or lost, drawn or not, and any block from an enclosing field; marks:
 // the marks alone say so, no such field is on the map.
@@ -79,9 +80,11 @@ export function orderSteps(r, data, thrown = [], { start = null, end = null, ...
 // The same for several starts and ends: walk(start, end) → the steps in their order, checked(steps) → as
 // orderSteps() returns them, here: the portal of the step begun, of an order worked out. What doesn't depend
 // on the two is worked out once
-export function createOrder(r, data, thrown = [], { calc = false, out = new Set(), ready = () => false, fresh = !thrown.length, begin = null, world = linkWorld(r, data) } = {}) {
+export function createOrder(r, data, thrown = [], { calc = false, out = new Set(), ready = () => false, fresh = !thrown.length, begin = null, finish = null, world = linkWorld(r, data) } = {}) {
   const { fields, covered: seen } = world, initial = new Set(world.initial);
   const byLink = fieldsByLink(fields);
+  // the link more fields share than any other, if they are as many as a nest has
+  const [most, next] = [...byLink].sort((x, y) => y[1].length - x[1].length), base = most?.[1].length >= NEST && most[1].length > (next?.[1].length ?? 0) ? most[0] : null;
   const known = new Map(r.links.map((e) => [e.id, e]));
   const marked = [...thrown].filter((id) => known.has(id));
   const mark = new Map(marked.map((id, i) => [id, i]));
@@ -190,7 +193,7 @@ export function createOrder(r, data, thrown = [], { calc = false, out = new Set(
     const taken = new Map([...picks].map(([p, of]) => [p, of[0]])), steps = (ends, i) => ends.filter((p) => taken.get(p)[i].length).map((p) => ({ portal: p, links: taken.get(p)[i] }));
     const comes = (ends) => worth([...others.slice(0, rear), ...steps(ends, 0), ...others.slice(rear), ...steps(ends, 1)], before0, came);
     const less = (x, y) => x.bad < y.bad || (x.bad === y.bad && (x.fields > y.fields || (x.fields === y.fields && x.path < y.path - 0.5)));
-    const ends = [...picks.keys()];
+    const ends = [...picks.keys()].sort((x, y) => (x.key === finish) - (y.key === finish));
     let best = comes(ends);
     for (const [p, of] of picks) for (const pick of of.slice(1)) {
       const was = taken.get(p);
@@ -198,7 +201,7 @@ export function createOrder(r, data, thrown = [], { calc = false, out = new Set(
       const got = comes(ends);
       if (less(got, best)) best = got; else taken.set(p, was);
     }
-    if (ends.length > 1 && less(comes([...ends].reverse()), best)) ends.reverse();
+    if (ends.length > 1 && ends[ends.length - 1].key !== finish && less(comes([...ends].reverse()), best)) ends.reverse();
     const [first, end] = [0, 1].map((i) => steps(ends, i).map((s) => ({ ...s, links: s.links.filter((e) => !made.includes(e)) })).filter((s) => s.links.length));
     // the visit that goes on is one step with what has been thrown in it
     const on = first.find((s) => s.portal === last) ?? (others.length ? null : end.find((s) => s.portal === last));
@@ -311,7 +314,8 @@ export function createOrder(r, data, thrown = [], { calc = false, out = new Set(
       const from = steps.findIndex((s) => (marked.length ? s === here : true) && s.portal.key === start && (!late.includes(s) || s === here)), first = steps.findIndex((s) => !over(s));
       if (from > first) steps.splice(first, 0, ...steps.splice(from, 1));
       const to = end === start ? -1 : steps.map((s) => s.portal.key === end && !over(s)).lastIndexOf(true);
-      if (to >= 0) steps.push(...steps.splice(to, 1));
+      // but the base of a nest: put off, it would close all the fields over it at once, and only one on each side would be made
+      if (to >= 0 && !steps[to].links.some((e) => e.id === base && !initial.has(e.id))) steps.push(...steps.splice(to, 1));
     }
     return steps;
   }

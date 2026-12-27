@@ -146,6 +146,12 @@ export function setEdge({ shapes, route = null }, which, portal) {
   }) };
 }
 
+// The same by a press of the player, see sayRole()
+export function sayEdge(input, which, portal) {
+  const next = setEdge(input, which, portal);
+  return settled({ ...input, ...next }, strayed(next));
+}
+
 // What the change gives or takes, in fields; null: whose the agent is isn't known. The
 // plan may come to nothing now for a link of the player's own that stands in its way: both
 // sides are counted as if such were gone, or leaving links out would seem to cost nothing
