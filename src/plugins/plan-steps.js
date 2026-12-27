@@ -435,6 +435,13 @@ export function planSteps(input) {
         changed = true;
       }
     }
+    // The player begins at a portal whose own step can't be the first, for what it needs is done elsewhere: what is to
+    // do at the portal itself is done first all the same, its throws are come back for
+    const own0 = starts && starts === open.start ? jobs.get(starts) : null;
+    if (own0?.step && !own0.step.stop && own0.tasks.length && seq.indexOf(own0.step) > first0()) {
+      own0.step.tasks = [];
+      seq.splice(first0(), 0, own0.step = { portal: own0.portal, links: [], todo: [], tasks: own0.tasks, ids: own0.ids, due: own0.due, stop: true, bad: null, lost: [], spot: -1 });
+    }
     for (const { step, ids, due: last } of jobs.values()) if (step) { step.ids = ids; if (step.stop) { step.due = last; step.late = step.want > last; } }
     return number(settled(seq, new Set([...jobs.values()].flatMap((j) => (j.step ? j.tasks.map((t) => t.key) : [])))));
   }

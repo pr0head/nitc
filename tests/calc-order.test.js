@@ -28,7 +28,7 @@ const asCalculated = (made) => ({ ...made, input: { ...made.input, usual: true }
 const go = (input, change) => { const next = { ...input, ...change }; return { input: next, now: planSteps(next) }; };
 
 test('Р1 a plan without a calculated order: steps, directions and revision as they were', () => {
-  let halves = 0;
+  let halves = 0, begins = 0;
   for (let seed = 1; seed <= 1000; seed++) {
     const r = rng(seed), { input } = randomWar(r, { order: r.chance(0.5) }), tell = 'seed ' + seed;
     const hold = new Map(r.chance(0.4) ? [...linksOf(input.shapes).values()].filter(() => r.chance(0.3)).map((e) => [e.id, coordKey(r.pick([e.a, e.b]))]) : []);
@@ -37,14 +37,17 @@ test('Р1 a plan without a calculated order: steps, directions and revision as t
     const print = (x) => text([x.total.fields, x.total.path, x.total.ap, x.total.bad.map((b) => b.e.id), x.own, x.steps.map((s) => [s.portal.key, s.n, s.links.map((e) => [e.id, e.from.key, !!e.pin, !!e.held]), s.tasks.map((t) => t.key), s.dist, s.done])]);
     // but the stops: none is put before a step begun any more
     const half = now.steps.some((s) => s.todo.length && s.links.some((e) => e.id === now.marks.at(-1)));
-    if (!half) assert.equal(print(now), print(was), tell); else { halves++; assert.deepEqual([ways(now), now.total.fields, now.total.bad.length], [ways(was), was.total.fields, was.total.bad.length], tell); }
+    // and the portal the player begins at, first now even if its throws have to wait
+    const start = edgesOf(route).start, first = (x) => x.steps.find((s) => !s.done)?.portal.key, moved = !!start && first(now) === start && first(was) !== start;
+    if (moved) begins++;
+    if (!half && !moved) assert.equal(print(now), print(was), tell); else if (moved) assert.deepEqual([ways(now), now.total.fields, now.total.bad.length], [ways(was), was.total.fields, was.total.bad.length], tell); else { halves++; assert.deepEqual([ways(now), now.total.fields, now.total.bad.length], [ways(was), was.total.fields, was.total.bad.length], tell); }
     assert.ok(now.total.of >= was.total.of, tell);
     assert.ok(fieldsOf(input.shapes, route) >= before.fieldsOf(input.shapes, route), tell);
     const p = plan({ shapes: input.shapes, ...(route && { route }) });
     assert.equal(revOf(p), before.revOf(p), tell);
     assert.equal(writePlan(p), before.writePlan(p), tell);
   }
-  assert.ok(halves < 300, String(halves));
+  assert.ok(halves < 300 && begins > 5 && begins < 100, `${halves}, ${begins}`);
 });
 
 test('the plan is thrown in the order and the way it was worked out', () => {

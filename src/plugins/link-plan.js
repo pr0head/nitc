@@ -136,7 +136,7 @@ export function seenOf(model, data) {
 // seen: seenOf() of the page, where it isn't this one that has the loads
 // → the plan's portals, directed links and fields; the order is draw-linkorder.js's
 export function planLinks(model, data, { faction = null, hold, route = null, stands = () => false, sent, seen = null } = {}) {
-  const { roles, skip: said } = openRoute(route), skip = new Set([...said].filter((id) => !stands(id)));
+  const { roles, start, skip: said } = openRoute(route), skip = new Set([...said].filter((id) => !stands(id)));
   const placed = orderOf(model, route).links;
   if (!seen) learn(data);
 
@@ -191,7 +191,11 @@ export function planLinks(model, data, { faction = null, hold, route = null, sta
   }
   const links = [...edges.values()].filter((e) => !skip.has(e.id));
   const skipped = [...edges.values()].filter((e) => skip.has(e.id));
-  directLinks(links, [...portals.values()], { hold, stands, sent, roles, ours: (p) => holdOf(p, faction) === 'mine', reach, limit: GAME.outLinks });
+  // the link more triangles have than any other
+  const sides = new Map();
+  for (const f of start ? fields.values() : []) for (const id of f.edges) sides.set(id, (sides.get(id) ?? 0) + 1);
+  const [most, next] = [...sides].sort((x, y) => y[1] - x[1]), base = most && most[1] > (next?.[1] ?? 0) ? most[0] : null;
+  directLinks(links, [...portals.values()], { begin: start, base, hold, stands, sent, roles, ours: (p) => holdOf(p, faction) === 'mine', reach, limit: GAME.outLinks });
   for (const e of links) e.from.longest = Math.max(e.from.longest, e.len);
 
   const list = [...portals.values()].sort((x, y) => y.inc - x.inc || y.out - x.out || y.longest - x.longest);

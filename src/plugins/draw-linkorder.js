@@ -149,7 +149,7 @@ export function createOrder(r, data, thrown = [], { calc = false, out = new Set(
     const made = [], before0 = new Set(initial);
     if ([...wait].some(([p, left]) => p === last && left.length)) for (let i = marked.length - 1; i >= 0 && known.get(marked[i]).from === last; i--) { made.unshift(known.get(marked[i])); before0.delete(marked[i]); }
     for (const [p, left] of wait) if (p === last && left.length) left.push(...made);
-    const came = known.get(marked[marked.length - 1 - made.length])?.from; // where the player comes from
+    const came = known.get(marked[marked.length - 1 - made.length])?.from ?? r.portals.find((p) => p.key === begin); // where the player comes from
     // those of the list that cover nobody still to throw, after these
     function open(list, before) {
       const done = new Set(before0), got = [];
@@ -178,8 +178,8 @@ export function createOrder(r, data, thrown = [], { calc = false, out = new Set(
       const top = left.filter((e) => only && count(e) === most && (!throwers.has(e.to) || out.has(e.to.key)));
       const splits = others.length ? [top] : [[]];
       if (others.length && (fresh || last === p)) splits.push([...top, ...open(left.filter((e) => !top.includes(e) && ready(e.to)), top)]);
-      // where the player begins there is something to do
-      if (top.length && begin !== p.key) splits.push([]);
+      // where the player begins it isn't thrown at once if that is no better: its other end would be taken before
+      if (top.length) splits[begin === p.key ? 'unshift' : 'push']([]);
       // from the outside in every throw closes a field on each side of it
       const orders = (list, before) => { const up = [...list].sort(sortLinks), down = [...up].reverse(), base = (of) => [...of].sort((x, y) => (count(y) === most) - (count(x) === most)); return [base(down), base(up), down, up, sparing(list, before)]; };
       return [p, splits.flatMap((first) => { const rest = orders(left.filter((e) => !first.includes(e)), others.flatMap((s) => s.links).concat(first)); return orders(first, []).map((x, i) => [x, rest[i]]); })];
@@ -305,7 +305,7 @@ export function createOrder(r, data, thrown = [], { calc = false, out = new Set(
   function walk(start = null, end = null) {
     const steps = [...placed, ...wander(start, end), ...late];
     if (calc) {
-      const from = steps.findIndex((s) => (marked.length ? s === here : true) && s.portal.key === start && (!late.includes(s) || s === here || start === begin)), first = steps.findIndex((s) => !over(s));
+      const from = steps.findIndex((s) => (marked.length ? s === here : true) && s.portal.key === start && (!late.includes(s) || s === here)), first = steps.findIndex((s) => !over(s));
       if (from > first) steps.splice(first, 0, ...steps.splice(from, 1));
       const to = end === start ? -1 : steps.map((s) => s.portal.key === end && !over(s)).lastIndexOf(true);
       if (to >= 0) steps.push(...steps.splice(to, 1));

@@ -536,7 +536,7 @@ export function createWalk({ load, loadTasks = () => ({}), save, loadHold = () =
     holdOn(edges, known, goes = null) {
       let news = false;
       if (goes != null && hold.get(GOES) !== goes) { news = !heard.has(GOES) || heard.get(GOES) !== hold.get(GOES); hold.set(GOES, goes); }
-      for (const e of edges) if (!e.pin && !e.role && !e.calc && !e.held && known(e) && hold.get(e.id) !== e.from.key) { news ||= !heard.has(e.id) || heard.get(e.id) !== hold.get(e.id); hold.set(e.id, e.from.key); }
+      for (const e of edges) if ((e.back || (!e.pin && !e.role && !e.calc && !e.held)) && known(e) && hold.get(e.id) !== e.from.key) { news ||= !heard.has(e.id) || heard.get(e.id) !== hold.get(e.id); hold.set(e.id, e.from.key); }
       if (news && planId != null) keepHold();
     },
 

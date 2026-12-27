@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { coordKey } from '../src/game/link-rules.js';
 import { arrowPlaces } from '../src/plugins/draw-linkplan.js';
-import { setRole } from '../src/plugins/plan-edits.js';
+import { setEdge, setRole } from '../src/plugins/plan-edits.js';
 import { recalc } from '../src/plugins/plan-recalc.js';
 import { emptyRecipe } from '../src/plugins/plan-recipe.js';
 import { GOES, planSteps } from '../src/plugins/plan-steps.js';
@@ -17,11 +17,12 @@ function zone(seed, mine) {
   const portals = Array.from({ length: n }, (_, i) => ({ id: 'p' + i, name: 'p' + i, lat: +(55.7 + r.next() * 0.03).toFixed(6), lng: +(37.6 + r.next() * 0.05).toFixed(6), faction: mine ? 'res' : 'neu', level: mine ? 8 : 1, resoCount: mine ? 8 : 0 }));
   return { portals, links: [], fields: [], observedAt: 1 };
 }
-// → the plan with its anchors said to throw
-function planOf(what, data, throwers = 1) {
+// → the plan with its anchors said to throw; begin: the number of the portal to begin at
+function planOf(what, data, throwers = 1, begin = null) {
   const [type, more] = TYPES[what], base = data.portals.slice(0, type === 'nest' ? 2 : 1), recipe = emptyRecipe(type, { ring, base, ...more });
   let it = recalc({ recipe, plan: { shapes: [], route: null, area: null }, data, faction: 'res', anew: true }).next;
   for (const p of base.slice(0, throwers)) it = setRole({ shapes: it.shapes, route: it.route }, p, 'out');
+  if (begin != null) it = setEdge(it, 'start', data.portals[begin]);
   return { input: { shapes: it.shapes, route: it.route, thrown: [], faction: 'res', data }, throwers: base.slice(0, throwers).map(coordKey) };
 }
 const visits = (now, key) => now.steps.filter((s) => s.portal.key === key && s.todo.length).length;
@@ -61,21 +62,49 @@ test('both anchors throw: twice at most to each', () => {
   }
 });
 
+test('the portal to begin at is the first of the list whenever there is something to do there', () => {
+  for (let seed = 1; seed <= 12; seed++) for (const what of Object.keys(TYPES)) for (const count of what === 'nest' ? [0, 1, 2] : [0, 1]) for (const begin of what === 'nest' || what === 'bare' ? [0, 1, 2] : [0, 2]) {
+    const data = zone(seed, false), tell = `${what} ${seed} ${count} ${begin}`, { input, throwers } = planOf(what, data, count, begin);
+    const now = planSteps({ ...input, keys: new Map(data.portals.map((p) => [p.id, 0]))}), key = coordKey(data.portals[begin]);
+    if (!now.plan.portals.some((p) => p.key === key)) continue; // not of the plan
+    assert.equal(now.steps[0].portal.key, key, tell);
+    if (begin === 2) continue;
+    assert.deepEqual(now.total.bad, [], tell);
+    // taken, and come back to once
+    for (const k of throwers) assert.ok(now.steps.filter((s) => s.portal.key === k).length <= (k === key ? 2 : 3), tell);
+  }
+});
+
+test('a base thrown back from the other anchor stays so once that one is taken', () => {
+  const data = zone(3, false), { input } = planOf('nest', data, 0), base = (now) => now.plan.links.find((e) => [e.a.key, e.b.key].every((k) => [0, 1].some((i) => k === coordKey(data.portals[i]))));
+  const from = data.portals.findIndex((p) => coordKey(p) === base(planSteps(input)).from.key), next = { ...input, ...setEdge(input, 'start', data.portals[from]) }, now = planSteps(next), e = base(now);
+  assert.ok(e.back && e.to.key === coordKey(data.portals[from]));
+  assert.equal(now.steps[1].portal.key, e.from.key);
+  const ours = { ...data, portals: data.portals.map((p, i) => (i < 2 ? { ...p, faction: 'res', level: 8, resoCount: 8 } : p)) };
+  assert.equal(base(planSteps({ ...next, data: ours, hold: new Map([[e.id, e.from.key]]) })).from.key, e.from.key);
+  // the player's arrow is stronger, and so is the other's «Принимает»
+  assert.equal(base(planSteps({ ...next, ...setRole(next, e.from, 'in') })).from.key, coordKey(data.portals[from]));
+});
+
 test('while it is built, portal after portal taken and marked, the rest of the list stays as it was', () => {
-  for (let seed = 1; seed <= 6; seed++) for (const what of Object.keys(TYPES)) for (const count of what === 'nest' ? [1, 2] : [1]) {
-    const data = zone(seed, false), { input } = planOf(what, data, count), tell = `${what} ${seed} ${count}`;
-    const taken = new Set(), thrown = [], first = planSteps(input).total.fields;
-    let was = null, goes = null;
+  for (let seed = 1; seed <= 8; seed++) for (const what of Object.keys(TYPES)) for (const [count, begin] of what === 'nest' ? [[1], [2], [0, 0], [0, 1], [1, 0], [1, 1], [2, 0]] : [[1], [1, 0]]) {
+    const data = zone(seed, false), { input } = planOf(what, data, count, begin), tell = `${what} ${seed} ${count} ${begin}`;
+    const taken = new Set(), thrown = [], { steps: all, total: { fields: first } } = planSteps(input);
+    // of more than 24 steps with the beginning said the ends are looked at only once it is begun
+    if (begin != null && all.length > 24) continue;
+    let was = null, goes = null, back = [];
     for (;;) {
       const portals = data.portals.map((p) => (taken.has(coordKey(p)) ? { ...p, faction: 'res', level: 8, resoCount: 8 } : p));
-      const now = planSteps({ ...input, thrown, data: { ...data, portals }, hold: new Map(goes ? [[GOES, goes]] : []), keys: new Map(data.portals.map((p) => [p.id, taken.has(coordKey(p)) ? 3 : 0])) });
+      const now = planSteps({ ...input, thrown, data: { ...data, portals }, hold: new Map([...(goes ? [[GOES, goes]] : []), ...back]), keys: new Map(data.portals.map((p) => [p.id, taken.has(coordKey(p)) ? 3 : 0])) });
       const left = now.steps.flatMap((s) => s.todo.map((e) => e.from.key + '>' + e.to.key));
-      if (was) assert.deepEqual(left, was.slice(1), `${tell} after ${thrown.length}`);
-      assert.equal(now.total.fields, first, tell);
+      // a fan may still change the order of the links within a step
+      const told = (list) => (what === 'fan' ? list.map((x, i) => [list.slice(0, i).filter((y, k) => y.split('>')[0] !== list[k + 1].split('>')[0]).length, x].join(' ')).sort() : list);
+      if (was) assert.deepEqual(told(left), told(was.slice(1)), `${tell} after ${thrown.length}`);
+      if (what === 'fan') assert.ok(now.total.fields >= first, tell); else assert.equal(now.total.fields, first, tell);
       if (!left.length) break;
       const next = now.steps.find((s) => s.todo.length);
       for (const s of now.steps.slice(0, now.steps.indexOf(next) + 1)) taken.add(s.portal.key);
-      thrown.push(next.todo[0].id); was = left; goes = now.ends;
+      thrown.push(next.todo[0].id); was = left; goes = now.ends; back = now.plan.links.filter((e) => e.back).map((e) => [e.id, e.from.key]);
     }
   }
 });

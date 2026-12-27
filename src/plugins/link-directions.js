@@ -6,8 +6,11 @@
 // counted on the portals. hold: link → the portal it is thrown from in the
 // linking; stands(id): it is thrown; sent(id): from which portal by the map, or null; ours(p): the portal is the agent's; reach(p, len): false if surely not;
 // limit: outgoing links per portal; roles: key → 'in' (only takes links) or 'out'
-// (throws them). Two ends that both want the same leave the link to the app
-export function directLinks(links, portals, { hold, stands = () => false, sent = () => null, ours, reach, limit, roles }) {
+// (throws them). Two ends that both want the same leave the link to the app.
+// begin, base: the portal the player begins at and the link most fields of a plan worked out share, if there is one. To throw it
+// from there its other end would have to be taken first, so it is thrown back from that one: the player
+// takes the first, goes to the other, throws, and needn't return. Held then (back), for the other end is ours soon
+export function directLinks(links, portals, { hold, stands = () => false, sent = () => null, ours, reach, limit, roles, begin = null, base = null }) {
   const count = (e, n) => { e.from.out += n; e.to.inc += n; };
   const wants = (p, q) => roles?.get(p.key) === 'out' || roles?.get(q.key) === 'in';
   const far = (p, q, len) => reach(p, len) === false && reach(q, len) !== false;
@@ -28,12 +31,17 @@ export function directLinks(links, portals, { hold, stands = () => false, sent =
       [e.from, e.to] = aFirst ? [e.a, e.b] : [e.b, e.a];
       if (far(e.from, e.to, e.len)) [e.from, e.to] = [e.to, e.from];
     }
+    if (e.id === base && e.calc && e.from.key === begin && !there && !e.pin && !(stands(e.id) && !hold?.has(e.id)) && roles?.get(e.to.key) !== 'in' && (roles?.get(begin) !== 'out' || e.from.deg > limit)
+      && (hold?.get(e.id) === e.to.key || (!(ours(e.to) && (e.to.resos ?? 8) === 8) && reach(e.to, e.len) !== false))) {
+      e.back = true;
+      [e.from, e.to] = [e.to, e.from];
+    }
     count(e, 1);
   }
   // a portal over the limit gives links to their other ends, first those worked out to be thrown from there, those of a role later, those
   // the linking goes by after them, those worked out last, of these the ones thrown the latest first, and none that is thrown already of
   // these two: of one a role has turned the map has to say so, a mark alone doesn't tell from where
-  const turns = (e) => !e.pin && !(e.held && stands(e.id)) && !(e.calc && stands(e.id) && (sent(e.id) || e.calc === e.from)) && e.to.out < limit && reach(e.to, e.len) !== false;
+  const turns = (e) => !e.pin && !e.back && !(e.held && stands(e.id)) && !(e.calc && stands(e.id) && (sent(e.id) || e.calc === e.from)) && e.to.out < limit && reach(e.to, e.len) !== false;
   const back = (e, over) => !!e.calc && e.calc !== over;
   for (let guard = links.length * 2; guard > 0; guard--) {
     const over = portals.find((p) => p.out > limit && links.some((e) => e.from === p && turns(e)));
