@@ -5,7 +5,8 @@
 // of its angles are smaller, so the deepest nest is the longest chain growing in both: sorted
 // by the one, the longest growing run of the other.
 import { openOnly, side } from './calc-base.js';
-import { asTurned, full, spotIn, without } from './calc-common.js';
+import { full, goesWith, spotIn, stepsFor, without } from './calc-common.js';
+import { coordKey } from '../game/link-rules.js';
 import { KINDS } from './plan-types.js';
 
 const EPS = 1e-9;
@@ -32,9 +33,8 @@ function depthOf(rows) {
   }
   return tails.length;
 }
-// can p be thrown to q, or the other way round. The order of a nest leaves no choice, so the
-// player's arrows are looked at when it is there (asTurned)
-const linked = (g, p, q) => g.up(p, q) || g.can(p, q, false) || g.can(q, p, false) || (g.room[q] <= 0 && g.over(p, q)) || (g.room[p] <= 0 && g.over(q, p));
+// can p be thrown to q, or the other way round
+const linked = (g, p, q) => g.up(p, q) || g.can(p, q) || g.can(q, p);
 
 // The chain itself, from the inside out. fixed: the vertices the thrown links have, they
 // stay; was: those of the present drawing. Of the longest the one with the most of these, then the
@@ -99,45 +99,49 @@ function pick(g, progress, may) {
   return best && [best.a, best.b];
 }
 
-// tie: link each vertex to the one inside it; start: the anchor the base is thrown from; was: the vertices
-// of the present drawing. → run() of calc-base.js with layers, the number of them, or null:
+// Each vertex is linked to the one inside it where it can be: the layers don't depend on that, and nothing is taken
+// down for such a link alone. was: the vertices of the present drawing. → run() of calc-base.js with layers, the number of them, or null:
 // not a single one, or no base
 export function nest(g, how) {
   const open = openOnly(g), [all, less] = [nestOf(g, how), open && nestOf(open, how)];
   return less && (!all || less.fields.length > all.fields.length) ? less : all;
 }
-function nestOf(g, { tie = true, start = -1, was = new Set() } = {}) {
-  const [a, b] = start === g.base[1] ? [g.base[1], g.base[0]] : g.base;
+function nestOf(g, { was = new Set() } = {}) {
+  const [a, b] = g.base;
   if (!linked(g, a, b)) return null;
   const mine = new Map(); // vertex → its thrown links
   for (const [i, j] of g.thrown) for (const p of [i, j]) if (p !== a && p !== b) mine.set(p, [...(mine.get(p) ?? []), p === i ? j : i]);
   // one that gets no new links is a layer only if it has both of its own
   const full = (p) => [a, b].every((q) => g.up(p, q));
   const fixed = new Set([...mine].filter(([p, to]) => (to.includes(a) || to.includes(b)) && (full(p) || (g.use(p) && [a, b].every((q) => linked(g, p, q))))).map(([p]) => p));
-  const throws = [], left = new Map([a, b].map((q) => [q, g.room[q]])), fromBase = (p, q) => !g.up(p, q) && !g.can(p, q, false) && g.can(q, p, false);
-  const put = (p, q) => { if (!g.up(p, q)) { const t = fromBase(p, q) && (left.get(q) > 0 || !g.over(p, q)) ? [q, p] : [p, q]; throws.push(t); if (left.has(t[0])) left.set(t[0], left.get(t[0]) - 1); } };
+  const throws = [], ties = new Map(), left = new Map([a, b].map((q) => [q, g.room[q]])), fromBase = (p, q) => !g.up(p, q) && !g.can(p, q) && g.can(q, p);
+  const put = (p, q) => { if (!g.up(p, q)) { const t = fromBase(p, q) ? [q, p] : [p, q]; throws.push(t); if (left.has(t[0])) left.set(t[0], left.get(t[0]) - 1); } };
   put(a, b);
   let layers = 0;
   for (const bank of [1, -1]) {
     let last = null;
     for (const p of chainOf(g, a, b, bank, { fixed, was })) {
       // one that doesn't throw itself takes a link of the anchor, as long as there are any
-      if (!fixed.has(p) && [a, b].some((q) => fromBase(p, q) && left.get(q) <= 0 && !g.over(p, q))) continue;
+      if (!fixed.has(p) && [a, b].some((q) => fromBase(p, q) && left.get(q) <= 0)) continue;
       // two of the three fields of a layer close with the last throw, so it goes to the vertex inside
       put(p, a);
       put(p, b);
-      if (tie && last !== null && g.use(p) && g.use(last) && g.can(p, last, false)) throws.push([p, last]);
+      if (last !== null && g.use(p) && g.use(last) && g.can(p, last)) { const t = [p, last]; throws.push(t); ties.set(t, [...g.inWay(p, last), ...g.over(p)]); }
       last = p;
       layers++;
     }
   }
-  const made = layers ? asTurned(g, throws) : null;
-  return made?.throws.length ? { ...made, layers } : null;
+  if (!layers) return null;
+  // what goes for the layers is in the way of their links no more
+  let gone = null;
+  const goes = (thing) => (gone ??= goesWith(stepsFor(g, g.run(throws.filter((t) => !ties.has(t))))))(thing);
+  const made = g.run(throws.filter((t) => (ties.get(t) ?? []).every(goes)));
+  return made.throws.length ? { ...made, layers } : null;
 }
 
 // see calc-types.js
 export const maker = {
-  make({ g, recipe, ground, start, was, progress }) {
+  make({ g, recipe, ground, was, progress }) {
     if (recipe.base.length < 2) {
       const got = pickAnchors(g, progress);
       if (!got) without(g, 'layers');
@@ -146,11 +150,31 @@ export const maker = {
     }
     const at = spotIn(g);
     // the vertices of before for as many fields, not for fewer
-    const [kept, any] = [new Set(was.map(at)), undefined].map((old) => { const it = nest(g, { tie: recipe.tie, start: at(start), was: old }); return it && full(g, it); });
+    const [kept, any] = [new Set(was.map(at)), undefined].map((old) => { const it = nest(g, { was: old }); return it && full(g, it); });
     const made = any?.fields.length > kept?.fields.length ? any : kept;
-    if (!made) without(g, g.base.length === 2 && !g.up(...g.base) && !g.can(...g.base, false) && !g.can(...[...g.base].reverse(), false) ? 'base' : 'layers');
+    if (!made) without(g, g.base.length === 2 && !g.up(...g.base) && !g.can(...g.base) && !g.can(...[...g.base].reverse()) ? 'base' : 'layers');
     return { g, recipe, made };
   },
   nothing: () => ['layers'],
+  told: (g, now) => ({ untied: untied(g, now) }),
 };
+// The vertices side by side that the drawing leaves without a link, and why → [{ends: [the outer, the inner], why, by}], names
+function untied(g, now) {
+  if (g.base.length < 2) return [];
+  const [a, b] = g.base, at = spotIn(g), links = [...now.plan.links, ...now.plan.skipped].map((e) => [at(e.a.key), at(e.b.key)]).filter((t) => t.every((i) => i >= 0));
+  const id = (i, j) => (i < j ? i + '|' + j : j + '|' + i), there = new Set(links.map((t) => id(...t))), has = (i, j) => there.has(id(i, j)) || g.up(i, j);
+  const names = new Map(g.map.portals.map((p) => [coordKey(p), p.name])), name = (key) => names.get(key) ?? '', goes = goesWith(now), out = [];
+  const size = (p) => side(g.xy[a], g.xy[b], g.xy[p]), tops = [...new Set(links.flat())].filter((p) => p !== a && p !== b && g.use(p) && has(p, a) && has(p, b));
+  for (const bank of [1, -1]) {
+    const own = tops.filter((p) => size(p) * bank > 0).sort((p, q) => size(p) * bank - size(q) * bank);
+    for (const [k, p] of own.slice(1).entries()) {
+      const q = own[k];
+      if (has(p, q)) continue;
+      const thing = g.barrier(p, q) ?? [...g.inWay(p, q), ...g.over(p)].find((x) => !goes(x));
+      const why = thing ? (thing.field ? 'field' : 'link') : g.shut(p) ? 'under' : g.len(p, q) > g.list[p].cap ? 'far' : g.room[p] < 3 ? 'full' : null;
+      out.push({ ends: [p, q].map((i) => name(g.list[i].key)), why, by: why === 'link' ? thing.ends.map(name) : [] });
+    }
+  }
+  return out;
+}
 const spotOf = ({ lat, lng, id, name }) => ({ lat, lng, ...(id && { id }), ...(name && { name }) });

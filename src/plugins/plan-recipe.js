@@ -5,7 +5,8 @@
 //            by its lines or its base alone: it goes round the portals of the drawing then
 //   mode     'layers' a nest, 'star' a star, 'fields' as many fields as possible
 //   anchor   a star's: the id of its anchor
-//   capture  links in the way: false — go round them, true — plan to take them down
+//   capture  links in the way: false — go round them, true — plan to take them down. A type that always does (razes,
+//            plan-types.js) goes by true whatever a plan of before has here
 //   start    the portal to begin at, by its id, in the plans of old. Now it is the route's
 //
 // and, only where they say something:
@@ -13,8 +14,8 @@
 //   rings    a nest's: the other zones
 //   names    of the zones, in their order, '' for one without; no parameter and not part of the revision, like the plan's own
 //   base     [{lat, lng, id, name, auto}]: a star's anchor, a nest's two; auto: picked by the app
-//   tie, way, owned, …  a type's own, said in its file (plan-types.js): tie: a nest's, false — the vertices are not
-//            linked to one another; way: a star's, 'fan', absent — 'wheel'; owned: only links whose keys are in hand
+//   tie, way, pass, …  a type's own, said in its file (plan-types.js): tie: a nest's, true — it has no base yet; way: a star's,
+//            'fan', absent — 'wheel'; pass: 'once' — «Максимум полей» in one pass
 //   out      [{lat, lng, id, name}]: portals left out
 //   made     [hash of the links, of the parameters, of the base alone] as the last calculation left
 //            them; the first 'old': the plan is of before, its drawing goes with those parameters
@@ -77,16 +78,15 @@ export function cleanRecipe(value) {
   const more = (ring && Array.isArray(value.rings) ? value.rings : []).slice(0, kind.zones.most - 1).map((z, i) => ({ z: cleanRing(z), name: said[i + 1] })).filter(({ z }) => z), rings = more.map(({ z }) => z);
   const names = ring ? [said[0], ...more.map(({ name }) => name)].map((name) => cleanText(name, ZONE_NAME_MAX)) : [];
   while (names.length && !names.at(-1)) names.pop();
-  const out = cleanPortals(value.out, OUT_MAX), own = kind.own.filter((o) => o.keep(value, base)).map(({ key }) => [key, value[key]]), last = ([key]) => key === 'owned';
+  const out = cleanPortals(value.out, OUT_MAX), own = kind.own.filter((o) => o.keep(value, base)).map(({ key }) => [key, value[key]]);
   return {
     ...(ring && { ring }), mode, ...(anchor && { anchor }), capture: value.capture === true, start,
     ...(rings.length && { rings }),
     ...(names.length && { names }),
     ...(base.length && { base }),
     // the revision of a plan is by the order of these
-    ...Object.fromEntries(own.filter((o) => !last(o))),
+    ...Object.fromEntries(own),
     ...(out.length && { out }),
-    ...Object.fromEntries(own.filter(last)),
     ...(Array.isArray(value.made) && value.made.length === 3 && value.made.every((h) => typeof h === 'string' && HASH.test(h)) && { made: [...value.made] }),
     ...(value.capture === true && isSeen(value.seen) && { seen: [...value.seen] }),
   };
@@ -100,11 +100,11 @@ export function plainRecipe(value) {
 }
 
 // ---- in the app ----
-// Every parameter said: {type, ring or null, rings, names, base, tie, way, out, owned, capture,
+// Every parameter said: {type, ring or null, rings, names, base, tie, way, pass, out, capture,
 // anchor, start, made or null, seen or null}. cleanRecipe() takes it as it is
 const open = (type, r = {}) => ({
   type, mode: MODE_OF[type], ring: r.ring ?? null, rings: r.rings ?? [], names: r.names ?? [], base: r.base ?? [],
-  ...NONE, ...Object.fromEntries(KINDS[type].own.map((o) => [o.key, o.open(r)])), out: r.out ?? [], capture: r.capture ?? false, anchor: r.anchor ?? '', start: r.start ?? '', made: r.made ?? null, seen: r.seen ?? null,
+  ...NONE, ...Object.fromEntries(KINDS[type].own.map((o) => [o.key, o.open(r)])), out: r.out ?? [], capture: !!KINDS[type].razes || (r.capture ?? false), anchor: r.anchor ?? '', start: r.start ?? '', made: r.made ?? null, seen: r.seen ?? null,
 });
 // of a plan about to be made
 export const emptyRecipe = (type, said) => open(type, { ...Object.fromEntries(KINDS[type].own.map((o) => [o.key, o.fresh])), ...said });
@@ -119,7 +119,7 @@ export function recipeOf({ type, area, shapes }, portals = []) {
   if (!baseOf) return out;
   if (!out.base.length) out.base = baseOf({ shapes, anchor: out.anchor, tie: kept?.tie, portals });
   if (!out.ring && out.base.length) {
-    const own = new Set(out.base.map(coordKey)), ring = ringAround(shapes.flatMap((s) => s.latLngs).filter((p) => !own.has(coordKey(p))));
+    const own = new Set(KINDS[type].zones.holds ? [] : out.base.map(coordKey)), ring = ringAround(shapes.flatMap((s) => s.latLngs).filter((p) => !own.has(coordKey(p))));
     out.ring = ring && ring.map(({ lat, lng }) => ({ lat: cut(lat), lng: cut(lng) }));
   }
   return out;
@@ -201,9 +201,9 @@ export function linksHash(shapes) {
 }
 export function recipeHash(recipe) {
   const type = TYPE_OF[recipe.mode], r = open(type, cleanRecipe(recipe) ?? {});
-  // the first eight are as they are in the plans made already
-  const more = KINDS[type].own.filter(({ key }) => !['tie', 'way', 'owned'].includes(key)).map(({ key }) => [key, r[key]]);
-  return hashOf(JSON.stringify([type, zonesOf(r).map((z) => z.map(spot)), r.base.map(spot), r.capture, r.tie, r.way, r.out.map(spot).sort(), r.owned, ...more]));
+  // The first eight are as they are in the plans made already, the last of them a parameter that is no more; a later one is there only if it says something
+  const more = KINDS[type].own.filter(({ key, none }) => !['tie', 'way'].includes(key) && r[key] !== none).map(({ key }) => [key, r[key]]);
+  return hashOf(JSON.stringify([type, zonesOf(r).map((z) => z.map(spot)), r.base.map(spot), r.capture, r.tie, r.way, r.out.map(spot).sort(), false, ...more]));
 }
 const baseHash = (base) => hashOf(base.map(spot).sort().join());
 // the two of `made`

@@ -86,7 +86,7 @@ export function createParams({ map, dock, ov, pane, nameAt, plan, recipe, work, 
     if (busy) {
       const { phase, progress } = busy;
       if (quiet !== true) return '';
-      return `<div class="pp-line"><span>${phase === 'held' ? heldHtml(busy) : phase === 'load' ? 'Загружаю карту зоны…' : phase === 'keys' ? 'Загружаю ключи…' : `Считаю план${progress > 0 ? `: ${Math.round(progress * 100)} %` : '…'}`}</span>${btn('stop', 'Отмена')}</div>`;
+      return `<div class="pp-line"><span>${phase === 'held' ? heldHtml(busy) : phase === 'load' ? 'Загружаю карту зоны…' : `Считаю план${progress > 0 ? `: ${Math.round(progress * 100)} %` : '…'}`}</span>${btn('stop', 'Отмена')}</div>`;
     }
     if (ask) {
       const { title, lines, gone, added } = compareText(ask.result, { raze: r.capture });
@@ -124,7 +124,7 @@ export function createParams({ map, dock, ov, pane, nameAt, plan, recipe, work, 
   }
   const row = (p, more, acts) => `<div class="pp-row"><span class="pp-name"><b title="${esc(nameOf(p))}">${esc(nameOf(p))}</b>${more ? `<small>${more}</small>` : ''}</span>${acts}</div>`;
   function bodyHtml(r) {
-    const { anchors, anchor, zones: said, own } = KINDS[r.type], zones = zonesOf(r), names = zoneNames(r), auto = r.base.some((p) => p.auto), out = [];
+    const { anchors, anchor, zones: said, own, razes } = KINDS[r.type], zones = zonesOf(r), names = zoneNames(r), auto = r.base.some((p) => p.auto), out = [];
     if (anchors) out.push(`<h4>${anchor.title}</h4>`);
     for (let k = 0; k < anchors; k++) {
       const p = r.base[k], label = anchor.each[k];
@@ -150,15 +150,18 @@ export function createParams({ map, dock, ov, pane, nameAt, plan, recipe, work, 
         if (said.beside && sideOf(r)) out.push(`<p class="pp-hint">${said.beside}</p>`);
       }
     }
-    for (const { key, control: { title, list, text } } of own) {
+    for (const { key, control } of own) {
+      if (!control) continue;
+      const { title, list, text } = control;
       out.push(list ? `<h4>${title}</h4><div class="seg pp-ways" role="group" aria-label="${title}">${seg(key, r[key], list)}</div>` : check(key, r[key], text));
     }
     const round = !r.capture && roundText(work.last?.stats.zone);
-    out.push(`<h4>Мешающие линки</h4><div class="seg pp-raze" role="group" aria-label="Мешающие линки">${seg('raze', r.capture ? '1' : '', RAZE)}</div>`);
-    if (r.capture) out.push('<p class="pp-hint">Что и когда снести, показывает <button type="button" class="pp-to" data-act="ground">«Земля»</button></p>');
+    if (!razes) out.push(`<h4>Мешающие линки</h4><div class="seg pp-raze" role="group" aria-label="Мешающие линки">${seg('raze', r.capture ? '1' : '', RAZE)}</div>`);
+    if (razes) out.push('<p class="pp-hint">Порталы и линки противника, которые мешают, план снесёт. Что и когда, показывает <button type="button" class="pp-to" data-act="ground">«Земля»</button></p>');
+    else if (r.capture) out.push('<p class="pp-hint">Что и когда снести, показывает <button type="button" class="pp-to" data-act="ground">«Земля»</button></p>');
     else if (round) out.push(`<p class="pp-hint">${round}</p>`);
     out.push(`<h4>Исключённые порталы${r.out.length > 1 ? `: ${r.out.length}` : ''}</h4>`);
-    if (!r.out.length) out.push(`<p class="pp-hint">Нет. ${map.getZoom() >= MAP.minPortalZoom ? 'Нажмите портал на карте, чтобы исключить его' : 'Чтобы исключить портал, приблизьте карту и нажмите его'}</p>`);
+    if (!r.out.length) out.push(`<p class="pp-hint">Нет. ${map.getZoom() >= MAP.minPortalZoom ? 'Нажмите портал на карте, чтобы исключить его' : 'Чтобы исключить портал, приблизьте карту и нажмите его'}${r.capture ? '. Исключённый портал противника план не сносит' : ''}</p>`);
     else r.out.forEach((p, k) => out.push(row(p, '', `<button type="button" class="ui-icon" data-act="back" data-v="${k}" title="Вернуть в план" aria-label="Вернуть в план ${esc(nameOf(p))}">×</button>`)));
     return out.join('');
   }

@@ -11,7 +11,8 @@
 // in the zone may be crossed and a field with a corner there covers nothing. What exactly
 // to take down, and when, is not said here: only planSteps() works that out. A link that
 // only passes through stays, unless it lies across the base of a nest: without the base there is
-// nothing to build. One's own stay in either case.
+// nothing to build. One's own stay in either case, and a portal left out of the plan is not taken down:
+// what stands on two or three such portals stays too.
 //
 // A link of the plan thrown already stands: it is an obstacle and a ready side, its fields
 // cover, and it stays in the plan wherever its portals are now. A portal left out or outside
@@ -81,10 +82,10 @@ function grid(box, count) {
 }
 
 // type: see `ground` of plan-types.js; recipe: plan-recipe.js, all its parameters said; data: a load of the
-// map; faction: the agent's; roles: portal's key → 'in' or 'out'; arrows: link → the key of the
-// portal it is thrown from, by the player; thrown: [[from, to]], points, in the order thrown
-export function calcGround({ type, recipe, data, faction = null, roles = new Map(), arrows = new Map(), thrown = [] }) {
-  const { anchors, ground: { beyond, over: across, strict } } = KINDS[type];
+// map; faction: the agent's; thrown: [[from, to]], points, in the order thrown. What the player says at «Земля», who throws
+// and where to begin, is of the steps and not of the drawing: nothing of it comes here
+export function calcGround({ type, recipe, data, faction = null, thrown = [] }) {
+  const { ground: { beyond, over: across } } = KINDS[type];
   const tests = zonesOf(recipe).map(inRing), inZone = (p) => tests.some((has) => has(p));
   const raze = recipe.capture && !!faction, theirs = (f) => !!faction && !!f && f !== 'neu' && f !== faction;
   const known = new Map(data.portals.filter(validPoint).map((p) => [coordKey(p), p]));
@@ -116,27 +117,27 @@ export function calcGround({ type, recipe, data, faction = null, roles = new Map
   const index = new Map(list.map((p, i) => [p.key, i])), at = (p) => index.get(coordKey(p)) ?? -1;
 
   // ---- what stands ----
-  const falls = (p) => raze && (inZone(p) || (theirs(known.get(coordKey(p))?.faction) && base.includes(coordKey(p))));
-  const ours = new Set(thrown.map(([a, b]) => linkKey(a, b))), lines = [], standing = [], left = { links: 0 };
+  const falls = (p) => raze && !out.has(coordKey(p)) && (inZone(p) || (theirs(known.get(coordKey(p))?.faction) && base.includes(coordKey(p))));
+  const ours = new Set(thrown.map(([a, b]) => linkKey(a, b))), lines = [], standing = [], left = { links: 0 }, down = [], lids = []; // down, lids: the links and the fields to be taken down
   // the far ends of those of the agent's are numbered in turn, whatever order the map has them in
   const seen = [...mapLinks(data)].sort((a, b) => (a.key < b.key ? -1 : 1)), onBase = new Set(); // those of the other factions over the base
   if (raze && across && base.length === 2) {
     const [a, b] = base.map((k) => flat(ps.get(k)));
-    for (const q of seen) if (q.faction !== faction && crosses(flat(q.a), flat(q.b), a, b)) onBase.add(q.key);
+    for (const q of seen) if (q.faction !== faction && crosses(flat(q.a), flat(q.b), a, b) && ![q.a, q.b].every((p) => out.has(coordKey(p)))) onBase.add(q.key);
   }
   for (const q of seen) {
     if (ours.has(q.key)) continue;
     if (theirs(q.faction) && [q.a, q.b].some(inZone)) left.links++;
-    if (q.faction !== faction && (falls(q.a) || falls(q.b) || onBase.has(q.key))) continue;
+    if (q.faction !== faction && (falls(q.a) || falls(q.b) || onBase.has(q.key))) { down.push({ ends: [q.a, q.b].map(coordKey), a: flat(q.a), b: flat(q.b) }); continue; }
     if (faction && q.faction === faction && (at(q.a) >= 0 || at(q.b) >= 0)) {
       // the far end of a ready side may be anywhere
       for (const p of [q.a, q.b]) if (at(p) < 0) { index.set(coordKey(p), list.length); list.push({ key: coordKey(p), lat: +(+p.lat).toFixed(7), lng: +(+p.lng).toFixed(7), far: true, mine: true, cap: 0 }); }
       standing.push([at(q.a), at(q.b)]);
     }
-    lines.push({ a: flat(q.a), b: flat(q.b), i: at(q.a), j: at(q.b) });
+    lines.push({ ends: [q.a, q.b].map(coordKey), a: flat(q.a), b: flat(q.b), i: at(q.a), j: at(q.b) });
   }
   const throwsUp = thrown.map(([a, b]) => [at(a), at(b)]);
-  for (const [i, j] of throwsUp) lines.push({ a: flat(list[i]), b: flat(list[j]), i, j });
+  for (const [i, j] of throwsUp) lines.push({ ends: [list[i].key, list[j].key], a: flat(list[i]), b: flat(list[j]), i, j });
   const N = list.length, xy = list.map(flat), up = new Set([...standing, ...throwsUp].map(([i, j]) => pair(i, j)));
   function pair(i, j) { return i < j ? i * N + j : j * N + i; }
   const liveKeys = new Set(standing.map(([i, j]) => pair(i, j)));
@@ -146,7 +147,8 @@ export function calcGround({ type, recipe, data, faction = null, roles = new Map
   // lost: under another's, lid: portal → the corners of a field over it
   const under = new Uint8Array(N), lost = new Uint8Array(N), lid = new Map(), stays = [];
   for (const f of data.fields ?? []) {
-    if (f.v?.length !== 3 || !f.v.every(validPoint) || (f.faction !== faction && f.v.some((v, i) => falls(v) || onBase.has(linkKey(v, f.v[(i + 1) % 3]))))) continue;
+    if (f.v?.length !== 3 || !f.v.every(validPoint)) continue;
+    if (f.faction !== faction && f.v.some((v, i) => falls(v) || onBase.has(linkKey(v, f.v[(i + 1) % 3])))) { lids.push({ ends: f.v.map(coordKey), field: true, over: fieldTest(f.v) }); continue; }
     if (f.faction === faction && f.v.some((v, i) => ours.has(linkKey(v, f.v[(i + 1) % 3])))) continue;
     stays.push(f);
     const over = fieldTest(f.v);
@@ -159,8 +161,8 @@ export function calcGround({ type, recipe, data, faction = null, roles = new Map
   const map = grid({ x1, x2, y1, y2 }, n + lines.length);
   lines.forEach(map.line);
   for (let i = 0; i < n; i++) map.spot(i, xy[i]);
-  const inRings = !beyond ? zonesOf(recipe).map(linkInRing) : null, hub = anchors === 1 && base.length ? index.get(base[0]) : -1;
-  const whole = (i, j) => !inRings || ((i === hub || j === hub) && !list[hub].zone) || inRings.some((has) => has(list[i], list[j]));
+  const inRings = !beyond ? zonesOf(recipe).map(linkInRing) : null;
+  const whole = (i, j) => !inRings || inRings.some((has) => has(list[i], list[j]));
   const memo = new Uint8Array(N * N); // of a pair: 1 — it can be joined, 2 — it can't
   function free(i, j) {
     const a = xy[i], b = xy[j], d = len(i, j);
@@ -176,18 +178,12 @@ export function calcGround({ type, recipe, data, faction = null, roles = new Map
     return (memo[id] ||= free(i, j) ? 1 : 2) === 1;
   }
 
-  // ---- which way ----
-  const said = new Map([...arrows].map(([id, from]) => { const [i, j] = id.split('|').map((k) => index.get(k) ?? -1); return i < 0 || j < 0 ? null : [pair(i, j), index.get(from)]; }).filter(Boolean));
-  const role = list.map((p) => roles.get(p.key));
-  // A role is what a portal does first, as at «Земля»: of two with the same one either may throw, and one that throws takes
-  // links when it has thrown all it can (over), unless the type keeps it strictly
-  const loose = !strict, suits = (i, j) => (loose && role[i] === role[j]) || (role[i] !== 'in' && role[j] !== 'out');
-  const yields = (i, j, turned) => loose && role[j] === 'out' && role[i] !== 'in' && !(turned && said.has(pair(i, j)));
-  // arrows: false — as if the player had turned none
-  const wanted = (i, j, turned = true) => {
-    const from = turned && said.size ? said.get(pair(i, j)) : undefined;
-    return from !== undefined ? from === i : suits(i, j);
-  };
+  // What is to be taken down before a link i–j can be there, and before anything is thrown from i: [{ends: the keys of its portals, field}]
+  const inWay = (i, j) => down.filter((l) => crosses(xy[i], xy[j], l.a, l.b)), over = (i) => lids.filter((l) => l.over(list[i]));
+  // the first of the links that stay across i–j, or null
+  const barrier = (i, j) => lines.find((l) => ![l.i, l.j].some((k) => k === i || k === j) && crosses(xy[i], xy[j], l.a, l.b)) ?? null;
+
+  // ---- what is thrown ----
   const sent = Array.from({ length: N }, () => new Set());
   for (const [i, j] of [...standing, ...throwsUp]) sent[i].add(j);
   const room = sent.map((to) => Math.max(0, GAME.outLinks - to.size));
@@ -202,9 +198,9 @@ export function calcGround({ type, recipe, data, faction = null, roles = new Map
   // a field by then or without a link left, goes from its other end if it can, else is left
   // out: what comes back can be built. → {throws: [[from, to]], those thrown first, fields: [[a, b, c]] as
   // they close, early: how many of them by the links thrown already, gone: the throws left out, turned:
-  // how many go from the other end, path}. sure: they are throws of the drawing there is, looked at by planSteps(): neither the map nor the
-  // player's word is in their way
-  function run(throws, { arrows: turned = true, sure = false } = {}) {
+  // how many go from the other end, path}. sure: they are throws of the drawing there is, looked at by planSteps(): the map is not in
+  // their way
+  function run(throws, { sure = false } = {}) {
     const has = new Uint8Array(N * N), near = Array.from({ length: N }, () => []), shut = sure ? new Uint8Array(N) : Uint8Array.from(under), free = [...room];
     const made = [], fields = [], gone = [];
     let back = 0, path = 0, last = -1;
@@ -228,7 +224,7 @@ export function calcGround({ type, recipe, data, faction = null, roles = new Map
     for (const t of throws) {
       let [i, j] = t;
       if (has[i * N + j]) continue;
-      const able = (a, b) => !shut[a] && free[a] > 0 && len(a, b) <= list[a].cap && (sure || wanted(a, b, turned) || (free[b] <= 0 && yields(a, b, turned)));
+      const able = (a, b) => !shut[a] && free[a] > 0 && len(a, b) <= list[a].cap;
       const barred = made.some(([a, b], k) => k >= first && a !== i && b !== i && a !== j && b !== j && crosses(xy[i], xy[j], xy[a], xy[b]));
       if (barred || (!able(i, j) && !able(j, i))) { gone.push(t); continue; }
       if (!able(i, j)) { [i, j] = [j, i]; back++; }
@@ -242,21 +238,19 @@ export function calcGround({ type, recipe, data, faction = null, roles = new Map
   }
   const start = run([]), based = base.map((k) => index.get(k));
   const able = (i, j) => !start.shut[i] && room[i] > 0 && len(i, j) <= list[i].cap;
-  const can = (i, j, turned) => able(i, j) && wanted(i, j, turned) && joins(i, j), over = (i, j) => able(i, j) && yields(i, j) && joins(i, j);
+  const can = (i, j) => able(i, j) && joins(i, j);
   const use = (i) => i >= 0 && i < n && list[i].zone && !bound.has(list[i].key) && !lost[i];
   for (const [i, v] of lid) if (list[i].zone && (lost[i] || !v.some((c) => c >= 0 && (use(c) || based.includes(c)) && can(c, i)))) zoned.under++;
 
   return {
-    type, recipe, faction, raze, list, n, xy, zoned: { ...zoned, links: left.links }, thrown: throwsUp, standing, data: { links: seen, fields: stays }, index, base: based,
-    len, joins, run, covers, room, wanted,
+    type, recipe, faction, raze, list, n, xy, zoned: { ...zoned, links: left.links }, thrown: throwsUp, standing, data: { links: seen, fields: stays }, map: data, index, base: based,
+    len, joins, run, covers, room, inWay, over, barrier,
     // the link stands: the plan's own or one's on the map; it was there before the plan
     up: (i, j) => up.has(pair(i, j)), live: (i, j) => liveKeys.has(pair(i, j)),
-    arrow: (i, j) => said.get(pair(i, j)),
     // under a field, so nothing is thrown from it; lost: under another's, so nothing to it either
     shut: (i) => !!start.shut[i], lost: (i) => !!lost[i],
-    // use: may get new links: in a zone, not left out, not lost; can: may be thrown, whatever else the plan has;
-    // over: may be thrown once the other end has no more links to throw
-    use, can, over,
+    // use: may get new links: in a zone, not left out, not lost; can: may be thrown, whatever else the plan has
+    use, can,
   };
 }
 const between = (p, a, b, d) => { const t = ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / d; return t > 0 && t < d; };

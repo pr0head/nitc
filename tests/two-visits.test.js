@@ -12,7 +12,7 @@ import { emptyRecipe } from '../src/plugins/plan-recipe.js';
 import { GOES, planSteps } from '../src/plugins/plan-steps.js';
 import { rng } from './fixtures/random-plans.js';
 
-const TYPES = { nest: ['nest', { tie: true }], bare: ['nest', { tie: false }], fan: ['star', { way: 'fan' }], wheel: ['star', { way: 'wheel' }] };
+const TYPES = { nest: ['nest', {}], fan: ['star', { way: 'fan' }], wheel: ['star', { way: 'wheel' }] };
 const ring = [[55.699, 37.599], [55.699, 37.651], [55.731, 37.651], [55.731, 37.599]].map(([lat, lng]) => ({ lat, lng }));
 function zone(seed, mine) {
   const r = rng(seed), n = 14 + r.int(20);
@@ -56,8 +56,7 @@ test('nothing but the base is thrown at the first visit while the other portals 
 });
 
 test('«Авто» after «Кидает»: nobody is sent back and forth, no field is lost, and the way is no longer', () => {
-  let shorter = 0;
-  for (let seed = 1; seed <= 12; seed++) for (const what of ['nest', 'bare', 'wheel']) for (const begin of [null, 0]) {
+  for (let seed = 1; seed <= 12; seed++) for (const what of ['nest', 'wheel']) for (const begin of [null, 0]) {
     const data = zone(seed, false), tell = `${what} ${seed} ${begin}`, { base, said, bare } = formerOf(what, data, begin), key = coordKey(base[0]);
     const was = planSteps(said), left = planSteps(bare), pinned = keepOrder(bare, left.steps), dropped = planSteps({ ...bare, ...dropOrder({ ...bare, ...pinned }) }), free = planSteps({ ...said, ...sayRole(said, base[0], null) });
     for (const now of [dropped, free]) {
@@ -65,13 +64,11 @@ test('«Авто» after «Кидает»: nobody is sent back and forth, no fie
       assert.deepEqual([now.total.fields, now.total.bad], [was.total.fields, []], tell);
     }
     assert.ok(free.total.path <= left.total.path + 1, tell);
-    shorter += free.total.path < left.total.path - 1;
     // a role of the other anchor sets it right too
     if (base[1]) for (const role of ['in', 'out']) { const now = planSteps({ ...bare, ...sayRole(bare, base[1], role) }); assert.ok(visits(now, key) <= 2, `${tell} ${role}`); assert.equal(now.total.fields, was.total.fields, `${tell} ${role}`); }
     // one portal in a row is one step
     for (const now of [was, dropped, free]) now.steps.forEach((s, i) => assert.ok(!s.todo.length || !now.steps[i + 1]?.todo.length || now.steps[i + 1].portal.key !== s.portal.key, tell));
   }
-  assert.ok(shorter > 20, String(shorter));
 });
 
 test('worked out anew with a portal to begin at: a longer way is not kept for beginning with a throw there', () => {

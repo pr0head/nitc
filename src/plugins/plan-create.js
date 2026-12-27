@@ -8,7 +8,7 @@ import { coordKey, latLng } from '../game/link-rules.js';
 import { createContour } from './area-contour.js';
 import { emptyRecipe, LIMITS, zoneNames, zonesOf } from './plan-recipe.js';
 import { KINDS } from './plan-types.js';
-import { nextIssue, RING_MIN, ringIssue } from './ring.js';
+import { inRing, nextIssue, RING_MIN, ringIssue } from './ring.js';
 
 // the steps of a type: its anchors, then the zone
 export const stepsOf = ({ type, change }) => (change ? [change.what === 'zone' ? 'zone' : 'base' + change.k] : [...Array.from({ length: KINDS[type].anchors }, (_, k) => 'base' + k), 'zone']);
@@ -64,7 +64,7 @@ export function createSteps({ map, ov, pane, portalAt, seesPortals, enemy, reach
 
   // ---- the zone ----
   const LIMIT = () => LIMITS[draft.recipe.type].km;
-  const said = { many: () => 'Точек не больше 40', points: () => 'Отметьте хотя бы три точки', cross: () => 'Контур не должен пересекать сам себя', size: () => tooBig(draft.recipe.type) };
+  const said = { many: () => 'Точек не больше 40', points: () => 'Отметьте хотя бы три точки', cross: () => 'Контур не должен пересекать сам себя', holds: () => 'Опора должна быть внутри зоны', size: () => tooBig(draft.recipe.type) };
   function addPoint({ lat, lng }) {
     const p = { lat, lng }, issue = nextIssue(draft.points, p, LIMIT());
     if (issue) { flash(said[issue]()); return; }
@@ -73,9 +73,9 @@ export function createSteps({ map, ov, pane, portalAt, seesPortals, enemy, reach
     show();
   }
   function close() {
-    const issue = ringIssue(draft.points, LIMIT());
+    const { recipe, points } = draft, issue = ringIssue(points, LIMIT()) ?? (KINDS[recipe.type].zones.holds && !recipe.base.every(inRing(points)) ? 'holds' : null);
     if (issue) { flash(said[issue]()); return; }
-    const { recipe, points } = draft, zones = zonesOf(recipe);
+    const zones = zonesOf(recipe);
     zones[make.change ? make.change.k : 0] = points;
     draft.recipe = { ...recipe, ring: zones[0], rings: zones.slice(1) };
     finish();
@@ -108,7 +108,7 @@ export function createSteps({ map, ov, pane, portalAt, seesPortals, enemy, reach
       if (s === 'zone') {
         const undo = n > 0 && { label: 'Убрать точку', onClick: () => { draft.points = draft.points.slice(0, -1); show(); } };
         return { title: `${KINDS[type].zones.step}. Точек: ${n}`, still: true,
-          text: n < RING_MIN ? 'Обведите порталы: нажимайте на карту по кругу' : 'Чтобы закончить, нажмите первую точку или «Готово»',
+          text: n < RING_MIN ? `Обведите порталы${KINDS[type].zones.holds ? ' вместе с опорой' : ''}: нажимайте на карту по кругу` : 'Чтобы закончить, нажмите первую точку или «Готово»',
           buttons: [n >= RING_MIN && { label: 'Готово', onClick: close, primary: true }, undo, cancel] };
       }
       const k = +s.at(-1), { anchor } = KINDS[type], far = !seesPortals(), change = !!make.change;

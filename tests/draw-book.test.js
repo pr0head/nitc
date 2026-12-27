@@ -46,7 +46,7 @@ const others = (u) => D.portals.filter((p) => u.steps().plan.portals.some((q) =>
 test('П5: a parameter and what was worked out by it are undone in one step: shapes, steps, parameters, name', () => {
   for (const type of ['star', 'nest']) {
     const u = open(type), first = u.all();
-    const change = type === 'star' ? { base: [others(u)[3]] } : { base: [], tie: false, out: [others(u)[0]] };
+    const change = type === 'star' ? { base: [others(u)[3]] } : { base: [], out: [others(u)[0]] };
     u.book.change('Параметры прежние', { ...u.recipe, ...change });
     u.count();
     const second = u.all();

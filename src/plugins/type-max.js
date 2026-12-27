@@ -1,4 +1,4 @@
-// «Максимум полей»: as many fields as the zone allows. What the fields mean: plan-types.js; how it is worked
+// «Максимум полей»: as many fields as the zone allows, or as many as one walk with no way back leaves. What the fields mean: plan-types.js; how it is worked
 // out: calc-max.js. No DOM and no map here.
 export const max = {
   name: 'Максимум полей', about: 'Как можно больше полей в зоне', mode: 'fields',
@@ -6,13 +6,12 @@ export const max = {
   limits: { portals: 300, km: 5 }, around: 0.2,
   anchors: 0, picks: 0,
   zones: { most: 1, title: 'Зона', name: 'Зона плана', step: 'Зона плана' },
-  own: [{ key: 'owned', none: false, fresh: false, open: (r) => !!r.owned, keep: (r) => r.owned === true, control: { text: 'Только с имеющимися ключами', undo: 'Ключи: как было' } }],
-  ground: { strict: true },
+  own: [{ key: 'pass', none: 'most', fresh: 'most', open: (r) => (r.pass === 'once' ? 'once' : 'most'), keep: (r) => r.pass === 'once',
+    control: { title: 'Как строить', list: [['most', '<b>Больше опыта</b><span>все поля, что выйдут</span>'], ['once', '<b>Один проход</b><span>без возвратов</span>']], undo: 'Способ прежний' } }],
+  ground: {}, razes: true,
   numbers: () => ({}),
-  anew: () => false,
   byHub: true,
   refusals: {
-    fields: (e, { or }) => `Ни одного поля построить нельзя: ${e.helps ? 'мешают чужие линки' : 'мешают линки или не хватает дальности'}. ${or('обведите другую зону')}`,
-    keys: (e, { or }) => `С вашими ключами не построить ни одного поля. ${or('снимите ограничение')}`,
+    fields: () => 'Ни одного поля построить нельзя: мешают линки или не хватает дальности. Обведите другую зону',
   },
 };

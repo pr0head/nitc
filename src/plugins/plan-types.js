@@ -13,15 +13,17 @@
 //   picks               the app may find the anchors: both of them among so many portals at most. 0: the player says them
 //   anchor              the words of the anchors: title, each: of the buttons, step(k), ask(k, change), let(k, change), undo,
 //                       pressed, found: both are the app's
-//   zones               {most, and the words: title, titles, name, step, …}
+//   zones               {most, holds: the anchors stand in one of them, and the words: title, titles, name, step, …}
+//   razes               all of the other faction's that is in the way is planned to be taken down, and the player isn't asked. Without
+//                       it that is a parameter, «Мешающие линки»
 //   own                 the parameters no other type has: [{key, none: its value in the other types, fresh: in a new plan,
-//                       open(area): as the app has it, keep(area, base): whether it is worth storing, control}]
+//                       open(area): as the app has it, keep(area, base): whether it is worth storing, control: none, if the player
+//                       has no say in it}]
 //   ground              what the calculation takes of the map (calc-base.js): beyond: portals and links out of the zones too, over: what
-//                       lies across the base may be taken down, strict: a role is kept to the letter
+//                       lies across the base may be taken down
 //   baseOf(plan)        the anchors of a plan that doesn't say them, by its drawing. None: such a plan has no zone either
 //   byLines(shapes)     whether a plan with no type at all is one of these
 //   numbers(drawing)    those of its own beside the fields, the links and the way (plan-figures.js)
-//   anew(recipe, base)  a new calculation can begin at a portal, base: at an anchor (plan-ground.js)
 //   byHub               the plan is called by its portal of the most links
 //   refusals            why it can't be worked out: code → text(error, {or, num, quoted}) (param-words.js)
 import { max } from './type-max.js';

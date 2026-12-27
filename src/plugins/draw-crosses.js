@@ -37,7 +37,7 @@ import { planText, questionOf } from './plan-question.js';
 import { numbersOf } from './plan-figures.js';
 import { createSight } from './plan-sight.js';
 import { createGround } from './plan-ground.js';
-import { createPlanCheck, KEYS_MS, MOST, STOCK_MS } from './plan-check.js';
+import { createPlanCheck, MOST, STOCK_MS } from './plan-check.js';
 import { createSkyZone } from './sky-zone.js';
 import { createSky } from './sky-panel.js';
 import { createLive } from './sky-live.js';
@@ -278,13 +278,7 @@ export function createCrossCheck({ container, map, engine, names, ov, markerPane
   const aside = createAside({ worker: calcWorker });
   const steps = createNow({ ask: known, aside, settle: (next, input) => (!!place || live.on) && ((walked() && run.settle(next)) || weighs(next, input)), shown: () => { if (on) show(true); }, trouble });
   // portal → how many of its keys are in hand, null: not known
-  function inHand(maxAge = STOCK_MS) { const stock = keys.stock(maxAge); return stock && new Map(keys.list().map((k) => [k.id, stock.left(k.id)])); }
-  // the same, loaded now if they are not of the last two minutes, for a plan to be made of them alone → {keys} or {why, wait}
-  async function hand() {
-    if (!keys.stock(KEYS_MS)) await keys.reload();
-    const got = inHand(KEYS_MS), wait = keys.wait();
-    return got ? { keys: got } : { wait, why: wait > planPause.remaining() ? 'limit' : planPause.why() };
-  }
+  function inHand() { const stock = keys.stock(STOCK_MS); return stock && new Map(keys.list().map((k) => [k.id, stock.left(k.id)])); }
   // what is done of the plan, for its steps and for a new calculation of it
   function facts() {
     const { walk } = run, on = walked();
@@ -292,7 +286,7 @@ export function createCrossCheck({ container, map, engine, names, ov, markerPane
   }
   function known() {
     const { id = null, route = null } = plans.active() ?? {};
-    return questionOf({ ...facts(), id, model, route, faction: me.agent?.faction ?? null, data: planData, nameOf: ends.of, kept: ask.kept(id), links: arcs.length });
+    return questionOf({ ...facts(), id, model, route, faction: me.agent?.faction ?? null, data: planData, nameOf: ends.of, kept: ask.kept(id), spare: planRecipe()?.out.map(coordKey), links: arcs.length });
   }
 
   // «Параметры» show the numbers alone; till the new ones come those of before stay, with fresh: false
@@ -586,7 +580,7 @@ export function createCrossCheck({ container, map, engine, names, ov, markerPane
     get now() { return now; },
     // the numbers of «Параметры», {fresh, now: numbersOf()}, null: none yet
     get numbers() { return numbers?.id === plans.active()?.id ? numbers : null; },
-    facts, hand, zone, links: snapshots.links,
+    facts, zone, links: snapshots.links,
     update, carry,
     // where the linking of the plan is, and back there
     walk: { place: () => (walked() ? { id: run.walk.planId, at: run.walk.place } : null), back: ({ id, at }) => { if (walked() && run.walk.planId === id) run.walk.reopen(at); } },

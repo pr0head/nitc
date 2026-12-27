@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { calcGround } from '../../src/plugins/calc-base.js';
 import { calcShapes } from '../../src/plugins/calc-shapes.js';
 import { maximum } from '../../src/plugins/calc-max.js';
+import { onePass } from '../../src/plugins/calc-pass.js';
 import { fan, wheel } from '../../src/plugins/calc-star.js';
 import { nest, pickAnchors } from '../../src/plugins/calc-nest.js';
 import { emptyRecipe } from '../../src/plugins/plan-recipe.js';
@@ -17,21 +18,20 @@ const arcOf = (a, b) => greatArc([a.lat, a.lng], [b.lat, b.lng]);
 export const middle = (d, x = 0.5, y = 0.5, ok = (p) => p.faction !== 'enl') =>
   d.portals.filter(ok).reduce((a, b) => (Math.hypot(b.x - x * d.side, b.y - y * d.side) < Math.hypot(a.x - x * d.side, a.y - y * d.side) ? b : a));
 
-// what: 'fan', 'wheel', 'nest' or 'max'; thrown: [[from, to]]; → {g, made, shapes, now} or {g, made: null}
-export function build(d, what, said = {}, { roles, arrows, thrown = [], data = d, ...more } = {}) {
-  const type = ['nest', 'max'].includes(what) ? what : 'star', take = { type, data, faction: 'res', roles, arrows, thrown };
-  let recipe = emptyRecipe(type, { ring: d.ring, way: what, ...said }), g = calcGround({ ...take, recipe });
+// what: 'fan', 'wheel', 'nest', 'max' or 'once', «Максимум полей» in one pass; thrown: [[from, to]]; → {g, made, shapes, now} or {g, made: null}
+export function build(d, what, said = {}, { thrown = [], data = d, ...more } = {}) {
+  const type = what === 'once' ? 'max' : ['nest', 'max'].includes(what) ? what : 'star', take = { type, data, faction: 'res', thrown };
+  let recipe = emptyRecipe(type, { ring: d.ring, way: what, pass: what, ...said }), g = calcGround({ ...take, recipe });
   if (type === 'nest' && recipe.base.length < 2) {
     const got = pickAnchors(g);
     if (!got) return { g, made: null };
     recipe = { ...recipe, base: got.map((i) => g.list[i]) };
     g = calcGround({ ...take, recipe });
   }
-  const made = what === 'max' ? maximum(g, more) : what === 'nest' ? nest(g, { tie: recipe.tie, ...more }) : (what === 'fan' ? fan : wheel)(g, more);
+  const made = what === 'max' ? maximum(g, more) : what === 'once' ? onePass(g, more) : what === 'nest' ? nest(g, more) : (what === 'fan' ? fan : wheel)(g, more);
   if (!made) return { g, made, recipe };
   const shapes = calcShapes(g, made, { color: '#a24ac3' }), ids = thrown.map(([a, b]) => linkKey(a, b));
-  const route = roles?.size ? { at: [...roles.keys()].map(pointOf), roles: [...roles.values()].map((r, i) => [i, r]) } : null;
-  return { g, made, recipe, shapes, now: planSteps({ shapes, route, faction: 'res', data, thrown: ids, usual: true }) };
+  return { g, made, recipe, shapes, now: planSteps({ shapes, faction: 'res', data, thrown: ids, usual: true, spare: recipe.out.map(coordKey) }) };
 }
 
 // Every throw in turn: it goes from a portal of ours, or one to be taken, that reaches and isn't under a

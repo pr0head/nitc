@@ -31,14 +31,14 @@ export const planText = (id, model, route) => JSON.stringify([id, model, route ?
 
 // id, model, route: the plan; thrown, tasks, hold, faction: as planSteps() takes them; keys: portal's id → how
 // many are in hand, null: not known; data: world() of plan-sight.js; nameOf(portal): its name, if the app knows it.
-// kept: what of the player's own is to stay, ids (sky-ask.js); links: how many the plan has → {id, plan, marks, rest, world, links, input()}, see plan-now.js
-export function questionOf({ id, model, route = null, thrown, tasks, hold, faction, keys, data, nameOf, kept = [], links }) {
+// kept: what of the player's own is to stay, ids (sky-ask.js); spare: the keys of the portals left out of the plan; links: how many the plan has → {id, plan, marks, rest, world, links, input()}, see plan-now.js
+export function questionOf({ id, model, route = null, thrown, tasks, hold, faction, keys, data, nameOf, kept = [], spare = [], links }) {
   const seen = seenOf(model, data), names = namesFor(model, data, seen, tasks, nameOf);
   return {
     id, plan: planText(id, model, route),
     marks: JSON.stringify([thrown, [...tasks], hold?.size ? [...hold] : null]),
-    rest: JSON.stringify([faction, keys && [...keys], [...names], [...seen], kept]),
+    rest: JSON.stringify([faction, keys && [...keys], [...names], [...seen], kept, spare]),
     world: data, links,
-    input: () => ({ shapes: model, route, thrown, tasks: new Map([...tasks].map(([key, r]) => [key, { ...r }])), hold: hold && new Map(hold), faction, keys, names, seen, data: packed(data), kept, advise: true }),
+    input: () => ({ shapes: model, route, thrown, tasks: new Map([...tasks].map(([key, r]) => [key, { ...r }])), hold: hold && new Map(hold), faction, keys, names, seen, data: packed(data), kept, spare, advise: true }),
   };
 }

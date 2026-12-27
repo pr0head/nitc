@@ -4,14 +4,13 @@ import assert from 'node:assert/strict';
 import { L, map } from './fixtures/page.js';
 
 const { createParams, createSteps } = await import('../src/plugins/plan-params.js');
-const { worthAnew } = await import('../src/plugins/plan-ground.js');
 const { emptyRecipe, cleanRecipe, recipeOf } = await import('../src/plugins/plan-recipe.js');
 const ZONES_MAX = (await import('../src/plugins/plan-types.js')).KINDS.nest.zones.most;
 const { recalc } = await import('../src/plugins/plan-recalc.js');
 const { figures, numbersOf } = await import('../src/plugins/plan-figures.js');
 const { planSteps } = await import('../src/plugins/plan-steps.js');
 const { coordKey } = await import('../src/game/link-rules.js');
-const { district } = await import('./fixtures/districts.js');
+const { district, portalAt } = await import('./fixtures/districts.js');
 const { middle } = await import('./fixtures/calc-run.js');
 
 const D = district({ n: 30, side: 1500, seed: 5, neutral: 0 }), hub = middle(D);
@@ -56,7 +55,7 @@ test('the card of the comparison tells what of it is what on the map; the map ha
 });
 
 test('a refusal that taking down would end has its button; the hint of two picked anchors is there while both are the app\'s', () => {
-  const p = star(), of = (helps) => { const s = panel(p, { error: { code: 'enemy', name: 'Кафе', helps } }); s.it.hide(); return s.state.innerHTML; };
+  const p = { type: 'nest', shapes: [], route: null, area: cleanRecipe(emptyRecipe('nest', { ring: D.ring })) }, of = (helps) => { const s = panel(p, { error: { code: 'enemy', name: 'Кафе', helps } }); s.it.hide(); return s.state.innerHTML; };
   assert.match(of(true), /data-act="raze" data-v="1">Планировать снос</);
   assert.doesNotMatch(of(false), /<button/);
   const nest = (base) => { const s = panel({ type: 'nest', shapes: [], route: null, area: cleanRecipe(emptyRecipe('nest', { ring: D.ring, base })) }); s.it.hide(); return s.body.innerHTML; };
@@ -67,9 +66,9 @@ test('a refusal that taking down would end has its button; the hint of two picke
 
 test('where the map shows no portals the panel asks to come closer, not to press them', () => {
   const p = star(), hint = () => { const s = panel(p); s.it.hide(); return /Исключённые порталы<\/h4><p class="pp-hint">([^<]*)/.exec(s.body.innerHTML)[1]; };
-  assert.equal(hint(), 'Нет. Нажмите портал на карте, чтобы исключить его');
+  assert.equal(hint(), 'Нет. Нажмите портал на карте, чтобы исключить его. Исключённый портал противника план не сносит');
   map.zoom = 13;
-  assert.equal(hint(), 'Нет. Чтобы исключить портал, приблизьте карту и нажмите его');
+  assert.equal(hint(), 'Нет. Чтобы исключить портал, приблизьте карту и нажмите его. Исключённый портал противника план не сносит');
   map.zoom = 15;
 });
 
@@ -85,14 +84,21 @@ function making(type, held) {
     close() { for (const q of D.ring) steps.tap(q); steps.close(); return out.at(-1); } };
 }
 test('an anchor the other faction holds turns the taking down on, another one picked instead turns it off again', () => {
-  const [bad, good, second] = D.portals, u = making('star', [bad]);
+  const [bad, good, second] = D.portals, told = 'Портал держит противник, поэтому включено «Планировать снос»', u = making('nest', [bad]);
   u.pick(bad);
-  assert.equal(u.said.at(-1), 'Портал держит противник, поэтому включено «Планировать снос»', 'said at the step it leads to');
+  assert.equal(u.said.at(-1), told, 'said at the step it leads to');
   u.back();
   assert.equal(u.said.at(-1), null, 'and hushed with the step');
-  u.pick(good);
+  u.pick(good); u.pick(second);
   assert.equal(u.said.at(-1), null);
   assert.equal(u.close().capture, false);
+  // a star has everything taken down anyway, and it isn't asked about; its anchor is in the zone
+  const s = making('star', [bad]), out = making('star', []);
+  s.pick(bad);
+  assert.ok(!s.said.includes(told));
+  assert.equal(s.close().capture, true);
+  out.pick(portalAt('far', 9000, 9000)); out.close();
+  assert.deepEqual([out.said.at(-1), out.out.length], ['Опора должна быть внутри зоны', 0]);
   // of two anchors one is enough, whichever
   const n = making('nest', [bad]);
   n.pick(good); n.pick(bad); n.back(); n.pick(second);
@@ -100,16 +106,6 @@ test('an anchor the other faction holds turns the taking down on, another one pi
   const m = making('nest', [bad]);
   m.pick(bad); m.pick(good);
   assert.equal(m.close().capture, true);
-});
-
-test('«Начать с» at «Земля»: «Пересчитать» is advised where it would build from the portal and the plan doesn\'t yet', () => {
-  const p = star(), now = stepsOf(p), first = now.steps.find((s) => s.todo.length).portal.key, other = now.plan.portals.map((q) => q.key).find((k) => k !== first && k !== coordKey(hub));
-  assert.equal(worthAnew(p, first, now, 0), false, 'it begins there');
-  assert.equal(worthAnew(p, first, now, -3), true, 'but at a loss');
-  assert.equal(worthAnew(p, other, now, 0), true);
-  assert.equal(worthAnew(p, coordKey(hub), now, 0), false, 'a fan can\'t begin at its anchor');
-  assert.equal(worthAnew({ ...p, area: { ...p.area, way: 'wheel' } }, other, now, 0), false, 'nor is a wheel built from any');
-  assert.equal(worthAnew({ type: 'own', shapes: p.shapes, area: null }, other, now, 0), false);
 });
 
 // ---- the host ----

@@ -23,7 +23,7 @@ const coarse = matchMedia('(pointer: coarse)');
 export function createParamsHost({ map, engine, dock, plans, book, crosses, snap, names, ov, pane, color, go, undo, redraw, pale, flash, hint }) {
   const known = () => engine.getData()?.portals ?? [];
   const recipe = recipeReader(plans.active, known);
-  const calc = createPlanCalc({ load: crosses.zone, links: crosses.links, hand: crosses.hand, agent: () => me.agent, who: me.load, pause: planPause, worker: calcWorker, onChange: () => soon() });
+  const calc = createPlanCalc({ load: crosses.zone, links: crosses.links, agent: () => me.agent, who: me.load, pause: planPause, worker: calcWorker, onChange: () => soon() });
   const work = createParamWork({ plan: plans.active, recipe, calc,
     facts: () => ({ ...crosses.facts(), color: color() }),
     book: {

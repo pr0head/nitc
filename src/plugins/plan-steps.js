@@ -116,12 +116,14 @@ export const GOES = '>';
 // tasks: what is marked besides, key → record (link-walk.js). usual: nothing is tried, see choose(). advise: a virus is advised against the links of the
 // player's own faction, for a place to show it, kept: the ids of those the player leaves to stand; of a hundred of them the search takes as long as the steps, so prices and
 // new calculations go without.
+// spare: the keys of the portals the player has left out of the plan: no portal of the other faction is taken down there while
+// another end of what is in the way will do.
 // What goes to the worker (plan-aside.js) has no functions in it: keys, portal's id → how many, and
 // names, portal → its name, stand for stock and naming, seen for the portals the app has seen (link-plan.js),
 // and in data wholes and sinces for whole and since
 // → {plan, steps, hurdles, standing, total, own, …}, see the end of it
 export function planSteps(input) {
-  const { shapes, route = null, thrown = [], tasks = new Map(), hold, faction = null, data: known, keys = null, names = null, seen } = input;
+  const { shapes, route = null, thrown = [], tasks = new Map(), hold, faction = null, data: known, keys = null, names = null, seen, spare = [] } = input;
   const { stock = keys ? (id) => keys.get(id) ?? 0 : () => null, naming = names ? (p) => names.get(coordKey(p)) ?? '' : () => '' } = input;
   const { wholes, sinces, whole = wholes && ((key) => wholes.get(key) ?? 0), since = sinces && ((id) => sinces.get(id) ?? 0) } = known, data = { ...known, whole, since };
   const open = openRoute(route), list = orderOf(shapes, route);
@@ -198,7 +200,8 @@ export function planSteps(input) {
     return near.get(key);
   };
   const free = foreign.filter((h) => !h.ends.some((p) => leaving.has(p.key) || razed.has(p.key)));
-  for (const key of coverOf(free.map((h) => h.ends.map((p) => p.key)), cost)) razed.add(key);
+  const leftOut = new Set(spare), endsOf = (h) => { const all = h.ends.map((p) => p.key), some = all.filter((key) => !leftOut.has(key)); h.forced = !some.length; return some.length ? some : all; };
+  for (const key of coverOf(free.map(endsOf), cost)) razed.add(key);
   const goes = (key) => leaving.has(key) || razed.has(key) || virus.has(key) || down.has(key);
   // how each hurdle is dealt with: others — somebody else does it; from — the portals still
   // to take down or to flip that end it; none of both: it stays. One said to be down already

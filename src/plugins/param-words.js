@@ -81,7 +81,6 @@ function refusal(error, type) {
     case 'taken': return { text: `В зоне ${portals(n)}, и ${num(error.theirs)} из них у противника. ${or('обведите другую зону')}` };
     case 'covered': return { text: `В зоне ${portals(n)}${error.theirs ? `: у противника ${num(error.theirs)}, под полями ${num(error.under)}` : `, и ${num(error.under)} из них под полями`}. ${or('обведите другую зону')}` };
     case 'gone': return { text: error.none ? 'Опора не задана. Выберите её' : `Опорного портала${quoted(error.name)} больше нет. Выберите другой` };
-    case 'stock': return { text: 'Не удалось узнать ваши ключи. Снимите ограничение или повторите', ...(error.wait > 0 && { pause: { why: error.why, wait: error.wait } }), retry: true };
     case 'faction': return { text: 'Не удалось узнать вашу фракцию. Повторите, когда загрузится профиль', retry: true };
     case 'cut': return { text: `Карта зоны загружена не полностью. ${wide}`, retry: true };
     case 'load': return error.wait > 0 ? { pause: { why: error.why, wait: error.wait }, retry: true } : { text: 'Не удалось загрузить карту зоны. Проверьте сеть и повторите', retry: true };
@@ -98,8 +97,18 @@ export function notesText({ partial, stats }, names = [], type = null) {
     partial && 'Проверено не всё: линки между зоной и опорниками видны не полностью',
     stats?.stopped && 'Расчёт остановлен по времени: план может быть не лучшим',
     stats?.more && 'С «Планировать снос» полей выйдет больше',
-    stats?.empty && 'Часть зоны пуста: мешают чужие линки. С «Планировать снос» полей может быть больше',
+    ...untiedText(stats?.untied ?? []),
   ].filter(Boolean);
+}
+// The vertices of a nest side by side that are not linked, and why. untied: [{ends: two names, why, by: the names of what is in the way}]
+const PAIRS = 3, named = (name) => quoted(name).trim() || 'портал без названия';
+const WHY = {
+  link: ({ by }) => (by.some(Boolean) ? `мешает линк ${by.map(named).join(' – ')}` : 'мешает чужой линк'), field: () => 'мешает чужое поле',
+  far: () => 'не хватает дальности', under: ({ ends }) => `${named(ends[0])} под полем`, full: ({ ends }) => `у портала ${named(ends[0])} нет свободных линков`,
+};
+function untiedText(untied) {
+  const more = untied.length - PAIRS;
+  return [...untied.slice(0, PAIRS).map((x) => `Не связаны вершины ${x.ends.map(named).join(' и ')}${WHY[x.why] ? `: ${WHY[x.why](x)}` : ''}`), more > 0 && `Не связано ещё пар вершин: ${num(more)}`];
 }
 // under «Обходить»: what the plan goes round. zone: of the calculation
 export function roundText(zone) {

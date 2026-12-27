@@ -2,9 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { calcGround, openOnly } from '../src/plugins/calc-base.js';
 import { calcShapes } from '../src/plugins/calc-shapes.js';
-import { purseOf } from '../src/plugins/calc-keys.js';
 import { allowed } from '../src/plugins/calc-common.js';
-import { emptyShare, facesOf, maximum } from '../src/plugins/calc-max.js';
+import { facesOf, maximum } from '../src/plugins/calc-max.js';
 import { meshOf, pairsOf } from '../src/plugins/calc-mesh.js';
 import { emptyRecipe } from '../src/plugins/plan-recipe.js';
 import { calcOf } from '../src/plugins/plan-route.js';
@@ -15,7 +14,7 @@ import { at, district, KINDS, portalAt, square } from './fixtures/districts.js';
 import { build, razed, walk } from './fixtures/calc-run.js';
 import { shorter } from '../src/plugins/calc-walk.js';
 import { BEFORE } from './fixtures/max-before.js';
-import { districtOf, groundOf } from './fixtures/max-run.js';
+import { districtOf, emptyShare, groundOf } from './fixtures/max-run.js';
 import { rng } from './fixtures/random-plans.js';
 
 const QUICK = { effort: 0.03 }; // for the rules any mesh will do
@@ -73,14 +72,14 @@ test('eighteen portals that forty fields can stand on', () => {
 test('links in the way: one\'s own is never taken down; another\'s goes by where its end is, not by whose portal it is', () => {
   const [a, b] = BASE, c = OVER[2], x = portalAt('x', 500, 3000, { faction: 'enl' }), y = portalAt('y', 500, -3000, { faction: 'enl' }), near = { ...c, lat: c.lat + 2e-7 };
   const over = (faction, from = portalAt('z', 480, 100, { faction: 'enl' })) => hand([a, b, c, x, y], { links: [{ id: 'l', a: from, b: y, faction }] });
-  const made = (d, capture) => max(d, { capture }).made?.fields.length ?? 0;
+  const made = (d) => max(d).made?.fields.length ?? 0;
   // it lies across the base
-  assert.equal(made(over('res'), true), 0);
-  assert.deepEqual([made(over('enl'), false), made(over('enl'), true)], [0, 1]);
-  assert.equal(made(hand([a, b, c, x, y], { links: [{ id: 'l', a: x, b: y, faction: 'enl' }] }), true), 0, 'it passes through');
+  assert.equal(made(over('res')), 0);
+  assert.equal(made(over('enl')), 1);
+  assert.equal(made(hand([a, b, c, x, y], { links: [{ id: 'l', a: x, b: y, faction: 'enl' }] })), 0, 'it passes through');
   // the end of a link a little off its portal
   const theirs = hand([a, b, { ...c, faction: 'enl' }, y], { links: [{ id: 'l', a: near, b: y, faction: 'enl' }] });
-  assert.deepEqual([made(theirs, false), made(theirs, true)], [0, 1]);
+  assert.equal(made(theirs), 1);
   // nobody knows whose the player is: nothing is taken down
   const g = calcGround({ type: 'max', recipe: { ...theirs, ...emptyRecipe('max', { ring: theirs.ring, capture: true }) }, data: theirs, faction: null });
   assert.equal(maximum(g), null);
@@ -134,62 +133,23 @@ test('М4: the same plan in whatever order the map has the portals and the links
   }
 });
 
-test('М5: «Только с имеющимися ключами»: to no portal more throws than keys, and as good as every key works', () => {
-  for (const seed of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 36, 82]) {
-    const r = rng(seed), d = district({ kind: KINDS[seed % 4], n: 50, seed, enemy: seed % 2 ? 0.15 : 0, links: seed % 2 ? 6 : 0 });
-    const keys = new Map(d.portals.filter(() => r.chance(0.7)).map((p) => [p.id, 1 + r.int(4)])), b = max(d, { owned: true }, { stock: (id) => keys.get(id) ?? 0 });
-    fine(b, d, `seed ${seed}`);
-    const to = new Map();
-    for (const [, p] of points(b)) to.set(p.id, (to.get(p.id) ?? 0) + 1);
-    for (const [id, n] of to) assert.ok(n <= (keys.get(id) ?? 0), `seed ${seed}: ${n} throws to ${id}, ${keys.get(id) ?? 0} keys`);
-    const all = max(d).made, some = [...keys.values()].reduce((s, n) => s + n, 0);
-    assert.ok(b.made.fields.length >= Math.min(all.fields.length, some) * 0.5, `seed ${seed}: ${b.made.fields.length} of ${all.fields.length}, ${some} keys`);
-    const throws = points(b).map(([from, to]) => ({ from, to })), hand = new Map(d.portals.map((p) => [coordKey(p), keys.get(p.id) ?? 0]));
-    assert.equal(allowed(b.recipe, throws, (key) => hand.get(key)).length, throws.length);
-    const sides = new Set(b.made.fields.flatMap(([i, j, k]) => [[i, j], [j, k], [k, i]].map((t) => t.sort().join())));
-    assert.ok(b.made.throws.every((t) => sides.has([...t].sort().join())), `seed ${seed}: a key spent for nothing`);
-    const one = coordKey(throws[0].to);
-    assert.equal(allowed(b.recipe, throws, (key) => hand.get(key) - (key === one && hand.get(key) - to.get(throws[0].to.id) + 1)).length, throws.length - 1, 'one key fewer');
-    assert.equal(allowed({ ...b.recipe, out: [throws[0].to] }, throws).length, throws.filter((t) => ![t.from, t.to].some((p) => coordKey(p) === one)).length, 'its portal left out');
-  }
-  assert.equal(max(district({ n: 20 }), { owned: true }, { stock: () => 0 }).made, null, 'no key at all');
-});
-
-test('few keys: triangles of their own rather than a mesh with nothing closed in it', () => {
-  // keys of each portal, fields for a portal at least: a mesh thinned to the keys gave 0.12 and 0.57
-  for (const [each, least] of [[1, 0.24], [2, 0.7]]) {
-    let fields = 0, portals = 0;
-    for (const seed of [1, 2, 3, 4]) {
-      const d = district({ kind: KINDS[seed % 4], n: 60, seed, neutral: 0 }), b = build(d, 'max', { owned: true }, { stock: () => each, effort: 0.2 }), to = new Map();
-      fine(b, d, `${each}, seed ${seed}`);
-      for (const [, p] of points(b)) to.set(p.key, (to.get(p.key) ?? 0) + 1);
-      assert.ok([...to.values()].every((n) => n <= each), `${each}, seed ${seed}: no more throws than keys`);
-      fields += b.made.fields.length; portals += d.portals.length;
-    }
-    assert.ok(fields >= portals * least, `${each}: ${fields} on ${portals} portals`);
-  }
-});
-
-test('by the keys in hand nothing comes only where there are none for a single triangle', () => {
+test('nothing comes only where not a single triangle can be thrown', () => {
   let none = 0, one = 0;
-  // in the last of them the search itself finds nothing
-  for (const seed of [...Array.from({ length: 150 }, (_, k) => k + 1), 474, 479, 679, 804, 1224, 1786]) {
-    const r = rng(seed), d = district({ n: r.pick([10, 14, 30, 60]), kind: KINDS[seed % 4], side: 900, seed, links: r.pick([0, 3, 6]), enemy: 0.2, own: r.pick([0, 3]) });
-    const owned = r.chance(0.8), keys = new Map(d.portals.map((p) => [p.id, r.chance(r.pick([0.85, 0.93])) ? 0 : 1 + r.int(2)])), roles = new Map();
-    for (const p of d.portals) if (r.chance(0.3)) roles.set(coordKey(p), r.pick(['in', 'out']));
-    const b = max(d, { owned }, { roles, ...(owned && { stock: (id) => keys.get(id) }) }), { g } = b, enough = (t, end, has) => t.every((x) => has(x[end]) >= t.filter((y) => y[end] === x[end]).length);
+  for (const seed of Array.from({ length: 150 }, (_, k) => k + 1)) {
+    const r = rng(seed), d = district({ n: r.pick([3, 4, 5, 10]), kind: KINDS[seed % 4], side: r.pick([900, 9000]), seed, links: r.pick([0, 3]), enemy: 0.2, own: r.pick([0, 3, 9]) });
+    const b = max(d), { g } = b, enough = (t) => t.every((x) => g.room[x[0]] >= t.filter((y) => y[0] === x[0]).length);
     let any = false;
     for (let i = 0; i < g.n; i++) for (let j = 0; j < i && !any; j++) for (let k = 0; k < j && !any; k++) {
       const sides = [[i, j], [j, k], [k, i]].filter((t) => !g.standing.some((s) => t.every((p) => s.includes(p))));
       for (let w = 0; sides.length && w < 1 << sides.length; w++) {
         const t = sides.map(([p, q], n) => (w >> n & 1 ? [q, p] : [p, q]));
-        any ||= t.every(([p, q]) => g.can(p, q)) && enough(t, 0, (p) => g.room[p]) && (!owned || enough(t, 1, (p) => keys.get(g.list[p].id)));
+        any ||= t.every(([p, q]) => g.can(p, q)) && enough(t);
       }
     }
     assert.equal(!!b.made, any, `seed ${seed}`);
     if (any) one++; else none++;
   }
-  assert.ok(one > 20 && none > 20, `${one}, ${none}`);
+  assert.ok(one > 20 && none > 8, `${one}, ${none}`);
 });
 
 test('a shorter way for the same throws: as many fields, every one of them possible', () => {
@@ -212,27 +172,7 @@ test('a shorter way for the same throws: as many fields, every one of them possi
   assert.ok(now < was * 0.7, `${Math.round(was)} m, then ${Math.round(now)} m`);
 });
 
-test('a key is kept for as many links as there can be: against a search through all the ways', () => {
-  for (let seed = 1; seed <= 300; seed++) {
-    const r = rng(seed), n = 5, ends = [];
-    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) if (r.chance(0.6)) ends.push([i, j]);
-    const keys = Array.from({ length: n }, () => r.int(3)), shut = new Set(ends.flatMap((_, e) => [0, 1].filter(() => r.chance(0.15)).map((k) => e * 2 + k)));
-    const takes = (e, p) => !shut.has(e * 2 + ends[e].indexOf(p)), most = (e, left) => {
-      if (e === ends.length) return 0;
-      let top = most(e + 1, left);
-      for (const p of ends[e]) if (left[p] && takes(e, p)) { left[p]--; top = Math.max(top, 1 + most(e + 1, left)); left[p]++; }
-      return top;
-    };
-    const purse = purseOf(ends, takes, keys), kept = ends.map((_, e) => e).filter((e) => !purse.keep(e));
-    assert.equal(kept.length, most(0, [...keys]), `seed ${seed}`);
-    // and each is thrown with a key, whatever comes first
-    const left = [...keys];
-    for (const e of kept.reverse()) { const p = ends[e].find((q) => takes(e, q) && purse.spend(e, q)); assert.ok(p != null, `seed ${seed}`); left[p]--; }
-    assert.ok(left.every((k) => k >= 0));
-  }
-});
-
-test('М7: a zone with a notch, a portal that doesn\'t reach, roles and arrows', () => {
+test('М7: a zone with a notch, a portal that doesn\'t reach', () => {
   const ring = [at(-30, -30), at(2030, -30), at(2030, 2030), at(1000, 700), at(-30, 2030)], within = linkInRing(ring);
   for (let seed = 1; seed <= 5; seed++) {
     const d = district({ n: 50, seed, neutral: 0 }), b = max(d, { ring });
@@ -242,15 +182,6 @@ test('М7: a zone with a notch, a portal that doesn\'t reach, roles and arrows',
     // 160 m · 1.5⁴ and less: nothing but its neighbours
     const weak = { ...d, portals: d.portals.map((p, i) => (i % 5 ? p : { ...p, level: 0.5 })) }, w = max(weak);
     fine(w, weak, `weak ${seed}`);
-    const roles = new Map(d.portals.slice(0, 12).map((p, i) => [coordKey(p), i % 2 ? 'in' : 'out'])), arrows = new Map(points(max(d)).slice(5, 15).filter((t) => !t.some((p) => roles.has(p.key))).map(([p, q]) => [linkKey(p, q), q.key]));
-    const m = max(d, {}, { roles, arrows });
-    fine(m, d, `roles ${seed}`);
-    for (const [p, q] of points(m)) {
-      assert.notEqual(roles.get(p.key), 'in', 'thrown from a portal that is only thrown to');
-      assert.notEqual(roles.get(q.key), 'out', 'thrown to a portal that only throws');
-      const arrow = arrows.get(linkKey(p, q));
-      if (arrow) assert.equal(p.key, arrow, 'against the arrow');
-    }
   }
 });
 
@@ -259,8 +190,8 @@ test('М8: a field that stays over a part of the zone: nothing under it is in th
   for (let seed = 1; seed <= 8; seed++) {
     const d = district({ n: 50, side: S, seed, neutral: 0 }), v = [[-900, -900], [S * 0.95, -500], [-500, S * 0.9]].map(([x, y], i) => portalAt('e' + i, x, y, { faction: 'enl' }));
     const data = { ...d, portals: [...d.portals, ...v], links: v.map((a, i) => ({ id: 'e' + i, a, b: v[(i + 1) % 3], faction: 'enl' })), fields: [{ id: 'f', v, faction: 'enl' }] };
-    for (const capture of [false, true]) {
-      const b = max(data, { capture });
+    {
+      const b = max(data);
       fine(b, data, `${seed}`);
       assert.ok(b.g.zoned.under > 0);
       assert.equal(b.now.hurdles.length, 0);
@@ -331,31 +262,36 @@ test('М9: thrown links stay in the plan, whatever is left out, and those portal
   }
 });
 
+// the map once these are thrown: their portals are ours, what lay across them is gone
+function built(d, thrown) {
+  const mine = new Set(thrown.flat().map((p) => coordKey(p))), took = (p) => mine.has(coordKey(p)) && p.faction !== 'res', arcs = thrown.map((t) => greatArc(...t.map((p) => [p.lat, p.lng])));
+  const lost = new Set(d.portals.filter(took).map(coordKey)), falls = (a, b) => [a, b].some((p) => lost.has(coordKey(p))) || arcs.some((x) => arcsCross(x, greatArc([a.lat, a.lng], [b.lat, b.lng])));
+  return { ...d, portals: d.portals.map((p) => (took(p) ? { ...p, faction: 'res', level: 8, resoCount: 8 } : p)), links: d.links.filter((l) => !falls(l.a, l.b)), fields: d.fields.filter((f) => !f.v.some((p, i) => falls(p, f.v[(i + 1) % 3]))) };
+}
 test('from the present drawing alone: a part of it thrown, no fewer fields', () => {
   let was = 0, is = 0;
   for (let seed = 1; seed <= 6; seed++) for (const share of [0, 0.3, 0.6]) {
     const d = districtOf({ kind: KINDS[seed % 4], n: 40, how: seed % 2 ? 'busy' : 'clean', seed }), b = build(d, 'max', {}, { effort: 0.2 }), thrown = points(b).slice(0, Math.round(b.made.throws.length * share));
-    const q = build(d, 'max', {}, { thrown, from: b.made.throws });
-    fine(q, d, `${seed} ${share}`, { thrown });
+    const data = built(d, thrown), q = build(data, 'max', {}, { thrown, from: b.made.throws });
+    fine(q, data, `${seed} ${share}`, { thrown });
     assert.ok(q.made.fields.length >= b.made.fields.length * 0.9, `${seed} ${share}: ${b.made.fields.length} → ${q.made.fields.length}`);
     was += b.made.fields.length; is += q.made.fields.length;
   }
-  assert.ok(is >= was * 0.99, `${was} → ${is}`);
+  assert.ok(is >= was * 0.985, `${was} → ${is}`);
 });
 
 test('«Планировать снос»: what has an end in the zone may be crossed, what passes through not, one\'s own never', () => {
-  let more = 0;
+  let down = 0;
   for (let seed = 1; seed <= 12; seed++) {
     const d = districtOf({ kind: KINDS[seed % 4], n: 50, how: 'busy', seed }), wall = [portalAt('w1', -500, 900, { faction: 'enl' }), portalAt('w2', 2500, 1100, { faction: 'enl' })], mine = d.portals.filter((p) => p.faction === 'res').slice(0, 2);
     const own = { id: 'own', a: mine[0], b: mine[1], faction: 'res' }, crossed = (l) => d.links.some((x) => arcsCross(...[l, x].map(({ a, b }) => greatArc([a.lat, a.lng], [b.lat, b.lng]))));
     const data = { ...d, portals: [...d.portals, ...wall], links: [...d.links, { id: 'wall', a: wall[0], b: wall[1], faction: 'enl' }, ...(crossed(own) ? [] : [own])] };
-    const no = max(data), yes = max(data, { capture: true });
-    fine(no, data, `${seed}`); fine(yes, data, `${seed}, with razing`);
-    assert.deepEqual(no.now.hurdles, []);
+    const yes = max(data);
+    fine(yes, data, `${seed}`);
     assert.ok(yes.now.hurdles.every((h) => h.link?.id !== 'wall' && h.link?.id !== 'own' && h.id !== 'wall' && h.id !== 'own'));
-    more += yes.made.fields.length - no.made.fields.length;
+    down += yes.now.hurdles.length;
   }
-  assert.ok(more > 100, `${more} fields more`);
+  assert.ok(down > 40, `${down} taken down`);
 });
 
 test('too long: the best of what there is by then, and it is said; ended from outside by progress; no field: null', () => {

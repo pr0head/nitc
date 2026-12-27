@@ -37,7 +37,6 @@ const keysOf = (d) => new Map(d.portals.map((p, i) => [p.id, i % 4]));
 const PLANS = {
   nest: [
     ['спокойный район', 'nest', calm, { base: twoOf(calm) }],
-    ['без связи вершин', 'nest', calm, { base: twoOf(calm), tie: false }],
     ['опорники подобраны', 'nest', streets, {}],
     ['помехи, обходить', 'nest', busy, { base: twoOf(busy) }],
     ['помехи, обходить, опорники подобраны', 'nest', busy, {}],
@@ -46,20 +45,19 @@ const PLANS = {
   ],
   fan: [
     ['спокойный район', 'star', calm, { base: hub(calm), way: 'fan' }],
-    ['помехи, обходить', 'star', busy, { base: hub(busy), way: 'fan' }],
-    ['помехи, снос', 'star', busy, { base: hub(busy), way: 'fan', capture: true }],
+    ['помехи', 'star', busy, { base: hub(busy), way: 'fan' }],
     ['улицы', 'star', streets, { base: hub(streets), way: 'fan' }],
   ],
   wheel: [
     ['спокойный район', 'star', calm, { base: hub(calm), way: 'wheel' }],
-    ['помехи, обходить', 'star', busy, { base: hub(busy), way: 'wheel' }],
-    ['помехи, снос', 'star', busy, { base: hub(busy), way: 'wheel', capture: true }],
+    ['помехи', 'star', busy, { base: hub(busy), way: 'wheel' }],
   ],
   max: [
     ['спокойный район', 'max', calm, {}],
-    ['помехи, обходить', 'max', busy, {}],
-    ['помехи, снос', 'max', busy, { capture: true }],
-    ['свои ключи', 'max', streets, { owned: true }, keysOf(streets)],
+    ['помехи', 'max', busy, {}],
+    ['ключи на руках', 'max', streets, {}, keysOf(streets)],
+    ['один проход', 'max', streets, { pass: 'once' }],
+    ['один проход, помехи', 'max', busy, { pass: 'once' }],
   ],
 };
 

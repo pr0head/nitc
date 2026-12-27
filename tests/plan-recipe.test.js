@@ -22,8 +22,8 @@ const plan = (extra) => ({ v: 2, id: 'pmbabcd1234', type: 'nest', name: 'Каф�
   view: null, shapes: [tri(A, B, C), tri(A, B, D)], area: null, past: [], ...extra });
 const full = {
   star: { ...emptyRecipe('star', { ring, base: [named(A, 'Кафе')], out: [named(D, 'Мост'), named(E, 'Парк')], capture: true }), made: ['abc1', 'def2', 'aa3'] },
-  nest: { ...emptyRecipe('nest', { ring, rings: [zone(0.05), zone(0.1)], base: [named(A, 'Вокзал'), named(B, 'Маяк', { auto: true })], out: [named(D, 'Мост')], tie: false }), made: ['abc1', 'def2', 'aa3'] },
-  max: { ...emptyRecipe('max', { ring, owned: true, out: [named(D, 'Мост')] }), made: ['abc1', 'def2', 'aa3'] },
+  nest: { ...emptyRecipe('nest', { ring, rings: [zone(0.05), zone(0.1)], base: [named(A, 'Вокзал'), named(B, 'Маяк', { auto: true })], out: [named(D, 'Мост')] }), made: ['abc1', 'def2', 'aa3'] },
+  max: { ...emptyRecipe('max', { ring, pass: 'once', out: [named(D, 'Мост')] }), made: ['abc1', 'def2', 'aa3'] },
 };
 
 test('a plan of old keeps its revision, and opening it writes nothing', () => {
@@ -47,16 +47,16 @@ test('the plans of old as the parameters show them', () => {
   // «Вложенные слои»: the base is the side with the deepest pile
   const layers = recipeOf(plan({ area: OLD.layers.area }));
   assert.deepEqual(layers.base.map(coordKey).sort(), [A, B].map(coordKey).sort());
-  assert.deepEqual([layers.ring, layers.tie, layers.type], [ring, false, 'nest']);
+  assert.deepEqual([layers.ring, layers.type], [ring, 'nest']);
   // one triangle has three sides alike: no base is guessed
   assert.deepEqual(recipeOf(plan({ area: OLD.layers.area, shapes: [tri(A, B, C)] })).base, []);
   // a nest known by its lines alone: the zone goes round its tops, the base is out of it
   const lines = recipeOf(plan({ shapes: nested() }));
   assert.deepEqual(lines.base.map(coordKey).sort(), BASE.map(coordKey).sort());
-  assert.deepEqual([lines.tie, lines.capture, ringIssue(lines.ring)], [false, false, null]);
+  assert.deepEqual([lines.capture, ringIssue(lines.ring)], [false, null]);
   assert.deepEqual([TOPS.every(inRing(lines.ring)), BASE.some(inRing(lines.ring)), TOPS.length], [true, false, 9]);
   // once a parameter is changed it is kept with it, and the drawing goes with the parameters it had
-  const kept = notedOld({ ...lines, tie: true }, lines);
+  const kept = notedOld({ ...lines, capture: true }, lines);
   assert.deepEqual(cleanRecipe(kept).ring, lines.ring);
   assert.equal(kept.made[1], recipeHash(recipeOf(plan({ shapes: nested() }))));
   // two piles in one drawing: the deeper one
@@ -102,15 +102,14 @@ test('a recipe is the same after sending and reading, and written the same way a
 });
 
 test('the usual values are not written, the first five always are', () => {
-  assert.deepEqual(cleanRecipe(emptyRecipe('max', { ring })), { ring, mode: 'fields', capture: false, start: '' });
+  assert.deepEqual(cleanRecipe(emptyRecipe('max', { ring })), { ring, mode: 'fields', capture: true, start: '' });
   assert.deepEqual(Object.keys(cleanRecipe(full.star)), ['ring', 'mode', 'anchor', 'capture', 'start', 'base', 'way', 'out', 'made']);
-  assert.deepEqual(Object.keys(cleanRecipe(full.nest)), ['ring', 'mode', 'capture', 'start', 'rings', 'base', 'tie', 'out', 'made']);
+  assert.deepEqual(Object.keys(cleanRecipe(full.nest)), ['ring', 'mode', 'capture', 'start', 'rings', 'base', 'out', 'made']);
   for (const old of [OLD.layers, OLD.fields, OLD.star]) assert.deepEqual(cleanRecipe(old.area), old.area);
-  // a new nest ties its vertices, with a base or while there is none yet
-  for (const base of [[], [named(A, 'А'), named(B, 'Б')]]) {
-    assert.equal(recipeOf(plan({ shapes: [], area: cleanRecipe(emptyRecipe('nest', { ring, base })) })).tie, true);
-    assert.equal(recipeOf(plan({ shapes: [], area: cleanRecipe(emptyRecipe('nest', { ring, base, tie: false })) })).tie, false);
-  }
+  // a new nest without anchors is known from one of old by a mark; with them it needs none
+  const kept = (base) => cleanRecipe(emptyRecipe('nest', { ring, base }));
+  assert.deepEqual([kept([]).tie, kept([named(A, 'А'), named(B, 'Б')]).tie], [true, undefined]);
+  assert.deepEqual(recipeOf(plan({ area: kept([]) })).base, []);
   // the zone may be missing where the base is there
   assert.equal(cleanRecipe(emptyRecipe('nest', { base: [named(A, 'А')] })).ring, undefined);
   assert.equal(cleanRecipe(emptyRecipe('nest')), null);
@@ -121,7 +120,7 @@ test('a broken recipe: what is broken goes, the rest stays', () => {
   const plain = { ring, mode: 'layers', capture: true, start: 'x' };
   const bad = [undefined, null, 7, 'x', {}, [], [null], [7], [{ lat: 'a' }], [[]], [{ lat: 95, lng: 1 }], { length: 5 }];
   for (const mode of ['layers', 'star', 'fields']) for (const v of bad) {
-    const said = { ...plain, mode, rings: v, base: v, tie: v, way: v, out: v, owned: v, made: v };
+    const said = { ...plain, mode, rings: v, base: v, tie: v, way: v, out: v, pass: v, made: v };
     assert.deepEqual(cleanRecipe(said), { ...plain, mode }, JSON.stringify([mode, v]));
   }
   const many = Array.from({ length: 400 }, (_, i) => ({ lat: 50 + i / 1000, lng: 30 }));
@@ -143,8 +142,8 @@ test('the parameters’ hash: the names and the start are no part of it, all the
   for (const [type, r] of Object.entries(full)) {
     const same = recipeHash(r);
     assert.equal(recipeHash({ ...r, start: 'x', made: null, base: r.base.map(({ name, auto, ...p }) => p), out: [...r.out].reverse() }), same, type);
-    const other = [{ ring: zone(0.001) }, { capture: !r.capture }, { out: r.out.slice(1) },
-      ...(type === 'star' ? [{ way: 'wheel' }] : []), ...(type === 'nest' ? [{ tie: true }, { rings: [] }] : []), ...(type === 'max' ? [{ owned: false }] : [{ base: [named(C, 'Х')] }])];
+    const other = [{ ring: zone(0.001) }, { out: r.out.slice(1) }, ...(type === 'nest' ? [{ capture: !r.capture }] : []),
+      ...(type === 'star' ? [{ way: 'wheel' }] : []), ...(type === 'nest' ? [{ rings: [] }] : []), ...(type === 'max' ? [{ pass: 'most' }] : [{ base: [named(C, 'Х')] }])];
     for (const o of other) assert.notEqual(recipeHash({ ...r, ...o }), same, type + JSON.stringify(o).slice(0, 40));
   }
   assert.equal(linksHash([tri(A, B, C)]), linksHash([line(C, B), line(B, A), tri(C, A, B)]));
@@ -203,16 +202,16 @@ test('the recipe in the catalogue: a copy, an update, two tabs', () => {
   assert.deepEqual(area, cleanRecipe(full.nest));
   t.plans.duplicate(id);
   assert.ok(t.plans.list().every((p) => JSON.stringify(p.area) === JSON.stringify(area)));
-  t.plans.replace(id, readPlan(writePlan({ ...t.plans.get(id), area: { ...area, capture: true } })).plan);
-  assert.deepEqual(world.plan(id).area, { ...area, capture: true, ring: world.plan(id).area.ring, rings: world.plan(id).area.rings });
+  t.plans.replace(id, readPlan(writePlan({ ...t.plans.get(id), area: { ...area, out: [] } })).plan);
+  assert.deepEqual([world.plan(id).area.out, world.plan(id).area.base], [undefined, area.base]);
+  t.plans.replace(id, readPlan(writePlan({ ...t.plans.get(id), area })).plan);
 
   // the recipe changed in one tab, the drawing in the other: two plans
   const other = world.openNew(), text = JSON.parse(world.disk.data.get('nitc.plan.' + id));
-  other.tab.storage.setItem('nitc.plan.' + id, JSON.stringify({ ...text, area: { ...area, tie: undefined } }));
+  other.tab.storage.setItem('nitc.plan.' + id, JSON.stringify({ ...text, area: { ...area, capture: true } }));
   t.draw((m) => m.push(line(C, E)));
   assert.equal(t.forks.length, 1);
-  assert.deepEqual(world.plan(t.forks[0].to).area.tie, false);
-  assert.equal(world.plan(id).area.tie, undefined);
+  assert.deepEqual([world.plan(t.forks[0].to).area.capture, world.plan(id).area.capture].sort(), [false, true]);
 });
 
 test('the names of the zones: kept in their order, cleaned, gone with a broken zone; no parameter and not part of the revision', () => {

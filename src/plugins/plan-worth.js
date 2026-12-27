@@ -11,6 +11,9 @@ import { changeRoute } from './plan-route.js';
 // thrown: id → link
 export function barredOf(now, raze) {
   const out = new Map(now.total.bad.map(({ e }) => [e.id, e]));
+  // what nobody but a portal the player has left out holds up isn't to be taken down either
+  const forced = new Set(now.hurdles.filter((h) => h.forced).flatMap((h) => h.over));
+  if (forced.size) for (const e of now.throws) if (forced.has(e.id)) out.set(e.id, e);
   if (raze) return out;
   const barred = new Set(now.hurdles.filter((h) => !h.mine).flatMap((h) => h.over));
   const held = new Set(now.steps.filter((s) => s.tasks.some((t) => t.kind === 'own' && t.enemy && !t.mark)).map((s) => s.portal.key));
@@ -36,7 +39,8 @@ export function worthOf(count, it, raze, now = count(it), left = new Set()) {
 }
 
 const SAME_WAY = 0.5; // m
-// < 0: x is the better one: fewer throws that can't be made, then more fields, then more of what the
-// player asked for (heed: where to begin and to finish), then the shorter way
-export const compareWorth = (x, y) => x.bars.size - y.bars.size || y.fields - x.fields || (y.heed ?? 0) - (x.heed ?? 0)
-  || (Math.abs(x.path - y.path) > SAME_WAY ? x.path - y.path : 0);
+// < 0: x is the better one: fewer throws that can't be made, then more fields, then the shorter way.
+// fieldM: how many metres a field is worth, if the way is weighed against the fields
+export const compareWorth = (x, y, fieldM = Infinity) => x.bars.size - y.bars.size
+  || (fieldM < Infinity ? near(x.path - x.fields * fieldM, y.path - y.fields * fieldM) : y.fields - x.fields || near(x.path, y.path));
+const near = (a, b) => (Math.abs(a - b) > SAME_WAY ? a - b : 0);

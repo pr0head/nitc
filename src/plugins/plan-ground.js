@@ -29,8 +29,6 @@ import { traceLine } from './plan-trace.js';
 import { linksText, plural } from './plan-format.js';
 import { endPlace } from './plan-prices.js';
 import { recipeOf } from './plan-recipe.js';
-import { KINDS } from './plan-types.js';
-import { calcOf } from './plan-route.js';
 
 const RING = '#ff8c1a';
 const ROWS = 5; // of one kind shown at once
@@ -43,14 +41,6 @@ const num = (n) => n.toLocaleString('ru-RU');
 const go = (p) => `<button type="button" class="pg-to" data-act="portal" data-p="${esc(p.key)}" title="Показать портал">${esc(nameOf(p))}</button>`;
 const stepId = (s) => (s.stop ? 'stop ' : '') + s.portal.key + ' ' + (s.links[0]?.id ?? '');
 const sideText = { mine: 'наш', neu: 'серый', enemy: 'под противником' };
-
-// Whether a new calculation would build the plan from the portal (`anew` of its type), and this one doesn't yet, or not without a loss. after: the steps with it said, diff: the
-// fields that has cost, below zero
-export function worthAnew(plan, key, after, diff) {
-  if (after.steps.find((s) => s.todo.length)?.portal.key === key && !after.total.bad.length && diff >= 0) return false;
-  const recipe = plan && calcOf(plan.shapes) && recipeOf(plan), base = recipe?.base.some((p) => coordKey(p) === key);
-  return !!recipe && KINDS[recipe.type].anew(recipe, base);
-}
 
 // plans; dock; goTo(place); card(portal), cardBeside(portal): its card; onKeys(): the inventory asked
 // again; price(what, done(price, ms)): counted aside, see plan-prices.js; foresee(change, now): the steps with a change that is about to be made; onCheck(): the check asked for; onReset(): the marks taken off;
@@ -113,8 +103,7 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
     const { now } = it;
     if (!now.own) {
       const p = key ? portalOf(key) : null, change = sayEdge(input(), which, p), kept = edgesOf(change.route);
-      edit(change, (after) => rebuilt(after) + (key && kept[which] !== key ? '. Начало и конец на одном портале: конец выбирает приложение' : '') +
-        (which === 'start' && key && worthAnew(plans.active(), key, after, diff(after)) ? '. Чтобы построить план от этого портала, нажмите «Пересчитать» в «Параметрах»' : ''));
+      edit(change, (after) => rebuilt(after) + (key && kept[which] !== key ? '. Начало и конец на одном портале: конец выбирает приложение' : ''));
       return;
     }
     const to = endPlace(now, which, key);

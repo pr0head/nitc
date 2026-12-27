@@ -4,24 +4,16 @@
 // The order is found from its end: the throw that costs the fewest fields is taken off, the
 // last of the plan first, its portal by then under no field. So a plan can be built as far as it
 // goes; a link that nobody could throw is dropped, and the mesh filled again without it.
-import { coordKey } from '../game/link-rules.js';
 import { better as moreOf, openOnly, side } from './calc-base.js';
 import { spotIn } from './calc-common.js';
-import { groupsOf } from './calc-groups.js';
-import { purseOf, thin } from './calc-keys.js';
 import { dice, meshOf, pairsOf } from './calc-mesh.js';
+import { FIELD_M, onePass } from './calc-pass.js';
 import { shorter } from './calc-walk.js';
 
 // from nothing and from the present drawing: how many moves and how bold they are
 const FRESH = { moves: 400000, heat: 1.2 }, PRESENT = { moves: 20000, heat: 0.01 };
-// A small zone often has a mesh with no hole in it, and it may not be the first one that can be thrown whole;
-// by the keys in hand it is thinned anyway: one will do
+// A small zone often has a mesh with no hole in it, and it may not be the first one that can be thrown whole
 const SMALL = 60, GOES = 3;
-// The keys in hand: a mesh thinned to them is built anew by groups (calc-groups.js), the better one is taken.
-// How many moves, how many more once some of the links are out, and the share of the progress that is left to the meshes
-const GROUPS = 2000, GROUPS_MORE = 700, MESHES = 0.6;
-// A mesh to be thinned needs few moves of its own: the share of them in a small zone and in a large one
-const KEYED = [0.5, 0.15];
 // Of the progress of a mesh what its moves take, the rest is for the orders
 const MOVES = 0.75;
 export const GUARD_MS = 30000;
@@ -59,15 +51,12 @@ export function facesOf(g, P, mesh) {
 }
 
 // → {throws: [[from, to]], stuck: the pairs nobody can throw, fields, path}
-function orderOf(g, P, F, [a, b, c], keys, seed) {
+function orderOf(g, P, F, [a, b, c], seed) {
   const { N, len, way } = P, { U, V, pairs, edges, over, sides } = F, r = c ? dice(seed) : null;
   const left = Int32Array.from(F.todo), count = new Int32Array(F.E * 2), shut = Int32Array.from({ length: N }, (_, i) => +(i >= g.n || g.shut(i))), room = Int32Array.from({ length: N }, (_, i) => g.room[i]);
   const off = new Uint8Array(edges.length), throws = [], order = [];
   sides.forEach((list, e) => { for (const t of list) count[e * 2 + (t & 1)]++; });
   for (const under of over) for (const k of under) shut[k]++;
-  // what of the keys is kept for the links that are left
-  const purse = keys && purseOf(pairs.map((p, e) => [U[e], V[e]]), (e, p) => way[(U[e] === p ? V[e] : U[e]) * N + p] > 0, keys), barred = keys && new Set();
-  if (keys) for (const e of left) purse.keep(e);
   let m = left.length, last = -1, fields = 0, path = 0;
   while (m) {
     let pick = -1, from = -1, least = Infinity, best = Infinity;
@@ -77,14 +66,13 @@ function orderOf(g, P, F, [a, b, c], keys, seed) {
       const i = U[e], j = V[e], gain = (x > 0) + (y > 0);
       for (let z = 0; z < 2; z++) {
         const p = z ? j : i, q = z ? i : j;
-        if (!way[p * N + q] || shut[p] || room[p] <= 0 || (keys && barred.has(e * 2 + z))) continue;
+        if (!way[p * N + q] || shut[p] || room[p] <= 0) continue;
         const s = (last < 0 ? 0 : len[last * N + p] * a) - gain * b + (r ? r() * c : 0);
         if (loss < least || s < best) { least = loss; best = s; pick = k; from = p; }
       }
     }
     if (pick < 0) break;
     const e = left[pick], to = U[e] === from ? V[e] : U[e];
-    if (keys && !purse.spend(e, to)) { barred.add(e * 2 + (from === U[e] ? 0 : 1)); continue; }
     left[pick] = left[--m];
     fields += (count[e * 2] > 0) + (count[e * 2 + 1] > 0);
     room[from]--;
@@ -119,14 +107,14 @@ const better = (a, b) => !b || a.fields > b.fields || (a.fields === b.fields && 
 
 // The best of the orders; a link that nobody can throw is dropped, and what comes in its place is tried in turn.
 // again(from, ban): the mesh without them. → orderOf() with of: the mesh it is of, near: how short a way may be, whole: every field there can be
-function settle(g, P, mesh, keys, late, step, again, rough = false) {
+function settle(g, P, mesh, late, step, again) {
   let best = null, now = mesh, near = Infinity, of = null;
   const ban = new Set(), first = facesOf(g, P, mesh);
-  for (let round = 0; round < (rough ? 1 : ROUNDS); round++) {
+  for (let round = 0; round < ROUNDS; round++) {
     let top = null;
     const F = round ? facesOf(g, P, now) : first;
-    for (const w of rough ? WAYS.slice(0, 2) : WAYS) {
-      const got = orderOf(g, P, F, w, keys, 1);
+    for (const w of WAYS) {
+      const got = orderOf(g, P, F, w, 1);
       if (w === WAYS[0]) near = Math.min(near, got.path);
       if (better(got, top)) top = got;
       if (late()) break;
@@ -138,30 +126,16 @@ function settle(g, P, mesh, keys, late, step, again, rough = false) {
     if (round === ROUNDS - 1) break;
     now = again(now.pairs, ban);
   }
-  if (best.stuck.length && !keys && !rough) for (const [k, w] of MORE.entries()) {
+  if (best.stuck.length) for (const [k, w] of MORE.entries()) {
     if (late() || best.fields === first.edges.length) break;
-    const got = orderOf(g, P, first, w, null, k + 2);
+    const got = orderOf(g, P, first, w, k + 2);
     if (better(got, best)) { best = got; of = first; }
   }
   return { ...best, of, near, whole: best.fields >= first.edges.length };
 }
 
-// The share of the ground between the portals that no field covers, 0…1; one's own that stands there does. Fields of a mesh lie one in
-// another or apart, so those in none are summed up
-export function emptyShare(g, fields) {
-  const { xy } = g, ps = g.list.map((_, i) => i).filter(g.use).sort((a, b) => xy[a][0] - xy[b][0] || xy[a][1] - xy[b][1]);
-  const half = (list) => list.reduce((h, p) => { while (h.length > 1 && side(xy[h.at(-2)], xy[h.at(-1)], xy[p]) <= 0) h.pop(); h.push(p); return h; }, []).slice(0, -1);
-  const hull = [...half(ps), ...half([...ps].reverse())], area = ([a, ...rest]) => rest.slice(1).reduce((s, c, k) => s + Math.abs(side(xy[a], xy[rest[k]], xy[c])), 0);
-  const outer = [], own = g.data.fields.filter((f) => f.faction === g.faction).map((f) => f.v.map((p) => g.index.get(coordKey(p)) ?? -1)).filter((v) => v.every(g.use));
-  for (const v of [...fields, ...own].sort((x, y) => area(y) - area(x))) {
-    const mid = [0, 1].map((k) => (xy[v[0]][k] + xy[v[1]][k] + xy[v[2]][k]) / 3);
-    if (!outer.some((w) => new Set(w.map((p, k) => side(xy[p], xy[w[(k + 1) % 3]], mid) > 0)).size === 1)) outer.push(v);
-  }
-  return hull.length < 3 ? 0 : Math.max(0, 1 - outer.reduce((s, v) => s + area(v), 0) / area(hull));
-}
-
 // One field, where the search has found none: any triangle that can be thrown. → its throws, or null
-function lone(g, P, keys) {
+function lone(g, P) {
   const { N, X, Y, way, all, fixed, pair } = P, stands = new Set(fixed), beside = Array.from({ length: N }, () => new Set());
   for (const p of [...fixed, ...all]) beside[Math.floor(p / N)].add(p % N);
   for (const p of [...fixed, ...all]) {
@@ -171,25 +145,23 @@ function lone(g, P, keys) {
       const links = [[i, j], [j, k], [i, k]].filter((t) => !stands.has(pair(t)));
       // each of them one way or the other
       for (let ways = links.length ? 1 << links.length : 0; ways--;) {
-        const throws = links.map(([a, b], n) => (ways >> n & 1 ? [b, a] : [a, b])), times = (list, q) => list.filter((x) => x === q).length;
-        const from = throws.map((t) => t[0]), to = throws.map((t) => t[1]);
-        if (throws.every(([a, b]) => way[a * N + b] && times(from, a) <= g.room[a] && (!keys || times(to, b) <= keys[b]))) return throws;
+        const throws = links.map(([a, b], n) => (ways >> n & 1 ? [b, a] : [a, b])), times = (q) => throws.filter((t) => t[0] === q).length;
+        if (throws.every(([a, b]) => way[a * N + b] && times(a) <= g.room[a])) return throws;
       }
     }
   }
   return null;
 }
-const keyed = (g, stock, i) => (g.list[i].id == null ? 0 : stock(g.list[i].id) ?? 0);
 
 // from: the links of the present drawing, [[i, j]], to begin with them, null: there are none; fresh: begin
-// from nothing (too); stock(id): the keys in hand, if only those may be thrown with; now(), guard: the clock and
-// how long it may take, ms; effort: the share of the moves to make; rough: only about how many there would be.
+// from nothing (too); now(), guard: the clock and
+// how long it may take, ms; effort: the share of the moves to make.
 // → {throws, fields, …} as run() of the ground gives them, with stopped: true if it was too long; null: not a field comes of it
 //
 // Links to the portals under a field take outgoing ones of its corners, so it is worked out without those, too, and
 // the better one taken: what they add is then never paid for with fields
 export function maximum(g, { progress = () => {}, guard = GUARD_MS, effort = 1, ...how } = {}) {
-  const open = how.rough ? null : openOnly(g);
+  const open = openOnly(g);
   if (!open) return search(g, { progress, guard, effort, ...how });
   const all = search(g, { ...how, progress: (s) => progress(s / 2), guard: guard / 2, effort });
   const less = search(open, { ...how, progress: (s) => progress(0.5 + s / 2), guard: guard / 2, effort });
@@ -197,34 +169,26 @@ export function maximum(g, { progress = () => {}, guard = GUARD_MS, effort = 1, 
   return best && { ...best, stopped: !!(all?.stopped || less?.stopped) };
 }
 
-function search(g, { from = null, fresh = !from, stock = null, progress, now = () => performance.now(), guard, effort, rough = false }) {
-  const began = now(), keys = stock && Int32Array.from(g.list, (_, i) => keyed(g, stock, i));
+function search(g, { from = null, fresh = !from, progress, now = () => performance.now(), guard, effort }) {
+  const began = now();
   let stopped = false;
   const late = () => (stopped ||= now() - began > guard);
-  const P = pairsOf(g, keys ? (i, j) => keys[j] > 0 && g.can(i, j) : g.can), starts = [...(from && !rough ? [{ ...PRESENT, from: from.map(P.pair) }] : []), ...(fresh ? Array.from({ length: g.n <= SMALL && !rough && !keys ? GOES : 1 }, (_, k) => ({ ...FRESH, seed: k + 1 })) : [])]
-    .map((x) => ({ ...x, moves: Math.ceil(x.moves * effort * (keys ? KEYED[+(g.n > SMALL)] : 1)) }));
-  const all = starts.reduce((s, x) => s + x.moves, 0) / (keys ? MESHES : 1);
-  const thinned = (mesh) => { if (keys) thin(P, mesh, keys); return mesh; }, meshed = (from, ban) => thinned(meshOf(P, { from, ban }));
-  let best = null, whole = false, done = 0, begin = null; // begin: the pairs for the groups
+  const P = pairsOf(g, g.can), starts = [...(from ? [{ ...PRESENT, from: from.map(P.pair) }] : []), ...(fresh ? Array.from({ length: g.n <= SMALL ? GOES : 1 }, (_, k) => ({ ...FRESH, seed: k + 1 })) : [])]
+    .map((x) => ({ ...x, moves: Math.ceil(x.moves * effort) }));
+  const all = starts.reduce((s, x) => s + x.moves, 0), meshed = (from, ban) => meshOf(P, { from, ban });
+  let best = null, whole = false, done = 0;
   for (const { moves, heat, from, seed } of starts) {
     if (best && (late() || (seed > 1 && whole))) break;
     const mesh = meshOf(P, { from }), share = moves / all, at = (x) => progress(done + share * x);
     mesh.anneal({ moves, heat, seed, tick: (x) => { at(x * MOVES); return late(); } });
-    if (rough && keys) { begin = thinned(mesh).pairs; done += share; break; }
-    const got = settle(g, P, thinned(mesh), keys, late, (x) => at(MOVES + (1 - MOVES) * x), meshed, rough);
+    const got = settle(g, P, mesh, late, (x) => at(MOVES + (1 - MOVES) * x), meshed);
     whole = got.whole;
     if (better(got, best)) best = got;
     done += share;
   }
-  if (keys && (!best || !late())) {
-    const groups = groupsOf(P, keys, { from: begin ?? best.of.pairs }), at = (x) => progress(done + (1 - done) * x), moves = Math.ceil(GROUPS * effort);
-    const most = groups({ moves, tick: (x) => { at(x * 0.6); return late(); } });
-    const got = settle(g, P, most, keys, late, (x) => at(0.6 + 0.4 * x), (_, ban) => groups({ ban, moves: Math.ceil(GROUPS_MORE * effort), tick: late }), rough);
-    if (better(got, best)) best = got;
-  }
-  for (const [k, w] of (keys ? NEARBY.slice(0, 8) : NEARBY).entries()) {
-    if (rough || late() || best.path <= best.near * LONG) break;
-    const got = orderOf(g, P, best.of, w, keys, k + 2);
+  for (const [k, w] of NEARBY.entries()) {
+    if (late() || best.path <= best.near * LONG) break;
+    const got = orderOf(g, P, best.of, w, k + 2);
     if (better(got, best)) best = { ...best, ...got };
   }
   progress(1);
@@ -232,33 +196,23 @@ function search(g, { from = null, fresh = !from, stock = null, progress, now = (
   // a throw that is no side of a field after all only costs a key
   const sides = new Set(made.fields.flatMap(([a, b, c]) => [[a, b], [b, c], [c, a]].map(P.pair))), useful = best.throws.filter((t) => sides.has(P.pair(t)));
   if (useful.length < best.throws.length) made = g.run(useful);
-  const less = !rough && g.run(shorter(P, facesOf(g, P, { pairs: [...new Set([...P.fixed, ...useful.map(P.pair)])] }), useful, late));
-  if (less && !less.gone.length && !less.turned && better(less, made)) made = less;
-  if (made.fields.length <= made.early) made = g.run(lone(g, P, keys) ?? []);
+  const less = g.run(shorter(P, facesOf(g, P, { pairs: [...new Set([...P.fixed, ...useful.map(P.pair)])] }), useful, late));
+  if (!less.gone.length && !less.turned && better(less, made)) made = less;
+  if (made.fields.length <= made.early) made = g.run(lone(g, P) ?? []);
   return made.fields.length > made.early ? { ...made, stopped } : null;
 }
 
-// as many fields as possible take long to be found: only whether there are any, and about how many
-const ROUGH = { rough: true, effort: 0.01 };
-// The share of the fields that has to come of going round, by a rough look, for it to be worked out in full, too
-const CLOSE = 0.8, FEW = 30;
 // see calc-types.js
 export const maker = {
-  // search: {stock, fresh, rough}, as maximum() has it; links: of the drawing there is
-  make({ g, recipe, ground, links, search: how, progress }) {
-    const at = spotIn(g), search = how.rough ? { ...how, ...ROUGH } : how, from = links.map((e) => [at(e.a.key), at(e.b.key)]).filter((t) => t.every((i) => i >= 0));
-    const round = search.stock && !search.rough && g.raze && g.zoned.theirs + g.zoned.links > 0 ? ground({ ...recipe, capture: false }) : null, part = round ? 0.6 : 1;
-    let made = maximum(g, { ...search, from: from.length ? from : null, fresh: search.fresh || !from.length, guard: GUARD_MS * part, progress: (x) => progress?.(x * part) });
-    // The keys share out by chance: with little in the way there may come more of going round it. That is worked
-    // out where a rough look says it may be so, and on a few portals always: there is time for both
-    if (made && round && (g.n <= FEW || maximum(round, { stock: search.stock, fresh: true, ...ROUGH })?.fields.length >= made.fields.length * CLOSE)) {
-      const got = maximum(round, { ...search, fresh: true, guard: GUARD_MS * (1 - part), progress: (x) => progress?.(part + (1 - part) * x) });
-      const same = got && g.run(got.throws.slice(round.thrown.length).map((t) => t.map((i) => at(round.list[i].key))));
-      if (same && !same.gone.length && !same.turned && same.fields.length > made.fields.length) made = { ...same, stopped: got.stopped };
-    }
-    // is it the keys
-    return made ? { g, recipe, made } : { g, recipe, made, none: search.stock && maximum(g, { fresh: true, ...ROUGH }) ? 'keys' : 'fields' };
+  // search: {fresh}, as maximum() has it; links: of the drawing there is
+  make({ g, recipe, links, search, progress }) {
+    const at = spotIn(g), from = links.map((e) => [at(e.a.key), at(e.b.key)]).filter((t) => t.every((i) => i >= 0));
+    const made = recipe.pass === 'once' ? onePass(g, { progress }) : maximum(g, { ...search, from: from.length ? from : null, fresh: search.fresh || !from.length, progress });
+    return made ? { g, recipe, made } : { g, recipe, made, none: 'fields' };
   },
   nothing: () => ['fields'],
-  parts: true, long: true, emptyShare,
+  // less of one pass is no walk of its own
+  parts: (recipe) => recipe.pass !== 'once', long: true,
+  // the fields of one pass are weighed against the way
+  fieldM: (recipe) => (recipe.pass === 'once' ? FIELD_M : Infinity),
 };

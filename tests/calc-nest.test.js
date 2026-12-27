@@ -17,21 +17,11 @@ function fine(b, d, said, more = {}) {
   assert.equal(walk(b.shapes, d, { left: razed(b.g), said, ...more }), b.made.fields.length, `fields, throw by throw ${said}`);
 }
 
-// a portal that takes links throws none but to another such one; one that throws takes them when it has thrown its eight, or from another such one
-function heeded(b, roles) {
-  const n = new Map();
-  for (const [p, t] of points(b)) {
-    const [from, to] = [roles.get(p.key), roles.get(t.key)];
-    if (from !== to) { assert.notEqual(from, 'in'); if (to === 'out') assert.equal(n.get(t.key), 8); }
-    n.set(p.key, (n.get(p.key) ?? 0) + 1);
-  }
-}
-
 test('Н1: what is worked out is what «Земля» comes to, and can be built throw by throw', () => {
   for (let seed = 1; seed <= 160; seed++) {
     const r = rng(seed), n = 5 + r.int(seed % 10 ? 60 : 150);
     const d = district({ kind: KINDS[seed % 4], n, side: 800 + r.int(3000), seed, enemy: 0.2 * r.next(), links: r.int(n / 5), own: r.int(6), low: 0.2 });
-    const mine = r.shuffle(d.portals.filter((p) => p.faction !== 'enl')), b = build(d, 'nest', { base: mine.slice(0, seed % 3), capture: r.chance(0.4), tie: r.chance(0.6) });
+    const mine = r.shuffle(d.portals.filter((p) => p.faction !== 'enl')), b = build(d, 'nest', { base: mine.slice(0, seed % 3), capture: r.chance(0.4) });
     if (b.made) fine(b, d, `seed ${seed}`);
   }
 });
@@ -59,18 +49,16 @@ test('Н2: as many layers as the search through all of them finds, on 12 portals
   assert.ok(cases > 40, cases);
 });
 
-test('Н3: linked, n layers are 3n − 2 fields, else n', () => {
+test('Н3: linked, n layers are 3n − 2 fields', () => {
   const [a, b] = [portalAt('a', 0, 0), portalAt('b', 1000, 0)], tops = Array.from({ length: 9 }, (_, i) => portalAt('v' + i, 500 + (i % 2 ? 7 : -7), 100 + i * 90));
   const d = { portals: [a, b, ...tops], links: [], fields: [], corners: [], truncated: {}, side: 1000, ring: square(100, 50, 900, 950) };
   for (let n = 1; n <= 9; n++) {
     const data = { ...d, portals: [a, b, ...tops.slice(0, n)] };
-    const [with_, without] = [true, false].map((tie) => build(data, 'nest', { base: [a, b], tie }));
-    fine(with_, data, 'linked'); fine(without, data, 'not');
+    const with_ = build(data, 'nest', { base: [a, b] });
+    fine(with_, data, 'linked');
     assert.equal(with_.made.fields.length, 3 * n - 2);
-    assert.equal(without.made.fields.length, n);
     assert.equal(with_.made.throws.length, 3 * n);
     assert.deepEqual(points(with_)[0].map((p) => p.id), ['a', 'b']);
-    assert.deepEqual(points(build(data, 'nest', { base: [a, b] }, { start: with_.g.index.get(coordKey(b)) }))[0].map((p) => p.id), ['b', 'a'], 'thrown from where the player begins');
   }
 });
 
@@ -126,13 +114,13 @@ test('under a field of one\'s own: layers the anchors throw to themselves, from 
 
 test('Н6: thrown links stay, whatever is left out, and nothing new comes to those portals', () => {
   for (let seed = 1; seed <= 90; seed++) {
-    const r = rng(seed), d = district({ kind: KINDS[seed % 4], n: 14 + r.int(50), side: 1800, seed, neutral: 0 }), b = build(d, 'nest', { base: d.portals.slice(0, 1 + (seed % 2)), tie: seed % 5 > 0 });
+    const r = rng(seed), d = district({ kind: KINDS[seed % 4], n: 14 + r.int(50), side: 1800, seed, neutral: 0 }), b = build(d, 'nest', { base: d.portals.slice(0, 1 + (seed % 2)) });
     if (!b.made) continue;
     const thrown = points(b).slice(0, Math.max(2, Math.round(b.made.throws.length * r.pick([0.15, 0.3, 0.7])))), base = b.recipe.base, isBase = (p) => base.some((q) => coordKey(q) === p.key);
     const ends = [...new Set(thrown.flat())].filter((p) => !isBase(p)), one = r.pick(ends), out = seed % 2 ? [one] : [], x = d.portals.find((p) => coordKey(p) === one.key).x;
     const ring = seed % 2 ? d.ring : x < 900 ? square(x + 5, -30, 1830, 1830) : square(-30, -30, x - 5, 1830);
     const data = { ...d, links: seed % 3 ? thrown.map(([a, c], i) => ({ id: 't' + i, a, b: c, faction: 'res' })) : [] };
-    const q = build(d, 'nest', { base, out, ring, tie: b.recipe.tie }, { thrown, data }), said = `seed ${seed}`;
+    const q = build(d, 'nest', { base, out, ring }, { thrown, data }), said = `seed ${seed}`;
     if (!q.made) continue;
     fine(q, d, said, { thrown });
     const have = calcOf(q.shapes), early = new Set(thrown.map(([a, c]) => linkKey(a, c)));
@@ -187,21 +175,6 @@ test('«Планировать снос» for a nest: what has an end in the zon
   assert.ok(over > 20);
 });
 
-test('roles; and arrows, which never cost a nest a field', () => {
-  let kept = 0;
-  for (let seed = 1; seed <= 60; seed++) {
-    const r = rng(seed), d = district({ n: 30, side: 1500, seed, neutral: 0 }), base = d.portals.slice(0, 2), b = build(d, 'nest', { base });
-    if (!b.made) continue;
-    const roles = new Map(r.shuffle(d.portals).slice(0, 4).map((p) => [coordKey(p), r.pick(['in', 'out'])])), q = build(d, 'nest', { base }, { roles });
-    if (q.made) { fine(q, d, `${seed} roles`); heeded(q, roles); }
-    const arrows = new Map(r.shuffle(points(b)).slice(0, 2).map(([p, t]) => [linkKey(p, t), t.key])), a = build(d, 'nest', { base }, { arrows });
-    fine(a, d, `${seed} arrows`);
-    assert.equal(a.made.fields.length, b.made.fields.length);
-    if (a.made.arrows !== false) { kept++; for (const [p, t] of points(a)) if (arrows.has(linkKey(p, t))) assert.equal(arrows.get(linkKey(p, t)), p.key); }
-  }
-  assert.ok(kept > 5);
-});
-
 test('the second anchor is looked for around the zones too, both of them inside', () => {
   const tops = Array.from({ length: 6 }, (_, i) => portalAt('v' + i, 500 + (i % 2) * 60, 300 + i * 100)), [a, b] = [portalAt('a', 0, 0), portalAt('b', 1000, 100)];
   const data = { portals: [a, b, ...tops], links: [], fields: [], corners: [], truncated: {} }, recipe = emptyRecipe('nest', { ring: square(0, 200, 1000, 900), base: [a] });
@@ -218,4 +191,50 @@ test('no layer, no base: null', () => {
   assert.equal(go(data, square(300, 600, 700, 700)), null);
   const [x, y] = [portalAt('x', 500, -100, { faction: 'enl' }), portalAt('y', 500, 100, { faction: 'enl' })];
   assert.equal(go({ ...data, portals: [...data.portals, x, y], links: [{ id: 'l', a: x, b: y, faction: 'enl' }] }, square(300, 300, 700, 700)), null);
+});
+
+// a district for the ties: the anchors, tops one over another, and a link of the other faction across the tie of the two middle ones
+const stack = (more = [], links = []) => {
+  const a = portalAt('a', 0, 0), b = portalAt('b', 1000, 0), tops = [1, 2, 3, 4].map((i) => portalAt('t' + i, 500 + (i % 2 ? 8 : -8), i * 200));
+  return { a, b, tops, d: { portals: [a, b, ...tops, ...more], links, fields: [], corners: [], truncated: {}, side: 1000, ring: square(489, 50, 511, 1000) } };
+};
+const { recalc } = await import('../src/plugins/plan-recalc.js'), { planSteps } = await import('../src/plugins/plan-steps.js'), { removeLinks } = await import('../src/plugins/draw-links.js');
+const nestBy = (d, base, said = {}) => recalc({ recipe: emptyRecipe('nest', { ring: d.ring, base, ...said }), plan: { shapes: [], route: null, area: null }, data: d, faction: 'res' });
+
+test('the vertices are tied wherever they can be; nothing is taken down for a tie alone, and it is said which are not tied and why', () => {
+  const free = stack(), all = nestBy(free.d, [free.a, free.b]);
+  assert.deepEqual([all.stats.fields, all.stats.layers, all.stats.untied], [10, 4, []]);
+  // a short link between the second and the third top that crosses neither's links to the anchors, its portals beside the zone
+  const foe = [portalAt('x', 480, 500, { faction: 'enl', name: 'Икс' }), portalAt('y', 520, 500, { faction: 'enl', name: 'Игрек' })], link = { id: 'xy', a: foe[0], b: foe[1], faction: 'enl' };
+  const { a, b, tops, d } = stack(foe, [link]);
+  for (const capture of [false, true]) {
+    const got = nestBy(d, [a, b], { capture }), now = planSteps({ ...got.next, faction: 'res', data: d });
+    assert.equal(got.stats.layers, 4, `capture ${capture}`);
+    assert.deepEqual(now.hurdles, [], `capture ${capture}: nothing is to be taken down`);
+    assert.deepEqual(got.stats.untied, [{ ends: [tops[2].name, tops[1].name], why: 'link', by: ['Икс', 'Игрек'] }], `capture ${capture}`);
+  }
+  // the same with one of its portals in the zone: that one is taken over for a layer of its own, the link goes with it, and nothing is said
+  const wide = [portalAt('x', 500, 500, { faction: 'enl', name: 'Икс' }), portalAt('y', 700, 500, { faction: 'enl', name: 'Игрек' })], w = stack(wide, [{ id: 'xy', a: wide[0], b: wide[1], faction: 'enl' }]), got = nestBy(w.d, [w.a, w.b], { capture: true });
+  assert.deepEqual([got.stats.untied, got.stats.layers, got.stats.fields], [[], 5, 13]);
+});
+
+test('random: the ties never cost a layer, and are not made at the price of taking down', () => {
+  let some = 0, told = 0;
+  for (let seed = 1; seed <= 120; seed++) {
+    const d = district({ kind: KINDS[seed % 4], n: 24, side: seed % 2 ? 1500 : 4500, seed, neutral: 0, enemy: 0.2, links: 8, low: seed % 2 ? 0 : 0.5 }), base = [middle(d, 0.1, 0.1), middle(d, 0.9, 0.1)];
+    // some portals of the other faction are left out, so what they hold up stays
+    const capture = seed % 3 > 0, got = nestBy(d, base, { capture, out: d.portals.filter((p) => p.faction === 'enl').slice(0, 2) });
+    if (!got.next) continue;
+    const input = { ...got.next, faction: 'res', data: d }, now = planSteps(input), anchors = new Set(got.next.area.base.map(coordKey));
+    // without the ties the same is to be taken down
+    const ties = new Set(now.plan.links.filter((e) => !anchors.has(e.a.key) && !anchors.has(e.b.key)).map((e) => e.id)), bare = planSteps({ ...input, shapes: removeLinks(got.next.shapes, ties) });
+    assert.deepEqual(new Set([...now.facts.going].filter((k) => !bare.facts.going.has(k))), new Set(), `seed ${seed}: taken down for the ties`);
+    some += ties.size; told += got.stats.untied.length;
+    // the vertices of each side of the base: between them there is a tie or a word
+    const [p, q] = got.next.area.base, tops = new Set(now.plan.links.flatMap((e) => [e.a, e.b]).filter((v) => !anchors.has(v.key)).map((v) => v.key));
+    const side = (key) => { const [lat, lng] = key.split(',').map(Number); return (q.lng - p.lng) * (lat - p.lat) - (q.lat - p.lat) * (lng - p.lng) > 0; }, banks = new Set([...tops].map(side)).size;
+    assert.equal(ties.size + got.stats.untied.length, tops.size - banks, `seed ${seed}`);
+    for (const x of got.stats.untied) assert.ok(x.why, `seed ${seed}: the reason is known ${JSON.stringify(x)}`);
+  }
+  assert.ok(some > 100, `${some} ties, ${told} told`);
 });

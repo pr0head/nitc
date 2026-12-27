@@ -221,14 +221,11 @@ test('the words: numbers, the comparison, every refusal has a text of its own', 
   assert.equal(compareText({ better: true, was: { fields: 5, links: 1, path: 9 }, stats: { fields: 5, links: 1, path: 8 }, lost: { ...lost, order: null } }).title, 'Пересчитать план?', 'a shorter way is better too');
   assert.equal(compareText({ better: false, was: { fields: 5, links: 1, path: 0 }, stats: { fields: 5, links: 1, path: 0 }, lost: { ...lost, order: null } }).title, 'Расчёт не лучше вашего плана');
   assert.equal(doneText('Зона изменена', { was: { fields: 382 }, stats: { fields: 382, bad: 0 }, lost: null }), 'Зона изменена. Полей по-прежнему 382');
-  const codes = ['zone', 'size', 'many', 'pick', 'few', 'taken', 'covered', 'gone', 'enemy', 'under', 'base', 'layers', 'rays', 'fields', 'keys', 'stock', 'faction', 'cut', 'load', 'changed', 'silent', 'worker'];
+  const codes = ['zone', 'size', 'many', 'pick', 'few', 'taken', 'covered', 'gone', 'outside', 'enemy', 'under', 'base', 'layers', 'rays', 'fields', 'faction', 'cut', 'load', 'changed', 'silent', 'worker'];
   const texts = codes.map((code) => errorText({ code, n: 301, max: 300, km: 6.2, theirs: 4, under: 3, name: 'Кафе', wait: 0 }, typeOf(code)).text);
   assert.equal(new Set(texts).size, codes.length);
   for (const text of texts) assert.doesNotMatch(text, /undefined|NaN|null/);
   assert.deepEqual(errorText({ code: 'load', why: 'limit', wait: 9000 }, 'nest').pause, { why: 'limit', wait: 9000 });
-  // of the keys it is said what isn't known, too
-  assert.deepEqual(errorText({ code: 'stock', why: 'limit', wait: 9000 }, 'max'), { text: 'Не удалось узнать ваши ключи. Снимите ограничение или повторите', pause: { why: 'limit', wait: 9000 }, retry: true });
-  assert.equal(errorText({ code: 'stock', why: null, wait: 0 }, 'max').pause, undefined);
 });
 
 test('what is gone with a portal, what stood in the way, and when nothing better is found: each said in words', async () => {
@@ -246,10 +243,13 @@ test('what is gone with a portal, what stood in the way, and when nothing better
   assert.deepEqual([title, lines[1], gone, added], ['Пересчитать план?', 'Сейчас без сноса не кинуть линков: 3, полей выйдет 30', 7, 2]);
   assert.deepEqual(notesText({ stats: { more: true } }), ['С «Планировать снос» полей выйдет больше']);
   assert.deepEqual(notesText({ stats: { more: false } }), []);
-  assert.deepEqual(notesText({ stats: { empty: true } }), ['Часть зоны пуста: мешают чужие линки. С «Планировать снос» полей может быть больше']);
+  const pair = (why, by) => ({ ends: ['Кафе', 'Мост'], why, by }), untied = (...list) => notesText({ stats: { untied: list } });
+  assert.deepEqual(untied(pair('link', ['Парк', 'Маяк'])), ['Не связаны вершины «Кафе» и «Мост»: мешает линк «Парк» – «Маяк»']);
+  assert.deepEqual(untied(pair('far', []), pair('under', []), pair('full', []), pair(null, []), pair('field', [])), ['Не связаны вершины «Кафе» и «Мост»: не хватает дальности', 'Не связаны вершины «Кафе» и «Мост»: «Кафе» под полем',
+    'Не связаны вершины «Кафе» и «Мост»: у портала «Кафе» нет свободных линков', 'Не связано ещё пар вершин: 2']);
   // taking down is offered only where it helps
-  for (const code of ['taken', 'covered', 'enemy', 'under', 'base', 'layers', 'rays', 'fields', 'keys']) {
-    const of = (helps) => errorText({ code, n: 9, theirs: 4, under: 3, name: 'Кафе', helps }, typeOf(code));
+  for (const code of ['taken', 'covered', 'enemy', 'under', 'base', 'layers']) {
+    const of = (helps) => errorText({ code, n: 9, theirs: 4, under: 3, name: 'Кафе', helps }, 'nest');
     assert.equal(of(true).raze, true);
     assert.match(of(true).text, /Планировать снос/);
     assert.ok(!of(false).raze);
@@ -265,7 +265,7 @@ test('«Пересчитать» that finds nothing better says so, by a paramet
   assert.match(u.said.at(-1)[0], /^Мешающие линки снесём\. Полей по-прежнему \d+$/);
 });
 
-test('«Максимум полей»: made, changed by a parameter, by the keys in hand, undone; the keys not known: the drawing and the word stay', async () => {
+test('«Максимум полей»: made, changed by a parameter, made one pass, undone; no answer: the drawing and the word stay', async () => {
   const u = await open({ type: 'max' }), made = u.all();
   assert.match(u.said.at(-1)[0], /^План рассчитан\. Полей: \d+$/);
   assert.equal(u.work.edits, null);
@@ -273,14 +273,14 @@ test('«Максимум полей»: made, changed by a parameter, by the keys
   assert.match(u.said.at(-1)[0], /^Портал «X» исключён\. Полей: \d+ → \d+/);
   u.book.undo(); u.work.undo();
   assert.deepEqual(u.all(), made);
-  u.error = { code: 'stock', why: null, wait: 0 };
-  u.work.change('Ключи: как было', { ...u.recipe(), owned: true }, 'Только с имеющимися ключами'); await u.land();
-  assert.deepEqual([u.work.error.code, u.work.changed, u.plan.area.owned], ['stock', true, true]);
+  u.error = { code: 'load', why: null, wait: 0 };
+  u.work.change('Способ прежний', { ...u.recipe(), pass: 'once' }, 'Как строить: один проход'); await u.land();
+  assert.deepEqual([u.work.error.code, u.work.changed, u.plan.area.pass], ['load', true, 'once']);
   assert.deepEqual(u.plan.shapes, made.shapes);
   u.error = null;
   u.input = null;
   u.work.again(); await u.land();
-  assert.equal(u.input.recipe.owned, true);
+  assert.equal(u.input.recipe.pass, 'once');
 });
 
 test('an empty «Максимум» with its contour alone, as the version before could leave it: worked out as a new plan', async () => {
@@ -358,19 +358,19 @@ test('a zone is called anew: no calculation, one step of the undo; while a calcu
   assert.deepEqual([u.work.error, u.work.ask, u.plan.area.names, u.plan.area.rings.length], [null, null, ['Юг', 'Север'], 1]);
   assert.equal(u.book.undo(), 'Зона убрана'); assert.deepEqual(u.all(), named, 'the zone, its name and the drawing are one step');
   // of another parameter the name is not a part, though it came in the midst of it
-  u.work.change('Вершины как были', { ...u.recipe(), tie: false }); u.work.rename(0, 'Центр'); await u.land();
-  assert.deepEqual([u.plan.area.names, u.plan.area.tie], [['Центр'], false]);
-  u.book.undo(); assert.deepEqual([u.plan.area.names, u.plan.area.tie ?? true], [['Центр'], true]);
+  u.work.change('Помехи как были', { ...u.recipe(), capture: true }); u.work.rename(0, 'Центр'); await u.land();
+  assert.deepEqual([u.plan.area.names, u.plan.area.capture], [['Центр'], true]);
+  u.book.undo(); assert.deepEqual([u.plan.area.names, u.plan.area.capture], [['Центр'], false]);
 });
 
 test('a zone called anew before the answer: «Оставить как есть» returns the parameter and leaves the name', async () => {
   const u = await open({ type: 'nest' });
   u.book.edit('Удалённое возвращено', removeLinks(u.plan.shapes, new Set([planSteps({ shapes: u.plan.shapes, route: u.plan.route, thrown: [], faction: 'res', data: D }).plan.links.at(-1).id])));
-  u.work.change('Вершины как были', { ...u.recipe(), tie: false }); await u.land();
+  u.work.change('Портал возвращён', { ...u.recipe(), ...{ out: [D.portals.find((p) => u.plan.shapes[0].latLngs.some((q) => coordKey(q) === coordKey(p)) && !u.plan.area.base.some((q) => coordKey(q) === coordKey(p)))] } }); await u.land();
   assert.ok(u.work.ask, JSON.stringify(u.work.error));
   u.work.rename(0, 'Юг'); assert.ok(u.work.ask, 'the question stays');
   u.work.keep();
-  assert.deepEqual([u.plan.area.names, u.plan.area.tie ?? true], [['Юг'], true]);
-  u.work.change('Вершины как были', { ...u.recipe(), tie: false }); await u.land(); u.work.rename(0, 'Центр'); u.work.apply();
-  assert.deepEqual([u.plan.area.names, u.plan.area.tie], [['Центр'], false]);
+  assert.deepEqual([u.plan.area.names, u.plan.area.out], [['Юг'], undefined]);
+  u.work.change('Портал возвращён', { ...u.recipe(), ...{ out: [D.portals.find((p) => u.plan.shapes[0].latLngs.some((q) => coordKey(q) === coordKey(p)) && !u.plan.area.base.some((q) => coordKey(q) === coordKey(p)))] } }); await u.land(); u.work.rename(0, 'Центр'); u.work.apply();
+  assert.deepEqual([u.plan.area.names, u.plan.area.out.length], [['Центр'], 1]);
 });

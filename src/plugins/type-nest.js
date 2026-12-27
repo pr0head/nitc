@@ -17,13 +17,12 @@ export const nest = {
   },
   // each zone apart from the others is a load of its own, and a calculation has two dozen (plan-calc.js)
   zones: {
-    most: 6, title: 'Зона вершин', titles: 'Зоны вершин', name: 'Зона 1', step: 'Зона вершин',
+    most: 5, title: 'Зона вершин', titles: 'Зоны вершин', name: 'Зона 1', step: 'Зона вершин',
     full: (n) => `В матрёшке может быть не больше ${n} зон`, across: 'Зона пересекает основание: слои строятся с обеих сторон', beside: 'Зона по другую сторону основания достроит матрёшку туда',
     bare: (names) => `Нет вершин в зонах: ${names}. Их порталы не вкладываются в слои или до опорников не дотянуться`,
   },
-  // A plan of old has neither tie nor base, and its vertices are not linked; true is written where a new one has no base yet
-  own: [{ key: 'tie', none: false, fresh: true, open: (r) => r.tie ?? !!r.base, keep: (r, base) => (base.length ? r.tie === false : typeof r.tie === 'boolean'),
-    control: { text: 'Связать вершины: ещё два поля на слой', undo: 'Вершины как были' } }],
+  // no parameter: the mark of a plan of now that has no base yet. One of old has none either, and there its drawing tells it (baseOf)
+  own: [{ key: 'tie', none: false, fresh: true, open: () => true, keep: (r, base) => !base.length && r.tie === true }],
   ground: { beyond: true, over: true },
   baseOf: ({ shapes, tie }) => (tie === undefined ? sideOf(shapes) : []),
   byLines: nested,
@@ -34,7 +33,6 @@ export const nest = {
     const other = to(base[1]), tops = [...to(base[0])].filter((k) => k !== base[1] && other.has(k)), sizes = tops.map((k) => fieldSize([...recipe.base, spots.get(k)]) * KM2);
     return { layers: tops.length, sizes: tops.length ? [Math.min(...sizes), Math.max(...sizes)] : null };
   },
-  anew: (recipe, base) => base,
   refusals: {
     pick: (e, { num }) => `Подобрать оба опорника можно, пока в зоне до ${e.max} порталов, сейчас ${num(e.n)}. Выберите один сами`,
     enemy: (e, { or, quoted }) => `Опорник${quoted(e.name)} держит противник. ${or('выберите другой')}`,
@@ -68,7 +66,7 @@ function sideOf(shapes) {
 
 // Of a plan that comes with neither a type nor an area. A nest: triangles,
 // three at least, all over the same two portals, each strictly inside the next one
-// out, and maybe lines from a top to the next one («Связать вершины»), nothing else;
+// out, and maybe lines from a top to the next one, nothing else;
 // the order of the shapes and of their points is any.
 function nested(shapes) {
   const fields = shapes.filter((s) => s.type === 'polygon'), lines = shapes.filter((s) => s.type !== 'polygon');

@@ -35,21 +35,17 @@ test('С1: what is worked out is what «Земля» comes to, and can be built 
   }
 });
 
-test('С2: the fan from an anchor anywhere, begun anywhere, has no fewer fields than the wheel', () => {
+test('С2: the fan from an anchor anywhere has no fewer fields than the wheel', () => {
   let more = 0;
   for (let seed = 1; seed <= 200; seed++) {
     const r = rng(seed), n = 6 + r.int(50), d = district({ kind: KINDS[seed % 4], n, side: 1500, seed });
     const [x, y] = [[0.5, 0.5], [0.5, 0], [0, 0]][seed % 3], hub = middle(d, x, y);
-    // every fourth zone leaves the anchor out
-    const ring = seed % 4 ? d.ring : square(hub.x + 60, -30, 1530, 1530), b = build(d, 'fan', { base: [hub], ring });
+    const { ring } = d, b = build(d, 'fan', { base: [hub], ring });
     if (!b.made) continue;
     fine(b, d, `seed ${seed}`);
     const w = build(d, 'wheel', { base: [hub], ring });
     assert.ok(b.made.fields.length >= (w.made?.fields.length ?? 0), `seed ${seed}: ${b.made.fields.length} of the fan, ${w.made.fields.length} of the wheel`);
     more += b.made.fields.length - (w.made?.fields.length ?? 0);
-    const start = r.int(b.g.n), own = build(d, 'fan', { base: [hub], ring }, { start });
-    fine(own, d, `seed ${seed} from ${start}`);
-    if (b.made.throws.some(([i]) => i === start)) assert.equal(own.made.throws[0][0], start, 'it begins where it is told to');
   }
   assert.ok(more > 1000);
 });
@@ -74,10 +70,10 @@ test('the way round the plan has stays until another one gives more fields', () 
   }
 });
 
-// the fields of the wheel before its search came here, of seeds 1 to 24: how many, and a hash of them all
-const WHEELS = [[23, '149syx1uoaw'], [89, '2gca5q20yaa'], [101, '1syutfqwipy'], [11, '22tazr3wnm6'], [26, '2dp56exyvjo'], [89, '7n50wpotob'], [107, '1j42txqufl4'], [11, '2d4p29omro1'],
-  [11, 'g5kzxe9ysc'], [89, '1572bj9ieb0'], [115, '1vrb1fexhsn'], [11, '1xpf7m6gp8w'], [12, '2fopxeanru'], [89, '26xcu5kf60b'], [136, 'xjkybc5378'], [11, '1uvw8i0isqn'],
-  [14, 'pi2nyle6m8'], [89, '1fu9691s6r'], [121, '7mdkcshaia'], [11, '1t081j35m5t'], [25, 'b4bucbd37h'], [89, '1sew8tj8h8r'], [116, '1cinhqvu488'], [11, '1wr6g55bxkq']];
+// the fields of the wheel before its search came here, with all that is in the way taken down, of seeds 1 to 24: how many, and a hash of them all
+const WHEELS = [[39, 'lqo47dzpiz'], [89, '2gca5q20yaa'], [199, '18st73rb76l'], [11, '22tazr3wnm6'], [39, '1hsqdp8l27'], [89, '7n50wpotob'], [199, '1otslyrj5c7'], [11, '2d4p29omro1'],
+  [39, '27hp2fujudg'], [89, '1572bj9ieb0'], [199, 'kivpr4h81x'], [11, '1xpf7m6gp8w'], [39, '1w9ew4hhkx4'], [89, '26xcu5kf60b'], [199, '1oq7wruxj64'], [11, '1uvw8i0isqn'],
+  [39, 'm0tk6v5ufk'], [89, '1fu9691s6r'], [199, '1efaes6ho4p'], [11, '1t081j35m5t'], [39, 'liv6qnkky8'], [89, '1sew8tj8h8r'], [199, '1veokp4kp6l'], [11, '1wr6g55bxkq']];
 test('С3: the wheel is as it always was', () => {
   WHEELS.forEach((was, i) => {
     const seed = i + 1, d = district({ kind: KINDS[seed % 4], n: [12, 40, 90, 200][seed % 4], side: 2000, seed, neutral: 0, links: seed % 2 ? 6 : 0, enemy: seed % 2 ? 0.2 : 0 }), b = build(d, 'wheel', { base: [middle(d)] });
@@ -167,57 +163,36 @@ test('the same plan in whatever order the map has the portals', () => {
   }
 });
 
-test('a zone with a notch: links stay in it; an anchor outside is reached over its side', () => {
+test('a zone with a notch: links stay in it', () => {
   const ring = [at(-30, -30), at(2030, -30), at(2030, 2030), at(1000, 700), at(-30, 2030)], within = linkInRing(ring);
   for (let seed = 1; seed <= 20; seed++) for (const what of WAYS) {
     const d = district({ n: 60, side: 2000, seed }), b = build(d, what, { base: [middle(d, 0.5, 0.2)], ring });
     for (const [p, q] of points(b)) assert.ok(within(p, q), `${what} ${seed}`);
-    const above = middle(d, 0.5, 0.95), far = build(d, what, { base: [above], ring });
-    if (!far.made) continue;
-    fine(far, d, `${what} ${seed}`);
-    for (const t of points(far)) if (!t.some((p) => p.key === coordKey(above))) assert.ok(within(...t));
   }
 });
 
-test('levels, roles and arrows', () => {
-  const said = (b) => new Map(points(b).map(([p, q]) => [linkKey(p, q), p.key]));
+test('levels', () => {
   for (let seed = 1; seed <= 40; seed++) for (const what of WAYS) {
-    const r = rng(seed), d = district({ n: 30, side: 1500, seed, neutral: 0 }), hub = middle(d), b = build(d, what, { base: [hub] });
+    const r = rng(seed), d = district({ n: 30, side: 1500, seed, neutral: 0 }), hub = middle(d);
     // a portal of the first level reaches 2560 m at most here, so it takes a wide zone
     const wide = { ...d, portals: d.portals.map((p) => (p !== hub && r.chance(0.3) ? { ...p, ...at(p.x * 9, p.y * 9), level: 1 } : p)) };
     const w = build(wide, what, { base: [hub], ring: square(-300, -300, 14000, 14000) });
     if (w.made) fine(w, wide, `${what} ${seed}`);
-    const some = r.shuffle(d.portals.filter((p) => p !== hub)).slice(0, 3), roles = new Map([[coordKey(some[0]), 'in'], [coordKey(some[1]), 'out'], [coordKey(some[2]), 'in']]);
-    const q = build(d, what, { base: [hub] }, { roles });
-    fine(q, d, `${what} ${seed} roles`, { less: 3 });
-    const n = new Map(); // one that takes links throws only to another such one; one that throws takes them when it has thrown its eight
-    for (const [p, t] of points(q)) {
-      const [from, to] = [roles.get(p.key), roles.get(t.key)];
-      if (from !== to) { assert.notEqual(from, 'in'); if (to === 'out') assert.equal(n.get(t.key), 8); }
-      n.set(p.key, (n.get(p.key) ?? 0) + 1);
-    }
-    const arrows = new Map(r.shuffle(points(b)).slice(0, 4).map(([p, t]) => [linkKey(p, t), t.key])), a = build(d, what, { base: [hub] }, { arrows });
-    fine(a, d, `${what} ${seed} arrows`);
-    if (what === 'fan' || a.made.arrows !== false) for (const [id, from] of said(a)) if (arrows.has(id)) assert.equal(from, arrows.get(id), `an arrow not kept ${what} ${seed}`);
-    if (what === 'wheel') assert.equal(a.made.fields.length, b.made.fields.length, 'an arrow never costs the wheel a field');
   }
 });
 
 test('«Планировать снос»: only links with an end in the zone are crossed, one\'s own never', () => {
   const arc = (a, b) => greatArc([a.lat, a.lng], [b.lat, b.lng]);
-  let over = 0, more = 0;
+  let over = 0;
   for (let seed = 1; seed <= 30; seed++) for (const what of WAYS) {
     const d = district({ n: 60, side: 2000, seed, enemy: 0.2, links: 10, own: 5 }), [e, w] = [portalAt('w', -500, 1000, { faction: 'enl' }), portalAt('e', 2500, 1100, { faction: 'enl' })];
     const data = { ...d, portals: [...d.portals, e, w], links: [...d.links, { id: 'thru', a: e, b: w, faction: 'enl' }] };
-    const [round, down] = [false, true].map((capture) => build(data, what, { base: [middle(d, 0.5, 0.3)], capture }));
-    if (!round.made || !down.made) continue;
-    for (const b of [round, down]) fine(b, data, `${what} ${seed}`);
+    const down = build(data, what, { base: [middle(d, 0.5, 0.3)] });
+    if (!down.made) continue;
+    fine(down, data, `${what} ${seed}`);
     for (const l of data.links) for (const t of points(down)) if (arcsCross(arc(...t), arc(l.a, l.b))) { over++; assert.equal(l.faction, 'enl'); assert.notEqual(l.id, 'thru'); }
-    for (const l of data.links) for (const t of points(round)) assert.ok(!arcsCross(arc(...t), arc(l.a, l.b)));
-    assert.ok(points(round).flat().every((p) => !p.theirs), 'gone round, their portals are not taken');
-    more += down.made.fields.length - round.made.fields.length;
   }
-  assert.ok(over > 100 && more > 0);
+  assert.ok(over > 100);
 });
 
 test('300 portals, the most there can be, and the limit of the wheel is in checks, not in seconds', () => {
@@ -227,8 +202,8 @@ test('300 portals, the most there can be, and the limit of the wheel is in check
   assert.equal(all.stopped, false);
   assert.equal(all.fields.length, 299);
   // where links are in the way there is much to try
-  const busy = district({ n: 100, side: 1500, seed: 3, enemy: 0.2, links: 12, own: 4 }), b = calcGround({ type: 'star', recipe: emptyRecipe('star', { ring: busy.ring, base: [middle(busy)] }), data: busy, faction: 'res' });
-  const [cut, again] = [0, 1].map(() => wheel(b, { checks: 500 }));
+  const busy = district({ n: 100, side: 1500, seed: 3, enemy: 0.2, links: 12, own: 14 }), b = calcGround({ type: 'star', recipe: emptyRecipe('star', { ring: busy.ring, base: [middle(busy)] }), data: busy, faction: 'res' });
+  const [cut, again] = [0, 1].map(() => wheel(b, { checks: 1500 }));
   assert.equal(cut.stopped, true);
   assert.deepEqual(again.throws, cut.throws);
   assert.equal(wheel(b).stopped, false);

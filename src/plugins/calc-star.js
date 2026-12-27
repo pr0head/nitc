@@ -3,7 +3,7 @@
 // the anchor, or none can throw. No DOM and no map here.
 import { ENOUGH, starFields } from './calc-wheel.js';
 import { better, openOnly } from './calc-base.js';
-import { asTurned, full, spotIn, without } from './calc-common.js';
+import { full, spotIn, without } from './calc-common.js';
 import { calcOf } from './plan-route.js';
 import { GAME } from '../config.js';
 
@@ -15,7 +15,7 @@ export function raysOf(g) {
   const [hub] = g.base, out = [];
   for (let i = 0; i < g.n; i++) {
     if (i === hub || !g.use(i)) continue;
-    if (g.up(i, hub) || g.can(i, hub) || g.can(hub, i) || (g.room[hub] <= 0 && g.over(i, hub))) out.push(i);
+    if (g.up(i, hub) || g.can(i, hub) || g.can(hub, i)) out.push(i);
   }
   return out;
 }
@@ -24,14 +24,13 @@ export function raysOf(g) {
 // the former ones it sees, the farthest first: that link closes the largest field, and the
 // next ones two each. The turn from a former portal to this one has to be less than half a
 // circle, or the link passes on the other side of the anchor and covers those still to throw;
-// only the last one closes the ring with the first. start: the portal to begin at, by the
-// player; now: [portal, 1 or -1], where the plan begins and which way it goes: another way
-// round is taken only for more fields
+// only the last one closes the ring with the first. now: [portal, 1 or -1], where the plan begins
+// and which way it goes: another way round is taken only for more fields
 export function fan(g, how) {
   const open = openOnly(g), [all, less] = [fanOf(g, how), open && fanOf(open, how)];
   return less && (!all || less.fields.length > all.fields.length) ? less : all;
 }
-function fanOf(g, { start = -1, now = null } = {}) {
+function fanOf(g, { now = null } = {}) {
   const [hub] = g.base, o = g.xy[hub], rays = raysOf(g);
   if (rays.length < 2) return null;
   const angle = new Map(rays.map((i) => [i, Math.atan2(g.xy[i][1] - o[1], g.xy[i][0] - o[0])]));
@@ -40,8 +39,7 @@ function fanOf(g, { start = -1, now = null } = {}) {
   const turn = (a, b, way) => { const d = way * (angle.get(b) - angle.get(a)) % (2 * Math.PI); return d < 0 ? d + 2 * Math.PI : d; };
   // it begins after the widest gap: so the circle needn't close over itself
   const gap = round.map((p, k) => { const q = round[(k + 1) % m]; return m === 1 ? 0 : turn(p, q, 1) || (k === m - 1 ? 2 * Math.PI : 0); }), widest = gap.indexOf(Math.max(...gap));
-  const tries = angle.has(start) ? [[start, 1], [start, -1]] : [[round[(widest + 1) % m], 1], [round[widest], -1]];
-  const kept = now && tries.length && angle.has(now[0]) && (!angle.has(start) || start === now[0]) ? now : null;
+  const tries = [[round[(widest + 1) % m], 1], [round[widest], -1]], kept = now && angle.has(now[0]) ? now : null;
   if (kept) tries.unshift(kept);
   let best = null;
   const seen = new Set();
@@ -64,7 +62,7 @@ function sweep(g, hub, order, turn) {
   const apart = (p, q) => chords.every(([a, b]) => a === p || b === p || a === q || b === q || !cut(xy[p], xy[q], xy[a], xy[b]));
   for (let k = 0; k < order.length; k++) {
     const p = order[k];
-    if (!g.up(p, hub)) { if (g.can(p, hub)) put(p, hub); else if (left[hub] > 0) put(hub, p); else if (g.over(p, hub)) put(p, hub); else continue; }
+    if (!g.up(p, hub)) { if (g.can(p, hub)) put(p, hub); else if (left[hub] > 0) put(hub, p); else continue; }
     rayed.add(p);
     const to = [], from = []; // former ones this portal throws to; those that have to throw to it
     let edge = null; // the farthest out of those between, as seen from p: what is behind it isn't seen
@@ -79,7 +77,7 @@ function sweep(g, hub, order, turn) {
         edge = q;
       }
       if (!g.joins(p, q) || !apart(p, q)) continue;
-      if (g.can(p, q)) to.push(q); else if (g.can(q, p) && left[q] > 0) from.push(q); else if (left[q] <= 0 && g.over(p, q)) to.push(q);
+      if (g.can(p, q)) to.push(q); else if (g.can(q, p) && left[q] > 0) from.push(q);
     }
     from.sort((a, b) => g.len(p, a) - g.len(p, b));
     for (const q of from) { put(q, p); chords.push([p, q]); }
@@ -110,9 +108,8 @@ function wheelOf(g, { checks = WHEEL_CHECKS } = {}) {
   };
   let left = checks, stopped = false, fields = [];
   const checkpoint = () => { if (left-- <= 0) throw ENOUGH; };
-  const either = (a, b) => g.joins(i(a), i(b)) && (g.wanted(i(a), i(b), false) || g.wanted(i(b), i(a), false));
   try {
-    fields = starFields(list[hub], others.sort((a, b) => g.len(hub, i(a)) - g.len(hub, i(b)) || i(a) - i(b)), data, either,
+    fields = starFields(list[hub], others.sort((a, b) => g.len(hub, i(a)) - g.len(hub, i(b)) || i(a) - i(b)), data, (a, b) => g.joins(i(a), i(b)),
       { ...GAME, faction: g.faction }, (a, b) => g.up(i(a), i(b)), checkpoint, (found) => { fields = found; });
   } catch (error) {
     if (error !== ENOUGH) throw error;
@@ -124,7 +121,7 @@ function wheelOf(g, { checks = WHEEL_CHECKS } = {}) {
   });
   const throws = [...steps].sort((a, b) => a[0] - b[0]).map(([, t]) => t);
   if (!throws.length && !g.thrown.length) return null;
-  return { ...asTurned(g, throws), rays: new Set(throws.flat()).size - 1, stopped };
+  return { ...g.run(throws), rays: new Set(throws.flat()).size - 1, stopped };
 }
 
 // the way round the present fan goes: [its first portal, 1 or -1], by the keys
@@ -145,11 +142,11 @@ function turnOf(g, p, q) {
 
 // see calc-types.js
 export const maker = {
-  make({ g, recipe, start, shapes }) {
+  make({ g, recipe, shapes }) {
     const rays = raysOf(g).length, at = spotIn(g);
     if (rays < 2) without(g, 'rays', { n: rays });
     const now = recipe.way === 'fan' && roundOf(shapes, g.list[g.base[0]].key)?.map(at);
-    const made = recipe.way === 'fan' ? fan(g, { start: at(start), now: now && now.every((i) => i >= 0) ? [now[0], turnOf(g, ...now)] : null }) : wheel(g);
+    const made = recipe.way === 'fan' ? fan(g, { now: now && now.every((i) => i >= 0) ? [now[0], turnOf(g, ...now)] : null }) : wheel(g);
     if (!made?.fields.length) without(g, 'rays', { n: rays });
     return { g, recipe, made: full(g, made) };
   },

@@ -43,10 +43,9 @@ export function partsOf(recipe) {
   return { areas, between: areas.length > 1 ? all : null };
 }
 
-// load(points, options), links(points, options): area-snapshot.js; hand(): the keys the player has now, asked
-// for where no others are to be used → {keys} or {why, wait}; agent(): {faction} or null, who(): asks who it is; worker(): a new one; onChange(): state has changed
-export function createPlanCalc({ load, links, hand = async () => ({}), agent, who = async () => {}, pause, worker, onChange = () => {}, now = () => Date.now(), sleep = sleepFor }) {
-  let run = null; // {controller, worker, state: {phase: 'load', 'held': waits, till `until`, for `why`; 'keys', 'count', since, progress}}
+// load(points, options), links(points, options): area-snapshot.js; agent(): {faction} or null, who(): asks who it is; worker(): a new one; onChange(): state has changed
+export function createPlanCalc({ load, links, agent, who = async () => {}, pause, worker, onChange = () => {}, now = () => Date.now(), sleep = sleepFor }) {
+  let run = null; // {controller, worker, state: {phase: 'load', 'held': waits, till `until`, for `why`; 'count', since, progress}}
   let begun = null; // when the first of the calculations that have come to a pause has begun: what they have loaded is not asked for again
   let kept = [], between = null; // the last loads of areas far apart: the loader keeps one
 
@@ -103,15 +102,6 @@ export function createPlanCalc({ load, links, hand = async () => ({}), agent, wh
     return { data, partial };
   }
 
-  // → {keys} or {error}
-  async function inHand(my) {
-    my.state = { ...my.state, phase: 'keys' };
-    onChange();
-    const { keys, why = null, wait = 0 } = await hand();
-    if (run === my) { my.state = { ...my.state, phase: 'load' }; onChange(); }
-    return keys ? { keys } : { error: { code: 'stock', why, wait } };
-  }
-
   function count(my, input) {
     let tick, silent = 0;
     return new Promise((done) => {
@@ -128,8 +118,7 @@ export function createPlanCalc({ load, links, hand = async () => ({}), agent, wh
     }).finally(() => { clearInterval(tick); my.worker?.terminate(); my.worker = null; });
   }
 
-  // recipe, plan, thrown, hold, tasks, keys, color: as recalc() has them, but for a plan by the keys in hand
-  // those are hand()'s; refresh: the map anew, «Пересчитать».
+  // recipe, plan, thrown, hold, tasks, keys, color: as recalc() has them; refresh: the map anew, «Пересчитать».
   // → its result, or null: it was stopped or another one has begun
   async function start({ refresh = false, ...input }) {
     stop();
@@ -146,16 +135,14 @@ export function createPlanCalc({ load, links, hand = async () => ({}), agent, wh
         if (over()) return null;
         if (!agent()?.faction) result = { error: { code: 'faction' } };
         else {
-          const own = recipe.owned ? await inHand(my) : null;
-          if (over()) return null;
-          const { error, data, partial } = own?.error ? own : await bring(my, recipe, refresh);
+          const { error, data, partial } = await bring(my, recipe, refresh);
           if (over()) return null;
           if (error) result = { error };
           else {
             my.state = { ...my.state, phase: 'count' };
             onChange();
             const { portals, links: lines, fields, corners = [], observedAt } = data;
-            result = await count(my, { ...input, ...own, anew: refresh, at: Date.now(), faction: agent().faction, data: { portals, links: lines, fields, corners, shown: partial ? 0 : observedAt ?? now() } });
+            result = await count(my, { ...input, anew: refresh, at: Date.now(), faction: agent().faction, data: { portals, links: lines, fields, corners, shown: partial ? 0 : observedAt ?? now() } });
             if (result && !result.error) result.partial = partial;
           }
         }

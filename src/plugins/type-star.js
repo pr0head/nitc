@@ -11,19 +11,17 @@ export const star = {
     title: 'Опора', each: ['опору'], none: 'Не задана', undo: 'Опора прежняя', pressed: 'опора. Чтобы сменить её',
     step: () => 'Опора звезды', ask: () => 'Нажмите портал, к которому сойдутся линки',
   },
-  zones: { most: 1, title: 'Зона', name: 'Зона плана', step: 'Зона плана' },
+  zones: { most: 1, holds: true, title: 'Зона', name: 'Зона плана', step: 'Зона плана' },
   own: [{ key: 'way', none: 'wheel', fresh: 'fan', open: (r) => (r.way === 'fan' ? 'fan' : 'wheel'), keep: (r) => r.way === 'fan',
     control: { title: 'Что построить', list: [['fan', '<b>Веер</b><span>больше полей</span>'], ['wheel', '<b>Колесо</b><span>меньше бросков</span>']], undo: 'Способ прежний' } }],
-  ground: {},
+  ground: {}, razes: true,
   baseOf: ({ shapes, anchor, portals }) => hubOf(shapes, anchor, portals),
   // to the anchor, all of them
   numbers: ({ links, base }) => (base.length === 1 ? { keys: links.filter((e) => e.to.key === base[0]).length } : {}),
-  // a fan goes from any portal but the anchor, a wheel as it comes
-  anew: (recipe, base) => recipe.way === 'fan' && !base,
   refusals: {
-    enemy: (e, { or, quoted }) => `Опору${quoted(e.name)} держит противник. ${or('выберите другую')}`,
-    under: (e, { or, quoted }) => `Опора${quoted(e.name)} накрыта полем, линк к ней не кинуть. ${or('выберите другую')}`,
-    rays: (e, { num }) => `До опоры ${e.helps ? 'без сноса ' : ''}достают порталов: ${num(e.n)}. Нужно хотя бы два${e.helps ? '. Включите «Планировать снос» или измените зону' : ''}`,
+    outside: (e, { quoted }) => `Опора${quoted(e.name)} вне зоны. Передвиньте зону или выберите другую`,
+    under: (e, { quoted }) => `Опора${quoted(e.name)} накрыта полем, линк к ней не кинуть. Выберите другую`,
+    rays: (e, { num }) => `До опоры достают порталов: ${num(e.n)}. Нужно хотя бы два`,
   },
 };
 
