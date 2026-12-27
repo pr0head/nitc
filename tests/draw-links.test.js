@@ -215,12 +215,35 @@ test('Л14 the bases under a vertex, and those a field may still stand on', () =
   // two fields that share only the vertex
   const two = [tri(A, B, C), tri(C, D, F)];
   assert.deepEqual(ids(basesOf(two, C)), [id(A, B), id(D, F)].sort());
-  assert.deepEqual(ids(openBases(two, C)), [id(A, B), id(D, F)].sort());
+  // over AB it would have to take in F, too, that is linked to C: no place for that
+  assert.deepEqual(ids(openBases(two, C)), [id(D, F)]);
   assert.deepEqual(ids(basesOf(two, A)), [id(B, C)]);
   // lines make a field too, two of them do not, nor do three portals in a row
   assert.deepEqual(ids(basesOf([line(A, B), line(B, C), line(C, A)], C)), [id(A, B)]);
   assert.deepEqual(basesOf([line(B, C), line(C, A)], C), []);
   assert.deepEqual(basesOf([], C), []);
+});
+
+test('Л14 «Добавить поле» promises no more than there is: what is linked to the covered vertex has to fit under the field', () => {
+  const net = []; // places all round, near and far
+  for (let i = -30; i <= 30; i++) for (let j = -30; j <= 30; j++) net.push(p(50 + i * 0.0021 + 1e-5, 30 + j * 0.0033 + 1e-5));
+  const ring = (n) => Array.from({ length: n }, (_, k) => p(50 + 0.01 * Math.cos(2 * Math.PI * k / 7), 30 + 0.0155 * Math.sin(2 * Math.PI * k / 7))), hub = p(50, 30);
+  const star = (v, closed) => v.flatMap((a, k) => (k + 1 < v.length || closed ? [tri(hub, a, v[(k + 1) % v.length])] : []));
+  const check = (shapes, top, own) => {
+    const open = openBases(shapes, top).map((e) => e.id);
+    for (const b of basesOf(shapes, top)) if (pickField(shapes, b.a, b.b, [...own, ...net], { top }).p) assert.ok(open.includes(b.id), b.id);
+    return open.length;
+  };
+  // closed all around, no portal of the ring can be covered; the anchor neither
+  const all = ring(7), closed = star(all, true);
+  for (const top of [...all, hub]) assert.equal(check(closed, top, [...all, hub]), 0);
+  // a star open on one side: its ends can
+  const part = ring(4), shapes = star(part, false);
+  assert.ok(part.some((top) => check(shapes, top, [...part, hub]) > 0));
+  // a portal of the plan will do where a new one can't
+  const far1 = p(50.03, 30.01), out = [tri(A, B, C), line(far1, p(50.03, 30.05)), line(C, far1)];
+  assert.deepEqual(openBases(out, C).map((e) => e.id), [id(A, B)]);
+  assert.deepEqual(pickField(out, A, B, [far1], { top: C }).p, far1);
 });
 
 test('Л14 the next layer covers the outermost of nested fields and keeps what they have', () => {

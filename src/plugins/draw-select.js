@@ -7,8 +7,10 @@
 // changes nothing, though its portal may not be on the map now.
 //
 // «Добавить поле» covers the fields with a vertex at the picked portal by one more,
-// over the same base; of several bases the player taps one. Over a picked link
+// over the same base; of several bases that have a portal for it the player taps one. Over a picked link
 // without a field it puts the first. The new vertex is picked then, for the next layer.
+// It is there in «Свой рисунок» alone: a plan worked out gets its layers from its zone,
+// and one put by hand would go with the next recount.
 import L from 'leaflet';
 import { MAP } from '../config.js';
 import { bus } from '../state/bus.js';
@@ -23,13 +25,14 @@ import { nLinks } from './draw-strip.js';
 const CLICK_PX = 6;  // a mouse that moved less has clicked
 const FIELD_PX = 60; // how far out a field's vertex waits for its portal
 const ADD = 'Добавить поле'; // the first of the buttons, so that it stays under the finger
-const NO_FIELD = 'Нет портала, с которым поле не пересечёт другие линки';
+const NO_FIELD = 'На экране нет портала, с которым поле не пересечёт линки плана';
+const NO_ROOM = 'Ещё одно поле поверх полей этого портала пересечёт линки плана';
 
 // ov, marks, loose, shapes(): as in draw-pen.js; touch(): a finger, not a mouse;
 // edit(message, shapes, moved): a new version of the plan (draw-tools.js), moved: {from, to, free};
-// carry(key, to): the plan as it is dragged, no `to`: as it was; repaint(): the
+// byHand(): the plan is «Свой рисунок»; carry(key, to): the plan as it is dragged, no `to`: as it was; repaint(): the
 // colours, for the picked links; undo(): the last edit back
-export function createSelect({ map, ov, marks, dock, strip, snap, names, loose, touch, shapes, edit, carry, repaint, undo, flash, changed }) {
+export function createSelect({ map, ov, marks, dock, strip, snap, names, loose, touch, shapes, byHand, edit, carry, repaint, undo, flash, changed }) {
   const layer = L.layerGroup(), handles = L.layerGroup();
   let on = false, picked = new Set(), portal = null;
   let over = null, drag = null, links = new Map();
@@ -156,8 +159,8 @@ export function createSelect({ map, ov, marks, dock, strip, snap, names, loose, 
     edit('Удалённое возвращено', removeLinks(shapes(), ids));
     flash(`Удалено: ${nLinks(n)}`, { err: false, button: back });
   }
-  // over the link a–b; top: a vertex of the fields to cover
-  function addField({ a, b, color }, top) {
+  // where the next field over the link a–b would have its vertex; top: a vertex of the fields to cover. → see pickField()
+  function placeFor({ a, b }, top) {
     // with the portals not all known the vertex waits out past the field it
     // covers, or aside of the link; only a portal right there is taken
     const expect = (cover) => {
@@ -166,7 +169,10 @@ export function createSelect({ map, ov, marks, dock, strip, snap, names, loose, 
       const spot = top.add(dir.multiplyBy(FIELD_PX / len)), { lat, lng } = map.containerPointToLatLng(spot);
       return { at: { lat, lng }, near: (p) => px(p).distanceTo(spot) <= handleSize() / 2 };
     };
-    const got = pickField(shapes(), a, b, snap.targets().map((t) => t.p), { top, expect: snap.full() ? null : expect }), p = got.p || got.at;
+    return pickField(shapes(), a, b, snap.targets().map((t) => t.p), { top, expect: snap.full() ? null : expect });
+  }
+  function addField({ a, b, color }, top) {
+    const got = placeFor({ a, b }, top), p = got.p || got.at;
     if (!p) { flash(NO_FIELD); return; }
     if (!got.p) loose.add(coordKey(p));
     picked.clear(); portal = coordKey(p);
@@ -177,13 +183,17 @@ export function createSelect({ map, ov, marks, dock, strip, snap, names, loose, 
     const zoom = map.getZoom();
     if (!dock.sees(p, 0)) dock.fit([a, b, p], { maxZoom: zoom, minZoom: Math.min(zoom, MAP.minPortalZoom), spots: [p] });
   }
+  // the bases of the picked portal that have room for one more field, whatever portals the map shows
+  let room = null; // until the plan is another
+  const roomy = () => (room?.key === portal ? room : (room = { key: portal, open: openBases(shapes(), where(portal)) })).open;
   // the next field of the picked portal; pressed again while a base is asked for, it is off
   function nextField() {
     if (asked) { stopAsking(); return; }
-    const top = where(portal), open = openBases(shapes(), top);
+    if (!roomy().length) { flash(NO_ROOM); return; }
+    const top = where(portal), open = roomy().map(({ id }) => links.get(id)).filter((e) => { const { p, at } = placeFor(e, top); return p || at; });
     if (!open.length) flash(NO_FIELD);
-    else if (basesOf(shapes(), top).length === 1) addField(links.get(open[0].id), top);
-    else { asked = new Map(open.map(({ id }) => [id, links.get(id)])); over = null; draw(); changed(); }
+    else if (open.length === 1) addField(open[0], top);
+    else { asked = new Map(open.map((e) => [e.id, e])); over = null; draw(); changed(); }
   }
   function stopAsking() { asked = over = null; hush(); map.getContainer().style.cursor = ''; draw(); changed(); }
 
@@ -196,11 +206,11 @@ export function createSelect({ map, ov, marks, dock, strip, snap, names, loose, 
   function say() {
     if (!links.size) return { title: 'Выбрать', text: 'В плане пока нет линков, менять нечего.' };
     if (portal) {
-      const p = where(portal), id = names.at(p)?.id, own = of(portal), field = basesOf(shapes(), p).length > 0;
+      const p = where(portal), id = names.at(p)?.id, own = of(portal), field = byHand() && basesOf(shapes(), p).length > 0, shut = field && !roomy().length;
       const [title, text] = asked ? ['Выберите основание поля', 'Нажмите подсвеченный линк, над которым нужно поле.']
-        : [`${portalName(portal)}, ${nLinks(own.length)}`, field ? 'Новое поле накроет прежние над тем же основанием.' : ''];
+        : [`${portalName(portal)}, ${nLinks(own.length)}`, field && !shut ? 'Новое поле накроет прежние над тем же основанием.' : ''];
       return { title, text, still: true, buttons: [
-        field && { label: ADD, onClick: nextField, on: asked ? true : null },
+        field && { label: ADD, onClick: nextField, on: asked ? true : null, off: shut },
         { label: 'Удалить его линки', onClick: () => remove(new Set(own.map((e) => e.id))) },
         id && { label: 'Карточка', onClick: () => bus.emit('openPortal', { portal: { id, name: names.at(p).name, lat: p.lat, lng: p.lng } }) },
       ] };
@@ -208,7 +218,7 @@ export function createSelect({ map, ov, marks, dock, strip, snap, names, loose, 
     if (picked.size) {
       const one = picked.size === 1 && links.get([...picked][0]);
       return { title: one ? linkName(one) : `Выбрано: ${nLinks(picked.size)}`, text: 'Можно выбрать ещё линки. Нажатие снимает выбор.', still: true, buttons: [
-        one && !apexes(shapes(), one.a, one.b).length && { label: ADD, onClick: () => addField(one) },
+        one && byHand() && !apexes(shapes(), one.a, one.b).length && { label: ADD, onClick: () => addField(one) },
         { label: 'Удалить', onClick: () => remove(new Set(picked)) },
         { label: 'Перекрасить', onClick: repaint },
       ] };
@@ -221,7 +231,7 @@ export function createSelect({ map, ov, marks, dock, strip, snap, names, loose, 
   // the plan is another now: what is gone from it is not picked either
   function sync() {
     if (!on) return;
-    links = linksOf(shapes()); forget();
+    links = linksOf(shapes()); room = null; forget();
     for (const id of picked) if (!links.has(id)) picked.delete(id);
     if (portal && !where(portal)) portal = null;
     over = asked = null;

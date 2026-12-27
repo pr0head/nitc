@@ -171,7 +171,7 @@ export function mountDrawTools(container, engine, menu) {
   const shared = { map, ov: OV, marks: PANE, dock, snap, names, loose, shapes: () => book.shapes, flash, changed: () => hint() };
   const pen = createPen({ ...shared, reach: () => (touch() ? 22 : 10), color: () => color,
     add: (shape, message) => edit(message, addShapes(book.shapes, [shape])) });
-  const select = createSelect({ ...shared, strip, touch, edit, carry, undo, repaint: () => palette.open() });
+  const select = createSelect({ ...shared, strip, touch, byHand: () => (plans.active()?.type ?? 'own') === 'own', edit, carry, undo, repaint: () => palette.open() });
 
   // pressing the lit-up tool again puts it away
   const toggle = (t) => screen.go({ type: 'tool', tool: t });

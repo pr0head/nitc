@@ -22,15 +22,16 @@ export function createStrip(dock) {
     if (i >= 0) acts[i].onClick();
   });
   return {
-    // what: {title, text, buttons: [{label, onClick, on, primary}], still} or null; still: the
+    // what: {title, text, buttons: [{label, onClick, on, off, primary}], still} or null; off: dimmed,
+    // a press only says why; still: the
     // buttons are pressed again and again, a new title must not move them
     set(what) {
       acts = what?.buttons?.filter(Boolean) || [];
-      const now = what ? JSON.stringify([what.title, what.text, acts.map((b) => [b.label, b.on])]) : '';
+      const now = what ? JSON.stringify([what.title, what.text, acts.map((b) => [b.label, b.on, b.off])]) : '';
       if (now !== shown) {
         shown = now;
         title.textContent = what?.title || ''; text.textContent = what?.text || '';
-        row.innerHTML = acts.map((b) => `<button type="button" class="ui-btn${b.primary ? ' primary' : ''}"${b.on == null ? '' : ` aria-pressed="${b.on}"`}>${esc(b.label)}</button>`).join('');
+        row.innerHTML = acts.map((b) => `<button type="button" class="ui-btn${b.primary ? ' primary' : ''}"${b.on == null ? '' : ` aria-pressed="${b.on}"`}${b.off ? ' aria-disabled="true"' : ''}>${esc(b.label)}</button>`).join('');
         row.hidden = !acts.length;
         el.classList.toggle('still', !!what?.still);
         dock.fill(!!what);

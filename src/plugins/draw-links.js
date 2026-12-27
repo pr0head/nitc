@@ -210,14 +210,38 @@ export function basesOf(shapes, top, near = ends(shapes)) {
 }
 // Those a next field may stand on. On the others none can, whatever its portal: an
 // end of the base is under a field of the plan that the fields to cover are not
-// under, so a link from that end would cross its side.
+// under, so a link from that end would cross its side; or it can't take in all
+// that is linked to the vertex it covers (roomOver), as in a star closed all around.
+// One of the plan's own portals may still do there.
 export function openBases(shapes, top) {
-  const near = ends(shapes);
+  const near = ends(shapes), own = [...new Map([...near.values()].flatMap((m) => [...m])).values()], arcs = arcsOf(shapes);
   const fields = shapes.filter((s) => s.type === 'polygon' && s.latLngs.length === 3).map((s) => fieldTest(s.latLngs));
   return basesOf(shapes, top, near).filter(({ a, b }) => {
     const cover = outermost(apexes(shapes, a, b, near), a, b, top);
-    return !fields.some((under) => (under(a) || under(b)) && !under(cover));
+    if (fields.some((under) => (under(a) || under(b)) && !under(cover))) return false;
+    return roomOver(near, a, b, cover) || !!pickField(shapes, a, b, own, { top, arcs, near }).p;
   });
+}
+// Whether a new portal may be the vertex of a field over a–b that covers `cover`. Whatever hangs together
+// with it by links past a and b is inside then, too, or a link would cross a side: so all of it is on the
+// one side of a–b, and the sides that take it in from a and from b have to meet
+const SLACK = 0.01; // radians: for the sphere; the portals themselves say the last word
+function roomOver(near, a, b, cover) {
+  const seen = new Set([a, b, cover].map(coordKey)), queue = [cover], bank = fieldBank(a, b, cover);
+  const [A, B] = [a, b].map(latLng), turn = (from, to, p) => angleAt(from, to, latLng(p));
+  let atA = 0, atB = 0;
+  while (queue.length) {
+    const p = queue.pop();
+    if (fieldBank(a, b, p) !== bank) return false;
+    atA = Math.max(atA, turn(A, B, p)); atB = Math.max(atB, turn(B, A, p));
+    for (const [k, q] of near.get(coordKey(p)) ?? []) if (!seen.has(k)) { seen.add(k); queue.push(q); }
+  }
+  return atA + atB < Math.PI + SLACK;
+}
+// between the links from `from` to p and to q
+function angleAt(from, p, q) {
+  const u = greatArc(from, p).N, v = greatArc(from, q).N, dot = u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
+  return Math.acos(Math.max(-1, Math.min(1, dot / (Math.hypot(...u) * Math.hypot(...v)))));
 }
 
 // The vertex of the next field over the link a–b, one of `portals`, the nearest
@@ -225,9 +249,10 @@ export function openBases(shapes, top) {
 // covered; without it the link has no field yet and either side will do.
 // expect(cover) — given while not all the portals are known: {at, near(p)}, the
 // spot the vertex should be at and whether a portal is close enough to it.
+// arcs, near: arcsOf() and ends() of the shapes, if there already.
 // → {p} a portal, {at} a spot without one, or {} — nothing fits
-export function pickField(shapes, a, b, portals, { top, expect } = {}) {
-  const arcs = arcsOf(shapes), tops = apexes(shapes, a, b), cover = top ? outermost(tops, a, b, top) : null;
+export function pickField(shapes, a, b, portals, { top, expect, arcs = arcsOf(shapes), near: linked } = {}) {
+  const tops = apexes(shapes, a, b, linked), cover = top ? outermost(tops, a, b, top) : null;
   const used = new Set([a, b, ...tops].map(coordKey));
   const fits = (p) => !used.has(coordKey(p)) && fieldBank(a, b, p) !== 0 && (!cover || fieldTest([a, b, p])(cover)) &&
     [a, b].every((v) => { const arc = greatArc(latLng(v), latLng(p)); return !arcs.some((x) => arcsCross(arc, x)); });
