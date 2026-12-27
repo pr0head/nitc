@@ -25,8 +25,11 @@ export const keepOrder = ({ shapes, route = null }, steps, { app = false, late =
     if (!auto) open.start = open.end = null;
   }) };
 };
-// back to the order the app chooses
-export const dropOrder = ({ shapes, route = null }) => pinOrder(shapes, route, null);
+// back to the order the app chooses. input: what planSteps() takes
+export function dropOrder(input) {
+  const next = pinOrder(input.shapes, input.route ?? null, null);
+  return settled({ ...input, ...next }, strayed(next));
+}
 // The links the list goes round, if none of them is on the map any more and there is still something to throw → {links:
 // [their ends], auto: the list was the app's before too}, else null. The map is to have shown all of the plan's place
 export function roundGone({ route = null }, now) {
@@ -85,6 +88,40 @@ export function setRole({ shapes, route = null }, portal, role) {
     const key = note(spotOf(portal));
     if (role) open.roles.set(key, role); else open.roles.delete(key);
   })) };
+}
+
+// The same by a press of the player: with the throws of portals nothing is said of as the app chooses. input: what
+// planSteps() takes
+export function sayRole(input, portal, role) {
+  // first as if nothing were said of it: what is right without the role is right for it to go on from
+  const free = setRole(input, portal, null), key = coordKey(portal), next = settled({ ...input, ...free }, [...(role ? [] : [key]), ...strayed(free).filter((k) => role || k !== key)]);
+  return { ...(role ? setRole(next, portal, role) : next), arrows: free.arrows };
+}
+
+// how many times one comes to the portal by the calculation
+const visitsOf = (shapes, key) => new Set([...(calcOf(shapes) ?? new Map()).values()].filter((c) => c.from === key).map((c) => c.step)).size;
+// the portals nothing is said of that one comes to more than twice by it
+const strayed = ({ shapes, route }) => { const { roles } = openRoute(route); return [...new Set([...(calcOf(shapes) ?? new Map()).values()].map((c) => c.from))].filter((key) => !roles.has(key) && visitsOf(shapes, key) > 2); };
+// A plan worked out while a portal was said to throw has its throws one by one between those of others. With nothing
+// said of it any more one would go there and back each time (a calculation without roles never comes to an anchor
+// more than twice): the throws go from their other ends then, where the way is shorter for it and it costs nothing.
+// A list of the player's stays as it is. → {shapes, route}
+function settled(input, keys) {
+  let { shapes, route = null } = input;
+  for (const key of openRoute(route).steps ? [] : keys) {
+    const calc = calcOf(shapes);
+    if (visitsOf(shapes, key) < 2) continue;
+    const count = (it) => planSteps({ ...input, shapes, route, ...it, usual: true }), was = count({});
+    // as if it only took them, so the limits of the others and what is thrown already are looked at
+    const portal = was.plan.portals.find((p) => p.key === key), there = portal && count(setRole({ shapes, route }, portal, 'in'));
+    const from = new Map((there?.throws ?? []).filter((e) => e.to.key === key && !e.pin && !e.back && calc.get(e.id)?.from === key).map((e) => [e.id, e.from.key]));
+    if (!from.size) continue;
+    const turned = shapes.map((s) => (s.nitc?.calc ? { ...s, nitc: { ...s.nitc, calc: s.nitc.calc.slice() } } : s));
+    eachSide(turned, (id, s, i) => { if (from.has(id) && s.nitc?.calc?.[i]) s.nitc.calc[i] = Math.abs(s.nitc.calc[i]) * (coordKey(s.latLngs[i]) === from.get(id) ? 1 : -1); });
+    const next = told(turned, route), x = was.total, y = count(next).total;
+    if (y.bad.length <= x.bad.length && y.fields >= x.fields && y.path < x.path - 0.5) ({ shapes } = next);
+  }
+  return { shapes, route };
 }
 
 // What to do about the hurdles: portal of theirs to take down (a virus on one's own),

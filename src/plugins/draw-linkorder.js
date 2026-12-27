@@ -37,6 +37,9 @@ import { closedFields } from '../game/link-rules.js';
 
 const far = (a, b) => distanceM([a.lat, a.lng], [b.lat, b.lng]);
 
+// steps of one portal in a row are one
+const inRow = (list) => list.reduce((to, s) => { if (to[to.length - 1]?.portal === s.portal) to[to.length - 1].links.push(...s.links); else to.push(s); return to; }, []);
+
 // link → the fields it is a side of
 export function fieldsByLink(fields) {
   const out = new Map();
@@ -63,7 +66,7 @@ function throwLinks(links, done, byLink) {
 // the map or not, and their steps go first (after the numbered ones), so that
 // throwing in order moves nothing of what is left.
 // start, end: portal keys. calc: the numbers are those the plan was worked out with, not the
-// player's: then the first step of `start` goes to the front, while nothing is thrown (after that only
+// player's: then steps of one portal in a row are one, the first step of `start` goes to the front, while nothing is thrown (after that only
 // the step begun can), and the last one of `end` behind all others. out: the keys of the portals said to throw; ready(p):
 // p can be thrown to at once, its key is in hand; fresh: nothing of the plan is done yet; begin: the portal the player begins at. world: linkWorld() of the same two, if it is there already.
 // Returns { steps, manual, lost }, lost: how many of the drawn triangles don't form. Each step
@@ -99,6 +102,8 @@ export function createOrder(r, data, thrown = [], { calc = false, out = new Set(
     if (!byNum.has(k)) { byNum.set(k, { portal: e.from, links: [] }); placed.push(byNum.get(k)); }
     byNum.get(k).links.push(e);
   }
+  // a role or an arrow has a link go from another portal than it was worked out for
+  if (calc) placed.splice(0, placed.length, ...inRow(placed));
   const loose = new Map();
   for (const e of r.links.filter((x) => x.step == null)) {
     const s = placed.find((x) => x.portal === e.from);
@@ -139,9 +144,7 @@ export function createOrder(r, data, thrown = [], { calc = false, out = new Set(
   // still to throw. All the rest wait for the end. The fewest throws that can't be made are best, then
   // the most fields, then the shortest way. Once the player has left, nothing is added to the first visit
   function gather() {
-    // the steps such throws parted are one again
-    const joined = (list) => list.reduce((to, s) => { if (to[to.length - 1]?.portal === s.portal) to[to.length - 1].links.push(...s.links); else to.push(s); return to; }, []);
-    const last = known.get(marked[marked.length - 1])?.from, front = joined(placed.filter(over)), others = joined(placed.filter((s) => !over(s)));
+    const last = known.get(marked[marked.length - 1])?.from, front = inRow(placed.filter(over)), others = inRow(placed.filter((s) => !over(s)));
     if (others[0] && others[0].portal === last && front[front.length - 1]?.portal === last) others[0].links.unshift(...front.pop().links);
     const busy = new Set(others.map((s) => s.portal)), throwers = new Set(r.links.map((e) => e.from)), rear = +!!others[0]?.links.some((e) => initial.has(e.id));
     const count = (e) => (byLink.get(e.id) ?? []).length;
@@ -204,7 +207,7 @@ export function createOrder(r, data, thrown = [], { calc = false, out = new Set(
       for (const s of front) s.links = s.links.filter((e) => !made.includes(e));
     }
     const ahead = (list) => list.sort((x, y) => (y === on) - (x === on));
-    placed.splice(0, placed.length, ...joined(front.filter((s) => s.links.length)), ...(rear ? [] : ahead(first)), ...others.slice(0, rear), ...(rear ? first : []), ...others.slice(rear));
+    placed.splice(0, placed.length, ...inRow(front.filter((s) => s.links.length)), ...(rear ? [] : ahead(first)), ...others.slice(0, rear), ...(rear ? first : []), ...others.slice(rear));
     late.push(...ahead(end));
     return best.bad <= worth(asWas, before0).bad;
   }

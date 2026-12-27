@@ -16,7 +16,7 @@ import { coordKey, linkRangeM } from '../game/link-rules.js';
 import { esc } from '../ui/esc.js';
 import { ampsText, arrowPins, numberPins, troubled, wayText } from './draw-linkplan.js';
 import { need } from './link-plan.js';
-import { edgesOf, dropArrows, dropOrder, keepOrder, priceOf, returnLinks, rolesOf, roundGone, setEdge, setRole, turnLink } from './plan-edits.js';
+import { edgesOf, dropArrows, dropOrder, keepOrder, priceOf, returnLinks, rolesOf, roundGone, sayRole, setEdge, turnLink } from './plan-edits.js';
 import { checkText, clearText } from './plan-check.js';
 import { cap, changeText, costText, fieldsText, isBetter, keysText, linkBlockText, nameOf, pathText, quoted, shortText, signedPath as signed, taskText, thingsText } from './plan-steps.js';
 import { VIRUS, virusText } from './plan-problems.js';
@@ -95,7 +95,7 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
   const turnById = (id) => { const e = it.now.plan.links.find((x) => x.id === id); if (e) turn(e); };
   const turn = (e) => edit(turnLink(input(), e), (after) => `Линк кинете с ${quoted(e.to, true)}${besides(after)}`);
   function role(p, value) {
-    const change = setRole(input(), p, value === 'auto' ? null : value);
+    const change = sayRole(input(), p, value === 'auto' ? null : value);
     edit(change, (after) => cap({ in: `${quoted(p)} принимает линки`, out: `${quoted(p)} кидает линки`, auto: `${quoted(p)}: направления выбирает приложение` }[value]) +
       besides(after) + (change.arrows ? `. Ручные стрелки у ${quoted(p, true)} сняты: ${change.arrows}` : ''));
   }

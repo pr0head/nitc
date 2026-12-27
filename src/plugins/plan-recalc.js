@@ -181,8 +181,8 @@ function work({ recipe, plan, data, faction, thrown = [], hold, tasks = new Map(
   const worth = (it, now) => worthOf(count, whole(it), raze, now, openRoute(it.route).skip);
   // how much of what the player asked for the steps have; what is thrown has begun without it
   const heed = (now) => {
-    const list = now.steps.filter((s) => s.todo.length);
-    return (!up.length && !!open.start && list[0]?.portal.key === open.start) + (!!open.end && list.at(-1)?.portal.key === open.end);
+    const list = now.steps.filter((s) => s.todo.length), first = now.steps.find((s) => !s.done);
+    return (!up.length && !!open.start && first?.portal.key === open.start) + (!!open.end && list.at(-1)?.portal.key === open.end);
   };
   // stays: it is of the drawing there is, and so is the order
   function dress(made, stays = false) {

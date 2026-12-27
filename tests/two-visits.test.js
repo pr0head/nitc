@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { coordKey } from '../src/game/link-rules.js';
 import { arrowPlaces } from '../src/plugins/draw-linkplan.js';
 import { createWalk } from '../src/plugins/link-walk.js';
-import { keepOrder, setEdge, setRole } from '../src/plugins/plan-edits.js';
+import { dropOrder, keepOrder, sayRole, setEdge, setRole } from '../src/plugins/plan-edits.js';
 import { endPlace } from '../src/plugins/plan-prices.js';
 import { recalc } from '../src/plugins/plan-recalc.js';
 import { emptyRecipe } from '../src/plugins/plan-recipe.js';
@@ -27,6 +27,14 @@ function planOf(what, data, throwers = 1, begin = null) {
   if (begin != null) it = setEdge(it, 'start', data.portals[begin]);
   return { input: { shapes: it.shapes, route: it.route, thrown: [], faction: 'res', data }, throwers: base.slice(0, throwers).map(coordKey) };
 }
+// worked out with the first anchor said to throw, then «Авто» again: the throws are as they were worked out
+function formerOf(what, data, begin = null) {
+  const [type, more] = TYPES[what], base = data.portals.slice(0, type === 'nest' ? 2 : 1), recipe = emptyRecipe(type, { ring, base, ...more });
+  const free = recalc({ recipe, plan: { shapes: [], route: null, area: null }, data, faction: 'res', anew: true }).next, said = setRole(free, base[0], 'out');
+  const made = recalc({ recipe, plan: { ...free, shapes: [], route: said.route }, data, faction: 'res', anew: true }).next;
+  const it = begin == null ? made : setEdge(made, 'start', data.portals[begin]), input = { thrown: [], faction: 'res', data };
+  return { recipe, base, area: made.area, said: { ...input, shapes: it.shapes, route: it.route }, bare: { ...input, ...setRole(it, base[0], null) }, freed: { ...input, ...sayRole({ ...input, ...it }, base[0], null) } };
+}
 const visits = (now, key) => now.steps.filter((s) => s.portal.key === key && s.todo.length).length;
 
 test('a portal that throws is come to twice at most; a nest and a wheel lose nothing by that', () => {
@@ -45,6 +53,34 @@ test('nothing but the base is thrown at the first visit while the other portals 
   const own = now.steps.filter((s) => s.portal.key === key && s.todo.length);
   assert.deepEqual(own.slice(0, -1).flatMap((s) => s.todo.map((e) => e.to.key)).filter((k) => k !== base), []);
   assert.equal(now.steps.at(-1), own.at(-1));
+});
+
+test('«Авто» after «Кидает»: nobody is sent back and forth, no field is lost, and the way is no longer', () => {
+  let shorter = 0;
+  for (let seed = 1; seed <= 12; seed++) for (const what of ['nest', 'bare', 'wheel']) for (const begin of [null, 0]) {
+    const data = zone(seed, false), tell = `${what} ${seed} ${begin}`, { base, said, bare } = formerOf(what, data, begin), key = coordKey(base[0]);
+    const was = planSteps(said), left = planSteps(bare), pinned = keepOrder(bare, left.steps), dropped = planSteps({ ...bare, ...dropOrder({ ...bare, ...pinned }) }), free = planSteps({ ...said, ...sayRole(said, base[0], null) });
+    for (const now of [dropped, free]) {
+      assert.ok(visits(now, key) <= 2, `${tell}: ${visits(now, key)}`);
+      assert.deepEqual([now.total.fields, now.total.bad], [was.total.fields, []], tell);
+    }
+    assert.ok(free.total.path <= left.total.path + 1, tell);
+    shorter += free.total.path < left.total.path - 1;
+    // a role of the other anchor sets it right too
+    if (base[1]) for (const role of ['in', 'out']) { const now = planSteps({ ...bare, ...sayRole(bare, base[1], role) }); assert.ok(visits(now, key) <= 2, `${tell} ${role}`); assert.equal(now.total.fields, was.total.fields, `${tell} ${role}`); }
+    // one portal in a row is one step
+    for (const now of [was, dropped, free]) now.steps.forEach((s, i) => assert.ok(!s.todo.length || !now.steps[i + 1]?.todo.length || now.steps[i + 1].portal.key !== s.portal.key, tell));
+  }
+  assert.ok(shorter > 20, String(shorter));
+});
+
+test('worked out anew with a portal to begin at: a longer way is not kept for beginning with a throw there', () => {
+  for (let seed = 1; seed <= 12; seed++) {
+    const data = zone(seed, false), { recipe, area, bare } = formerOf('nest', data, 0), plan = { shapes: bare.shapes, route: bare.route, area };
+    const { next } = recalc({ recipe, plan, data, faction: 'res', anew: true }), fresh = recalc({ recipe, plan: { ...plan, shapes: [] }, data, faction: 'res', anew: true }).next;
+    const path = (it) => planSteps({ ...bare, shapes: it.shapes, route: it.route }).total.path;
+    assert.ok(path(next) <= path(fresh) + 1, `${seed}: ${path(next)} > ${path(fresh)}`);
+  }
 });
 
 test('portals ready with their keys in hand: once is enough', () => {
@@ -120,8 +156,8 @@ test('a base thrown back from the other anchor stays so once that one is taken',
 });
 
 test('while it is built, portal after portal taken and marked, the rest of the list stays as it was', () => {
-  for (let seed = 1; seed <= 8; seed++) for (const what of Object.keys(TYPES)) for (const [count, begin] of what === 'nest' ? [[1], [2], [0, 0], [0, 1], [1, 0], [1, 1], [2, 0]] : [[1], [1, 0]]) {
-    const data = zone(seed, false), { input } = planOf(what, data, count, begin), tell = `${what} ${seed} ${count} ${begin}`;
+  for (let seed = 1; seed <= 8; seed++) for (const what of Object.keys(TYPES)) for (const [count, begin] of what === 'nest' ? [[1], [2], [0, 0], [0, 1], [1, 0], [1, 1], [2, 0], ['former'], ['former', 0]] : [[1], [1, 0], ['former']]) {
+    const data = zone(seed, false), { input } = count === 'former' ? { input: formerOf(what, data, begin).freed } : planOf(what, data, count, begin), tell = `${what} ${seed} ${count} ${begin}`;
     const taken = new Set(), thrown = [], { steps: all, total: { fields: first } } = planSteps(input);
     // of more than 24 steps with the beginning said the ends are looked at only once it is begun
     if (begin != null && all.length > 24) continue;
