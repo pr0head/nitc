@@ -2,8 +2,8 @@
 расчёт: есть
 имя: «Пd24»
 хранится: ring,mode,anchor,capture,start,base,way,made,seen 1v2010q8cgn
-числа: {"fields":62,"links":77,"path":9244.954902899064,"bad":0,"skipped":0,"keys":29,"used":30}
-  <p class="pp-main">Полей: 62 · линков: 77 · путь 9,2 км</p>
+числа: {"fields":64,"links":78,"path":9244.954902899064,"bad":0,"skipped":0,"keys":29,"used":30}
+  <p class="pp-main">Полей: 64 · линков: 78 · путь 9,2 км</p>
   <p class="pp-more">Порталов в зоне: 30, в плане: 30, ключей опоры: 29</p>
   <h4>Опора</h4>
   <div class="pp-row">
@@ -534,7 +534,7 @@
   <h4>Исключённые порталы</h4>
   <div class="pp-row">
   <span class="pp-name">
-  <b title="Пd24">Пd24</b>
+  <button type="button" class="pp-to" data-act="card" data-v="0" title="Открыть карточку портала">Пd24</button>
   </span>
   <button type="button" class="ui-icon" data-act="back" data-v="0" title="Вернуть в план" aria-label="Вернуть в план Пd24">×</button>
   </div>

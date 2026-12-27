@@ -72,6 +72,7 @@ test('П2: each kind of the player\'s own work asks, what is kept anyway doesn\'
 });
 
 test('П3: arrows, links left out, roles, where to begin and finish, what to take down, colours', () => {
+  let held = 0;
   for (const what of TYPES) {
     let p = plan(what);
     const now = steps(p), [one, two] = now.plan.links.filter((e) => e.from.out < 7 && e.to.out < 7 && e.calc).slice(-9, -7), out = D.portals.find((q) => ![one.a, one.b, two.a, two.b, ...p.area.base].some((x) => (x.key ?? coordKey(x)) === coordKey(q)));
@@ -83,7 +84,10 @@ test('П3: arrows, links left out, roles, where to begin and finish, what to tak
     const got = again(p, { out: [out] }), open = openRoute(got.next.route), ids = idsOf(got.next);
     assert.ok(got.next.shapes.every((s) => s.color === '#112233'));
     assert.equal(open.raze.size, 1);
-    if (ids.has(two.id)) { assert.ok(open.skip.has(two.id)); assert.equal(got.stats.skipped, 1); assert.equal(open.end, two.a.key); assert.ok(got.stats.less >= 0); }
+    if (ids.has(two.id)) { assert.ok(open.skip.has(two.id)); assert.equal(got.stats.skipped, 1); assert.ok(got.stats.less >= 0); }
+    // the end stays, unless it made throws impossible: then it goes alone, and that is said
+    if (got.lost.edges.length) { assert.deepEqual(got.lost.edges, ['end']); assert.equal(open.end, null); assert.ok(steps(p).total.bad.length > 0, what); }
+    else if (ids.has(two.id)) { assert.equal(open.end, two.a.key); held++; }
     const after = steps(got.next).plan.links.find((e) => e.id === one.id);
     if (what === 'fan' && after) assert.equal(after.from.key, one.to.key, 'the arrow holds');
     if (after?.pin) assert.equal(after.from.key, one.to.key);
@@ -93,6 +97,7 @@ test('П3: arrows, links left out, roles, where to begin and finish, what to tak
     const q = { ...p, ...setRole(input(p), { ...now.steps[2].portal }, 'out') }, no = again(q, { out: [D.portals.find((x) => coordKey(x) === now.steps[2].portal.key)] });
     assert.equal(openRoute(no.next.route).roles.size, 0);
   }
+  assert.ok(held > 0);
 });
 
 test('П4: the player\'s own order stays while it costs nothing; else it is told how much it would', () => {
@@ -154,7 +159,9 @@ test('П10, М6: a part is thrown: as many marks and no fewer fields, none of th
     const d = district({ kind: KINDS[seed % 4], n: 36, side: 1600, seed, neutral: 0, enemy: 0.1, links: 4 }), p = plan(TYPES[seed % 3], {}, d);
     if (!p) continue; // the anchor is under a field of theirs
     const thrown = order(p).slice(0, Math.round(order(p).length * share));
-    const shown = { ...d, links: [...d.links, ...(seed % 2 ? steps(p, [], d).plan.links.filter((e) => thrown.includes(e.id)).map((e) => ({ id: e.id, a: e.from, b: e.to, faction: 'res' })) : [])] };
+    // theirs in the place of a thrown one is down, and its field: while it stands, the mark says nothing
+    const taken = (a, b) => thrown.includes([coordKey(a), coordKey(b)].sort().join('|'));
+    const shown = { ...d, fields: d.fields.filter(({ v }) => !v.some((q, i) => taken(q, v[(i + 1) % 3]))), links: [...d.links.filter((l) => !taken(l.a, l.b)), ...(seed % 2 ? steps(p, [], d).plan.links.filter((e) => thrown.includes(e.id)).map((e) => ({ id: e.id, a: e.from, b: e.to, faction: 'res' })) : [])] };
     const was = steps(p, thrown, shown).total.fields, got = again(p, {}, { thrown, data: shown });
     assert.ok(got.stats.fields >= was, `${seed} ${share}: ${was} → ${got.stats.fields}`);
     const out = d.portals.find((q) => coordKey(q) === (thrown.at(-1) ?? order(p)[0]).split('|')[seed % 2]);

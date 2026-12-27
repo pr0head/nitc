@@ -158,7 +158,7 @@ function work({ recipe, plan, data, faction, thrown = [], hold, tasks = new Map(
     const first = stays ? kept : free;
     let next = { shapes: drawing, route: first }, told = worth(next);
     // where the order has no room for the arrows those stay that go its way
-    const fit = new Map([...pins].filter(([id, from]) => calc.get(id).from === from));
+    const said = pins, fit = new Map([...pins].filter(([id, from]) => calc.get(id).from === from));
     if (told.bars.size && fit.size < pins.size) {
       const it = { ...next, shapes: pinArrows(bareOne, fit) }, got = worth(it);
       if (got.bars.size < told.bars.size) { next = it; told = got; pins = fit; drawing = it.shapes; }
@@ -168,6 +168,11 @@ function work({ recipe, plan, data, faction, thrown = [], hold, tasks = new Map(
       if (!told.bars.size || !out.every((k) => openRoute(first)[k])) continue;
       const it = { ...next, route: changeRoute(first, (o) => { for (const k of out) o[k] = null; }) }, got = worth(it);
       if (got.bars.size < told.bars.size) { next = it; told = got; lost.edges = out; }
+    }
+    // it may have been that place alone that left the arrows no room
+    if (lost.edges.length && pins !== said) {
+      const it = { ...next, shapes: pinArrows(bareOne, said) }, got = worth(it);
+      if (got.bars.size <= told.bars.size) { next = it; told = got; pins = said; drawing = it.shapes; }
     }
     if (stays) { /* the links put off are where they were */ } else if (open.steps && !open.auto) {
       const own = openRoute(kept).steps && worth({ shapes: drawing, route: kept });

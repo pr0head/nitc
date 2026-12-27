@@ -21,14 +21,14 @@ function star(said = {}) {
 const stepsOf = (p) => planSteps({ shapes: p.shapes, route: p.route, faction: 'res', data: D });
 
 function panel(plan, more = {}) {
-  const work = { busy: null, ask: null, error: null, last: null, edits: null, changed: false, close() {}, ...more }, fits = [];
+  const work = { busy: null, ask: null, error: null, last: null, edits: null, changed: false, close() {}, ...more }, fits = [], cards = [];
   let box = null;
   const recipe = () => ({ ...recipeOf(plan), ...more.recipe });
-  const it = createParams({ map, dock: { add: (_, o) => { box = o.el; }, fit: (p, how) => fits.push([p, how]), setFold() {} }, ov: {}, pane: 'p', nameAt: () => '', plan: () => plan, recipe, work,
+  const it = createParams({ map, dock: { add: (_, o) => { box = o.el; }, fit: (p, how) => fits.push([p, how]), setFold() {} }, ov: {}, pane: 'p', nameAt: () => '', idAt: (p) => p.id, card: (p) => cards.push(p), plan: () => plan, recipe, work,
     numbers: () => ({ fresh: more.fresh ?? true, now: numbersOf(stepsOf(plan), recipe()) }), known: () => 30, portalAt: () => ({}), pick() {}, undo() {}, goTo() {}, flash() {}, tooBig: () => null, pale() {} });
   it.show();
   const [state, sum, body] = box.firstChild.kids, foot = box.kids.find((k) => k.className === 'pp-foot');
-  return { it, work, fits, state, sum, body, foot };
+  return { it, work, fits, cards, state, sum, body, foot };
 }
 
 test('the keys and the layers are of the drawing: with another anchor said and not worked out yet they aren\'t shown', () => {
@@ -70,6 +70,14 @@ test('where the map shows no portals the panel asks to come closer, not to press
   map.zoom = 13;
   assert.equal(hint(), 'Нет. Чтобы исключить портал, приблизьте карту и нажмите его. Исключённый портал противника план не сносит');
   map.zoom = 15;
+});
+
+test('the name of a portal left out opens its card; one whose id nobody knows is a name alone', () => {
+  const p = star(), [a, b] = D.portals, s = panel(p, { recipe: { out: [{ ...a, name: '<b>Кафе' }, { lat: b.lat, lng: b.lng, name: 'Мост' }] } }), html = s.body.innerHTML;
+  s.it.hide();
+  assert.match(html, /data-act="card" data-v="0" title="Открыть карточку портала">&lt;b&gt;Кафе<\/button>/);
+  assert.doesNotMatch(html, /data-act="card" data-v="1"/);
+  assert.match(html, /<b title="Мост">Мост<\/b>/);
 });
 
 // ---- the steps of a new plan ----

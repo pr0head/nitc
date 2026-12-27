@@ -41,9 +41,9 @@ const RAZE = [['', 'Обходить'], ['1', 'Планировать снос']
 
 // recipe(): the parameters of the open plan; work: param-work.js; numbers(): {now, fresh} of the plan (plan-figures.js) or null;
 // known(recipe): the portals in the zones by the map loaded, or null; portalAt(latlng): the one pressed, or null;
-// nameAt(portal): by the map; pick(what, k): the steps; undo(): of the drawing; goTo(place); flash(text); tooBig(ring, was); pale(on): the drawing of before;
+// nameAt(portal), idAt(portal): by the map; card(portal): opens it; pick(what, k): the steps; undo(): of the drawing; goTo(place); flash(text); tooBig(ring, was); pale(on): the drawing of before;
 // ov, pane: where it draws
-export function createParams({ map, dock, ov, pane, nameAt, plan, recipe, work, numbers, known, portalAt, pick, undo, goTo, flash, tooBig, pale }) {
+export function createParams({ map, dock, ov, pane, nameAt, idAt, card, plan, recipe, work, numbers, known, portalAt, pick, undo, goTo, flash, tooBig, pale }) {
   // a plan of old knows its portals by their places alone
   const nameOf = (p) => p.name || nameAt(p) || 'Портал без названия';
   const el = document.createElement('div');
@@ -122,7 +122,7 @@ export function createParams({ map, dock, ov, pane, nameAt, plan, recipe, work, 
     return `<p class="pp-main">${nest ? nestText(now) : sumText(s)}</p>${more ? `<p class="pp-more">${more}</p>` : ''}` +
       notesText(last ?? {}, zoneNames(r), r.type).map((t) => `<p class="pp-note">${esc(t)}</p>`).join('');
   }
-  const row = (p, more, acts) => `<div class="pp-row"><span class="pp-name"><b title="${esc(nameOf(p))}">${esc(nameOf(p))}</b>${more ? `<small>${more}</small>` : ''}</span>${acts}</div>`;
+  const row = (p, more, acts, card = '') => `<div class="pp-row"><span class="pp-name">${card ? `<button type="button" class="pp-to" ${card} title="Открыть карточку портала">${esc(nameOf(p))}</button>` : `<b title="${esc(nameOf(p))}">${esc(nameOf(p))}</b>`}${more ? `<small>${more}</small>` : ''}</span>${acts}</div>`;
   function bodyHtml(r) {
     const { anchors, anchor, zones: said, own, razes } = KINDS[r.type], zones = zonesOf(r), names = zoneNames(r), auto = r.base.some((p) => p.auto), out = [];
     if (anchors) out.push(`<h4>${anchor.title}</h4>`);
@@ -162,7 +162,7 @@ export function createParams({ map, dock, ov, pane, nameAt, plan, recipe, work, 
     else if (round) out.push(`<p class="pp-hint">${round}</p>`);
     out.push(`<h4>Исключённые порталы${r.out.length > 1 ? `: ${r.out.length}` : ''}</h4>`);
     if (!r.out.length) out.push(`<p class="pp-hint">Нет. ${map.getZoom() >= MAP.minPortalZoom ? 'Нажмите портал на карте, чтобы исключить его' : 'Чтобы исключить портал, приблизьте карту и нажмите его'}${r.capture ? '. Исключённый портал противника план не сносит' : ''}</p>`);
-    else r.out.forEach((p, k) => out.push(row(p, '', `<button type="button" class="ui-icon" data-act="back" data-v="${k}" title="Вернуть в план" aria-label="Вернуть в план ${esc(nameOf(p))}">×</button>`)));
+    else r.out.forEach((p, k) => out.push(row(p, '', `<button type="button" class="ui-icon" data-act="back" data-v="${k}" title="Вернуть в план" aria-label="Вернуть в план ${esc(nameOf(p))}">×</button>`, idAt(p) && `data-act="card" data-v="${k}"`)));
     return out.join('');
   }
   function paint() {
@@ -217,6 +217,7 @@ export function createParams({ map, dock, ov, pane, nameAt, plan, recipe, work, 
     fit: () => fit(),
     raze: (v) => !!v !== recipe().capture && change('Мешающие линки: как было', { capture: !!v }),
     back: (v) => toggle(recipe().out[+v]),
+    card(v) { const p = recipe().out[+v]; card({ ...p, id: idAt(p), name: p.name || nameAt(p) }); },
     ground: () => goTo('ground'),
   };
   // The name of a zone in its row. A press of anything else in the panel keeps it first and then does its own: the

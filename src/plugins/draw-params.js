@@ -1,6 +1,7 @@
 // «Параметры» and the steps of a new plan as «Рисунок» opens them: the panel (plan-params.js)
 // and the steps (plan-create.js) come as a part of their own when first asked for. What the plan
 // is worked out by and what comes of it goes through the drawing's book (draw-book.js).
+import { bus } from '../state/bus.js';
 import { planPause } from '../api/budget.js';
 import { me } from '../state/me.js';
 import { planMarks } from '../state/plan-marks.js';
@@ -88,7 +89,8 @@ export function createParamsHost({ map, engine, dock, plans, book, crosses, snap
   }
   function build({ createParams, createSteps }) {
     if (panel) return;
-    panel = createParams({ map, dock, ov, pane, nameAt: (p) => names.at(p)?.name, plan: plans.active, recipe, work, numbers: () => crosses.numbers, known: inZones, portalAt, undo, flash, pale,
+    panel = createParams({ map, dock, ov, pane, nameAt: (p) => names.at(p)?.name, idAt: (p) => p.id || names.at(p)?.id,
+      card: ({ id, name, lat, lng }) => bus.emit('openPortal', { portal: { id, name, lat, lng } }), plan: plans.active, recipe, work, numbers: () => crosses.numbers, known: inZones, portalAt, undo, flash, pale,
       tooBig: (ring, was) => (outgrown(recipe().type, ring, was) ? sizeText(recipe().type) : null),
       pick: (what, k) => go({ type: 'make', plan: recipe().type, change: { what, k } }),
       goTo: (place) => go({ type: 'place', place, tap: true }) });

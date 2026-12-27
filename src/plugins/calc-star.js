@@ -23,8 +23,8 @@ export function raysOf(g) {
 // The fan. The portals around the anchor in turn: each throws to the anchor, then to all of
 // the former ones it sees, the farthest first: that link closes the largest field, and the
 // next ones two each. The turn from a former portal to this one has to be less than half a
-// circle, or the link passes on the other side of the anchor and covers those still to throw;
-// only the last one closes the ring with the first. now: [portal, 1 or -1], where the plan begins
+// circle, or the link passes on the other side of the anchor and covers those still to throw. Those links
+// come at the end, when nobody under them has anything left to throw (seam). now: [portal, 1 or -1], where the plan begins
 // and which way it goes: another way round is taken only for more fields
 export function fan(g, how) {
   const open = openOnly(g), [all, less] = [fanOf(g, how), open && fanOf(open, how)];
@@ -68,23 +68,41 @@ function sweep(g, hub, order, turn) {
     let edge = null; // the farthest out of those between, as seen from p: what is behind it isn't seen
     for (let m = k - 1; m >= 0; m--) {
       const q = order[m];
-      const wide = turn(q, p) >= Math.PI - 1e-9;
-      if (!rayed.has(q)) continue;
-      if (wide && !(m === 0 && k === order.length - 1)) continue;
-      if (!wide) {
-        const s = area(o, xy[p], xy[q]) > 0 ? 1 : -1, hidden = edge !== null && s * area(xy[p], xy[edge], xy[q]) > 0;
-        if (hidden) continue;
-        edge = q;
-      }
+      if (!rayed.has(q) || turn(q, p) >= Math.PI - 1e-9) continue;
+      const s = area(o, xy[p], xy[q]) > 0 ? 1 : -1, hidden = edge !== null && s * area(xy[p], xy[edge], xy[q]) > 0;
+      if (hidden) continue;
+      edge = q;
       if (!g.joins(p, q) || !apart(p, q)) continue;
       if (g.can(p, q)) to.push(q); else if (g.can(q, p) && left[q] > 0) from.push(q);
     }
+    join(p, to, from);
+  }
+  // The seam: where the circle comes round to its beginning the last ones see the first ones too, over whatever is nearer to
+  // the anchor. From the last one back, so each covers only those that are done
+  for (let k = order.length - 1; k > 0; k--) {
+    const p = order[k];
+    if (!rayed.has(p)) continue;
+    const to = [], from = [];
+    let edge = null;
+    for (let n = 1; n < order.length; n++) {
+      const m = (k + n) % order.length, q = order[m];
+      if (turn(p, q) >= Math.PI - 1e-9) break;
+      if (!rayed.has(q)) continue;
+      const s = area(o, xy[p], xy[q]) > 0 ? 1 : -1;
+      if (edge !== null && s * area(xy[p], xy[edge], xy[q]) > 0) continue;
+      edge = q;
+      if (m > k || !g.joins(p, q) || !apart(p, q)) continue;
+      if (left[p] > to.length && g.can(p, q)) to.push(q); else if (g.can(q, p) && left[q] > 0) from.push(q);
+    }
+    join(p, to, from);
+  }
+  return throws;
+  function join(p, to, from) {
     from.sort((a, b) => g.len(p, a) - g.len(p, b));
     for (const q of from) { put(q, p); chords.push([p, q]); }
     to.sort((a, b) => g.len(p, b) - g.len(p, a));
     for (const q of to.slice(0, Math.max(0, left[p]))) { put(p, q); chords.push([p, q]); }
   }
-  return throws;
 }
 const cut = (a, b, c, d) => {
   const t = (p, q, s) => (q[0] - p[0]) * (s[1] - p[1]) - (q[1] - p[1]) * (s[0] - p[0]);

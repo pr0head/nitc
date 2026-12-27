@@ -60,6 +60,23 @@ test('the farthest first: a portal of the fan that sees m former ones closes 2m 
   assert.equal(b.made.fields.length, 1 + 3 + 3);
 });
 
+test('the fan is closed all around: not one more link between its portals would give a field', () => {
+  let seams = 0;
+  for (let seed = 1; seed <= 32; seed++) {
+    const d = district({ kind: KINDS[seed % 4], n: 10 + (seed % 5) * 6, side: 1500, seed, neutral: 0 }), hub = middle(d, 0.5, seed % 3 ? 0.5 : 0.3), b = build(d, 'fan', { base: [hub] }), { g } = b;
+    fine(b, d, `seed ${seed}`);
+    const { throws } = b.made, used = [...new Set(throws.flat())], out = (i) => throws.filter(([k]) => k === i).length, there = new Set(throws.map((t) => [...t].sort().join()));
+    for (const i of used) for (const j of used) if (i !== j && !there.has([i, j].sort().join()) && g.can(i, j) && out(i) < 8) {
+      assert.ok(g.run([...throws, [i, j]]).fields.length <= b.made.fields.length, `seed ${seed}: ${g.list[i].id} – ${g.list[j].id}`);
+    }
+    // links that close the ring over its first portal, and not to it
+    const round = [...new Set(throws.map(([i]) => i))], last = round.at(-1), first = round[0], o = g.xy[g.base[0]], at = (i) => Math.atan2(g.xy[i][1] - o[1], g.xy[i][0] - o[0]);
+    const way = (x) => ((x % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI), s = way(at(first) - at(last)) < Math.PI ? 1 : -1;
+    seams += throws.some(([i, j]) => i === last && j !== first && j !== g.base[0] && way(s * (at(j) - at(last))) < Math.PI && way(s * (at(first) - at(last))) < way(s * (at(j) - at(last))));
+  }
+  assert.ok(seams > 5, `${seams}`);
+});
+
 test('the way round the plan has stays until another one gives more fields', () => {
   const d = district({ n: 40, side: 1500, seed: 5 }), b = build(d, 'fan', { base: [middle(d)] });
   for (const way of [1, -1]) for (const now of [[3, way], [20, way]]) {
