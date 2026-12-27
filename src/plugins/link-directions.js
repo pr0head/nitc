@@ -30,14 +30,15 @@ export function directLinks(links, portals, { hold, stands = () => false, sent =
     }
     count(e, 1);
   }
-  // a portal over the limit gives links to their other ends, those of a role later, those
+  // a portal over the limit gives links to their other ends, first those worked out to be thrown from there, those of a role later, those
   // the linking goes by after them, those worked out last, and none that is thrown already of
   // these two
   const turns = (e) => !e.pin && !((e.held || e.calc) && stands(e.id)) && e.to.out < limit && reach(e.to, e.len) !== false;
+  const back = (e, over) => !!e.calc && e.calc !== over;
   for (let guard = links.length * 2; guard > 0; guard--) {
     const over = portals.find((p) => p.out > limit && links.some((e) => e.from === p && turns(e)));
     if (!over) break;
-    const e = links.filter((x) => x.from === over && turns(x)).sort((x, y) => !!x.calc - !!y.calc || !!x.held - !!y.held || !!x.role - !!y.role || x.to.out - y.to.out)[0];
+    const e = links.filter((x) => x.from === over && turns(x)).sort((x, y) => back(y, over) - back(x, over) || !!x.calc - !!y.calc || !!x.held - !!y.held || !!x.role - !!y.role || x.to.out - y.to.out)[0];
     count(e, -1);
     e.held = false;
     [e.from, e.to] = [e.to, e.from];

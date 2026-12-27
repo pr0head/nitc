@@ -97,9 +97,10 @@ function refusal(error, type) {
   }
 }
 
-// what a finished calculation leaves to be known: the lines under the numbers
-export function notesText({ partial, stats }) {
+// what a finished calculation leaves to be known: the lines under the numbers. names: of the zones
+export function notesText({ partial, stats }, names = []) {
   return [
+    stats?.bare?.length > 0 && `Нет вершин в зонах: ${stats.bare.map((k) => names[k] || `Зона ${k + 1}`).join(', ')}. Их порталы не вкладываются в слои или до опорников не дотянуться`,
     partial && 'Проверено не всё: линки между зоной и опорниками видны не полностью',
     stats?.stopped && 'Расчёт остановлен по времени: план может быть не лучшим',
     stats?.more && 'С «Планировать снос» полей выйдет больше',

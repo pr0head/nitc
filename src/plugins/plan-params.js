@@ -19,7 +19,7 @@ import { drawingInk } from './draw-color.js';
 import { nameInRow } from './name-row.js';
 import { linksOf } from './draw-links.js';
 import { compareText, errorText, moreText, nestText, notesText, roundText, staleText, sumText } from './param-words.js';
-import { pauseHtml, pauseUntil, tickPauses, waitAttr } from './pause-line.js';
+import { heldHtml, pauseHtml, pauseUntil, tickPauses, waitAttr } from './pause-line.js';
 import { OUT_MAX, rebased, ZONE_NAME_MAX, zoneNames, zonePoints, zonesOf, ZONES_MAX } from './plan-recipe.js';
 import { inRing } from './ring.js';
 
@@ -86,7 +86,7 @@ export function createParams({ map, dock, ov, pane, nameAt, plan, recipe, work, 
     if (busy) {
       const { phase, progress } = busy;
       if (quiet !== true) return '';
-      return `<div class="pp-line"><span>${phase === 'load' ? 'Загружаю карту зоны…' : phase === 'keys' ? 'Загружаю ключи…' : `Считаю план${progress > 0 ? `: ${Math.round(progress * 100)} %` : '…'}`}</span>${btn('stop', 'Отмена')}</div>`;
+      return `<div class="pp-line"><span>${phase === 'held' ? heldHtml(busy) : phase === 'load' ? 'Загружаю карту зоны…' : phase === 'keys' ? 'Загружаю ключи…' : `Считаю план${progress > 0 ? `: ${Math.round(progress * 100)} %` : '…'}`}</span>${btn('stop', 'Отмена')}</div>`;
     }
     if (ask) {
       const { title, lines, gone, added } = compareText(ask.result, { raze: r.capture });
@@ -120,7 +120,7 @@ export function createParams({ map, dock, ov, pane, nameAt, plan, recipe, work, 
     // of the anchors as they are now the drawing of before says nothing
     const nest = now.layers > 0 && !rebased(plan().area, r), s = work.changed ? all : now, more = !nest && moreText(s, zoneOf(r, now));
     return `<p class="pp-main">${nest ? nestText(now) : sumText(s)}</p>${more ? `<p class="pp-more">${more}</p>` : ''}` +
-      notesText(last ?? {}).map((t) => `<p class="pp-note">${t}</p>`).join('');
+      notesText(last ?? {}, zoneNames(r)).map((t) => `<p class="pp-note">${esc(t)}</p>`).join('');
   }
   const row = (p, more, acts) => `<div class="pp-row"><span class="pp-name"><b title="${esc(nameOf(p))}">${esc(nameOf(p))}</b>${more ? `<small>${more}</small>` : ''}</span>${acts}</div>`;
   function bodyHtml(r) {
@@ -271,7 +271,7 @@ export function createParams({ map, dock, ov, pane, nameAt, plan, recipe, work, 
   }
 
   map.on('zoomend', paint); // whether there are portals to press
-  setInterval(() => { if (on && pause) tickPauses(blocks.state.el); }, 1000);
+  setInterval(() => { if (on && (pause || work.busy?.phase === 'held')) tickPauses(blocks.state.el); }, 1000);
   dock.add('params', { el, title: 'Параметры' });
   return {
     show() {

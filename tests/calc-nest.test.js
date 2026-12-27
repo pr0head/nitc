@@ -17,6 +17,16 @@ function fine(b, d, said, more = {}) {
   assert.equal(walk(b.shapes, d, { left: razed(b.g), said, ...more }), b.made.fields.length, `fields, throw by throw ${said}`);
 }
 
+// a portal that takes links throws none but to another such one; one that throws takes them when it has thrown its eight, or from another such one
+function heeded(b, roles) {
+  const n = new Map();
+  for (const [p, t] of points(b)) {
+    const [from, to] = [roles.get(p.key), roles.get(t.key)];
+    if (from !== to) { assert.notEqual(from, 'in'); if (to === 'out') assert.equal(n.get(t.key), 8); }
+    n.set(p.key, (n.get(p.key) ?? 0) + 1);
+  }
+}
+
 test('Н1: what is worked out is what «Земля» comes to, and can be built throw by throw', () => {
   for (let seed = 1; seed <= 160; seed++) {
     const r = rng(seed), n = 5 + r.int(seed % 10 ? 60 : 150);
@@ -183,7 +193,7 @@ test('roles; and arrows, which never cost a nest a field', () => {
     const r = rng(seed), d = district({ n: 30, side: 1500, seed, neutral: 0 }), base = d.portals.slice(0, 2), b = build(d, 'nest', { base });
     if (!b.made) continue;
     const roles = new Map(r.shuffle(d.portals).slice(0, 4).map((p) => [coordKey(p), r.pick(['in', 'out'])])), q = build(d, 'nest', { base }, { roles });
-    if (q.made) { fine(q, d, `${seed} roles`); for (const [p, t] of points(q)) { assert.notEqual(roles.get(p.key), 'in'); assert.notEqual(roles.get(t.key), 'out'); } }
+    if (q.made) { fine(q, d, `${seed} roles`); heeded(q, roles); }
     const arrows = new Map(r.shuffle(points(b)).slice(0, 2).map(([p, t]) => [linkKey(p, t), t.key])), a = build(d, 'nest', { base }, { arrows });
     fine(a, d, `${seed} arrows`);
     assert.equal(a.made.fields.length, b.made.fields.length);

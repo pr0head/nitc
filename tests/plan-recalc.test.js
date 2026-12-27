@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { figures, handEdits, outdated } from '../src/plugins/plan-figures.js';
-import { errorText } from '../src/plugins/param-words.js';
+import { errorText, notesText } from '../src/plugins/param-words.js';
 import { recalc } from '../src/plugins/plan-recalc.js';
 import { cleanRecipe, emptyRecipe, recipeOf } from '../src/plugins/plan-recipe.js';
 import { calcOf, changeRoute, copyOrder, openRoute, pinOrder } from '../src/plugins/plan-route.js';
@@ -550,4 +550,28 @@ test('«Планировать снос» notes what of the other factions it wa
     assert.equal(again({ type, ...got.next }, { capture: false }, { data: d }).next?.area.seen, undefined);
   }
   assert.ok(some > 20, String(some));
+});
+
+test('an anchor that throws, by its role: when its eight are gone it takes links, as at «Земля», and no zone comes to nothing', () => {
+  const zones = [[-1000, 1800], [-1000, 3600], [-1000, 5400]].map(([x, y]) => [x, y, x + 1500, y + 1200]), base = [portalAt('a', -2500, 0), portalAt('b', 2500, 0)];
+  const r = rng(3), tops = zones.flatMap(([x1, y1, x2, y2], k) => Array.from({ length: 12 }, (_, i) => portalAt(`z${k}-${i}`, x1 + r.next() * (x2 - x1), y1 + r.next() * (y2 - y1))));
+  const data = { portals: [...base, ...tops].map((p) => ({ faction: 'res', level: 8, resoCount: 8, ...p })), links: [], fields: [], corners: [], truncated: {} };
+  const rings = zones.map((z) => square(...z)), recipe = emptyRecipe('nest', { ring: rings[0], rings: rings.slice(1), base });
+  const count = (it) => planSteps({ shapes: it.shapes, route: it.route, thrown: [], faction: 'res', data }), go = (it) => recalc({ recipe, plan: it, data, faction: 'res', anew: true });
+  const first = go({ shapes: [], route: null, area: null }).next, { layers } = go(first).stats;
+  assert.ok(layers > 10, `${layers} layers`);
+  for (const role of ['out', 'in']) {
+    const roled = { ...first, ...setRole({ shapes: first.shapes, route: first.route }, base[1], role) }, got = go(roled), it = got.same ? roled : got.next, now = count(it), a = now.plan.portals.find((p) => p.key === coordKey(base[1]));
+    assert.deepEqual([got.stats.layers, got.stats.bare, now.total.bad.length, now.total.fields], [layers, [], 0, count(first).total.fields], role);
+    assert.deepEqual(role === 'out' ? [a.out, a.inc > 0] : [a.out, a.inc > 8], [role === 'out' ? 8 : 0, true]);
+  }
+  // both of them alike: the link between them is still thrown
+  for (const role of ['out', 'in']) {
+    const both = base.reduce((q, p) => ({ ...q, ...setRole({ shapes: q.shapes, route: q.route }, p, role) }), first);
+    assert.equal(go(both).stats.layers, layers, `both ${role}`);
+  }
+  // a zone with nothing to nest is told of
+  const bare = recalc({ recipe: { ...recipe, rings: [...recipe.rings, square(6000, 9000, 6500, 9500)], names: ['', '', '', 'Парк'] }, plan: { shapes: [], route: null, area: null }, data, faction: 'res' });
+  assert.deepEqual(bare.stats.bare, [3]);
+  assert.match(notesText(bare, ['Зона 1', 'Зона 2', 'Зона 3', 'Парк'])[0], /^Нет вершин в зонах: Парк\./);
 });

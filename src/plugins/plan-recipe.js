@@ -41,7 +41,7 @@ export const LIMITS = {
   max: { portals: 300, km: 5 },
 };
 export const PICK_BOTH = 150; // portals in the zones for both anchors of a nest to be picked by the app
-// ZONES_MAX: each zone apart from the others is a load of its own, and a calculation has twelve (plan-calc.js)
+// ZONES_MAX: each zone apart from the others is a load of its own, and a calculation has two dozen (plan-calc.js)
 export const ZONES_MAX = 6, OUT_MAX = 300, ZONE_NAME_MAX = 40;
 export const MODE_OF = { star: 'star', nest: 'layers', max: 'fields' };
 export const TYPE_OF = { star: 'star', layers: 'nest', fields: 'max' };

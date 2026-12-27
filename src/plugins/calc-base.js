@@ -177,10 +177,14 @@ export function calcGround({ type, recipe, data, faction = null, roles = new Map
   // ---- which way ----
   const said = new Map([...arrows].map(([id, from]) => { const [i, j] = id.split('|').map((k) => index.get(k) ?? -1); return i < 0 || j < 0 ? null : [pair(i, j), index.get(from)]; }).filter(Boolean));
   const role = list.map((p) => roles.get(p.key));
+  // A role is what a portal does first, as at «Земля»: of two with the same one either may throw, and one that throws takes
+  // links when it has thrown all it can (over). For as many fields as possible it is kept strictly
+  const loose = type !== 'max', suits = (i, j) => (loose && role[i] === role[j]) || (role[i] !== 'in' && role[j] !== 'out');
+  const yields = (i, j, turned) => loose && role[j] === 'out' && role[i] !== 'in' && !(turned && said.has(pair(i, j)));
   // arrows: false — as if the player had turned none
   const wanted = (i, j, turned = true) => {
     const from = turned && said.size ? said.get(pair(i, j)) : undefined;
-    return from !== undefined ? from === i : role[i] !== 'in' && role[j] !== 'out';
+    return from !== undefined ? from === i : suits(i, j);
   };
   const sent = Array.from({ length: N }, () => new Set());
   for (const [i, j] of [...standing, ...throwsUp]) sent[i].add(j);
@@ -222,7 +226,7 @@ export function calcGround({ type, recipe, data, faction = null, roles = new Map
     for (const t of throws) {
       let [i, j] = t;
       if (has[i * N + j]) continue;
-      const able = (a, b) => !shut[a] && free[a] > 0 && len(a, b) <= list[a].cap && (sure || wanted(a, b, turned));
+      const able = (a, b) => !shut[a] && free[a] > 0 && len(a, b) <= list[a].cap && (sure || wanted(a, b, turned) || (free[b] <= 0 && yields(a, b, turned)));
       const barred = made.some(([a, b], k) => k >= first && a !== i && b !== i && a !== j && b !== j && crosses(xy[i], xy[j], xy[a], xy[b]));
       if (barred || (!able(i, j) && !able(j, i))) { gone.push(t); continue; }
       if (!able(i, j)) { [i, j] = [j, i]; back++; }
@@ -235,7 +239,8 @@ export function calcGround({ type, recipe, data, faction = null, roles = new Map
     return { throws: made, fields, early, gone, turned: back, path, shut };
   }
   const start = run([]), based = base.map((k) => index.get(k));
-  const can = (i, j, turned) => !start.shut[i] && room[i] > 0 && len(i, j) <= list[i].cap && wanted(i, j, turned) && joins(i, j);
+  const able = (i, j) => !start.shut[i] && room[i] > 0 && len(i, j) <= list[i].cap;
+  const can = (i, j, turned) => able(i, j) && wanted(i, j, turned) && joins(i, j), over = (i, j) => able(i, j) && yields(i, j) && joins(i, j);
   const use = (i) => i >= 0 && i < n && list[i].zone && !bound.has(list[i].key) && !lost[i];
   for (const [i, v] of lid) if (list[i].zone && (lost[i] || !v.some((c) => c >= 0 && (use(c) || based.includes(c)) && can(c, i)))) zoned.under++;
 
@@ -247,8 +252,9 @@ export function calcGround({ type, recipe, data, faction = null, roles = new Map
     arrow: (i, j) => said.get(pair(i, j)),
     // under a field, so nothing is thrown from it; lost: under another's, so nothing to it either
     shut: (i) => !!start.shut[i], lost: (i) => !!lost[i],
-    // use: may get new links: in a zone, not left out, not lost; can: may be thrown, whatever else the plan has
-    use, can,
+    // use: may get new links: in a zone, not left out, not lost; can: may be thrown, whatever else the plan has;
+    // over: may be thrown once the other end has no more links to throw
+    use, can, over,
   };
 }
 const between = (p, a, b, d) => { const t = ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / d; return t > 0 && t < d; };

@@ -13,7 +13,7 @@ export function raysOf(g) {
   const [hub] = g.base, out = [];
   for (let i = 0; i < g.n; i++) {
     if (i === hub || !g.use(i)) continue;
-    if (g.up(i, hub) || g.can(i, hub) || g.can(hub, i)) out.push(i);
+    if (g.up(i, hub) || g.can(i, hub) || g.can(hub, i) || (g.room[hub] <= 0 && g.over(i, hub))) out.push(i);
   }
   return out;
 }
@@ -62,7 +62,7 @@ function sweep(g, hub, order, turn) {
   const apart = (p, q) => chords.every(([a, b]) => a === p || b === p || a === q || b === q || !cut(xy[p], xy[q], xy[a], xy[b]));
   for (let k = 0; k < order.length; k++) {
     const p = order[k];
-    if (!g.up(p, hub)) { if (g.can(p, hub)) put(p, hub); else if (left[hub] > 0) put(hub, p); else continue; }
+    if (!g.up(p, hub)) { if (g.can(p, hub)) put(p, hub); else if (left[hub] > 0) put(hub, p); else if (g.over(p, hub)) put(p, hub); else continue; }
     rayed.add(p);
     const to = [], from = []; // former ones this portal throws to; those that have to throw to it
     let edge = null; // the farthest out of those between, as seen from p: what is behind it isn't seen
@@ -77,7 +77,7 @@ function sweep(g, hub, order, turn) {
         edge = q;
       }
       if (!g.joins(p, q) || !apart(p, q)) continue;
-      if (g.can(p, q)) to.push(q); else if (g.can(q, p) && left[q] > 0) from.push(q);
+      if (g.can(p, q)) to.push(q); else if (g.can(q, p) && left[q] > 0) from.push(q); else if (left[q] <= 0 && g.over(p, q)) to.push(q);
     }
     from.sort((a, b) => g.len(p, a) - g.len(p, b));
     for (const q of from) { put(q, p); chords.push([p, q]); }

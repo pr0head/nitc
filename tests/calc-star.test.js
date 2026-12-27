@@ -189,7 +189,12 @@ test('levels, roles and arrows', () => {
     const some = r.shuffle(d.portals.filter((p) => p !== hub)).slice(0, 3), roles = new Map([[coordKey(some[0]), 'in'], [coordKey(some[1]), 'out'], [coordKey(some[2]), 'in']]);
     const q = build(d, what, { base: [hub] }, { roles });
     fine(q, d, `${what} ${seed} roles`);
-    for (const [p, t] of points(q)) { assert.notEqual(roles.get(p.key), 'in'); assert.notEqual(roles.get(t.key), 'out'); }
+    const n = new Map(); // one that takes links throws only to another such one; one that throws takes them when it has thrown its eight
+    for (const [p, t] of points(q)) {
+      const [from, to] = [roles.get(p.key), roles.get(t.key)];
+      if (from !== to) { assert.notEqual(from, 'in'); if (to === 'out') assert.equal(n.get(t.key), 8); }
+      n.set(p.key, (n.get(p.key) ?? 0) + 1);
+    }
     const arrows = new Map(r.shuffle(points(b)).slice(0, 4).map(([p, t]) => [linkKey(p, t), t.key])), a = build(d, what, { base: [hub] }, { arrows });
     fine(a, d, `${what} ${seed} arrows`);
     if (what === 'fan' || a.made.arrows !== false) for (const [id, from] of said(a)) if (arrows.has(id)) assert.equal(from, arrows.get(id), `an arrow not kept ${what} ${seed}`);

@@ -14,8 +14,14 @@ import { inside } from './plan-sight.js';
 import { LIMITS, tooWide, zonePoints, zonesOf } from './plan-recipe.js';
 import { inRing, ringSize } from './ring.js';
 
-export const MOST = 12, FRESH_MS = 60_000;
+const sleepFor = (ms, signal) => new Promise((done) => { const timer = setTimeout(done, ms); signal.addEventListener('abort', () => { clearTimeout(timer); done(); }); });
+
+export const MOST = 24, FRESH_MS = 60_000;
+const JUST_MS = 15_000;                  // «Пересчитать» takes the map anew, but not what has come just now
+const HELD_MS = 120_000;                 // so long in all a calculation waits for the server's pause, or its own minute, to be over
+const AGAIN_MS = 180_000;                // what was loaded before a pause serves the next try for as long
 const TICK_MS = 5000, SILENT = 6;        // a worker without a word for 30 s won't answer any more: its file didn't come, or it hangs
+const KEPT = 10;                         // the areas and the anchors of a nest with room to spare
 const NEAR_KM = 5;                       // all of a plan this wide is one load
 const MARGIN = { star: 0.2, max: 0.2, nest: 0.25 }; // of the zone on each side; a second anchor is looked for that far out
 const AROUND = 0.002;                    // °, a portal by itself
@@ -39,10 +45,10 @@ export function partsOf(recipe) {
 
 // load(points, options), links(points, options): area-snapshot.js; hand(): the keys the player has now, asked
 // for where no others are to be used → {keys} or {why, wait}; agent(): {faction} or null, who(): asks who it is; worker(): a new one; onChange(): state has changed
-export function createPlanCalc({ load, links, hand = async () => ({}), agent, who = async () => {}, pause, worker, onChange = () => {}, now = () => Date.now() }) {
-  let run = null; // {controller, worker, state}
+export function createPlanCalc({ load, links, hand = async () => ({}), agent, who = async () => {}, pause, worker, onChange = () => {}, now = () => Date.now(), sleep = sleepFor }) {
+  let run = null; // {controller, worker, state: {phase: 'load', 'held': waits, till `until`, for `why`; 'keys', 'count', since, progress}}
+  let begun = null; // when the first of the calculations that have come to a pause has begun: what they have loaded is not asked for again
   let kept = [], between = null; // the last loads of areas far apart: the loader keeps one
-  const fresh = (data) => now() - (data?.observedAt ?? -Infinity) < FRESH_MS;
 
   function stop() {
     if (!run) return;
@@ -54,24 +60,45 @@ export function createPlanCalc({ load, links, hand = async () => ({}), agent, wh
 
   // → {data, partial} or {error}
   async function bring(my, recipe, refresh) {
-    const { signal } = my.controller, allowance = { left: MOST }, parts = partsOf(recipe);
+    const { signal } = my.controller, allowance = { left: MOST }, parts = partsOf(recipe), since = now();
+    if (since - begun > AGAIN_MS) begun = null;
+    const from = Math.min(begun ?? Infinity, since - (refresh ? JUST_MS : FRESH_MS));
+    const fresh = (data) => (data?.observedAt ?? -Infinity) >= from;
+    let held = 0;
+    // more: how many requests are to come at least. A pause is waited out and the part asked for again
+    const wait = async (ask, more) => {
+      for (;;) {
+        const { left } = allowance, part = await ask(), ms = part.wait > 0 ? Math.max(part.wait, pause.remaining(more)) + 50 : 0;
+        if (signal.aborted || !ms) return part;
+        begun ??= my.state.since;
+        if ((held += ms) > HELD_MS) return part;
+        allowance.left = left;
+        my.state = { ...my.state, phase: 'held', why: part.why ?? 'limit', until: now() + ms };
+        onChange();
+        await sleep(ms, signal);
+        if (signal.aborted) return part;
+        my.state = { ...my.state, phase: 'load' };
+        onChange();
+      }
+    };
     const options = { signal, refresh, maxAge: FRESH_MS, margin: MARGIN[recipe.type], allowance }, got = [];
     const failed = ({ status, wait, why }) => ({ error: status === 'incomplete' ? { code: 'cut' } : { code: 'load', why: why ?? (status === 'rate' ? 'limit' : null), wait: wait ?? 0 } });
-    for (const points of parts.areas) {
-      const had = !refresh && kept.find((d) => fresh(d) && isCompleteAreaSnapshot(points, d));
-      const part = had ? { status: 'ready', data: had } : await load(points, options);
+    for (const [k, points] of parts.areas.entries()) {
+      const had = kept.find((d) => fresh(d) && isCompleteAreaSnapshot(points, d));
+      const part = had ? { status: 'ready', data: had } : await wait(() => load(points, options), parts.areas.length - k + !!parts.between);
       if (signal.aborted || part.status !== 'ready') return failed(part);
       got.push(part.data);
+      if (!had) kept = [part.data, ...kept.filter((d) => d !== part.data)].slice(0, KEPT);
     }
-    kept = [...got];
     let partial = false;
     if (parts.between) {
-      const had = !refresh && fresh(between) && parts.between.every((p) => inside(p, between.bbox));
-      const part = had ? { status: 'ready', data: between } : await links(parts.between, { signal, allowance });
+      const had = fresh(between) && parts.between.every((p) => inside(p, between.bbox));
+      const part = had ? { status: 'ready', data: between } : await wait(() => links(parts.between, { signal, allowance }), 1);
       if (part.status === 'ready') got.push(between = part.data);
       else if (part.status === 'incomplete') partial = true;
       else return failed(part);
     }
+    begun = null;
     const data = got.length === 1 ? got[0] : mergeTiles(got, null, Math.min(...got.map((d) => d.observedAt)));
     return { data, partial };
   }

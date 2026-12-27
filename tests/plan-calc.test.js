@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createBudget } from '../src/api/budget.js';
 import { createCooldown } from '../src/api/retry-after.js';
 import { createAreaSnapshotLoader } from '../src/plugins/area-snapshot.js';
-import { createPlanCalc, partsOf } from '../src/plugins/plan-calc.js';
+import { createPlanCalc, MOST, partsOf } from '../src/plugins/plan-calc.js';
 import { createPlanCheck } from '../src/plugins/plan-check.js';
 import { recalc } from '../src/plugins/plan-recalc.js';
 import { emptyRecipe } from '../src/plugins/plan-recipe.js';
@@ -20,7 +20,7 @@ function server(d, { cap = Infinity } = {}) {
   let time = 1_000_000;
   const calls = [], budget = createBudget(() => time), cooldown = createCooldown(() => time);
   const pause = { note: cooldown.note, remaining: (n = 1) => Math.max(cooldown.remaining(), budget.wait(n)), canStart: (n = 1) => pause.remaining(n) === 0, why: (n = 1) => (budget.wait(n) > cooldown.remaining() ? 'limit' : cooldown.why()) };
-  const it = { d, calls, pause, budget, answer: null, get time() { return time; }, pass: (ms) => { time += ms; } };
+  const it = { d, calls, slept: [], pause, budget, answer: null, get time() { return time; }, pass: (ms) => { time += ms; } };
   const loader = createAreaSnapshotLoader({ readViewport: () => null, now: () => time, cooldown: pause,
     async fetchDetail(bbox, zoom, signal) {
       budget.count(); calls.push({ bbox, zoom });
@@ -42,7 +42,7 @@ function fakeWorker(log = []) {
   } };
   return w;
 }
-const calcOn = (s, more = {}) => createPlanCalc({ load: s.loader.load, links: s.loader.links, agent: () => ({ faction: 'res' }), pause: s.pause, worker: () => fakeWorker(), now: () => s.time, ...more });
+const calcOn = (s, more = {}) => createPlanCalc({ load: s.loader.load, links: s.loader.links, agent: () => ({ faction: 'res' }), pause: s.pause, worker: () => fakeWorker(), now: () => s.time, sleep: async (ms) => { s.slept.push(ms); s.pass(ms); }, ...more });
 const EMPTY = { shapes: [], route: null, area: null };
 const star = (d, more) => ({ recipe: emptyRecipe('star', { ring: d.ring, base: [middle(d)], ...more }), plan: EMPTY });
 
@@ -64,27 +64,47 @@ test('one request for a zone; a point moved, a portal left out: none for a minut
   assert.equal(s.calls.length, 3);
 });
 
-test('З1: twelve requests at most for all of it, and a cut answer is never worked with', async () => {
+test('З1: two dozen requests at most for all of it, and a cut answer is never worked with', async () => {
   const d = district({ n: 400, side: 9000, seed: 2 });
   for (const cap of [150, 90, 40, 5]) {
     const s = server(d, { cap }), a = portalAt('far1', -12000, 4000), b = portalAt('far2', 20000, 4000);
     s.d = { ...d, portals: [...d.portals, a, b] };
     const got = await calcOn(s).start({ recipe: emptyRecipe('nest', { ring: d.ring, rings: [square(10000, 0, 14000, 4000)], base: [a, b] }), plan: EMPTY });
-    assert.ok(s.calls.length <= 12, `${s.calls.length} requests`);
+    assert.ok(s.calls.length <= MOST, `${s.calls.length} requests`);
     if (cap < 90) assert.deepEqual(got.error, { code: 'cut' });
     if (cap === 150) assert.ok(got.next);
   }
 });
 
-test('З2: with the minute spent nothing is asked for, and it is said how long to wait', async () => {
-  const s = server(district({ n: 30, seed: 1 })), calc = calcOn(s);
+test('З2: with the minute spent nothing is asked for till it is over, and then it goes on by itself', async () => {
+  const s = server(district({ n: 30, seed: 1 })), seen = [], calc = calcOn(s, { onChange: () => seen.push(calc.state && [calc.state.phase, calc.state.why, s.calls.length]) });
   for (let i = 0; i < 50; i++) s.budget.count();
-  const got = await calc.start(star(s.d));
-  assert.equal(s.calls.length, 0);
-  assert.deepEqual(got.error, { code: 'load', why: 'limit', wait: 60_000 });
-  assert.equal(calc.state, null);
-  s.pass(60_000);
   assert.ok((await calc.start(star(s.d))).next);
+  assert.deepEqual([s.slept, s.calls.length, calc.state], [[60_050], 1, null]);
+  assert.deepEqual(seen.find((x) => x[0] === 'held'), ['held', 'limit', 0]);
+  // stopped while it waits
+  for (let i = 0; i < 50; i++) s.budget.count();
+  const other = calcOn(s, { sleep: async () => other.stop() });
+  assert.deepEqual([await other.start({ ...star(s.d), refresh: true }), other.state, s.calls.length], [null, null, 1]);
+});
+
+test('the limit in the midst of several zones: what has come isn\'t asked for again, by the next try either', async () => {
+  const parts = [0, 9000, 18000].map((x, k) => district({ n: 20, side: 2000, seed: 40 + k, kind: 'even' }).portals.map((p, i) => ({ ...portalAt(`z${k}-${i}`, x + p.x, p.y), faction: 'res', level: 8, resoCount: 8 }))), ringAt = (x) => square(x, 0, x + 2000, 2000);
+  const input = { recipe: emptyRecipe('nest', { ring: ringAt(0), rings: [ringAt(9000), ringAt(18000)], base: [parts[0][0], parts[2][0]] }), plan: EMPTY, refresh: true };
+  const whole = server({ portals: parts.flat(), links: [], fields: [] }); assert.ok((await calcOn(whole).start(input)).next);
+  const s = server(whole.d), calc = calcOn(s);
+  s.answer = async (n) => { if (n === 3) throw { status: 429, retryAfter: 20 }; };
+  assert.ok((await calc.start(input)).next);
+  assert.deepEqual([s.calls.length, s.slept], [whole.calls.length + 1, [20_050]], 'the refused one is all that is asked for twice');
+  await calc.start(input); assert.equal(s.calls.length, whole.calls.length + 1 + 2, '«Пересчитать» again at once: only what is older than a quarter of a minute');
+  // given up after two minutes; the next try goes on from there
+  s.pass(60_000); const at = s.calls.length, slept = s.slept.length;
+  s.answer = async (n) => { if (n > at + 2) throw { status: 429, retryAfter: 50 }; };
+  assert.equal((await calc.start(input)).error.why, 'limit');
+  assert.equal(s.slept.length - slept, 2);
+  s.answer = null; s.pass(51_000); const left = s.calls.length;
+  assert.ok((await calc.start(input)).next);
+  assert.equal(s.calls.length - left, whole.calls.length - 2);
 });
 
 test('З4: stopped while the answers come, or by the next one: nothing comes of it, no more is asked', async () => {
@@ -136,6 +156,7 @@ test('«Максимум полей»: one request, the keys go over to the work
   const owned = await calc.start({ recipe: { ...recipe, owned: true }, plan: first.next, keys: new Map([['stale', 1]]) });
   assert.ok(owned.stats.fields > 10);
   assert.equal(s.calls.length, 1);
+  s.pass(20_000);
   assert.equal((await calc.start({ recipe, plan: first.next, refresh: true })).same, true);
   assert.deepEqual(log.map((x) => [x.anew, x.keys?.size]), [[false, undefined], [false, 25], [true, undefined]]);
   assert.equal((await calc.start({ recipe: emptyRecipe('max', { ring: square(0, 0, 6000, 900) }), plan: EMPTY })).error.code, 'size');
@@ -186,11 +207,12 @@ test('З5: anchors far away: a short link of the other faction halfway is found,
   assert.ok(part.next);
 });
 
-test('З1: three zones, each cut into parts: the twelve are for all of them together', async () => {
+test('З1: three zones, each cut into parts: the two dozen are for all of them together', async () => {
   const parts = [0, 9000, 18000].map((x, k) => district({ n: 90, side: 3000, seed: 30 + k, kind: 'even' }).portals.map((p, i) => ({ ...portalAt(`z${k}-${i}`, x + p.x, p.y), faction: 'res', level: 8, resoCount: 8 }))), ringAt = (x) => square(x, 0, x + 3000, 3000);
-  const s = server({ portals: parts.flat(), links: [], fields: [] }, { cap: 40 });
-  const got = await calcOn(s).start({ recipe: emptyRecipe('nest', { ring: ringAt(0), rings: [ringAt(9000), ringAt(18000)], base: [parts[0][0], parts[2][0]] }), plan: EMPTY });
-  assert.deepEqual([s.calls.length, got.error], [12, { code: 'cut' }]);
+  const of = async (cap) => { const s = server({ portals: parts.flat(), links: [], fields: [] }, { cap }); return [s, await calcOn(s).start({ recipe: emptyRecipe('nest', { ring: ringAt(0), rings: [ringAt(9000), ringAt(18000)], base: [parts[0][0], parts[2][0]] }), plan: EMPTY })]; };
+  const [s, got] = await of(40), [less, none] = await of(12);
+  assert.ok(got.next && s.calls.length > 12 && s.calls.length <= MOST);
+  assert.deepEqual([less.calls.length <= MOST, none.error], [true, { code: 'cut' }]);
 });
 
 test('what is loaded: all at once while it is no wider than 5 km, else by parts', () => {

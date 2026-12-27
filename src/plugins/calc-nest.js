@@ -34,7 +34,7 @@ function depthOf(rows) {
 }
 // can p be thrown to q, or the other way round. The order of a nest leaves no choice, so the
 // player's arrows are looked at when it is there (asTurned)
-const linked = (g, p, q) => g.up(p, q) || g.can(p, q, false) || g.can(q, p, false);
+const linked = (g, p, q) => g.up(p, q) || g.can(p, q, false) || g.can(q, p, false) || (g.room[q] <= 0 && g.over(p, q)) || (g.room[p] <= 0 && g.over(q, p));
 
 // The chain itself, from the inside out. fixed: the vertices the thrown links have, they
 // stay; was: those of the present drawing. Of the longest the one with the most of these, then the
@@ -115,14 +115,14 @@ function nestOf(g, { tie = true, start = -1, was = new Set() } = {}) {
   const full = (p) => [a, b].every((q) => g.up(p, q));
   const fixed = new Set([...mine].filter(([p, to]) => (to.includes(a) || to.includes(b)) && (full(p) || (g.use(p) && [a, b].every((q) => linked(g, p, q))))).map(([p]) => p));
   const throws = [], left = new Map([a, b].map((q) => [q, g.room[q]])), fromBase = (p, q) => !g.up(p, q) && !g.can(p, q, false) && g.can(q, p, false);
-  const put = (p, q) => { if (!g.up(p, q)) { const t = fromBase(p, q) ? [q, p] : [p, q]; throws.push(t); if (left.has(t[0])) left.set(t[0], left.get(t[0]) - 1); } };
+  const put = (p, q) => { if (!g.up(p, q)) { const t = fromBase(p, q) && (left.get(q) > 0 || !g.over(p, q)) ? [q, p] : [p, q]; throws.push(t); if (left.has(t[0])) left.set(t[0], left.get(t[0]) - 1); } };
   put(a, b);
   let layers = 0;
   for (const bank of [1, -1]) {
     let last = null;
     for (const p of chainOf(g, a, b, bank, { fixed, was })) {
       // one that doesn't throw itself takes a link of the anchor, as long as there are any
-      if (!fixed.has(p) && [a, b].some((q) => fromBase(p, q) && left.get(q) <= 0)) continue;
+      if (!fixed.has(p) && [a, b].some((q) => fromBase(p, q) && left.get(q) <= 0 && !g.over(p, q))) continue;
       // two of the three fields of a layer close with the last throw, so it goes to the vertex inside
       put(p, a);
       put(p, b);

@@ -25,6 +25,7 @@ import { calcOf, changeRoute, copyOrder, openRoute, routeOf } from './plan-route
 import { planSteps } from './plan-steps.js';
 import { putOff } from './plan-ways.js';
 import { round6 } from './plan-text.js';
+import { inRing } from './ring.js';
 import { compareWorth, worthOf } from './plan-worth.js';
 
 // The player's own order and a new calculation: it stays if with it no field is lost and
@@ -274,6 +275,8 @@ function work({ recipe, plan, data, faction, thrown = [], hold, tasks = new Map(
   const told = (it, now, all) => { const got = figures(now, recipe); return { ...got, less: got.skipped ? all().total.fields - got.fields : 0 }; };
   // the steps with the links left out: often there already
   const counted = (it, value) => (openRoute(it.route).skip.size || value.bars.size ? count(it) : value.now);
+  // of several zones those the drawing has nothing of
+  const bare = (used) => { const zones = zonesOf(recipe), spots = g.list.filter((p) => used.has(p.key)); return zones.length > 1 ? zones.map(inRing).flatMap((has, k) => (spots.some(has) ? [] : [k])) : []; };
   const zone = { portals: g.zoned.all, theirs: g.zoned.theirs, links: g.zoned.links, under: g.zoned.under };
   const used = same ? new Set(mine) : portals, inPlan = g.list.filter((p) => p.zone && used.has(p.key)).length;
   const was = present && { ...told(plan, present, () => count(whole(plan))), barred: had.bars.size, can: had.fields };
@@ -282,7 +285,7 @@ function work({ recipe, plan, data, faction, thrown = [], hold, tasks = new Map(
   const more = !raze && zone.theirs + zone.links > 0 && (max ? owned : inPlan < zone.portals) ? razed(recipe, (x) => progress?.(max ? main + 0.07 + (0.93 - main) * x : 0.9)) : null;
   // most of what is left empty of a zone of as many fields as possible is so for them, unless there are too few keys
   const empty = max && !owned && !raze && zone.theirs + zone.links > 0 && emptyShare(g, fresh.made?.fields ?? []) > 0.1;
-  const stats = { ...now, zone: { ...zone, used: inPlan }, stopped: !!fresh.made?.stopped, empty, barred: same ? had.bars.size : best.value.bars.size,
+  const stats = { ...now, zone: { ...zone, used: inPlan }, bare: bare(used), stopped: !!fresh.made?.stopped, empty, barred: same ? had.bars.size : best.value.bars.size,
     more: !!more && more.made.fields.length > now.fields };
   if (same) return { same, better, next: { shapes, route, area: area(shapes, then) }, stats, was, lost: null, ask: false };
   const marks = up.filter(([a, b]) => !ids.has(linkKey(a, b))).length;
