@@ -8,20 +8,20 @@
 // asked for: of one changed since it is dropped.
 import { changeOf, doneText, sameText } from './param-words.js';
 import { handEdits, outdated } from './plan-figures.js';
-import { sameRecipe } from './plan-recipe.js';
+import { namedAs, nameless, sameRecipe, zonesOf } from './plan-recipe.js';
 
 const TOGETHER_MS = 400;
 const nothing = () => ({ error: null, ask: null, note: null, stale: false });
 
 // plan(): the open one; recipe(): its parameters (plan-recipe.js); book: draw-book.js, its
-// change(), work() and drop(); seen(list): of the recipe, the only thing a calculation that found nothing better has to keep; calc: plan-calc.js; facts(): {thrown, hold, tasks, keys, color}; say(text, {undo}):
+// change(), rename(), work() and drop(); seen(list): of the recipe, the only thing a calculation that found nothing better has to keep; calc: plan-calc.js; facts(): {thrown, hold, tasks, keys, color}; say(text, {undo}):
 // what was done, null: nothing any more; onChange(): something to be drawn anew
 export function createParamWork({ plan, recipe, book, calc, facts, say, onChange, seen = () => {}, later = setTimeout, never = clearTimeout }) {
   let state = nothing(), timer = null, own = false; // own: the calculation is of «Пересчитать», not of a change
   const pending = new Set(); // the entries of the undo whose parameters have no drawing yet
   const last = new Map(); // plan → {made, result}: what its last calculation left to be said
 
-  const print = () => { const p = plan(); return JSON.stringify([p?.id, p?.shapes, p?.route ?? null, p?.area ?? null, [...facts().thrown]]); };
+  const print = () => { const p = plan(); return JSON.stringify([p?.id, p?.shapes, p?.route ?? null, nameless(p?.area) ?? null, [...facts().thrown]]); };
   function halt() { never(timer); timer = null; calc.stop(); }
 
   // what: the message for when it is done; options: how to repeat it
@@ -45,7 +45,7 @@ export function createParamWork({ plan, recipe, book, calc, facts, say, onChange
   }
   // told: the player has just read what would be lost
   function take(result, what, { told = false } = {}) {
-    const { next, same } = result;
+    const { same } = result, next = { ...result.next, area: namedAs(result.next.area, plan().area) };
     pending.clear();
     // the same drawing, but the anchors were to be picked anew, and those picked are to be kept
     if (!same || !sameRecipe(next.area, plan().area)) book.work(next, own ? 'План возвращён' : undefined);
@@ -74,6 +74,13 @@ export function createParamWork({ plan, recipe, book, calc, facts, say, onChange
       pending.add(book.change(message, next, { join }));
       own = false;
       timer = later(() => { timer = null; count({ what }); }, TOGETHER_MS);
+      onChange();
+    },
+    // zone k is called so, '': by its number. A calculation goes on
+    rename(k, name) {
+      const r = recipe(), names = zonesOf(r).map((_, i) => (i === k ? name : r.names[i] ?? ''));
+      if (names[k] === (r.names[k] ?? '')) return;
+      book.rename({ ...r, names });
       onChange();
     },
     // «Пересчитать», and the first calculation of a plan

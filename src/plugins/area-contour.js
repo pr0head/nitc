@@ -3,6 +3,7 @@
 // contour being drawn, too. What is done with a point is told to the owner, which keeps the
 // parameters (plan-params.js, plan-create.js); the rules are ring.js's.
 import L from 'leaflet';
+import { zoneLabel } from './plan-trace.js';
 import { movedPoint, RING_MIN, ringIssue, sideMiddle, withoutPoint, withPoint } from './ring.js';
 
 const ZONE = '#ffc16e', BASE = '#5fe3c4', DASH = '5 5';
@@ -16,7 +17,7 @@ const CROSS = 'Контур не должен пересекать сам себ
 // being drawn is pressed; tapped(latlng): a press that is not for a point
 export function createContour({ map, ov, pane, change, tooBig = () => null, flash, dragging = () => {}, close, tapped = () => {} }) {
   const lines = L.layerGroup(), handles = L.layerGroup();
-  let it = null, asked = null, drag = null; // it: {zones, base, out, points, edit}; asked: [zone, point] offered to be deleted
+  let it = null, asked = null, drag = null; // it: {zones, names, base, out, points, edit}; asked: [zone, point] offered to be deleted
 
   const ring = (p, color, radius) => L.circleMarker([p.lat, p.lng], { ...ov, color, radius, weight: 3, fill: false, interactive: false });
   const poly = (points, closed) => (closed ? L.polygon : L.polyline)(points, { ...ov, color: ZONE, weight: 2, dashArray: DASH, fillOpacity: closed ? 0.08 : 0, interactive: false });
@@ -25,6 +26,7 @@ export function createContour({ map, ov, pane, change, tooBig = () => null, flas
     if (!it) return;
     const zones = drag ? it.zones.map((z, i) => (i === drag.zone ? drag.ring : z)) : it.zones;
     for (const z of zones) lines.addLayer(poly(z, true));
+    zones.forEach((z, i) => { const label = zoneLabel(z, it.names[i], ov); if (label) lines.addLayer(label); });
     if (it.points?.length > 1) lines.addLayer(poly(it.points, false));
     for (const p of it.base) lines.addLayer(ring(p, BASE, 13));
     for (const p of it.out) lines.addLayer(L.marker([p.lat, p.lng], { pane, interactive: false, keyboard: false,
@@ -87,7 +89,7 @@ export function createContour({ map, ov, pane, change, tooBig = () => null, flas
     }
     if (!it.edit) return;
     it.zones.forEach((z, zone) => {
-      const of = it.zones.length > 1 ? `, зона ${zone + 1}` : '';
+      const of = it.zones.length > 1 ? `, ${it.names[zone] || `зона ${zone + 1}`}` : '';
       // the rings first: a point over one is the point's
       z.forEach((_, i) => {
         const { m } = handle(sideMiddle(z, i), 'ac-mid', `Добавить точку между ${i + 1} и ${(i + 1) % z.length + 1}${of}`, { draggable: true, focus: false });
@@ -108,13 +110,13 @@ export function createContour({ map, ov, pane, change, tooBig = () => null, flas
     });
   }
 
-  // what: {zones, base, out, points: of a contour being drawn, edit: the points can be moved}
+  // what: {zones, names: shown in them, base, out, points: of a contour being drawn, edit: the points can be moved}
   function show(what) {
     // under the finger nothing changes; the edit after it draws all anew
     if (drag) { it = what; return; }
     // the point with the focus keeps it
     const el = document.activeElement, focus = el?.classList?.contains('ac-point') ? [...document.querySelectorAll('.ac-point')].indexOf(el) : -1;
-    it = { base: [], out: [], points: null, edit: false, ...what };
+    it = { names: [], base: [], out: [], points: null, edit: false, ...what };
     ask(null);
     lines.addTo(map); handles.addTo(map);
     paint(); points();

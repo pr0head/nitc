@@ -388,7 +388,8 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
 
   function paintMap(st) {
     layer.clearLayers();
-    zoneOutlines(zonesOf(planRecipe()), ov, layer, 'lr-area-outline');
+    const recipe = planRecipe();
+    zoneOutlines(zonesOf(recipe), ov, layer, 'lr-area-outline', recipe?.names);
     const line = (a, b, o) => L.polyline(geodesicPath([[a.lat, a.lng], [b.lat, b.lng]]), { interactive: false, ...ov, ...o }).addTo(layer);
     const ring = (p, o) => L.circleMarker([p.lat, p.lng], { color: RING, fill: false, interactive: false, ...ov, ...o }).addTo(layer);
     const done = lp.links.filter((e) => walk.thrown.has(e.id));

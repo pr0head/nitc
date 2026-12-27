@@ -18,7 +18,7 @@
   border: 1px solid var(--accent-dim); border-radius: 6px; color: var(--text); font: 700 13px var(--font);
 }
 .plan-rename:focus { outline: none; border-color: var(--accent); }
-.lm-item.naming > :not(.plan-rename):not(.plan-named) { display: none; }
+:is(.lm-item, .pp-row).naming > :not(.plan-rename):not(.plan-named) { display: none; }
 .plan-named { margin-right: 3px; color: var(--accent); }
 /* over the keyboard of a phone on its side there is room for that row alone */
 @media (max-height: 240px) {

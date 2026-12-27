@@ -498,6 +498,9 @@ body:has(.lm.trk-lm:not([hidden])) .toolbar { right: calc(10px + min(350px, 100v
   position: absolute; transform: translate(-50%, -50%); white-space: nowrap;
   -webkit-text-stroke: 3.5px rgba(0, 0, 0, 0.85); paint-order: stroke fill;
 }
+/* the name of a plan's zone, no wider than the zone (plugins/plan-trace.js) */
+.zone-lbl { font-size: 12px; color: #ffc16e; }
+.zone-lbl span { padding: 0 4px; overflow: hidden; text-overflow: ellipsis; }
 /* a label bent along a curve: an SVG at the marker, drawn past its 0×0 box */
 .map-lbl svg { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; }
 .map-lbl text { stroke: rgba(0, 0, 0, 0.85); stroke-width: 3.5px; stroke-linejoin: round; paint-order: stroke fill; }

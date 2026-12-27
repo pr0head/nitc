@@ -9,6 +9,7 @@ import { skyMarks } from './sky-ask.js';
 import { plans } from './plans.js';
 import { exportPlanBox } from './draw-share.js';
 import { receivePlan, showPlan } from './plan-receive.js';
+import { nameInRow } from './name-row.js';
 import { readNote } from './plan-note.js';
 import {
   cleanText, dayText, fullName, linkCount, linksText, NAME_MAX, NOTE_MAX, overLimit, timeText,
@@ -17,7 +18,7 @@ import {
 import { fieldsOf, fieldsText } from './plan-steps.js';
 import { alertBox, choiceBox, createListModal, confirmBox } from '../ui/dialog.js';
 import { esc } from '../ui/esc.js';
-import { CHECK, PENCIL, SEND, TRASH } from '../ui/icons.js';
+import { PENCIL, SEND, TRASH } from '../ui/icons.js';
 
 let modal = null;
 let drawColor; // the draw tools' colour, for a plan that comes without its own
@@ -226,36 +227,19 @@ function renderList() {
   countRest(later);
 }
 
-// The name is changed in its row: Enter, the tick and a tap elsewhere keep it, Escape doesn't
-let naming = null; // finish(keep, back): back — the focus returns to the row
+let naming = null; // the name being changed in its row, name-row.js: finish(keep, back)
 function startNaming(item, id) {
   const now = plans.get(id);
   if (!now) { renderList(); return; }
-  const was = { ...now }, box = modal.el.querySelector('.lm-box'), field = document.createElement('input'), tick = document.createElement('button');
-  field.type = 'text'; field.className = 'plan-rename'; field.value = was.name; field.maxLength = NAME_MAX;
-  field.enterKeyHint = 'done'; field.setAttribute('aria-label', 'Название плана');
-  tick.type = 'button'; tick.className = 'lm-ic plan-named'; tick.title = 'Сохранить'; tick.setAttribute('aria-label', 'Сохранить название'); tick.innerHTML = CHECK;
-  const finish = naming = (keep, back) => {
-    if (naming !== finish) return;
+  const was = { ...now }, box = modal.el.querySelector('.lm-box');
+  box.classList.add('naming');
+  naming = nameInRow(item, { value: was.name, max: NAME_MAX, label: 'Название плана', done(name, back) {
     naming = null;
     box.classList.remove('naming');
-    const name = cleanText(field.value, NAME_MAX);
-    if (keep && name && field.value !== was.name) plans.setText(id, { name }, was);
+    if (name) plans.setText(id, { name }, was);
     renderList();
     if (back) [...modal.list.children].find((x) => x.dataset.id === id)?.querySelector('.plan-ren').focus();
-  };
-  field.addEventListener('keydown', (e) => {
-    e.stopPropagation(); // Escape is not of the window
-    if (e.isComposing) return;
-    if (e.key === 'Enter') finish(true, true); else if (e.key === 'Escape') finish(false, true);
-  });
-  // another app or tab in front takes the focus only for a time
-  field.addEventListener('blur', () => { if (document.activeElement !== field) finish(true); });
-  tick.addEventListener('mousedown', (e) => e.preventDefault()); // the field keeps the focus until the click
-  tick.addEventListener('click', () => finish(true, true));
-  item.classList.add('naming'); box.classList.add('naming');
-  item.append(field, tick);
-  field.focus(); field.select();
+  } });
 }
 
 async function openNote(id) {

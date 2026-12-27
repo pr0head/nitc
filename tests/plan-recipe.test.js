@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanRecipe, emptyRecipe, LIMITS, linksHash, moveBase, moveStart, nameOf, notedOld, outgrown, OUT_MAX, recipeHash, recipeOf, sameRecipe, tooWide, ZONES_MAX, zonePoints } from '../src/plugins/plan-recipe.js';
+import { cleanRecipe, emptyRecipe, LIMITS, linksHash, moveBase, moveStart, nameOf, notedOld, outgrown, OUT_MAX, recipeHash, recipeOf, sameRecipe, tooWide, ZONE_NAME_MAX, zoneNames, ZONES_MAX, zonePoints } from '../src/plugins/plan-recipe.js';
 import { readPlan, revOf, writePlan } from '../src/plugins/plan-format.js';
 import { compareVersions, diffLines, planDiff, stitch } from '../src/plugins/plan-merge.js';
 import { openRoute } from '../src/plugins/plan-route.js';
@@ -212,4 +212,23 @@ test('the recipe in the catalogue: a copy, an update, two tabs', () => {
   assert.equal(t.forks.length, 1);
   assert.deepEqual(world.plan(t.forks[0].to).area.tie, false);
   assert.equal(world.plan(id).area.tie, undefined);
+});
+
+test('the names of the zones: kept in their order, cleaned, gone with a broken zone; no parameter and not part of the revision', () => {
+  const nest = emptyRecipe('nest', { ring, rings: [zone(0.05), zone(0.1)], base: [named(A, 'Вокзал'), named(B, 'Маяк')] });
+  const names = (v, more) => cleanRecipe({ ...nest, names: v, ...more }).names;
+  assert.deepEqual(names(['Юг', '', ' Парк\n<b> ']), ['Юг', '', 'Парк <b>']);
+  assert.deepEqual([names(['', '', '']), names('Юг'), names([1, {}]), names(undefined)], [undefined, undefined, undefined, undefined]);
+  assert.deepEqual(names(['Юг', '', '', 'Лишнее']), ['Юг']);
+  assert.equal(names(['я'.repeat(300)])[0].length, ZONE_NAME_MAX);
+  assert.deepEqual(names(['1', '2', '3'], { rings: [[A], zone(0.1)] }), ['1', '3']);
+  assert.deepEqual(cleanRecipe(emptyRecipe('max', { ring, names: ['Парк', 'нет такой'] })).names, ['Парк']);
+  const called = { ...nest, names: ['Юг', 'Север'] };
+  assert.equal(recipeHash(called), recipeHash(nest));
+  const made = (area) => plan({ area: cleanRecipe(area) });
+  assert.equal(revOf(made(called)), revOf(made(nest)));
+  assert.deepEqual(recipeOf(made(called)).names, ['Юг', 'Север']);
+  assert.deepEqual([zoneNames(called), zoneNames({ ring }), zoneNames({ ring, names: ['Юг'] })], [['Юг', 'Север', 'Зона 3'], [''], ['Юг']]);
+  // sent and read again
+  assert.deepEqual(readPlan(writePlan(made(called))).plan.area.names, ['Юг', 'Север']);
 });

@@ -26,6 +26,10 @@
 .pp-row { display: flex; align-items: center; gap: 8px; min-height: 36px; }
 .pp-name { display: flex; flex: 1; align-items: baseline; gap: 8px; min-width: 0; }
 .pp-name b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.pp-name .pp-to { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; text-align: left; }
+.pp-row .ui-icon svg { display: block; margin: auto; }
+.pp-row > .plan-rename { margin: 0; }
+.pp-row > .plan-named { margin: 0; }
 .pp-name small { flex: none; font-size: 11px; color: var(--muted); }
 .pp-row > :is(.ui-btn, .ui-icon) { flex: none; }
 .pp-ways button { display: grid; gap: 1px; padding: 7px 9px; text-align: left; }

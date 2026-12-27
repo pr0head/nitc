@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { inRing, linkInRing, movedPoint, nextIssue, ringAround, ringIssue, ringSize, sideMiddle, withoutPoint, withPoint } from '../src/plugins/ring.js';
+import { inRing, labelSpot, linkInRing, movedPoint, nextIssue, ringAround, ringIssue, ringSize, sideMiddle, withoutPoint, withPoint } from '../src/plugins/ring.js';
 import { rng } from './fixtures/random-plans.js';
 
 const p = (lat, lng) => ({ lat, lng });
@@ -94,4 +94,14 @@ test('a contour round the points: all of them inside, near, sound, with few poin
   }
   assert.equal(ringAround([]), null);
   assert.equal(ringAround([{ lat: 10, lng: 179.9 }, { lat: 10, lng: -179.9 }]), null, 'over the 180th meridian');
+});
+
+test('the name of a zone stands inside it, at its widest near the middle', () => {
+  const at = (list) => list.map(([lat, lng]) => ({ lat, lng }));
+  const square = at([[55, 37], [55, 37.1], [55.1, 37.1], [55.1, 37]]), got = labelSpot(square);
+  assert.ok(Math.abs(got.at.lat - 55.05) < 0.001 && Math.abs(got.at.lng - 37.05) < 1e-9);
+  assert.ok(Math.abs(got.west.lng - 37) < 1e-9 && Math.abs(got.east.lng - 37.1) < 1e-9);
+  // a horseshoe: its middle is outside
+  const shoe = at([[55, 37], [55, 37.1], [55.1, 37.1], [55.1, 37.07], [55.03, 37.07], [55.03, 37.03], [55.1, 37.03], [55.1, 37]]), spot = labelSpot(shoe);
+  for (const p of [spot.at, { ...spot.at, lng: spot.west.lng + 1e-6 }, { ...spot.at, lng: spot.east.lng - 1e-6 }]) assert.ok(inRing(shoe)(p));
 });

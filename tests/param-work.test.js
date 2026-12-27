@@ -341,3 +341,33 @@ test('«Пересчитать» finds nothing better, but a link is new on the 
   assert.deepEqual([revOf(u.plan), u.plan.updated, u.plan.shapes], [rev, updated, first.shapes]);
   assert.deepEqual(u.world.plan(u.plan.id).area.seen, u.plan.area.seen, 'it is in the storage');
 });
+
+test('a zone is called anew: no calculation, one step of the undo; while a calculation goes on it is not lost', async () => {
+  const far = (d) => D.ring.map(({ lat, lng }) => ({ lat: lat + d, lng })), u = await open({ type: 'nest' }), runs = u.runs, first = u.all();
+  u.work.rename(0, 'Юг'); u.work.rename(0, 'Юг');
+  assert.deepEqual([u.runs, u.plan.area.names, u.work.changed, revOf(u.plan)], [runs, ['Юг'], false, revOf({ ...u.plan, ...first })]);
+  assert.deepEqual(u.world.plan(u.plan.id).area.names, ['Юг'], 'it is in the storage');
+  assert.equal(u.book.undo(), 'Прежнее название зоны'); assert.deepEqual(u.all(), first);
+  // a zone just added is called while the plan is being worked out
+  u.work.rename(0, 'Юг'); const named = u.all();
+  u.work.change('Зона убрана', { ...u.recipe(), rings: [far(0.02)] }); for (const fn of u.timers.splice(0)) fn();
+  u.work.rename(1, 'Север'); await u.land();
+  assert.deepEqual([u.work.error, u.work.ask, u.plan.area.names, u.plan.area.rings.length], [null, null, ['Юг', 'Север'], 1]);
+  assert.equal(u.book.undo(), 'Зона убрана'); assert.deepEqual(u.all(), named, 'the zone, its name and the drawing are one step');
+  // of another parameter the name is not a part, though it came in the midst of it
+  u.work.change('Вершины как были', { ...u.recipe(), tie: false }); u.work.rename(0, 'Центр'); await u.land();
+  assert.deepEqual([u.plan.area.names, u.plan.area.tie], [['Центр'], false]);
+  u.book.undo(); assert.deepEqual([u.plan.area.names, u.plan.area.tie ?? true], [['Центр'], true]);
+});
+
+test('a zone called anew before the answer: «Оставить как есть» returns the parameter and leaves the name', async () => {
+  const u = await open({ type: 'nest' });
+  u.book.edit('Удалённое возвращено', removeLinks(u.plan.shapes, new Set([planSteps({ shapes: u.plan.shapes, route: u.plan.route, thrown: [], faction: 'res', data: D }).plan.links.at(-1).id])));
+  u.work.change('Вершины как были', { ...u.recipe(), tie: false }); await u.land();
+  assert.ok(u.work.ask, JSON.stringify(u.work.error));
+  u.work.rename(0, 'Юг'); assert.ok(u.work.ask, 'the question stays');
+  u.work.keep();
+  assert.deepEqual([u.plan.area.names, u.plan.area.tie ?? true], [['Юг'], true]);
+  u.work.change('Вершины как были', { ...u.recipe(), tie: false }); await u.land(); u.work.rename(0, 'Центр'); u.work.apply();
+  assert.deepEqual([u.plan.area.names, u.plan.area.tie], [['Центр'], false]);
+});

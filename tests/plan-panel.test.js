@@ -28,7 +28,7 @@ L.LayerGroup.include({ addTo(m) { m.addLayer(this); return this; }, addLayer(l) 
 L.Marker.include({ addTo(g) { g.addLayer(this); return this; }, getElement: () => el(), on() { return this; } });
 const { createParams, createSteps } = await import('../src/plugins/plan-params.js');
 const { worthAnew } = await import('../src/plugins/plan-ground.js');
-const { emptyRecipe, cleanRecipe, recipeOf } = await import('../src/plugins/plan-recipe.js');
+const { emptyRecipe, cleanRecipe, recipeOf, ZONES_MAX } = await import('../src/plugins/plan-recipe.js');
 const { recalc } = await import('../src/plugins/plan-recalc.js');
 const { figures, numbersOf } = await import('../src/plugins/plan-figures.js');
 const { planSteps } = await import('../src/plugins/plan-steps.js');
@@ -164,4 +164,14 @@ test('a plan just made is fitted to the screen once, unless the map was moved me
     host.hide();
     phone.matches = false;
   }
+});
+
+test('the zones in the panel: a name to go to, a pencil and, if there are others, a cross; the last of them allowed is told of', () => {
+  const zone = (d) => D.ring.map(({ lat, lng }) => ({ lat: lat + d, lng })), body = (n, names) => {
+    const s = panel({ type: 'nest', shapes: [], route: null, area: cleanRecipe(emptyRecipe('nest', { ring: D.ring, rings: Array.from({ length: n - 1 }, (_, k) => zone((k + 1) / 50)), names })) }); s.it.hide(); return s.body.innerHTML; };
+  const acts = (html, act) => html.split(`data-act="${act}"`).length - 1, one = body(1), two = body(2, ['', '<i>Юг']), all = body(ZONES_MAX);
+  assert.deepEqual([one, two, all].map((h) => ['see', 'name', 'nozone', 'zone'].map((a) => acts(h, a))), [[1, 1, 0, 1], [2, 2, 2, 1], [ZONES_MAX, ZONES_MAX, ZONES_MAX, 0]]);
+  assert.match(two, />Зона 1<.*>&lt;i&gt;Юг</);
+  assert.match(all, new RegExp(`не больше ${ZONES_MAX} зон`)); assert.doesNotMatch(two, /не больше/);
+  assert.doesNotMatch(one + two, /заново/);
 });

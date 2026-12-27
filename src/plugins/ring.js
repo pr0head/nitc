@@ -121,6 +121,23 @@ export function nextIssue(points, p, km = Infinity) {
   return null;
 }
 
+// where a name stands in a zone: {at, west, east}, the middle and the ends of its widest place, one near the
+// middle of the zone by preference
+export function labelSpot(ring) {
+  const flat = ring.map(mercator), ys = flat.map(([, y]) => y), low = Math.min(...ys), high = Math.max(...ys), ROWS = 16;
+  let best = null;
+  for (let n = 1; n < ROWS; n++) {
+    const y = low + (high - low) * n / ROWS, xs = [];
+    flat.forEach(([x1, y1], i) => { const [x2, y2] = flat[(i + 1) % flat.length]; if ((y1 > y) !== (y2 > y)) xs.push(x1 + (x2 - x1) * (y - y1) / (y2 - y1)); });
+    xs.sort((a, b) => a - b);
+    for (let i = 0; i + 1 < xs.length; i += 2) {
+      const worth = (xs[i + 1] - xs[i]) * (1 - Math.abs(n / ROWS - 0.5));
+      if (!best || worth > best.worth) best = { worth, y, west: xs[i], east: xs[i + 1] };
+    }
+  }
+  return best && { at: unflat((best.west + best.east) / 2, best.y), west: unflat(best.west, best.y), east: unflat(best.east, best.y) };
+}
+
 // point p on the side that goes from point i; point i gone; point i at p: new contours
 export const withPoint = (ring, i, p) => [...ring.slice(0, i + 1), p, ...ring.slice(i + 1)];
 export const withoutPoint = (ring, i) => ring.filter((_, k) => k !== i);

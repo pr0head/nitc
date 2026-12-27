@@ -11,6 +11,7 @@
 // and, only where they say something:
 //
 //   rings    a nest's: the other zones
+//   names    of the zones, in their order, '' for one without; no parameter and not part of the revision, like the plan's own
 //   base     [{lat, lng, id, name, auto}]: a star's anchor, a nest's two; auto: picked by the app
 //   tie      a nest's: false — the vertices are not linked to one another. A plan of old has
 //            neither tie nor base, and its vertices are not; true is written where a new one
@@ -40,7 +41,8 @@ export const LIMITS = {
   max: { portals: 300, km: 5 },
 };
 export const PICK_BOTH = 150; // portals in the zones for both anchors of a nest to be picked by the app
-export const ZONES_MAX = 3, OUT_MAX = 300;
+// ZONES_MAX: each zone apart from the others is a load of its own, and a calculation has twelve (plan-calc.js)
+export const ZONES_MAX = 6, OUT_MAX = 300, ZONE_NAME_MAX = 40;
 export const MODE_OF = { star: 'star', nest: 'layers', max: 'fields' };
 export const TYPE_OF = { star: 'star', layers: 'nest', fields: 'max' };
 const OLD = 'old', ID_MAX = 64, NAME_MAX = 200, HASH = /^[a-z0-9]{1,16}$/, SEEN = /^[a-z0-9]{1,16}:\d{1,4}$/, SEEN_MAX = 500;
@@ -79,11 +81,16 @@ export function cleanRecipe(value) {
   const anchor = star ? base[0]?.id || (typeof value.anchor === 'string' ? value.anchor : '') : '';
   const start = typeof value.start === 'string' ? value.start : '';
   if (start.length > ID_MAX || anchor.length > ID_MAX) return null;
-  const rings = nest && ring && Array.isArray(value.rings) ? value.rings.slice(0, ZONES_MAX - 1).map(cleanRing).filter(Boolean) : [];
+  const said = Array.isArray(value.names) ? value.names : [];
+  // a broken zone goes with its name
+  const more = (nest && ring && Array.isArray(value.rings) ? value.rings : []).slice(0, ZONES_MAX - 1).map((z, i) => ({ z: cleanRing(z), name: said[i + 1] })).filter(({ z }) => z), rings = more.map(({ z }) => z);
+  const names = ring ? [said[0], ...more.map(({ name }) => name)].map((name) => cleanText(name, ZONE_NAME_MAX)) : [];
+  while (names.length && !names.at(-1)) names.pop();
   const out = cleanPortals(value.out, OUT_MAX);
   return {
     ...(ring && { ring }), mode, ...(anchor && { anchor }), capture: value.capture === true, start,
     ...(rings.length && { rings }),
+    ...(names.length && { names }),
     ...(base.length && { base }),
     ...(nest && (base.length ? value.tie === false : typeof value.tie === 'boolean') && { tie: value.tie }),
     ...(star && value.way === 'fan' && { way: 'fan' }),
@@ -102,10 +109,10 @@ export function plainRecipe(value) {
 }
 
 // ---- in the app ----
-// Every parameter said: {type, ring or null, rings, base, tie, way, out, owned, capture,
+// Every parameter said: {type, ring or null, rings, names, base, tie, way, out, owned, capture,
 // anchor, start, made or null, seen or null}. cleanRecipe() takes it as it is
 const open = (type, r = {}) => ({
-  type, mode: MODE_OF[type], ring: r.ring ?? null, rings: r.rings ?? [], base: r.base ?? [],
+  type, mode: MODE_OF[type], ring: r.ring ?? null, rings: r.rings ?? [], names: r.names ?? [], base: r.base ?? [],
   tie: type === 'nest' && (r.tie ?? !!r.base), way: type === 'star' && r.way === 'fan' ? 'fan' : 'wheel', out: r.out ?? [], owned: type === 'max' && !!r.owned, capture: r.capture ?? false, anchor: r.anchor ?? '', start: r.start ?? '', made: r.made ?? null, seen: r.seen ?? null,
 });
 // of a plan about to be made
@@ -173,6 +180,11 @@ function sideOf(shapes) {
 }
 
 export const zonesOf = (recipe) => (recipe?.ring ? [recipe.ring, ...(recipe.rings ?? [])] : []);
+// what the zones are called: '' for the only one if the player has given it no name
+export const zoneNames = (recipe) => zonesOf(recipe).map((_, k, all) => recipe.names?.[k] || (all.length > 1 ? `Зона ${k + 1}` : ''));
+export const nameless = (area) => { if (!area) return area; const { names, ...rest } = area; return rest; };
+// the names as they are in another recipe with the same zones: one may have been changed meanwhile
+export const namedAs = (area, from) => area && cleanRecipe({ ...area, names: from?.names });
 // all that a view of the plan's place has to take in
 export const zonePoints = (recipe) => [...zonesOf(recipe).flat(), ...(recipe?.base ?? [])];
 // the name a plan has until the player gives it one; '' if its portals have none

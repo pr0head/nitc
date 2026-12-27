@@ -12,13 +12,15 @@ import { MAP } from '../config.js';
 import { coordKey, fieldBank } from '../game/link-rules.js';
 import { geodesicPath } from '../map/geo.js';
 import { esc } from '../ui/esc.js';
+import { PENCIL } from '../ui/icons.js';
 import { narrow, phone } from '../ui/phone.js';
 import { createContour } from './area-contour.js';
 import { drawingInk } from './draw-color.js';
+import { nameInRow } from './name-row.js';
 import { linksOf } from './draw-links.js';
 import { compareText, errorText, moreText, nestText, notesText, roundText, staleText, sumText } from './param-words.js';
 import { pauseHtml, pauseUntil, tickPauses, waitAttr } from './pause-line.js';
-import { OUT_MAX, rebased, zonePoints, zonesOf, ZONES_MAX } from './plan-recipe.js';
+import { OUT_MAX, rebased, ZONE_NAME_MAX, zoneNames, zonePoints, zonesOf, ZONES_MAX } from './plan-recipe.js';
 import { inRing } from './ring.js';
 
 export { createSteps } from './plan-create.js';
@@ -54,7 +56,7 @@ export function createParams({ map, dock, ov, pane, nameAt, plan, recipe, work, 
     blocks[k] = { el: b, html: null };
   }
   blocks.state.el.setAttribute('role', 'status');
-  let on = false, folded = false, quiet = null, pause = null, pauseOf = null, asking = null;
+  let on = false, folded = false, quiet = null, pause = null, pauseOf = null, asking = null, naming = null; // naming: finish() of name-row.js
   const fresh = L.layerGroup(); // the drawing that waits for the answer
 
   const contour = createContour({ map, ov, pane, tooBig, flash,
@@ -122,7 +124,7 @@ export function createParams({ map, dock, ov, pane, nameAt, plan, recipe, work, 
   }
   const row = (p, more, acts) => `<div class="pp-row"><span class="pp-name"><b title="${esc(nameOf(p))}">${esc(nameOf(p))}</b>${more ? `<small>${more}</small>` : ''}</span>${acts}</div>`;
   function bodyHtml(r) {
-    const star = r.type === 'star', nest = r.type === 'nest', zones = zonesOf(r), side = nest ? sideOf(r) : null, auto = r.base.some((p) => p.auto), out = [];
+    const star = r.type === 'star', nest = r.type === 'nest', zones = zonesOf(r), names = zoneNames(r), side = nest ? sideOf(r) : null, auto = r.base.some((p) => p.auto), out = [];
     if (star || nest) out.push(`<h4>${star ? 'Опора' : 'Основание'}</h4>`);
     for (let k = 0; k < (star ? 1 : nest ? 2 : 0); k++) {
       const p = r.base[k], label = star ? 'опору' : `${k ? 'второй' : 'первый'} опорник`;
@@ -135,15 +137,16 @@ export function createParams({ map, dock, ov, pane, nameAt, plan, recipe, work, 
     out.push(`<h4>${!nest ? 'Зона' : zones.length > 1 ? 'Зоны вершин' : 'Зона вершин'}</h4>`);
     if (!zones.length) out.push(`<div class="pp-row"><span class="pp-name">Не задана</span>${btn('zone', 'Обвести на карте', ' data-v="0"')}</div>`);
     else {
-      if (zones.length === 1) out.push(`<div class="pg-row">${btn('zone', 'Обвести заново', ' data-v="0"')}${btn('fit', 'Показать план')}</div>`);
-      else {
-        zones.forEach((_, k) => out.push(`<div class="pp-row"><span class="pp-name">Зона ${k + 1}</span>${btn('zone', 'Обвести заново', ` data-v="${k}" aria-label="Обвести заново зону ${k + 1}"`)}` +
-          `<button type="button" class="ui-icon" data-act="nozone" data-v="${k}" title="Удалить зону" aria-label="Удалить зону ${k + 1}">×</button></div>`));
-        out.push(`<div class="pg-row">${btn('fit', 'Показать план')}</div>`);
-      }
+      zones.forEach((_, k) => {
+        const name = esc(names[k] || (nest ? 'Зона 1' : 'Зона плана')), icon = (act, title, text) => `<button type="button" class="ui-icon" data-act="${act}" data-v="${k}" title="${title}" aria-label="${title}: ${name}">${text}</button>`;
+        // the only one stays: without it there is nothing to work out
+        out.push(`<div class="pp-row"><span class="pp-name"><button type="button" class="pp-to" data-act="see" data-v="${k}" title="Показать на карте">${name}</button></span>${icon('name', 'Переименовать зону', PENCIL)}${zones.length > 1 ? icon('nozone', 'Удалить зону', '×') : ''}</div>`);
+      });
+      out.push(`<div class="pg-row">${btn('fit', 'Показать план')}</div>`);
       out.push(`<p class="pp-hint">${plan().area?.ring ? '' : 'Зона проведена вокруг вершин плана. '}Точки на карте можно двигать. Кружок на стороне добавит точку, нажатие на точку предложит её удалить</p>`);
       if (both) out.push('<p class="pp-hint">Зона пересекает основание: слои строятся с обеих сторон</p>');
-      if (nest && zones.length < ZONES_MAX) {
+      if (nest && zones.length >= ZONES_MAX) out.push(`<p class="pp-hint">В матрёшке может быть не больше ${ZONES_MAX} зон</p>`);
+      else if (nest) {
         out.push(`<div class="pg-row">${btn('zone', 'Добавить зону', ` data-v="${zones.length}"`)}</div>`);
         if (side) out.push('<p class="pp-hint">Зона по другую сторону основания достроит матрёшку туда</p>');
       }
@@ -167,7 +170,8 @@ export function createParams({ map, dock, ov, pane, nameAt, plan, recipe, work, 
     // the first moments of a calculation are silent
     if (!busy) { clearTimeout(quiet); quiet = null; } else if (quiet === null) quiet = setTimeout(() => { quiet = true; paint(); }, QUIET_MS);
     pale(!!ask || (!!busy && quiet === true));
-    put('state', stateHtml(r)); put('sum', sumHtml(r)); put('body', bodyHtml(r));
+    put('state', stateHtml(r)); put('sum', sumHtml(r));
+    if (!naming) put('body', bodyHtml(r)); // the row being named stays under the player's hands
     blocks.sum.el.classList.toggle('pp-old', numbers()?.fresh === false);
     // the answer is always in sight
     put('foot', ask ? btn('apply', 'Применить').replace('ui-btn', 'ui-btn primary') + btn('keep', 'Оставить как есть') : `<button type="button" class="ui-btn primary" data-act="count"${busy || !r.ring ? ' disabled' : ''}>${plan().shapes.length ? 'Пересчитать' : 'Рассчитать'}</button>`);
@@ -188,10 +192,10 @@ export function createParams({ map, dock, ov, pane, nameAt, plan, recipe, work, 
   }
   let drawn = '';
   function marks(force) {
-    const r = recipe(), key = JSON.stringify([zonesOf(r), r?.base, r?.out]);
+    const r = recipe(), key = JSON.stringify([zonesOf(r), zoneNames(r), r?.base, r?.out]);
     if (!r || (key === drawn && !force)) return;
     drawn = key;
-    contour.show({ zones: zonesOf(r), base: r.base, out: r.out, edit: true });
+    contour.show({ zones: zonesOf(r), names: zoneNames(r), base: r.base, out: r.out, edit: true });
   }
 
   // ---- what is pressed ----
@@ -201,15 +205,41 @@ export function createParams({ map, dock, ov, pane, nameAt, plan, recipe, work, 
     count: () => work.run(plan().shapes.length ? {} : { what: 'План рассчитан' }),
     base: (v) => pick('base', +v), zone: (v) => pick('zone', +v),
     anew: () => change('Основание прежнее', { base: recipe().base.filter((p) => !p.auto) }),
-    nozone(v) { const [ring, ...rings] = zonesOf(recipe()).filter((_, k) => k !== +v); change('Зона возвращена', { ring, rings }); },
+    see: (v) => dock.fit(zonesOf(recipe())[+v], { pad: 24 }),
+    name: (v) => rename(+v),
+    nozone(v) {
+      const r = recipe(), others = (_, k) => k !== +v, [ring, ...rings] = zonesOf(r).filter(others);
+      change('Зона возвращена', { ring, rings, names: zonesOf(r).map((_, k) => r.names[k] ?? '').filter(others) });
+    },
     fit: () => fit(),
     way: (v) => v !== recipe().way && change('Способ прежний', { way: v }),
     raze: (v) => !!v !== recipe().capture && change('Мешающие линки: как было', { capture: !!v }),
     back: (v) => toggle(recipe().out[+v]),
     ground: () => goTo('ground'),
   };
+  // The name of a zone in its row. A press of anything else in the panel keeps it first and then does its own: the
+  // field holds the focus until the click, or the row would be drawn anew under the finger
+  function rename(k) {
+    const row = blocks.body.el.querySelector(`[data-act="name"][data-v="${k}"]`)?.closest('.pp-row'), { id } = plan();
+    if (!row) return;
+    naming = nameInRow(row, { value: recipe().names[k] ?? '', max: ZONE_NAME_MAX, label: 'Название зоны', hint: `Зона ${k + 1}`, done(name, back) {
+      naming = null; dock.typing(false);
+      if (name != null && plan()?.id === id) work.rename(k, name);
+      paint();
+      if (back) blocks.body.el.querySelector(`[data-act="name"][data-v="${k}"]`)?.focus();
+    } });
+    dock.typing(true); // the sheet rises over the keyboard of a phone
+  }
+  el.addEventListener('mousedown', (e) => { if (naming && !e.target.closest('input[type=text]')) e.preventDefault(); });
   el.addEventListener('click', (e) => {
     const b = e.target.closest('button[data-act]');
+    if (naming && !e.target.closest('.naming')) {
+      // a press of a label gives the focus to its box first, and the row drawn anew would take the box away
+      const box = e.target.closest('label')?.querySelector('input'), now = box && (e.target === box ? box.checked : !box.checked);
+      if (box) e.preventDefault();
+      naming(true);
+      if (box) CHECKS[box.dataset.act](now);
+    }
     if (b) ACTS[b.dataset.act]?.(b.dataset.v);
   });
   const CHECKS = {
@@ -253,6 +283,7 @@ export function createParams({ map, dock, ov, pane, nameAt, plan, recipe, work, 
     update() { if (!on) return; marks(); paint(); },
     hide() {
       if (!on) return;
+      naming?.(true);
       on = false; work.close(); clearTimeout(quiet); quiet = null; asking = null; pause = pauseOf = null;
       contour.hide(); fresh.clearLayers(); fresh.remove(); pale(false);
       folded = false;

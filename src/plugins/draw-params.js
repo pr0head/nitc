@@ -29,6 +29,7 @@ export function createParamsHost({ map, engine, dock, plans, book, crosses, snap
       // the drawing is as it was until it is worked out
       change(...args) { dock.retract(); const entry = book.change(...args); crosses.update(book.shapes); hint(); return entry; },
       work(...args) { dock.retract(); book.work(...args); redraw(); },
+      rename(...args) { book.rename(...args); hint(); },
       drop(...args) { dock.retract(); book.drop(...args); redraw(); },
     },
     seen: (list) => plans.setSeen(list),
@@ -99,7 +100,7 @@ export function createParamsHost({ map, engine, dock, plans, book, crosses, snap
           return;
         }
         go({ type: 'cancel' });
-        work.change(change.what === 'zone' ? 'Зона возвращена' : next.type === 'star' ? 'Опора прежняя' : 'Основание прежнее', next);
+        work.change(change.what === 'zone' ? 'Добавленная зона убрана' : next.type === 'star' ? 'Опора прежняя' : 'Основание прежнее', next);
       } });
   }
   // The plan just made is worked out and shown whole beside the panel, once; the map moved meanwhile stays

@@ -170,6 +170,7 @@ export function createPlanDock({ container, map }) {
     strip.classList.toggle('tiny', tiny);
     // what is left over the keyboard under the top row, or all of it
     strip.style.maxHeight = typing ? seen - (tiny ? 12 : 84) + 'px' : '';
+    dock.style.maxHeight = kb ? seen - (seen < TINY ? 12 : 84) + 'px' : '';
   }
   let hold = false;
   function place() {
@@ -180,7 +181,7 @@ export function createPlanDock({ container, map }) {
     tools.hidden = key !== 'draw' && (!beside() || upright);
     const past = upright ? 0 : tools.hidden ? EDGE : right(tools) + GAP, left = beside() && !upright ? past : EDGE;
     const room = roomBy({ narrow: upright, card, width: container.clientWidth, dock: left + dockWidth(), strip: past, most: low.matches && !tall() ? Infinity : undefined });
-    dock.hidden = key == null || key === 'make' || (key === 'draw' && !upright) || !room.dock || (typing && upright);
+    dock.hidden = key == null || key === 'make' || (key === 'draw' && !upright) || !room.dock || (typing && upright && key === 'draw');
     dock.style.left = upright ? '' : left + 'px';
     const talk = Object.values(said).some(Boolean);
     strip.hidden = (key !== 'draw' && key !== 'make') || !room.strip || !(filled || talk);
@@ -201,7 +202,7 @@ export function createPlanDock({ container, map }) {
     hold = false;
   }
   function measure() {
-    vars.setProperty('--dock-h', (narrow.matches ? dock.offsetHeight : 0) + 'px');
+    vars.setProperty('--dock-h', (narrow.matches && dock.offsetHeight ? dock.offsetHeight + covered() : 0) + 'px');
     const under = narrow.matches || (low.matches && !tall());
     vars.setProperty('--strip-h', (under && strip.offsetHeight ? strip.offsetHeight + GAP + covered() : 0) + 'px');
   }
@@ -209,7 +210,8 @@ export function createPlanDock({ container, map }) {
   const fitsCard = () => cardFits({ narrow: narrow.matches, width: container.clientWidth, dock: EDGE + dockWidth() });
 
   addEventListener('resize', () => { paint(); place(); });
-  visualViewport?.addEventListener('resize', () => { if (typing) place(); });
+  // a field of the sheet stays in sight as the keyboard comes
+  visualViewport?.addEventListener('resize', () => { if (!typing) return; place(); if (dock.contains(document.activeElement)) document.activeElement.scrollIntoView({ block: 'nearest' }); });
   bus.on('portalCardBox', place);
   const sized = new ResizeObserver(measure);
   sized.observe(dock); sized.observe(strip);

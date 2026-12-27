@@ -87,7 +87,7 @@ test('the copy of the old plans: offered to be freed when little room is left, a
 });
 
 test('a name is changed in its row: kept by Enter, the tick, a tap elsewhere and the closing of the window, not by Escape', () => {
-  const id = 'pnaming0001', name = () => plans.get(id).name, key = (k, more) => ({ key: k, stopPropagation() {}, ...more });
+  const id = 'pnaming0001', name = () => plans.get(id).name, key = (k, more) => ({ key: k, stopPropagation() {}, preventDefault() {}, ...more });
   put(plan(id, { name: 'Было', auto: true })); page.tell('storage', { storageArea: localStorage, key: 'nitc.plan.' + id });
   const begin = (text) => {
     const item = { ...el(), dataset: { id } };

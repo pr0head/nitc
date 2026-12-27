@@ -9,7 +9,7 @@ import { coordKey } from '../game/link-rules.js';
 import { createDrawHistory } from './draw-history.js';
 import { restore } from './draw-links.js';
 import { editRoute, undoRoute } from './draw-route.js';
-import { cleanRecipe, moveBase, moveStart, notedOld, recipeOf } from './plan-recipe.js';
+import { cleanRecipe, moveBase, moveStart, namedAs, notedOld, recipeOf } from './plan-recipe.js';
 import { moveRoute } from './plan-route.js';
 
 // save(shapes): the edit goes to the storage with the shapes; settled(shapes): the same for free
@@ -70,6 +70,14 @@ export function createDrawBook({ plans, save, settled, portals = () => [], at = 
       } else asked = record(message, was, done);
       save(model);
       return asked;
+    },
+    // A zone has another name now, which asks for no calculation. Of a parameter that waits for its drawing, a zone
+    // just added, the name is part; undone, it leaves the zones of before with the names they have now
+    rename(recipe) {
+      const part = !!asked && asked === history.last, zones = (area) => area?.rings?.length ?? 0;
+      const entry = this.change('Прежнее название зоны', recipe, { join: part });
+      if (!part) asked = null;
+      else if (entry.area.was && zones(entry.area.was) === zones(entry.area.now)) entry.area = { ...entry.area, was: namedAs(entry.area.was, entry.area.now) };
     },
     // these entries undone, as far as they are the last ones
     drop(entries) { while (history.last && entries.has(history.last)) this.undo(); },

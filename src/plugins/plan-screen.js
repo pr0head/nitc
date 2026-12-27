@@ -136,6 +136,7 @@ export function createPlanScreen({ container, menu, dock, getColor, onState, loo
   const open = { menu: { open: () => !list.hidden, close: closeMenu }, ...layers };
   document.addEventListener('keydown', (e) => {
     if (!state.shown || document.querySelector(OVER)) return;
+    if (e.target?.closest?.('.naming')) return; // a name being written has its own keys, name-row.js
     if (isDrawUndoKey(e)) {
       if (state.place === 'draw') { e.preventDefault(); undo(); }
       return;

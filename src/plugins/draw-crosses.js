@@ -440,12 +440,12 @@ export function createCrossCheck({ container, map, engine, names, ov, markerPane
   let ringsDrawn = null, signsDrawn = null;
   function paintRings() {
     if (place === 'ground') {
-      const zones = zonesOf(planRecipe());
-      const key = [JSON.stringify(zones), now ? ground.drawn() : ''].join(';'), sign = now ? [map.getZoom(), ground.signature()].join(';') : null;
+      const recipe = planRecipe(), zones = zonesOf(recipe);
+      const key = [JSON.stringify([zones, recipe?.names]), now ? ground.drawn() : ''].join(';'), sign = now ? [map.getZoom(), ground.signature()].join(';') : null;
       if (sign !== signsDrawn) { signsDrawn = sign; if (now) ground.sign(signs); else signs.clearLayers(); }
       if (key === ringsDrawn) return;
       rings.clearLayers(); ringsDrawn = key;
-      zoneOutlines(zones, ov, rings, 'dx-area-outline');
+      zoneOutlines(zones, ov, rings, 'dx-area-outline', recipe?.names);
       if (now) ground.draw(rings);
       return;
     }

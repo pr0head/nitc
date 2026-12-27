@@ -1,12 +1,12 @@
 // The steps a plan of a type is made by, over the map: the anchor or the two of a base, then
 // the zone round the portals. The strip asks, a press on the map answers. The same steps change
-// a portal or a contour of a plan there is («Изменить», «Обвести заново»). Which step it is
+// a portal of a plan there is or add a zone to it («Изменить», «Добавить зону»). Which step it is
 // is the screen's (plan-state.js), what has been answered is here: a step back finds it whole.
 // Nothing is stored before all of it is said.
 import { distanceM } from '../map/geo.js';
 import { coordKey, latLng } from '../game/link-rules.js';
 import { createContour } from './area-contour.js';
-import { emptyRecipe, LIMITS, zonesOf } from './plan-recipe.js';
+import { emptyRecipe, LIMITS, zoneNames, zonesOf } from './plan-recipe.js';
 import { nextIssue, RING_MIN, ringIssue } from './ring.js';
 
 // the steps of a type; the zone is the last
@@ -26,9 +26,7 @@ export function createSteps({ map, ov, pane, portalAt, seesPortals, enemy, reach
 
   function show() {
     const { recipe, points } = draft, zone = step() === 'zone', { change } = make;
-    // of a contour being drawn anew the one of before is not shown
-    const zones = zonesOf(recipe).filter((_, k) => !(change?.what === 'zone' && change.k === k));
-    contour.show({ zones: change ? zones : [], base: recipe.base.filter(Boolean), points: zone ? points : null });
+    contour.show({ ...(change ? { zones: zonesOf(recipe), names: zoneNames(recipe) } : { zones: [] }), base: recipe.base.filter(Boolean), points: zone ? points : null });
     hint();
   }
 
