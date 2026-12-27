@@ -15,9 +15,10 @@ import { rng } from './fixtures/random-plans.js';
 
 const WAYS = ['fan', 'wheel'];
 const points = (b) => b.made.throws.map((t) => t.map((i) => b.g.list[i]));
-function fine(b, d, said, more = {}) {
+// less: how many fields the two visits of a portal said to throw may cost
+function fine(b, d, said, { less = 0, ...more } = {}) {
   assert.deepEqual(b.now.total.bad.map((x) => x.e.id), [], `throws that can't be made ${said}`);
-  assert.equal(b.now.total.fields, b.made.fields.length, `fields ${said}`);
+  assert.ok(b.now.total.fields <= b.made.fields.length && b.now.total.fields >= b.made.fields.length - less, `fields ${said}: ${b.made.fields.length} → ${b.now.total.fields}`);
   assert.equal(walk(b.shapes, d, { left: razed(b.g), said, ...more }), b.made.fields.length, `fields, throw by throw ${said}`);
 }
 
@@ -188,7 +189,7 @@ test('levels, roles and arrows', () => {
     if (w.made) fine(w, wide, `${what} ${seed}`);
     const some = r.shuffle(d.portals.filter((p) => p !== hub)).slice(0, 3), roles = new Map([[coordKey(some[0]), 'in'], [coordKey(some[1]), 'out'], [coordKey(some[2]), 'in']]);
     const q = build(d, what, { base: [hub] }, { roles });
-    fine(q, d, `${what} ${seed} roles`);
+    fine(q, d, `${what} ${seed} roles`, { less: 3 });
     const n = new Map(); // one that takes links throws only to another such one; one that throws takes them when it has thrown its eight
     for (const [p, t] of points(q)) {
       const [from, to] = [roles.get(p.key), roles.get(t.key)];

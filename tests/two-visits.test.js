@@ -1,0 +1,95 @@
+// A portal said to throw («Кидает») in a plan worked out: one crew comes to it twice at most, at the beginning
+// and at the end, and the list stays as it is while the plan is built.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { coordKey } from '../src/game/link-rules.js';
+import { arrowPlaces } from '../src/plugins/draw-linkplan.js';
+import { setRole } from '../src/plugins/plan-edits.js';
+import { recalc } from '../src/plugins/plan-recalc.js';
+import { emptyRecipe } from '../src/plugins/plan-recipe.js';
+import { GOES, planSteps } from '../src/plugins/plan-steps.js';
+import { rng } from './fixtures/random-plans.js';
+
+const TYPES = { nest: ['nest', { tie: true }], bare: ['nest', { tie: false }], fan: ['star', { way: 'fan' }], wheel: ['star', { way: 'wheel' }] };
+const ring = [[55.699, 37.599], [55.699, 37.651], [55.731, 37.651], [55.731, 37.599]].map(([lat, lng]) => ({ lat, lng }));
+function zone(seed, mine) {
+  const r = rng(seed), n = 14 + r.int(20);
+  const portals = Array.from({ length: n }, (_, i) => ({ id: 'p' + i, name: 'p' + i, lat: +(55.7 + r.next() * 0.03).toFixed(6), lng: +(37.6 + r.next() * 0.05).toFixed(6), faction: mine ? 'res' : 'neu', level: mine ? 8 : 1, resoCount: mine ? 8 : 0 }));
+  return { portals, links: [], fields: [], observedAt: 1 };
+}
+// → the plan with its anchors said to throw
+function planOf(what, data, throwers = 1) {
+  const [type, more] = TYPES[what], base = data.portals.slice(0, type === 'nest' ? 2 : 1), recipe = emptyRecipe(type, { ring, base, ...more });
+  let it = recalc({ recipe, plan: { shapes: [], route: null, area: null }, data, faction: 'res', anew: true }).next;
+  for (const p of base.slice(0, throwers)) it = setRole({ shapes: it.shapes, route: it.route }, p, 'out');
+  return { input: { shapes: it.shapes, route: it.route, thrown: [], faction: 'res', data }, throwers: base.slice(0, throwers).map(coordKey) };
+}
+const visits = (now, key) => now.steps.filter((s) => s.portal.key === key && s.todo.length).length;
+
+test('a portal that throws is come to twice at most; a nest and a wheel lose nothing by that', () => {
+  for (let seed = 1; seed <= 12; seed++) for (const what of Object.keys(TYPES)) for (const mine of [false, true]) {
+    const data = zone(seed, mine), tell = `${what} ${seed} ${mine}`, { input, throwers } = planOf(what, data), now = planSteps(input);
+    for (const key of throwers) assert.ok(visits(now, key) <= 2, `${tell}: ${visits(now, key)}`);
+    assert.deepEqual(now.total.bad, [], tell);
+    const free = planSteps({ ...input, route: null }).total.fields;
+    if (what === 'fan') assert.ok(now.total.fields >= free * 0.9, `${tell}: ${free} → ${now.total.fields}`);
+    else assert.equal(now.total.fields, free, tell);
+  }
+});
+
+test('nothing but the base is thrown at the first visit while the other portals are to be taken', () => {
+  const { input, throwers: [key] } = planOf('nest', zone(3, false)), now = planSteps(input), base = coordKey(input.data.portals[1]);
+  const own = now.steps.filter((s) => s.portal.key === key && s.todo.length);
+  assert.deepEqual(own.slice(0, -1).flatMap((s) => s.todo.map((e) => e.to.key)).filter((k) => k !== base), []);
+  assert.equal(now.steps.at(-1), own.at(-1));
+});
+
+test('portals ready with their keys in hand: once is enough', () => {
+  const data = zone(3, true), { input, throwers: [key] } = planOf('nest', data), now = planSteps({ ...input, keys: new Map(data.portals.map((p) => [p.id, 1])) });
+  assert.equal(visits(now, key), 1);
+  assert.equal(now.total.fields, planSteps(input).total.fields);
+});
+
+test('both anchors throw: twice at most to each', () => {
+  for (let seed = 1; seed <= 12; seed++) for (const mine of [false, true]) {
+    const data = zone(seed, mine), { input, throwers } = planOf('nest', data, 2);
+    for (const keys of [null, new Map(data.portals.map((p) => [p.id, 1]))]) {
+      const now = planSteps({ ...input, keys });
+      for (const key of throwers) assert.ok(visits(now, key) <= 2, `${seed} ${mine}`);
+      assert.deepEqual(now.total.bad, [], `${seed} ${mine}`);
+    }
+  }
+});
+
+test('while it is built, portal after portal taken and marked, the rest of the list stays as it was', () => {
+  for (let seed = 1; seed <= 6; seed++) for (const what of Object.keys(TYPES)) for (const count of what === 'nest' ? [1, 2] : [1]) {
+    const data = zone(seed, false), { input } = planOf(what, data, count), tell = `${what} ${seed} ${count}`;
+    const taken = new Set(), thrown = [], first = planSteps(input).total.fields;
+    let was = null, goes = null;
+    for (;;) {
+      const portals = data.portals.map((p) => (taken.has(coordKey(p)) ? { ...p, faction: 'res', level: 8, resoCount: 8 } : p));
+      const now = planSteps({ ...input, thrown, data: { ...data, portals }, hold: new Map(goes ? [[GOES, goes]] : []), keys: new Map(data.portals.map((p) => [p.id, taken.has(coordKey(p)) ? 3 : 0])) });
+      const left = now.steps.flatMap((s) => s.todo.map((e) => e.from.key + '>' + e.to.key));
+      if (was) assert.deepEqual(left, was.slice(1), `${tell} after ${thrown.length}`);
+      assert.equal(now.total.fields, first, tell);
+      if (!left.length) break;
+      const next = now.steps.find((s) => s.todo.length);
+      for (const s of now.steps.slice(0, now.steps.indexOf(next) + 1)) taken.add(s.portal.key);
+      thrown.push(next.todo[0].id); was = left; goes = now.ends;
+    }
+  }
+});
+
+test('the arrows of links side by side stand apart, no farther than the middle of the link', () => {
+  const link = (i, deg, d) => { const a = deg * Math.PI / 180; return { id: 'e' + i, from: 'p', angle: a, d, spot: (px) => ({ x: px * Math.cos(a), y: px * Math.sin(a) }) }; };
+  const apart = (links) => { const at = arrowPlaces(links), p = links.map((e) => e.spot(at.get(e.id))); return Math.min(...p.flatMap((x, i) => p.slice(i + 1).map((y) => Math.hypot(x.x - y.x, x.y - y.y)))); };
+  const fan = (n, step, d) => Array.from({ length: n }, (_, i) => link(i, i * step, d));
+  assert.equal(arrowPlaces([link(0, 10, 500)]).get('e0'), 30);
+  for (const [n, step] of [[8, 12], [8, 5], [8, 2], [4, 0.2]]) {
+    const links = fan(n, step, 900), at = arrowPlaces(links);
+    assert.ok(apart(links) >= 32, `${n} × ${step}°: ${apart(links)}`);
+    for (const px of at.values()) assert.ok(px >= 30 && px <= 450);
+  }
+  assert.ok([...arrowPlaces(fan(3, 10, 100)).values()].every((px) => px <= 50));
+  assert.equal(arrowPlaces([link(0, 0, 60)]).get('e0'), null);
+});

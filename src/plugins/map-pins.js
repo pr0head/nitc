@@ -43,8 +43,8 @@ const Pins = L.Layer.extend({
       L.DomEvent.on(el, 'dblclick contextmenu', L.DomEvent.stop);
       L.DomEvent.on(el, 'click', (e) => {
         L.DomEvent.stop(e);
-        const at = e.target.closest('.leaflet-marker-icon'), pin = at && [...this._pins.values()].find((p) => p.el === at);
-        if (pin && !this._map.dragging?.moved()) { at.classList.add('pressed'); this._onClick(pin.id); }
+        const at = e.target.closest('.leaflet-marker-icon'), pin = at && this._nearest(e, at);
+        if (pin && !this._map.dragging?.moved()) { pin.el.classList.add('pressed'); this._onClick(pin.id); }
       });
     }
     this.getPane().append(el);
@@ -54,6 +54,16 @@ const Pins = L.Layer.extend({
     cancelAnimationFrame(this._frame); this._frame = 0;
     this._el.remove(); this._el = null;
     for (const pin of this._pins.values()) pin.el = pin.put = null;
+  },
+  // of marks that lie over one another the one whose middle is the nearest to the press
+  _nearest(e, at) {
+    let best = null, least = Infinity;
+    for (const pin of this._pins.values()) {
+      if (!pin.el) continue;
+      const r = pin.el.getBoundingClientRect(), d = Math.hypot(r.left + r.width / 2 - e.clientX, r.top + r.height / 2 - e.clientY);
+      if (e.clientX || e.clientY ? d < least : pin.el === at) { least = d; best = pin; }
+    }
+    return best;
   },
   _fresh() { return [...this._pins.values()].filter((p) => !p.el); },
   // the next portion, once the map stands still: a zoom draws them all anew

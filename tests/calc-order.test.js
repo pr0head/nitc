@@ -278,7 +278,9 @@ test('Ф4 the released versions read the links, the fields, the order and the di
     const got = importJson({ text: sent, file: '' });
     assert.ok(got.shapes.every((s, i) => text(s.nitc) === text(clean180(JSON.parse(sent)[i]))), tell);
     const old = linkPlan180(got.shapes, { portals: [], links: [], fields: [] }), order = old.order.steps.flatMap((s) => s.links);
-    assert.deepEqual(order.map((e) => bare(e.id) + '>' + six(e.from.key)), ways(now).map((w) => { const [id, from] = w.split('>'); return bare(id) + '>' + six(from); }), tell);
+    // the throws of a portal said to throw are gathered here, the numbers told are those worked out
+    const parted = [...openRoute(input.route).roles.values()].includes('out') && !openRoute(input.route).steps, told = (list) => (parted ? [...list].sort() : list);
+    assert.deepEqual(told(order.map((e) => bare(e.id) + '>' + six(e.from.key))), told(ways(now).map((w) => { const [id, from] = w.split('>'); return bare(id) + '>' + six(from); })), tell);
     assert.equal(planParts(got.shapes).size, planParts(shapes).size);
     const drawn = shapes.filter((s) => s.type === 'polygon').length;
     assert.equal(old.fields, drawn, tell);

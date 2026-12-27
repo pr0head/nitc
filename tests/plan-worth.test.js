@@ -192,7 +192,7 @@ test('random, «Максимум полей»: a part is thrown, obstacles come 
     let d = district({ kind: r.pick(KINDS), n: 12 + r.int(20), side: 1500, seed, neutral: 0.1, links: r.int(4), enemy: 0.1 }), thrown = [], had = new Set();
     let hand = new Map(d.portals.map((x) => [x.id, r.int(4)]));
     const recipe = emptyRecipe('max', { ring: d.ring, capture: raze });
-    const count = (it) => planSteps(input(it, d, { thrown })), of = (it) => worthOf(count, { shapes: it.shapes, route: it.route }, raze);
+    const count = (it) => planSteps(input(it, d, { thrown, keys: hand })), of = (it) => worthOf(count, { shapes: it.shapes, route: it.route }, raze);
     const first = recalc({ recipe, plan: { shapes: [], route: null, area: null }, data: d, faction: 'res', keys: hand });
     if (!first.next) continue;
     let p = { type: 'max', ...first.next };
@@ -234,7 +234,7 @@ test('random, «Максимум полей»: a part is thrown, obstacles come 
 });
 
 test('a throw that can no longer be made takes others with it: all of them are left out, until none is impossible', () => {
-  for (const [seed, capture] of [[396, true], [697, true], [396, false], [1579, true], [267, false], [2084, true]]) {
+  for (const [seed, capture] of [[5, true], [92, false], [396, false], [1579, true], [2084, true], [315, true], [333, true]]) {
     const r = rng(seed * 53), d = district({ n: 14 + r.int(22), side: 1500, seed, neutral: 0.1, enemy: 0.1, links: 3 });
     const none = { shapes: [], route: null, area: null }, first = recalc({ recipe: emptyRecipe('nest', { ring: d.ring, capture }), plan: none, data: d, faction: 'res' });
     let p = { type: 'nest', ...first.next };

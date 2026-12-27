@@ -21,6 +21,10 @@
 // step: the one under the most plan fields, the innermost). Where no portal
 // fits, the best of the rest goes anyway and the check below flags it.
 //
+// In an order worked out a portal said to throw («Кидает») may have its throws one by one between
+// those of others. One crew would go to it and back each time, so they are gathered (gather()) in
+// two visits at most: one at the beginning, the other behind all the rest.
+//
 // An order can be set by hand: shape.nitc.step[i] is the step number of side
 // i's link (null: not placed). Steps go by number; links without one join
 // their portal's step, or are walked in after the numbered ones. Whatever the
@@ -60,7 +64,8 @@ function throwLinks(links, done, byLink) {
 // throwing in order moves nothing of what is left.
 // start, end: portal keys. calc: the numbers are those the plan was worked out with, not the
 // player's: then the first step of `start` goes to the front, while nothing is thrown (after that only
-// the step begun can), and the last one of `end` behind all others. world: linkWorld() of the same two, if it is there already.
+// the step begun can), and the last one of `end` behind all others. out: the keys of the portals said to throw; ready(p):
+// p can be thrown to at once, its key is in hand; fresh: nothing of the plan is done yet; begin: the portal the player begins at. world: linkWorld() of the same two, if it is there already.
 // Returns { steps, manual, lost }, lost: how many of the drawn triangles don't form. Each step
 // lists its portal, links, distance, fields made or lost, drawn or not, and any block from an enclosing field; marks:
 // the marks alone say so, no such field is on the map.
@@ -71,7 +76,7 @@ export function orderSteps(r, data, thrown = [], { start = null, end = null, ...
 // The same for several starts and ends: walk(start, end) → the steps in their order, checked(steps) → as
 // orderSteps() returns them, here: the portal of the step begun, of an order worked out. What doesn't depend
 // on the two is worked out once
-export function createOrder(r, data, thrown = [], { calc = false, world = linkWorld(r, data) } = {}) {
+export function createOrder(r, data, thrown = [], { calc = false, out = new Set(), ready = () => false, fresh = !thrown.length, begin = null, world = linkWorld(r, data) } = {}) {
   const { fields, covered: seen } = world, initial = new Set(world.initial);
   const byLink = fieldsByLink(fields);
   const known = new Map(r.links.map((e) => [e.id, e]));
@@ -111,9 +116,113 @@ export function createOrder(r, data, thrown = [], { calc = false, world = linkWo
   placed.push(...gone, ...begun);
   // an order worked out: what is thrown goes first too, in the order of the throws
   const over = (s) => s.links.every((e) => initial.has(e.id));
-  if (calc && marked.length) placed.sort((x, y) => over(y) - over(x) || (over(x) ? latest(x) - latest(y) : 0));
-  const here = calc && marked.length ? placed.find((s) => !over(s) && latest(s) === marked.length - 1) : null;
+  let asWas = null; // the steps as worked out
+  const wait = new Map(); // portal said to throw, in several steps → its throws still to make, if any
+  for (const p of calc && out.size ? [...new Set(placed.map((s) => s.portal))].sort((x, y) => (x.key < y.key ? -1 : 1)) : []) {
+    const of = placed.filter((s) => s.portal === p), left = of.flatMap((s) => s.links.filter((e) => !initial.has(e.id)));
+    if (!out.has(p.key) || of.length < 2) continue;
+    asWas ??= placed.map((s) => ({ ...s, links: [...s.links] }));
+    wait.set(p, left);
+    for (const s of of) { s.links = s.links.filter((e) => initial.has(e.id)); if (!s.links.length) placed.splice(placed.indexOf(s), 1); }
+  }
+  const doneFirst = () => { if (calc && marked.length) placed.sort((x, y) => over(y) - over(x) || (over(x) ? latest(x) - latest(y) : 0)); };
+  doneFirst();
+  const late = []; // the last visits, behind everything else
+  // not if it makes a throw impossible
+  if (wait.size && !gather()) { placed.splice(0, placed.length, ...asWas); late.length = 0; doneFirst(); }
+  const here = calc && marked.length ? [...placed, ...late].find((s) => !over(s) && latest(s) === marked.length - 1) : null;
   rest = rest.filter((s) => !placed.includes(s));
+
+  // ---- a portal that throws, in two visits ----
+  // At the first one go: the link more of its fields share than any other (the base of a nest), if its other end is not
+  // to be visited for throws of its own; the links to portals ready for them, unless a field closed so covers one
+  // still to throw. All the rest wait for the end. The fewest throws that can't be made are best, then
+  // the most fields, then the shortest way. Once the player has left, nothing is added to the first visit
+  function gather() {
+    // the steps such throws parted are one again
+    const joined = (list) => list.reduce((to, s) => { if (to[to.length - 1]?.portal === s.portal) to[to.length - 1].links.push(...s.links); else to.push(s); return to; }, []);
+    const last = known.get(marked[marked.length - 1])?.from, front = joined(placed.filter(over)), others = joined(placed.filter((s) => !over(s)));
+    if (others[0] && others[0].portal === last && front[front.length - 1]?.portal === last) others[0].links.unshift(...front.pop().links);
+    const busy = new Set(others.map((s) => s.portal)), throwers = new Set(r.links.map((e) => e.from)), rear = +!!others[0]?.links.some((e) => initial.has(e.id));
+    const count = (e) => (byLink.get(e.id) ?? []).length;
+    // what has been thrown in the visit that goes on: it is chosen for the whole of it, for the rest to stay as it was
+    const made = [], before0 = new Set(initial);
+    if ([...wait].some(([p, left]) => p === last && left.length)) for (let i = marked.length - 1; i >= 0 && known.get(marked[i]).from === last; i--) { made.unshift(known.get(marked[i])); before0.delete(marked[i]); }
+    for (const [p, left] of wait) if (p === last && left.length) left.push(...made);
+    const came = known.get(marked[marked.length - 1 - made.length])?.from; // where the player comes from
+    // those of the list that cover nobody still to throw, after these
+    function open(list, before) {
+      const done = new Set(before0), got = [];
+      throwLinks(before, done, byLink);
+      for (const e of list) {
+        const next = new Set(done);
+        if (throwLinks([e], next, byLink).made.some((f) => f.over.some((p) => busy.has(p)))) continue;
+        done.add(e.id); got.push(e);
+      }
+      return got;
+    }
+    // the links in turn, the next is the one that brings the fewest triangles to nothing
+    function sparing(list, before) {
+      const done = new Set([...before0, ...before.map((e) => e.id)]), rest = [...list].sort((x, y) => count(y) - count(x) || sortLinks(y, x)), got = [];
+      while (rest.length) {
+        let best = 0, least = Infinity;
+        for (let i = 0; i < rest.length && least; i++) { const n = throwLinks([rest[i]], new Set(done), byLink).lost.length; if (n < least) { least = n; best = i; } }
+        const [e] = rest.splice(best, 1);
+        done.add(e.id); got.push(e);
+      }
+      return got;
+    }
+    // portal → [[the first throws, the last ones], …]
+    const picks = new Map([...wait].filter(([, left]) => left.length).map(([p, left]) => {
+      const all = r.links.filter((e) => e.from === p), most = Math.max(...all.map(count)), only = all.filter((e) => count(e) === most).length === 1;
+      const top = left.filter((e) => only && count(e) === most && (!throwers.has(e.to) || out.has(e.to.key)));
+      const splits = others.length ? [top] : [[]];
+      if (others.length && (fresh || last === p)) splits.push([...top, ...open(left.filter((e) => !top.includes(e) && ready(e.to)), top)]);
+      // where the player begins there is something to do
+      if (top.length && begin !== p.key) splits.push([]);
+      // from the outside in every throw closes a field on each side of it
+      const orders = (list, before) => { const up = [...list].sort(sortLinks), down = [...up].reverse(), base = (of) => [...of].sort((x, y) => (count(y) === most) - (count(x) === most)); return [base(down), base(up), down, up, sparing(list, before)]; };
+      return [p, splits.flatMap((first) => { const rest = orders(left.filter((e) => !first.includes(e)), others.flatMap((s) => s.links).concat(first)); return orders(first, []).map((x, i) => [x, rest[i]]); })];
+    }));
+    const taken = new Map([...picks].map(([p, of]) => [p, of[0]])), steps = (ends, i) => ends.filter((p) => taken.get(p)[i].length).map((p) => ({ portal: p, links: taken.get(p)[i] }));
+    const comes = (ends) => worth([...others.slice(0, rear), ...steps(ends, 0), ...others.slice(rear), ...steps(ends, 1)], before0, came);
+    const less = (x, y) => x.bad < y.bad || (x.bad === y.bad && (x.fields > y.fields || (x.fields === y.fields && x.path < y.path - 0.5)));
+    const ends = [...picks.keys()];
+    let best = comes(ends);
+    for (const [p, of] of picks) for (const pick of of.slice(1)) {
+      const was = taken.get(p);
+      taken.set(p, pick);
+      const got = comes(ends);
+      if (less(got, best)) best = got; else taken.set(p, was);
+    }
+    if (ends.length > 1 && less(comes([...ends].reverse()), best)) ends.reverse();
+    const [first, end] = [0, 1].map((i) => steps(ends, i).map((s) => ({ ...s, links: s.links.filter((e) => !made.includes(e)) })).filter((s) => s.links.length));
+    // the visit that goes on is one step with what has been thrown in it
+    const on = first.find((s) => s.portal === last) ?? (others.length ? null : end.find((s) => s.portal === last));
+    if (on && made.length) {
+      on.links = [...made, ...on.links];
+      for (const s of front) s.links = s.links.filter((e) => !made.includes(e));
+    }
+    const ahead = (list) => list.sort((x, y) => (y === on) - (x === on));
+    placed.splice(0, placed.length, ...joined(front.filter((s) => s.links.length)), ...(rear ? [] : ahead(first)), ...others.slice(0, rear), ...(rear ? first : []), ...others.slice(rear));
+    late.push(...ahead(end));
+    return best.bad <= worth(asWas, before0).bad;
+  }
+  // what the throws still to make come to in these steps
+  function worth(steps, before, was = null) {
+    const done = new Set(before), shut = new Set(covered);
+    let bad = 0, made = 0, path = 0;
+    for (const s of steps) {
+      if (was) path += far(was, s.portal);
+      was = s.portal;
+      for (const e of s.links) {
+        if (done.has(e.id)) continue;
+        if (shut.has(e.from.key)) { bad++; continue; }
+        for (const f of throwLinks([e], done, byLink).made) { made++; for (const p of f.over) shut.add(p.key); }
+      }
+    }
+    return { bad, fields: made, path };
+  }
 
   // ---- the walk ----
   // Counted by numbers: a step of `rest` is its index, a field too. When the walk begins, of each field:
@@ -194,9 +303,9 @@ export function createOrder(r, data, thrown = [], { calc = false, world = linkWo
     return out;
   }
   function walk(start = null, end = null) {
-    const steps = [...placed, ...wander(start, end)];
+    const steps = [...placed, ...wander(start, end), ...late];
     if (calc) {
-      const from = steps.findIndex((s) => (marked.length ? s === here : true) && s.portal.key === start), first = steps.findIndex((s) => !over(s));
+      const from = steps.findIndex((s) => (marked.length ? s === here : true) && s.portal.key === start && (!late.includes(s) || s === here || start === begin)), first = steps.findIndex((s) => !over(s));
       if (from > first) steps.splice(first, 0, ...steps.splice(from, 1));
       const to = end === start ? -1 : steps.map((s) => s.portal.key === end && !over(s)).lastIndexOf(true);
       if (to >= 0) steps.push(...steps.splice(to, 1));

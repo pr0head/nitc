@@ -222,7 +222,10 @@ export function planSteps(input) {
   const todo = new Set(throws.map((e) => e.id));
   // what stands without a mark gets one as soon as the linking opens: the order is the same before that
   const up = [...new Set([...marked, ...seenLinks.map((q) => q.key)])].filter((id) => ids.has(id) && !todo.has(id));
-  const world = linkWorld(plan, after), orders = createOrder(plan, after, up, { calc: list.calc, world });
+  const world = linkWorld(plan, after), orders = createOrder(plan, after, up, {
+    calc: list.calc, world, out: new Set([...open.roles].filter(([, role]) => role === 'out').map(([key]) => key)), begin: open.start, fresh: !up.length && !tasks.size,
+    ready: (p) => side(p) === 'mine' && p.resos === 8 && stock(p.id) > 0,
+  });
   const standing = new Set(plan.links.filter((e) => !todo.has(e.id)).map((e) => e.id));
 
   // ---- who needs what ----
@@ -549,7 +552,7 @@ export function planSteps(input) {
     const tries = [];
     const worth = quick();
     for (const start of first) for (const end of last) {
-      if (end && ((free[1] && end === start) || (!both && start))) continue;
+      if (end && ((free[1] && (end === start || (begun && end === here))) || (!both && start))) continue; // nor is the player sent from the step begun to come back to it
       const steps = orders.walk(start, end);
       tries.push({ steps, start, end, ...worth(steps) });
     }
