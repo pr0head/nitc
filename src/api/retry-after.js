@@ -26,9 +26,14 @@ export function createCooldown(now = Date.now) {
     ok() { down = 0; },
     remaining() { return Math.max(0, until() - now()); },
     canStart() { return now() >= until(); },
+    limited() { return Math.max(0, limit - now()); }, // the pause for the limit alone
     // 'limit', 'server' or 'network', null: no pause
     why() { return now() >= until() ? null : limit >= down ? 'limit' : reason; },
   };
 }
 
+// The pause the server asked for, one for the whole page: the transport notes
+// every 429 here, and whatever loads by itself (map, COMM, score, keys, the
+// planners) waits it out. The planning waits after an error of the server or of
+// the connection too; the map, COMM and score wait for the limit alone.
 export const preflightCooldown = createCooldown(() => Date.now());

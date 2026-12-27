@@ -94,7 +94,7 @@ test('a load of many pages waits until all of them fit into the minute', async (
   later(t, 20 * 60_000);
   await keys.reload();
   assert.equal(calls, 30);
-  for (let i = 0; i < 25; i++) budget.note();
+  for (let i = 0; i < 25; i++) budget.count();
   await keys.reload();
   assert.equal(calls, 30); // 5 left, and 10 are kept for the map
   later(t, 22 * 60_000);

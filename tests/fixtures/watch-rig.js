@@ -38,7 +38,7 @@ export function createRig({ portals, lines, near = portals.slice(0, 3), world = 
   r.change(() => {});
   const past = () => history.filter((h) => h.t <= clock.t - mapLate).at(-1) ?? history[0];
   const spend = (kind, more) => {
-    budget.note(); log.push({ t: clock.t, kind, ...more });
+    budget.count(); log.push({ t: clock.t, kind, ...more });
     const no = r.fail?.(kind) ?? account?.(clock.t);
     if (no) throw Object.assign(new Error('no'), no);
   };
@@ -51,7 +51,7 @@ export function createRig({ portals, lines, near = portals.slice(0, 3), world = 
   };
   // any load of the map
   r.show = (data) => { parts.seen(data); for (const l of data.links) seenLinks.add(linkKey(l.a, l.b)); r.last = data; r.onLoad?.(data); r.watch.seen(data); r.after?.(data); };
-  r.screen = (box, zoom = 15) => { budget.note(); r.show(createFakeMap(past(), { most, now }).answer(box, zoom)); };
+  r.screen = (box, zoom = 15) => { budget.count(); r.show(createFakeMap(past(), { most, now }).answer(box, zoom)); };
   const inBox = (e, b) => e.portals[0].lat >= b.s && e.portals[0].lat <= b.n && e.portals[0].lng >= b.w && e.portals[0].lng <= b.e;
   const activity = async (box, after, signal) => {
     spend('comm', { box, after });

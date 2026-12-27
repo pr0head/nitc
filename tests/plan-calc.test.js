@@ -23,7 +23,7 @@ function server(d, { cap = Infinity } = {}) {
   const it = { d, calls, pause, budget, answer: null, get time() { return time; }, pass: (ms) => { time += ms; } };
   const loader = createAreaSnapshotLoader({ readViewport: () => null, now: () => time, cooldown: pause,
     async fetchDetail(bbox, zoom, signal) {
-      budget.note(); calls.push({ bbox, zoom });
+      budget.count(); calls.push({ bbox, zoom });
       await it.answer?.(calls.length, signal);
       const box = (l) => ({ s: Math.min(l.a.lat, l.b.lat), n: Math.max(l.a.lat, l.b.lat), w: Math.min(l.a.lng, l.b.lng), e: Math.max(l.a.lng, l.b.lng) });
       const meets = (l) => { const b = box(l); return b.s <= bbox.n && b.n >= bbox.s && b.w <= bbox.e && b.e >= bbox.w; };
@@ -78,7 +78,7 @@ test('З1: twelve requests at most for all of it, and a cut answer is never work
 
 test('З2: with the minute spent nothing is asked for, and it is said how long to wait', async () => {
   const s = server(district({ n: 30, seed: 1 })), calc = calcOn(s);
-  for (let i = 0; i < 50; i++) s.budget.note();
+  for (let i = 0; i < 50; i++) s.budget.count();
   const got = await calc.start(star(s.d));
   assert.equal(s.calls.length, 0);
   assert.deepEqual(got.error, { code: 'load', why: 'limit', wait: 60_000 });

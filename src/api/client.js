@@ -59,8 +59,8 @@ async function request(method, path, { body, signal, auth = true, etag = false, 
   const cached = etag && etagCache.get(path);
   if (cached) headers['If-None-Match'] = cached.etag;
 
+  if (headers.Authorization) budget.count();
   let res;
-  if (headers.Authorization) budget.note();
   try {
     res = await fetch(url, {
       method,
@@ -86,10 +86,12 @@ async function request(method, path, { body, signal, auth = true, etag = false, 
     // the account has not accepted the game's terms: nothing works until it
     // does, in the game app — the map explains it once (app.js)
     if (code === 'legal_required') bus.emit('legalRequired', errOf(data)?.message);
-    throw new ApiError(code, errOf(data)?.message, {
+    const error = new ApiError(code, errOf(data)?.message, {
       status: res.status,
       retryAfter: retryAfterSeconds(res.headers.get('Retry-After')),
     });
+    if (auth) preflightCooldown.note(error); // the login has a limit of its own
+    throw error;
   }
 
   if (etag) {

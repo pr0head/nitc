@@ -53,6 +53,17 @@ test('what the planning waits for: an error, no connection, or the limit, the lo
   assert.equal(planPause.why(), 'server');
   planPause.note({ code: 'network', retryAfter: 40 });
   assert.equal(planPause.why(), 'network');
-  for (let i = 0; i < 60; i++) budget.note();
+  for (let i = 0; i < 60; i++) budget.count();
   assert.equal(planPause.why(), 'limit');
+});
+
+test('the map, COMM and score wait for the limit alone, not after an error of the server', () => {
+  let now = 0;
+  const guard = createCooldown(() => now);
+  guard.note({ status: 503, retryAfter: 60 }); guard.note({ code: 'network' });
+  assert.deepEqual([guard.remaining(), guard.limited()], [60_000, 0]);
+  guard.note({ status: 429, retryAfter: 20 });
+  assert.equal(guard.limited(), 20_000);
+  guard.ok(); now = 20_000;
+  assert.equal(guard.limited(), 0);
 });

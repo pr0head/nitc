@@ -134,13 +134,13 @@ function place({ km = 10, dense = 0, portals = 0, links = null, plan = null, mos
   const map = t.map = createFakeMap(world, { most, now: () => t.now }), cooldown = createCooldown(() => t.now), budget = createBudget(() => t.now);
   const pause = t.pause = { note: cooldown.note, remaining: (n = 1) => Math.max(cooldown.remaining(), budget.wait(n)), canStart: (n = 1) => pause.remaining(n) === 0, why: () => (budget.wait() > cooldown.remaining() ? 'limit' : cooldown.why()) };
   const zone = t.zone = createSkyZone();
-  const fetchDetail = async (box, zoom, signal) => { budget.note(); t.log.push('map ' + zoom); const data = await map.load(box, zoom, signal); t.show(data); return data; };
+  const fetchDetail = async (box, zoom, signal) => { budget.count(); t.log.push('map ' + zoom); const data = await map.load(box, zoom, signal); t.show(data); return data; };
   const snapshots = createAreaSnapshotLoader({ readViewport: () => null, fetchDetail, cooldown: pause, now: () => t.now });
   t.budget = budget; t.world = world; t.states = [];
   t.check = (before ? checkBefore : createPlanCheck)({
     zone: (points, options) => snapshots.load(points, { maxAge: MIN, ...options }), ...(!before && { parts: zone, load: fetchDetail }),
     shown: () => t.hidden ?? Promise.resolve(), sleep: async (ms, signal) => { t.waits++; await t.hold; if (!signal.aborted) t.now += ms; }, recount() {}, wants: () => t.want,
-    keys: { reload: async () => { t.log.push('keys'); budget.note(); t.stockAt = t.now; }, stock: () => (t.stockAt > 0 ? { at: t.stockAt } : null), wait: () => 0 },
+    keys: { reload: async () => { t.log.push('keys'); budget.count(); t.stockAt = t.now; }, stock: () => (t.stockAt > 0 ? { at: t.stockAt } : null), wait: () => 0 },
     cards: async (ids) => { t.log.push('cards'); return ids.length; }, items: async () => { t.log.push('items'); },
     pause, agent: () => t.agent, onChange() { t.states.push(checkText(t.status())); t.each?.(); }, now: () => t.now });
   t.show = (data) => t.check.seen(data);
@@ -329,7 +329,7 @@ test('hidden for hours in the middle: what has got old is looked at anew', async
 
 test('room in the minute is left for the map and COMM', async () => {
   const t = place({ km: 10, dense: 200, portals: 40 });
-  for (let i = 0; i < 48; i++) t.budget.note();
+  for (let i = 0; i < 48; i++) t.budget.count();
   let least = 60;
   t.map.fail = () => { least = Math.min(least, t.budget.left()); return null; };
   await t.go();
@@ -338,7 +338,7 @@ test('room in the minute is left for the map and COMM', async () => {
   assert.equal(t.status().state, 'links');
   assert.equal(t.zone.links(), true);
   // what is checked is told, the pause after it isn't in the way
-  for (let i = 0; i < 60; i++) t.budget.note();
+  for (let i = 0; i < 60; i++) t.budget.count();
   assert.match(checkText(t.status()), /^Линки проверены\. /);
 });
 

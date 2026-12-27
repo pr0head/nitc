@@ -155,7 +155,7 @@ test('З2: this page and another device together stay within the limit of 60', a
   for (const r of rigs) { r.watch.start(); r.watch.stir(); }
   await flush();
   // each has a map and COMM of its own on screen, and things go on
-  await run(rigs, 20 * MIN, (t) => { for (const r of rigs) { if ((t / SEC) % 10 === 0) { r.budget.note(); account(t); } if ((t / SEC) % 45 === 0) r.watch.stir(); } });
+  await run(rigs, 20 * MIN, (t) => { for (const r of rigs) { if ((t / SEC) % 10 === 0) { r.budget.count(); account(t); } if ((t / SEC) % 45 === 0) r.watch.stir(); } });
   assert.ok(rigs.every((r) => r.most() <= 5));
   assert.ok(sent.length <= 30, `${sent.length} in the last minute`);
 });
@@ -175,7 +175,7 @@ test('З3: everything is on screen: the map is not asked at all', async () => {
   assert.ok(r.count(since, Infinity, 'comm') >= 4);
 });
 test('З4: with 30 requests free it is silent, and says so; it asks with 31', async () => {
-  const r = await started(small()), spend = (n) => { for (let i = 0; i < n; i++) r.budget.note(); };
+  const r = await started(small()), spend = (n) => { for (let i = 0; i < n; i++) r.budget.count(); };
   await run(r, 70 * SEC);
   while (r.budget.left() > 30) spend(1);
   const n = r.log.length;
@@ -189,7 +189,7 @@ test('З4: with 30 requests free it is silent, and says so; it asks with 31', as
   assert.equal(r.watch.status().state, 'on');
 });
 test('З4: the first minute after the page was loaded counts as if 20 had been spent', async () => {
-  const some = async (born, spent) => { const r = small({ born }); for (let i = 0; i < spent; i++) r.budget.note(); r.watch.start(); await flush(); await run(r, 5 * SEC); return r.log.length; };
+  const some = async (born, spent) => { const r = small({ born }); for (let i = 0; i < spent; i++) r.budget.count(); r.watch.start(); await flush(); await run(r, 5 * SEC); return r.log.length; };
   assert.equal(await some(T0, 9), 1);
   assert.equal(await some(T0, 10), 0);
   assert.equal(await some(T0 - 2 * MIN, 29), 1);
@@ -331,7 +331,7 @@ test('З7: a pointer the server does not take any more: the first page, what is 
 // ---- Т: the way of it ----
 test('З4: the caution of the first minute is no limit; what it promises is kept', async () => {
   for (const [age, spent] of [[10, 21], [40, 15], [0, 25]]) {
-    const r = small({ born: T0 - age * SEC }); for (let i = 0; i < spent; i++) r.budget.note();
+    const r = small({ born: T0 - age * SEC }); for (let i = 0; i < spent; i++) r.budget.count();
     r.watch.start(); await flush(); await run(r, SEC);
     const { state, held } = r.watch.status(); assert.deepEqual([state, held.why], ['held', 'young']);
     assert.ok(held.until <= T0 + (60 - age) * SEC, `${(held.until - T0) / SEC}`);
