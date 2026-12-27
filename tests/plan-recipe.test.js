@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanRecipe, emptyRecipe, LIMITS, linksHash, moveBase, moveStart, nameOf, notedOld, outgrown, OUT_MAX, recipeHash, recipeOf, sameRecipe, tooWide, ZONE_NAME_MAX, zoneNames, ZONES_MAX, zonePoints } from '../src/plugins/plan-recipe.js';
+import { cleanRecipe, emptyRecipe, LIMITS, linksHash, moveBase, moveStart, nameOf, notedOld, outgrown, OUT_MAX, recipeHash, recipeOf, sameRecipe, tooWide, ZONE_NAME_MAX, zoneNames, zonePoints } from '../src/plugins/plan-recipe.js';
 import { readPlan, revOf, writePlan } from '../src/plugins/plan-format.js';
 import { compareVersions, diffLines, planDiff, stitch } from '../src/plugins/plan-merge.js';
 import { openRoute } from '../src/plugins/plan-route.js';
@@ -8,6 +8,7 @@ import { coordKey } from '../src/game/link-rules.js';
 import * as old180 from './fixtures/nitc-1.8.0.js';
 import * as before from './fixtures/steps-242fe5a.js';
 import { A, B, C, D, E, NOW, OLD, oldStore, shapes } from './fixtures/old-plans.js';
+import { KINDS } from '../src/plugins/plan-types.js';
 import { inRing, ringIssue } from '../src/plugins/ring.js';
 import { BASE, nested, TOPS } from './fixtures/nested.js';
 import { createWorld } from './fixtures/tabs.js';
@@ -125,7 +126,7 @@ test('a broken recipe: what is broken goes, the rest stays', () => {
   }
   const many = Array.from({ length: 400 }, (_, i) => ({ lat: 50 + i / 1000, lng: 30 }));
   const got = cleanRecipe({ ...plain, rings: [zone(1), many, zone(2), zone(3)], out: many, base: many.slice(0, 3), made: ['a', 'b', 'c', 'd'] });
-  assert.deepEqual([got.rings.length <= ZONES_MAX - 1, got.out.length, got.base.length, got.made], [true, OUT_MAX, 2, undefined]);
+  assert.deepEqual([got.rings.length <= KINDS.nest.zones.most - 1, got.out.length, got.base.length, got.made], [true, OUT_MAX, 2, undefined]);
   assert.equal(cleanRecipe({ ...plain, made: ['ok', 'b', '<b>'] }).made, undefined);
   const wild = cleanRecipe(JSON.parse(JSON.stringify({ ...plain, base: [{ ...A, id: 'x'.repeat(65), name: '<img src=x onerror=1>\n' + 'я'.repeat(300), evil: 1 }] })
     .replace('"evil"', '"__proto__"')));

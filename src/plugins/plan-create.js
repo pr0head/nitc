@@ -7,11 +7,11 @@ import { distanceM } from '../map/geo.js';
 import { coordKey, latLng } from '../game/link-rules.js';
 import { createContour } from './area-contour.js';
 import { emptyRecipe, LIMITS, zoneNames, zonesOf } from './plan-recipe.js';
+import { KINDS } from './plan-types.js';
 import { nextIssue, RING_MIN, ringIssue } from './ring.js';
 
-// the steps of a type; the zone is the last
-export const STEPS = { star: ['base0', 'zone'], nest: ['base0', 'base1', 'zone'], max: ['zone'] };
-export const stepsOf = ({ type, change }) => (change ? [change.what === 'zone' ? 'zone' : 'base' + change.k] : STEPS[type]);
+// the steps of a type: its anchors, then the zone
+export const stepsOf = ({ type, change }) => (change ? [change.what === 'zone' ? 'zone' : 'base' + change.k] : [...Array.from({ length: KINDS[type].anchors }, (_, k) => 'base' + k), 'zone']);
 const FAR_OUT = 'Приблизьте карту, чтобы увидеть порталы';
 const km = (m) => (m / 1000 < 10 ? (m / 1000).toFixed(1).replace('.', ',') : String(Math.round(m / 1000)));
 
@@ -33,9 +33,9 @@ export function createSteps({ map, ov, pane, portalAt, seesPortals, enemy, reach
   // ---- a portal ----
   function pickPortal(k, latlng) {
     if (!seesPortals()) return; // the strip says what to do
-    const got = portalAt(latlng), { recipe } = draft, star = recipe.type === 'star', p = got?.p;
+    const got = portalAt(latlng), { recipe } = draft, p = got?.p;
     if (!p) { flash(got?.err || 'Нажмите ближе к порталу'); return; }
-    const other = star ? null : recipe.base[1 - k];
+    const other = KINDS[recipe.type].anchors === 2 ? recipe.base[1 - k] : null;
     if (other && coordKey(other) === coordKey(p)) { flash(`Это уже ${k ? 'первый' : 'второй'} опорник. Выберите другой портал`); return; }
     if (other) {
       const far = distanceM(latLng(other), latLng(p)), most = Math.max(reach(other), reach(p));
@@ -107,14 +107,13 @@ export function createSteps({ map, ov, pane, portalAt, seesPortals, enemy, reach
       const n = draft.points.length, { type } = draft.recipe;
       if (s === 'zone') {
         const undo = n > 0 && { label: 'Убрать точку', onClick: () => { draft.points = draft.points.slice(0, -1); show(); } };
-        return { title: `${type === 'nest' ? 'Зона вершин' : 'Зона плана'}. Точек: ${n}`, still: true,
+        return { title: `${KINDS[type].zones.step}. Точек: ${n}`, still: true,
           text: n < RING_MIN ? 'Обведите порталы: нажимайте на карту по кругу' : 'Чтобы закончить, нажмите первую точку или «Готово»',
           buttons: [n >= RING_MIN && { label: 'Готово', onClick: close, primary: true }, undo, cancel] };
       }
-      const k = +s.at(-1), star = type === 'star', far = !seesPortals();
-      const ask = star ? 'Нажмите портал, к которому сойдутся линки' : make.change ? 'Нажмите портал или доверьте выбор приложению' : k ? 'Нажмите второй опорник или доверьте выбор приложению' : 'Нажмите первый опорник';
-      return { title: star ? 'Опора звезды' : `Основание, ${k + 1} из 2`, text: far ? FAR_OUT : ask,
-        buttons: [!star && { label: k || make.change ? 'Подобрать' : 'Подобрать оба', onClick: () => letPick(k) }, cancel] };
+      const k = +s.at(-1), { anchor } = KINDS[type], far = !seesPortals(), change = !!make.change;
+      return { title: anchor.step(k), text: far ? FAR_OUT : anchor.ask(k, change),
+        buttons: [anchor.let && { label: anchor.let(k, change), onClick: () => letPick(k) }, cancel] };
     },
   };
 }

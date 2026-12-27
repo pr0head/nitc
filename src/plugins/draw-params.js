@@ -10,6 +10,7 @@ import { isCompleteAreaSnapshot } from './area-snapshot.js';
 import { createParamWork } from './param-work.js';
 import { calcWorker, createPlanCalc } from './plan-calc.js';
 import { LIMITS, outgrown, recipeReader, zonesOf } from './plan-recipe.js';
+import { KINDS } from './plan-types.js';
 import { inRing } from './ring.js';
 
 const SAY_MS = 8000, LONG_MS = 30_000; // LONG_MS: as in planning-door.js
@@ -100,7 +101,7 @@ export function createParamsHost({ map, engine, dock, plans, book, crosses, snap
           return;
         }
         go({ type: 'cancel' });
-        work.change(change.what === 'zone' ? 'Добавленная зона убрана' : next.type === 'star' ? 'Опора прежняя' : 'Основание прежнее', next);
+        work.change(change.what === 'zone' ? 'Добавленная зона убрана' : KINDS[next.type].anchor.undo, next);
       } });
   }
   // The plan just made is worked out and shown whole beside the panel, once; the map moved meanwhile stays

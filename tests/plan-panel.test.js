@@ -5,7 +5,8 @@ import { L, map } from './fixtures/page.js';
 
 const { createParams, createSteps } = await import('../src/plugins/plan-params.js');
 const { worthAnew } = await import('../src/plugins/plan-ground.js');
-const { emptyRecipe, cleanRecipe, recipeOf, ZONES_MAX } = await import('../src/plugins/plan-recipe.js');
+const { emptyRecipe, cleanRecipe, recipeOf } = await import('../src/plugins/plan-recipe.js');
+const ZONES_MAX = (await import('../src/plugins/plan-types.js')).KINDS.nest.zones.most;
 const { recalc } = await import('../src/plugins/plan-recalc.js');
 const { figures, numbersOf } = await import('../src/plugins/plan-figures.js');
 const { planSteps } = await import('../src/plugins/plan-steps.js');

@@ -29,6 +29,7 @@ import { traceLine } from './plan-trace.js';
 import { linksText, plural } from './plan-format.js';
 import { endPlace } from './plan-prices.js';
 import { recipeOf } from './plan-recipe.js';
+import { KINDS } from './plan-types.js';
 import { calcOf } from './plan-route.js';
 
 const RING = '#ff8c1a';
@@ -43,13 +44,12 @@ const go = (p) => `<button type="button" class="pg-to" data-act="portal" data-p=
 const stepId = (s) => (s.stop ? 'stop ' : '') + s.portal.key + ' ' + (s.links[0]?.id ?? '');
 const sideText = { mine: 'наш', neu: 'серый', enemy: 'под противником' };
 
-// Whether a new calculation would build the plan from the portal: a fan goes from any, a nest from its
-// anchors, and this one doesn't yet, or not without a loss. after: the steps with it said, diff: the
+// Whether a new calculation would build the plan from the portal (`anew` of its type), and this one doesn't yet, or not without a loss. after: the steps with it said, diff: the
 // fields that has cost, below zero
 export function worthAnew(plan, key, after, diff) {
   if (after.steps.find((s) => s.todo.length)?.portal.key === key && !after.total.bad.length && diff >= 0) return false;
   const recipe = plan && calcOf(plan.shapes) && recipeOf(plan), base = recipe?.base.some((p) => coordKey(p) === key);
-  return !!recipe && (recipe.type === 'nest' ? base : recipe.way === 'fan' && !base);
+  return !!recipe && KINDS[recipe.type].anew(recipe, base);
 }
 
 // plans; dock; goTo(place); card(portal), cardBeside(portal): its card; onKeys(): the inventory asked
@@ -217,10 +217,10 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
   }
   // nothing is left to be done
   const built = () => it.now.plan.links.length > 0 && !it.now.throws.length && it.now.steps.every((s) => s.done);
-  // the anchors of a nest or a star, in the order of its parameters, while there is something to throw
+  // the anchors of the plan, in the order of its parameters, while there is something to throw
   function anchorsOf() {
     const plan = plans.active(), recipe = plan && it.now.throws.length ? recipeOf(plan) : null;
-    return recipe && ['nest', 'star'].includes(recipe.type) ? recipe.base.map((p) => it.now.plan.portals.find((q) => q.key === coordKey(p))).filter(Boolean) : [];
+    return recipe ? recipe.base.map((p) => it.now.plan.portals.find((q) => q.key === coordKey(p))).filter(Boolean) : [];
   }
   // problems, in their order; more than ROWS of a kind are folded
   function lookHtml() {

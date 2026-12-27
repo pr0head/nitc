@@ -4,9 +4,9 @@
 // A vertex is seen from the anchors at two angles. One layer lies inside another when both
 // of its angles are smaller, so the deepest nest is the longest chain growing in both: sorted
 // by the one, the longest growing run of the other.
-import { PICK_BOTH } from './plan-recipe.js';
 import { openOnly, side } from './calc-base.js';
-import { asTurned } from './calc-star.js';
+import { asTurned, full, spotIn, without } from './calc-common.js';
+import { KINDS } from './plan-types.js';
 
 const EPS = 1e-9;
 
@@ -89,7 +89,7 @@ function pick(g, progress, may) {
     return got && [g.base[0], got.b];
   }
   const inside = list.filter((p) => g.use(p) && may(p));
-  if (inside.length > PICK_BOTH) return null;
+  if (inside.length > KINDS.nest.picks) return null;
   let best = null;
   inside.forEach((a, k) => {
     const got = secondOf(g, a, inside.slice(k + 1), best?.n ?? 0);
@@ -134,3 +134,23 @@ function nestOf(g, { tie = true, start = -1, was = new Set() } = {}) {
   const made = layers ? asTurned(g, throws) : null;
   return made?.throws.length ? { ...made, layers } : null;
 }
+
+// see calc-types.js
+export const maker = {
+  make({ g, recipe, ground, start, was, progress }) {
+    if (recipe.base.length < 2) {
+      const got = pickAnchors(g, progress);
+      if (!got) without(g, 'layers');
+      recipe = { ...recipe, base: got.map((i, k) => recipe.base[k] ?? { ...spotOf(g.list[i]), auto: true }) };
+      g = ground(recipe);
+    }
+    const at = spotIn(g);
+    // the vertices of before for as many fields, not for fewer
+    const [kept, any] = [new Set(was.map(at)), undefined].map((old) => { const it = nest(g, { tie: recipe.tie, start: at(start), was: old }); return it && full(g, it); });
+    const made = any?.fields.length > kept?.fields.length ? any : kept;
+    if (!made) without(g, g.base.length === 2 && !g.up(...g.base) && !g.can(...g.base, false) && !g.can(...[...g.base].reverse(), false) ? 'base' : 'layers');
+    return { g, recipe, made };
+  },
+  nothing: () => ['layers'],
+};
+const spotOf = ({ lat, lng, id, name }) => ({ lat, lng, ...(id && { id }), ...(name && { name }) });

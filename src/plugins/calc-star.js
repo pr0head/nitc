@@ -3,6 +3,8 @@
 // the anchor, or none can throw. No DOM and no map here.
 import { ENOUGH, starFields } from './calc-wheel.js';
 import { better, openOnly } from './calc-base.js';
+import { asTurned, full, spotIn, without } from './calc-common.js';
+import { calcOf } from './plan-route.js';
 import { GAME } from '../config.js';
 
 // Looks through the choices of the wheel: a number, not seconds, for the plan not to depend on how fast the phone is
@@ -125,11 +127,33 @@ function wheelOf(g, { checks = WHEEL_CHECKS } = {}) {
   return { ...asTurned(g, throws), rays: new Set(throws.flat()).size - 1, stopped };
 }
 
-// An order that leaves no choice, with the player's arrows if they cost nothing, else without
-// them: → run(), with arrows: false then
-export function asTurned(g, throws) {
-  const free = g.run(throws, { arrows: false });
-  if (!throws.some(([i, j]) => g.arrow(i, j) === j)) return free;
-  const said = g.run(throws);
-  return said.fields.length >= free.fields.length && said.gone.length <= free.gone.length ? said : { ...free, arrows: false };
+// the way round the present fan goes: [its first portal, 1 or -1], by the keys
+function roundOf(shapes, hub) {
+  const seen = [];
+  for (const [id, { from }] of calcOf(shapes) ?? []) {
+    const p = from === hub ? id.split('|').find((k) => k !== hub) : from;
+    if (!seen.includes(p)) seen.push(p);
+    if (seen.length === 2) return seen;
+  }
+  return null;
 }
+// round the anchor from p to q: which way is the shorter
+function turnOf(g, p, q) {
+  const o = g.xy[g.base[0]], [a, b] = [g.xy[p], g.xy[q]];
+  return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]) > 0 ? 1 : -1;
+}
+
+// see calc-types.js
+export const maker = {
+  make({ g, recipe, start, shapes }) {
+    const rays = raysOf(g).length, at = spotIn(g);
+    if (rays < 2) without(g, 'rays', { n: rays });
+    const now = recipe.way === 'fan' && roundOf(shapes, g.list[g.base[0]].key)?.map(at);
+    const made = recipe.way === 'fan' ? fan(g, { start: at(start), now: now && now.every((i) => i >= 0) ? [now[0], turnOf(g, ...now)] : null }) : wheel(g);
+    if (!made?.fields.length) without(g, 'rays', { n: rays });
+    return { g, recipe, made: full(g, made) };
+  },
+  nothing: (g) => ['rays', { n: raysOf(g).length }],
+  // a fan goes round as the one there is: what is left of it may go another way, and more may come of that
+  follows: (recipe) => recipe.way === 'fan',
+};

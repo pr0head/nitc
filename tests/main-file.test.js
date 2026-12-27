@@ -18,7 +18,7 @@ test('nothing the map starts with brings the planning along', () => {
   assert.ok(main.includes('plugins/planning-door.js') && main.length > 50 && planning.length > 80);
   // of the plans' own: the state of the screen among the settings, what is written of an export
   const allowed = ['plugins/plan-state.js'];
-  const ours = main.filter((f) => /^(plugins\/(plan-|plans\.js|planning\.js|ring\.js|draw-(?!share)|sky-|run-|calc|link-plan|area-)|state\/plan-)/.test(f) && f.endsWith('.js') && !allowed.includes(f));
+  const ours = main.filter((f) => /^(plugins\/(plan-|plans\.js|planning\.js|ring\.js|draw-(?!share)|sky-|run-|calc|type-|link-plan|area-)|state\/plan-)/.test(f) && f.endsWith('.js') && !allowed.includes(f));
   assert.deepEqual(ours, []);
   // and the styles are all in the main file, for their order
   assert.deepEqual(planning.filter((f) => f.endsWith('.css') && !main.includes(f)), []);

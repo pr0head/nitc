@@ -6,12 +6,11 @@
 // goes; a link that nobody could throw is dropped, and the mesh filled again without it.
 import { coordKey } from '../game/link-rules.js';
 import { better as moreOf, openOnly, side } from './calc-base.js';
+import { spotIn } from './calc-common.js';
 import { groupsOf } from './calc-groups.js';
 import { purseOf, thin } from './calc-keys.js';
 import { dice, meshOf, pairsOf } from './calc-mesh.js';
 import { shorter } from './calc-walk.js';
-import { zonesOf } from './plan-recipe.js';
-import { linkInRing } from './ring.js';
 
 // from nothing and from the present drawing: how many moves and how bold they are
 const FRESH = { moves: 400000, heat: 1.2 }, PRESENT = { moves: 20000, heat: 0.01 };
@@ -161,20 +160,6 @@ export function emptyShare(g, fields) {
   return hull.length < 3 ? 0 : Math.max(0, 1 - outer.reduce((s, v) => s + area(v), 0) / area(hull));
 }
 
-// The throws of a drawing the parameters allow, whatever the map has in their way: within a zone, none
-// of a portal left out, a key in hand for each (hand(portal's key): how many, null: it doesn't matter). throws: [{from, to}] in
-// their order, portals
-export function allowed(recipe, throws, hand = null) {
-  const zones = zonesOf(recipe).map(linkInRing), out = new Set(recipe.out.map(coordKey)), left = new Map();
-  return throws.filter(({ from, to }) => {
-    const key = coordKey(to);
-    if (out.has(coordKey(from)) || out.has(key) || !zones.some((has) => has(from, to))) return false;
-    if (!hand) return true;
-    const n = left.get(key) ?? hand(key);
-    left.set(key, n - 1);
-    return n > 0;
-  });
-}
 // One field, where the search has found none: any triangle that can be thrown. → its throws, or null
 function lone(g, P, keys) {
   const { N, X, Y, way, all, fixed, pair } = P, stands = new Set(fixed), beside = Array.from({ length: N }, () => new Set());
@@ -252,3 +237,28 @@ function search(g, { from = null, fresh = !from, stock = null, progress, now = (
   if (made.fields.length <= made.early) made = g.run(lone(g, P, keys) ?? []);
   return made.fields.length > made.early ? { ...made, stopped } : null;
 }
+
+// as many fields as possible take long to be found: only whether there are any, and about how many
+const ROUGH = { rough: true, effort: 0.01 };
+// The share of the fields that has to come of going round, by a rough look, for it to be worked out in full, too
+const CLOSE = 0.8, FEW = 30;
+// see calc-types.js
+export const maker = {
+  // search: {stock, fresh, rough}, as maximum() has it; links: of the drawing there is
+  make({ g, recipe, ground, links, search: how, progress }) {
+    const at = spotIn(g), search = how.rough ? { ...how, ...ROUGH } : how, from = links.map((e) => [at(e.a.key), at(e.b.key)]).filter((t) => t.every((i) => i >= 0));
+    const round = search.stock && !search.rough && g.raze && g.zoned.theirs + g.zoned.links > 0 ? ground({ ...recipe, capture: false }) : null, part = round ? 0.6 : 1;
+    let made = maximum(g, { ...search, from: from.length ? from : null, fresh: search.fresh || !from.length, guard: GUARD_MS * part, progress: (x) => progress?.(x * part) });
+    // The keys share out by chance: with little in the way there may come more of going round it. That is worked
+    // out where a rough look says it may be so, and on a few portals always: there is time for both
+    if (made && round && (g.n <= FEW || maximum(round, { stock: search.stock, fresh: true, ...ROUGH })?.fields.length >= made.fields.length * CLOSE)) {
+      const got = maximum(round, { ...search, fresh: true, guard: GUARD_MS * (1 - part), progress: (x) => progress?.(part + (1 - part) * x) });
+      const same = got && g.run(got.throws.slice(round.thrown.length).map((t) => t.map((i) => at(round.list[i].key))));
+      if (same && !same.gone.length && !same.turned && same.fields.length > made.fields.length) made = { ...same, stopped: got.stopped };
+    }
+    // is it the keys
+    return made ? { g, recipe, made } : { g, recipe, made, none: search.stock && maximum(g, { fresh: true, ...ROUGH }) ? 'keys' : 'fields' };
+  },
+  nothing: () => ['fields'],
+  parts: true, long: true, emptyShare,
+};

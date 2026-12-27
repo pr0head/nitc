@@ -2,6 +2,7 @@
 // would lose by it, and why there is none. Words only: no DOM and no map here.
 import { plural } from './plan-format.js';
 import { pathText } from './plan-steps.js';
+import { KINDS } from './plan-types.js';
 
 const num = (n) => n.toLocaleString('ru-RU');
 const portals = (n) => plural(n, 'портал', 'портала', 'порталов');
@@ -67,26 +68,19 @@ export function errorText(error, type) {
   return error.helps ? { ...said, raze: true } : said;
 }
 function refusal(error, type) {
-  const { code, n, helps } = error, star = type === 'star', wide = 'Уменьшите зону';
+  const { code, n, helps } = error, wide = 'Уменьшите зону';
   // taking down is advised only where it does help
   const or = (rest) => (helps ? `Включите «Планировать снос» или ${rest}` : rest[0].toUpperCase() + rest.slice(1));
+  const own = KINDS[type]?.refusals?.[code]?.(error, { or, num, quoted });
+  if (own) return { text: own + (code === 'under' && error.raze ? '. Или обведите зону так, чтобы в неё попал угол этого поля' : '') };
   switch (code) {
     case 'zone': return { text: 'Зона не задана. Обведите её на карте, чтобы пересчитать план' };
     case 'size': return { text: `Зона ${km(error.km)} км, а посчитать можно до ${error.max}. ${wide}` };
     case 'many': return { text: `В зоне ${portals(n)}, а посчитать можно до ${num(error.max)}. ${wide}` };
-    case 'pick': return { text: `Подобрать оба опорника можно, пока в зоне до ${error.max} порталов, сейчас ${num(n)}. Выберите один сами` };
     case 'few': return { text: `В зоне мало порталов: ${num(n)}. Сделайте её больше` };
     case 'taken': return { text: `В зоне ${portals(n)}, и ${num(error.theirs)} из них у противника. ${or('обведите другую зону')}` };
     case 'covered': return { text: `В зоне ${portals(n)}${error.theirs ? `: у противника ${num(error.theirs)}, под полями ${num(error.under)}` : `, и ${num(error.under)} из них под полями`}. ${or('обведите другую зону')}` };
     case 'gone': return { text: error.none ? 'Опора не задана. Выберите её' : `Опорного портала${quoted(error.name)} больше нет. Выберите другой` };
-    case 'enemy': return { text: `${star ? 'Опору' : 'Опорник'}${quoted(error.name)} держит противник. ${or(`выберите ${star ? 'другую' : 'другой'}`)}` };
-    case 'under': return { text: `${star ? 'Опора' : 'Опорник'}${quoted(error.name)} ${star ? 'накрыта' : 'накрыт'} полем, ${star ? 'линк к ней не кинуть' : 'линк с него не кинуть'}. ${or(`выберите ${star ? 'другую' : 'другой'}`)}` +
-      (error.raze ? '. Или обведите зону так, чтобы в неё попал угол этого поля' : '') };
-    case 'base': return { text: `Между опорниками не провести линк: ${helps ? 'мешают чужие линки' : 'мешают линки или не хватает дальности'}. ${or('выберите другие')}` };
-    case 'layers': return { text: `Ни один портал зоны не достаёт до обоих опорников без помех. ${or('измените зону или основание')}` };
-    case 'rays': return { text: `До опоры ${helps ? 'без сноса ' : ''}достают порталов: ${num(n)}. Нужно хотя бы два${helps ? '. Включите «Планировать снос» или измените зону' : ''}` };
-    case 'fields': return { text: `Ни одного поля построить нельзя: ${helps ? 'мешают чужие линки' : 'мешают линки или не хватает дальности'}. ${or('обведите другую зону')}` };
-    case 'keys': return { text: `С вашими ключами не построить ни одного поля. ${or('снимите ограничение')}` };
     case 'stock': return { text: 'Не удалось узнать ваши ключи. Снимите ограничение или повторите', ...(error.wait > 0 && { pause: { why: error.why, wait: error.wait } }), retry: true };
     case 'faction': return { text: 'Не удалось узнать вашу фракцию. Повторите, когда загрузится профиль', retry: true };
     case 'cut': return { text: `Карта зоны загружена не полностью. ${wide}`, retry: true };
@@ -97,10 +91,10 @@ function refusal(error, type) {
   }
 }
 
-// what a finished calculation leaves to be known: the lines under the numbers. names: of the zones
-export function notesText({ partial, stats }, names = []) {
+// what a finished calculation leaves to be known: the lines under the numbers. names: of the zones; type: of the plan
+export function notesText({ partial, stats }, names = [], type = null) {
   return [
-    stats?.bare?.length > 0 && `Нет вершин в зонах: ${stats.bare.map((k) => names[k] || `Зона ${k + 1}`).join(', ')}. Их порталы не вкладываются в слои или до опорников не дотянуться`,
+    stats?.bare?.length > 0 && KINDS[type]?.zones.bare?.(stats.bare.map((k) => names[k] || `Зона ${k + 1}`).join(', ')),
     partial && 'Проверено не всё: линки между зоной и опорниками видны не полностью',
     stats?.stopped && 'Расчёт остановлен по времени: план может быть не лучшим',
     stats?.more && 'С «Планировать снос» полей выйдет больше',

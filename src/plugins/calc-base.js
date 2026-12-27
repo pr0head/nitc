@@ -1,4 +1,4 @@
-// The ground a plan is worked out on (calc-star.js, calc-nest.js, calc-max.js): which portals may be in it,
+// The ground a plan of any type is worked out on (calc-types.js): which portals may be in it,
 // which two of them a link can join and which way it can be thrown, and what a list of
 // throws comes to. Runs in the worker; no DOM and no map here.
 //
@@ -23,6 +23,7 @@
 import { GAME } from '../config.js';
 import { coordKey, fieldTest, linkKey, possibleLinkRangeM, validPoint } from '../game/link-rules.js';
 import { zonePoints, zonesOf } from './plan-recipe.js';
+import { KINDS } from './plan-types.js';
 import { mapLinks } from './plan-steps.js';
 import { inRing, linkInRing } from './ring.js';
 
@@ -79,10 +80,11 @@ function grid(box, count) {
   };
 }
 
-// type: 'star', 'nest' or 'max'; recipe: plan-recipe.js, all its parameters said; data: a load of the
+// type: see `ground` of plan-types.js; recipe: plan-recipe.js, all its parameters said; data: a load of the
 // map; faction: the agent's; roles: portal's key → 'in' or 'out'; arrows: link → the key of the
 // portal it is thrown from, by the player; thrown: [[from, to]], points, in the order thrown
 export function calcGround({ type, recipe, data, faction = null, roles = new Map(), arrows = new Map(), thrown = [] }) {
+  const { anchors, ground: { beyond, over: across, strict } } = KINDS[type];
   const tests = zonesOf(recipe).map(inRing), inZone = (p) => tests.some((has) => has(p));
   const raze = recipe.capture && !!faction, theirs = (f) => !!faction && !!f && f !== 'neu' && f !== faction;
   const known = new Map(data.portals.filter(validPoint).map((p) => [coordKey(p), p]));
@@ -101,7 +103,7 @@ export function calcGround({ type, recipe, data, faction = null, roles = new Map
   };
   for (const [key, p] of known) {
     const zone = inZone(p);
-    if (!zone && !(type === 'nest' && lat(p.lat) && lng(p.lng))) continue;
+    if (!zone && !(beyond && lat(p.lat) && lng(p.lng))) continue;
     if (zone) { zoned.all++; if (!out.has(key)) { zoned.taken++; if (theirs(p.faction)) zoned.theirs++; } }
     if (out.has(key) || (theirs(p.faction) && !(raze && zone))) continue;
     put(p, key, zone);
@@ -117,15 +119,15 @@ export function calcGround({ type, recipe, data, faction = null, roles = new Map
   const falls = (p) => raze && (inZone(p) || (theirs(known.get(coordKey(p))?.faction) && base.includes(coordKey(p))));
   const ours = new Set(thrown.map(([a, b]) => linkKey(a, b))), lines = [], standing = [], left = { links: 0 };
   // the far ends of those of the agent's are numbered in turn, whatever order the map has them in
-  const seen = [...mapLinks(data)].sort((a, b) => (a.key < b.key ? -1 : 1)), across = new Set(); // across: those of the other factions over the base
-  if (raze && type === 'nest' && base.length === 2) {
+  const seen = [...mapLinks(data)].sort((a, b) => (a.key < b.key ? -1 : 1)), onBase = new Set(); // those of the other factions over the base
+  if (raze && across && base.length === 2) {
     const [a, b] = base.map((k) => flat(ps.get(k)));
-    for (const q of seen) if (q.faction !== faction && crosses(flat(q.a), flat(q.b), a, b)) across.add(q.key);
+    for (const q of seen) if (q.faction !== faction && crosses(flat(q.a), flat(q.b), a, b)) onBase.add(q.key);
   }
   for (const q of seen) {
     if (ours.has(q.key)) continue;
     if (theirs(q.faction) && [q.a, q.b].some(inZone)) left.links++;
-    if (q.faction !== faction && (falls(q.a) || falls(q.b) || across.has(q.key))) continue;
+    if (q.faction !== faction && (falls(q.a) || falls(q.b) || onBase.has(q.key))) continue;
     if (faction && q.faction === faction && (at(q.a) >= 0 || at(q.b) >= 0)) {
       // the far end of a ready side may be anywhere
       for (const p of [q.a, q.b]) if (at(p) < 0) { index.set(coordKey(p), list.length); list.push({ key: coordKey(p), lat: +(+p.lat).toFixed(7), lng: +(+p.lng).toFixed(7), far: true, mine: true, cap: 0 }); }
@@ -144,7 +146,7 @@ export function calcGround({ type, recipe, data, faction = null, roles = new Map
   // lost: under another's, lid: portal → the corners of a field over it
   const under = new Uint8Array(N), lost = new Uint8Array(N), lid = new Map(), stays = [];
   for (const f of data.fields ?? []) {
-    if (f.v?.length !== 3 || !f.v.every(validPoint) || (f.faction !== faction && f.v.some((v, i) => falls(v) || across.has(linkKey(v, f.v[(i + 1) % 3]))))) continue;
+    if (f.v?.length !== 3 || !f.v.every(validPoint) || (f.faction !== faction && f.v.some((v, i) => falls(v) || onBase.has(linkKey(v, f.v[(i + 1) % 3]))))) continue;
     if (f.faction === faction && f.v.some((v, i) => ours.has(linkKey(v, f.v[(i + 1) % 3])))) continue;
     stays.push(f);
     const over = fieldTest(f.v);
@@ -157,7 +159,7 @@ export function calcGround({ type, recipe, data, faction = null, roles = new Map
   const map = grid({ x1, x2, y1, y2 }, n + lines.length);
   lines.forEach(map.line);
   for (let i = 0; i < n; i++) map.spot(i, xy[i]);
-  const inRings = type !== 'nest' ? zonesOf(recipe).map(linkInRing) : null, hub = type === 'star' && base.length ? index.get(base[0]) : -1;
+  const inRings = !beyond ? zonesOf(recipe).map(linkInRing) : null, hub = anchors === 1 && base.length ? index.get(base[0]) : -1;
   const whole = (i, j) => !inRings || ((i === hub || j === hub) && !list[hub].zone) || inRings.some((has) => has(list[i], list[j]));
   const memo = new Uint8Array(N * N); // of a pair: 1 — it can be joined, 2 — it can't
   function free(i, j) {
@@ -178,8 +180,8 @@ export function calcGround({ type, recipe, data, faction = null, roles = new Map
   const said = new Map([...arrows].map(([id, from]) => { const [i, j] = id.split('|').map((k) => index.get(k) ?? -1); return i < 0 || j < 0 ? null : [pair(i, j), index.get(from)]; }).filter(Boolean));
   const role = list.map((p) => roles.get(p.key));
   // A role is what a portal does first, as at «Земля»: of two with the same one either may throw, and one that throws takes
-  // links when it has thrown all it can (over). For as many fields as possible it is kept strictly
-  const loose = type !== 'max', suits = (i, j) => (loose && role[i] === role[j]) || (role[i] !== 'in' && role[j] !== 'out');
+  // links when it has thrown all it can (over), unless the type keeps it strictly
+  const loose = !strict, suits = (i, j) => (loose && role[i] === role[j]) || (role[i] !== 'in' && role[j] !== 'out');
   const yields = (i, j, turned) => loose && role[j] === 'out' && role[i] !== 'in' && !(turned && said.has(pair(i, j)));
   // arrows: false — as if the player had turned none
   const wanted = (i, j, turned = true) => {

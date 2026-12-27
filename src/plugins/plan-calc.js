@@ -12,6 +12,7 @@ import { latLng } from '../game/link-rules.js';
 import { isCompleteAreaSnapshot, mergeTiles } from './area-snapshot.js';
 import { inside } from './plan-sight.js';
 import { LIMITS, tooWide, zonePoints, zonesOf } from './plan-recipe.js';
+import { KINDS } from './plan-types.js';
 import { inRing, ringSize } from './ring.js';
 
 const sleepFor = (ms, signal) => new Promise((done) => { const timer = setTimeout(done, ms); signal.addEventListener('abort', () => { clearTimeout(timer); done(); }); });
@@ -23,7 +24,6 @@ const AGAIN_MS = 180_000;                // what was loaded before a pause serve
 const TICK_MS = 5000, SILENT = 6;        // a worker without a word for 30 s won't answer any more: its file didn't come, or it hangs
 const KEPT = 10;                         // the areas and the anchors of a nest with room to spare
 const NEAR_KM = 5;                       // all of a plan this wide is one load
-const MARGIN = { star: 0.2, max: 0.2, nest: 0.25 }; // of the zone on each side; a second anchor is looked for that far out
 const AROUND = 0.002;                    // °, a portal by itself
 
 const around = (p) => [-1, 1].map((k) => ({ lat: p.lat + k * AROUND, lng: p.lng + k * AROUND }));
@@ -81,7 +81,7 @@ export function createPlanCalc({ load, links, hand = async () => ({}), agent, wh
         onChange();
       }
     };
-    const options = { signal, refresh, maxAge: FRESH_MS, margin: MARGIN[recipe.type], allowance }, got = [];
+    const options = { signal, refresh, maxAge: FRESH_MS, margin: KINDS[recipe.type].around, allowance }, got = [];
     const failed = ({ status, wait, why }) => ({ error: status === 'incomplete' ? { code: 'cut' } : { code: 'load', why: why ?? (status === 'rate' ? 'limit' : null), wait: wait ?? 0 } });
     for (const [k, points] of parts.areas.entries()) {
       const had = kept.find((d) => fresh(d) && isCompleteAreaSnapshot(points, d));

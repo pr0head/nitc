@@ -6,6 +6,7 @@ import { compareText, doneText, errorText, lostText, moreText, nestText, notesTe
 import { removeLinks } from '../src/plugins/draw-links.js';
 import { figures } from '../src/plugins/plan-figures.js';
 import { recalc } from '../src/plugins/plan-recalc.js';
+import { KINDS } from '../src/plugins/plan-types.js';
 import { emptyRecipe, recipeReader } from '../src/plugins/plan-recipe.js';
 import { planSteps } from '../src/plugins/plan-steps.js';
 import { autoName, isDayName, revOf, sideIds } from '../src/plugins/plan-format.js';
@@ -206,6 +207,8 @@ test('marks would go: it asks, for a parameter too; the answer goes into the ste
   assert.deepEqual(u.all(), first);
 });
 
+// a type that can be refused so
+const typeOf = (code) => Object.keys(KINDS).find((type) => KINDS[type].refusals?.[code]) ?? 'star';
 test('the words: numbers, the comparison, every refusal has a text of its own', async () => {
   const u = await open(), now = planSteps({ shapes: u.plan.shapes, route: null, thrown: [], faction: 'res', data: D }), s = figures(now, u.recipe());
   assert.match(sumText(s), /^Полей: \d+ · линков: \d+ · путь \d+,\d км$/);
@@ -219,7 +222,7 @@ test('the words: numbers, the comparison, every refusal has a text of its own', 
   assert.equal(compareText({ better: false, was: { fields: 5, links: 1, path: 0 }, stats: { fields: 5, links: 1, path: 0 }, lost: { ...lost, order: null } }).title, 'Расчёт не лучше вашего плана');
   assert.equal(doneText('Зона изменена', { was: { fields: 382 }, stats: { fields: 382, bad: 0 }, lost: null }), 'Зона изменена. Полей по-прежнему 382');
   const codes = ['zone', 'size', 'many', 'pick', 'few', 'taken', 'covered', 'gone', 'enemy', 'under', 'base', 'layers', 'rays', 'fields', 'keys', 'stock', 'faction', 'cut', 'load', 'changed', 'silent', 'worker'];
-  const texts = codes.map((code) => errorText({ code, n: 301, max: 300, km: 6.2, theirs: 4, under: 3, name: 'Кафе', wait: 0 }, 'star').text);
+  const texts = codes.map((code) => errorText({ code, n: 301, max: 300, km: 6.2, theirs: 4, under: 3, name: 'Кафе', wait: 0 }, typeOf(code)).text);
   assert.equal(new Set(texts).size, codes.length);
   for (const text of texts) assert.doesNotMatch(text, /undefined|NaN|null/);
   assert.deepEqual(errorText({ code: 'load', why: 'limit', wait: 9000 }, 'nest').pause, { why: 'limit', wait: 9000 });
@@ -246,7 +249,7 @@ test('what is gone with a portal, what stood in the way, and when nothing better
   assert.deepEqual(notesText({ stats: { empty: true } }), ['Часть зоны пуста: мешают чужие линки. С «Планировать снос» полей может быть больше']);
   // taking down is offered only where it helps
   for (const code of ['taken', 'covered', 'enemy', 'under', 'base', 'layers', 'rays', 'fields', 'keys']) {
-    const of = (helps) => errorText({ code, n: 9, theirs: 4, under: 3, name: 'Кафе', helps }, 'star');
+    const of = (helps) => errorText({ code, n: 9, theirs: 4, under: 3, name: 'Кафе', helps }, typeOf(code));
     assert.equal(of(true).raze, true);
     assert.match(of(true).text, /Планировать снос/);
     assert.ok(!of(false).raze);

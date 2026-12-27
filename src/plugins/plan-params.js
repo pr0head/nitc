@@ -20,7 +20,8 @@ import { nameInRow } from './name-row.js';
 import { linksOf } from './draw-links.js';
 import { compareText, errorText, moreText, nestText, notesText, roundText, staleText, sumText } from './param-words.js';
 import { heldHtml, pauseHtml, pauseUntil, tickPauses, waitAttr } from './pause-line.js';
-import { OUT_MAX, rebased, ZONE_NAME_MAX, zoneNames, zonePoints, zonesOf, ZONES_MAX } from './plan-recipe.js';
+import { OUT_MAX, rebased, ZONE_NAME_MAX, zoneNames, zonePoints, zonesOf } from './plan-recipe.js';
+import { KINDS } from './plan-types.js';
 import { inRing } from './ring.js';
 
 export { createSteps } from './plan-create.js';
@@ -35,7 +36,6 @@ const GONE = '#ff6b6b', COMES = '#ffe14a'; // .pp-gone, .pp-new
 const QUIET_MS = 300; // a calculation as fast as that says nothing
 const btn = (act, text, more = '') => `<button type="button" class="ui-btn" data-act="${act}"${more}>${text}</button>`;
 const seg = (act, now, list) => list.map(([value, text]) => `<button type="button" data-act="${act}" data-v="${value}" class="${value === now ? 'on' : ''}" aria-pressed="${value === now}">${text}</button>`).join('');
-const WAYS = [['fan', '<b>Веер</b><span>больше полей</span>'], ['wheel', '<b>Колесо</b><span>меньше бросков</span>']];
 const check = (act, on, text) => `<label class="pp-check"><input type="checkbox" data-act="${act}"${on ? ' checked' : ''}><span>${text}</span></label>`;
 const RAZE = [['', 'Обходить'], ['1', 'Планировать снос']];
 
@@ -120,39 +120,39 @@ export function createParams({ map, dock, ov, pane, nameAt, plan, recipe, work, 
     // of the anchors as they are now the drawing of before says nothing
     const nest = now.layers > 0 && !rebased(plan().area, r), s = work.changed ? all : now, more = !nest && moreText(s, zoneOf(r, now));
     return `<p class="pp-main">${nest ? nestText(now) : sumText(s)}</p>${more ? `<p class="pp-more">${more}</p>` : ''}` +
-      notesText(last ?? {}, zoneNames(r)).map((t) => `<p class="pp-note">${esc(t)}</p>`).join('');
+      notesText(last ?? {}, zoneNames(r), r.type).map((t) => `<p class="pp-note">${esc(t)}</p>`).join('');
   }
   const row = (p, more, acts) => `<div class="pp-row"><span class="pp-name"><b title="${esc(nameOf(p))}">${esc(nameOf(p))}</b>${more ? `<small>${more}</small>` : ''}</span>${acts}</div>`;
   function bodyHtml(r) {
-    const star = r.type === 'star', nest = r.type === 'nest', zones = zonesOf(r), names = zoneNames(r), side = nest ? sideOf(r) : null, auto = r.base.some((p) => p.auto), out = [];
-    if (star || nest) out.push(`<h4>${star ? 'Опора' : 'Основание'}</h4>`);
-    for (let k = 0; k < (star ? 1 : nest ? 2 : 0); k++) {
-      const p = r.base[k], label = star ? 'опору' : `${k ? 'второй' : 'первый'} опорник`;
+    const { anchors, anchor, zones: said, own } = KINDS[r.type], zones = zonesOf(r), names = zoneNames(r), auto = r.base.some((p) => p.auto), out = [];
+    if (anchors) out.push(`<h4>${anchor.title}</h4>`);
+    for (let k = 0; k < anchors; k++) {
+      const p = r.base[k], label = anchor.each[k];
       out.push(p ? row(p, p.auto && 'подобран', btn('base', 'Изменить', ` data-v="${k}" aria-label="Изменить ${label}"`))
-        : `<div class="pp-row"><span class="pp-name">Не ${star ? 'задана' : 'задан'}</span>${btn('base', 'Выбрать', ` data-v="${k}" aria-label="Выбрать ${label}"`)}</div>`);
+        : `<div class="pp-row"><span class="pp-name">${anchor.none}</span>${btn('base', 'Выбрать', ` data-v="${k}" aria-label="Выбрать ${label}"`)}</div>`);
     }
     if (auto) out.push(`<div class="pg-row">${btn('anew', 'Подобрать заново')}</div>`);
-    if (r.base.length === 2 && r.base.every((p) => p.auto)) out.push('<p class="pp-hint">Оба опорника приложение ищет внутри зоны</p>');
-    const both = nest && crosses(r);
-    out.push(`<h4>${!nest ? 'Зона' : zones.length > 1 ? 'Зоны вершин' : 'Зона вершин'}</h4>`);
+    if (r.base.length === 2 && r.base.every((p) => p.auto)) out.push(`<p class="pp-hint">${anchor.found}</p>`);
+    out.push(`<h4>${zones.length > 1 ? said.titles : said.title}</h4>`);
     if (!zones.length) out.push(`<div class="pp-row"><span class="pp-name">Не задана</span>${btn('zone', 'Обвести на карте', ' data-v="0"')}</div>`);
     else {
       zones.forEach((_, k) => {
-        const name = esc(names[k] || (nest ? 'Зона 1' : 'Зона плана')), icon = (act, title, text) => `<button type="button" class="ui-icon" data-act="${act}" data-v="${k}" title="${title}" aria-label="${title}: ${name}">${text}</button>`;
+        const name = esc(names[k] || said.name), icon = (act, title, text) => `<button type="button" class="ui-icon" data-act="${act}" data-v="${k}" title="${title}" aria-label="${title}: ${name}">${text}</button>`;
         // the only one stays: without it there is nothing to work out
         out.push(`<div class="pp-row"><span class="pp-name"><button type="button" class="pp-to" data-act="see" data-v="${k}" title="Показать на карте">${name}</button></span>${icon('name', 'Переименовать зону', PENCIL)}${zones.length > 1 ? icon('nozone', 'Удалить зону', '×') : ''}</div>`);
       });
       out.push(`<div class="pg-row">${btn('fit', 'Показать план')}</div>`);
       out.push(`<p class="pp-hint">${plan().area?.ring ? '' : 'Зона проведена вокруг вершин плана. '}Точки на карте можно двигать. Кружок на стороне добавит точку, нажатие на точку предложит её удалить</p>`);
-      if (both) out.push('<p class="pp-hint">Зона пересекает основание: слои строятся с обеих сторон</p>');
-      if (nest && zones.length >= ZONES_MAX) out.push(`<p class="pp-hint">В матрёшке может быть не больше ${ZONES_MAX} зон</p>`);
-      else if (nest) {
+      if (said.across && crosses(r)) out.push(`<p class="pp-hint">${said.across}</p>`);
+      if (said.most > 1 && zones.length >= said.most) out.push(`<p class="pp-hint">${said.full(said.most)}</p>`);
+      else if (said.most > 1) {
         out.push(`<div class="pg-row">${btn('zone', 'Добавить зону', ` data-v="${zones.length}"`)}</div>`);
-        if (side) out.push('<p class="pp-hint">Зона по другую сторону основания достроит матрёшку туда</p>');
+        if (said.beside && sideOf(r)) out.push(`<p class="pp-hint">${said.beside}</p>`);
       }
     }
-    if (star) out.push(`<h4>Что построить</h4><div class="seg pp-ways" role="group" aria-label="Что построить">${seg('way', r.way, WAYS)}</div>`);
-    else out.push(nest ? check('tie', r.tie, 'Связать вершины: ещё два поля на слой') : check('owned', r.owned, 'Только с имеющимися ключами'));
+    for (const { key, control: { title, list, text } } of own) {
+      out.push(list ? `<h4>${title}</h4><div class="seg pp-ways" role="group" aria-label="${title}">${seg(key, r[key], list)}</div>` : check(key, r[key], text));
+    }
     const round = !r.capture && roundText(work.last?.stats.zone);
     out.push(`<h4>Мешающие линки</h4><div class="seg pp-raze" role="group" aria-label="Мешающие линки">${seg('raze', r.capture ? '1' : '', RAZE)}</div>`);
     if (r.capture) out.push('<p class="pp-hint">Что и когда снести, показывает <button type="button" class="pp-to" data-act="ground">«Земля»</button></p>');
@@ -204,7 +204,7 @@ export function createParams({ map, dock, ov, pane, nameAt, plan, recipe, work, 
     stop: () => undo(), again: () => work.again(), apply: () => work.apply(), keep: () => work.keep(),
     count: () => work.run(plan().shapes.length ? {} : { what: 'План рассчитан' }),
     base: (v) => pick('base', +v), zone: (v) => pick('zone', +v),
-    anew: () => change('Основание прежнее', { base: recipe().base.filter((p) => !p.auto) }),
+    anew: () => change(KINDS[recipe().type].anchor.undo, { base: recipe().base.filter((p) => !p.auto) }),
     see: (v) => dock.fit(zonesOf(recipe())[+v], { pad: 24 }),
     name: (v) => rename(+v),
     nozone(v) {
@@ -212,7 +212,6 @@ export function createParams({ map, dock, ov, pane, nameAt, plan, recipe, work, 
       change('Зона возвращена', { ring, rings, names: zonesOf(r).map((_, k) => r.names[k] ?? '').filter(others) });
     },
     fit: () => fit(),
-    way: (v) => v !== recipe().way && change('Способ прежний', { way: v }),
     raze: (v) => !!v !== recipe().capture && change('Мешающие линки: как было', { capture: !!v }),
     back: (v) => toggle(recipe().out[+v]),
     ground: () => goTo('ground'),
@@ -238,15 +237,16 @@ export function createParams({ map, dock, ov, pane, nameAt, plan, recipe, work, 
       const box = e.target.closest('label')?.querySelector('input'), now = box && (e.target === box ? box.checked : !box.checked);
       if (box) e.preventDefault();
       naming(true);
-      if (box) CHECKS[box.dataset.act](now);
+      if (box) own(now, box.dataset.act);
     }
-    if (b) ACTS[b.dataset.act]?.(b.dataset.v);
+    if (b) (ACTS[b.dataset.act] ?? own)(b.dataset.v, b.dataset.act);
   });
-  const CHECKS = {
-    tie: (now) => change('Вершины как были', { tie: now }),
-    owned: (now) => change('Ключи: как было', { owned: now }),
-  };
-  el.addEventListener('change', (e) => CHECKS[e.target.dataset.act]?.(e.target.checked));
+  // a parameter of the type's own
+  function own(value, key) {
+    const r = recipe(), it = KINDS[r.type].own.find((o) => o.key === key);
+    if (it && value !== r[key]) change(it.control.undo, { [key]: value });
+  }
+  el.addEventListener('change', (e) => own(e.target.checked, e.target.dataset.act));
 
   // a portal left out or taken back: pressed on the map, so it is told
   function toggle(p) {
@@ -260,7 +260,7 @@ export function createParams({ map, dock, ov, pane, nameAt, plan, recipe, work, 
     const got = portalAt(latlng), r = recipe();
     if (!got?.p) { if (got?.err) flash(got.err); return; }
     const key = coordKey(got.p);
-    if (r.base.some((p) => coordKey(p) === key)) { flash(`Это ${r.type === 'star' ? 'опора. Чтобы сменить её' : 'опорник. Чтобы сменить его'}, нажмите «Изменить»`); return; }
+    if (r.base.some((p) => coordKey(p) === key)) { flash(`Это ${KINDS[r.type].anchor.pressed}, нажмите «Изменить»`); return; }
     if (!r.out.some((p) => coordKey(p) === key) && !zonesOf(r).some((z) => inRing(z)(got.p))) { flash('Этот портал не в зоне плана'); return; }
     toggle(got.p);
   }

@@ -574,5 +574,5 @@ test('an anchor that throws, by its role: when its eight are gone it takes links
   // a zone with nothing to nest is told of
   const bare = recalc({ recipe: { ...recipe, rings: [...recipe.rings, square(6000, 9000, 6500, 9500)], names: ['', '', '', 'Парк'] }, plan: { shapes: [], route: null, area: null }, data, faction: 'res' });
   assert.deepEqual(bare.stats.bare, [3]);
-  assert.match(notesText(bare, ['Зона 1', 'Зона 2', 'Зона 3', 'Парк'])[0], /^Нет вершин в зонах: Парк\./);
+  assert.match(notesText(bare, ['Зона 1', 'Зона 2', 'Зона 3', 'Парк'], 'nest')[0], /^Нет вершин в зонах: Парк\./);
 });
