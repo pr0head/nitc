@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { inRing, labelSpot, linkInRing, movedPoint, nextIssue, ringAround, ringIssue, ringSize, sideMiddle, withoutPoint, withPoint } from '../src/plugins/ring.js';
+import { inRing, labelSpot, linkInRing, movedPoint, nextIssue, ringAround, ringIssue, ringSize, sideMiddle, stretched, withoutPoint, withPoint } from '../src/plugins/ring.js';
 import { rng } from './fixtures/random-plans.js';
 
 const p = (lat, lng) => ({ lat, lng });
@@ -29,6 +29,27 @@ test('a contour: three points at least, forty at most, no crossing, no larger th
 test('the size is that of the two points farthest apart, wherever the contour begins', () => {
   const long = [at(0, 0), at(20, 1), at(-20, 2)];
   for (const r of [long, [long[1], long[2], long[0]]]) assert.ok(Math.abs(ringSize(r) - 2505) < 15, String(ringSize(r)));
+});
+
+test('a zone drawn out to portals outside it: they are in, nothing of it is lost, and it grows by no more than it has to', () => {
+  const [near] = stretched([square], [at(15, 5)]);
+  assert.equal(near.length, 5);
+  assert.deepEqual(near.filter((q) => !square.includes(q)).length, 1);
+  assert.ok(near.at(near.findIndex((q) => !square.includes(q))).lng > at(15, 5).lng, 'some metres past it');
+  assert.ok(inRing(near)(at(15, 5)) && !inRing(near)(at(5, 12)) && !inRing(near)(at(17, 5)));
+  // one already in changes nothing; of two zones the nearer one goes
+  assert.deepEqual(stretched([square], [at(5, 5)]), [square]);
+  const other = square.map((q) => p(q.lat, q.lng + 0.04)), two = stretched([square, other], [at(37, 5)]);
+  assert.equal(two[0], square); assert.ok(inRing(two[1])(at(37, 5)));
+  assert.equal(stretched([], [at(1, 1)]), null);
+  const r = rng(9);
+  for (let n = 0; n < 300; n++) {
+    const size = 3 + n % 38, ring = Array.from({ length: size }, (_, i) => { const a = 2 * Math.PI * i / size, d = 4 + r.next() * 8; return at(d * Math.cos(a), d * Math.sin(a)); });
+    if (ringIssue(ring)) continue;
+    const points = Array.from({ length: 1 + n % 4 }, () => at(r.next() * 60 - 30, r.next() * 60 - 30)), [got] = stretched([ring], points);
+    assert.equal(ringIssue(got), null, `${n}`);
+    for (const q of [...points, ...ring]) assert.ok(inRing(got)(q), `${n}`);
+  }
 });
 
 test('a point that spoils the contour being drawn is told before it is put', () => {

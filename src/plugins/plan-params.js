@@ -18,11 +18,11 @@ import { createContour } from './area-contour.js';
 import { drawingInk } from './draw-color.js';
 import { nameInRow } from './name-row.js';
 import { linksOf } from './draw-links.js';
-import { compareText, errorText, moreText, nestText, notesText, roundText, staleText, sumText } from './param-words.js';
+import { beyondText, compareText, errorText, moreText, nestText, notesText, roundText, staleText, sumText } from './param-words.js';
 import { heldHtml, pauseHtml, pauseUntil, tickPauses, waitAttr } from './pause-line.js';
 import { OUT_MAX, rebased, ZONE_NAME_MAX, zoneNames, zonePoints, zonesOf } from './plan-recipe.js';
 import { KINDS } from './plan-types.js';
-import { inRing } from './ring.js';
+import { inRing, stretched } from './ring.js';
 
 export { createSteps } from './plan-create.js';
 
@@ -42,8 +42,9 @@ const RAZE = [['', 'Обходить'], ['1', 'Планировать снос']
 // recipe(): the parameters of the open plan; work: param-work.js; numbers(): {now, fresh} of the plan (plan-figures.js) or null;
 // known(recipe): the portals in the zones by the map loaded, or null; portalAt(latlng): the one pressed, or null;
 // nameAt(portal), idAt(portal): by the map; card(portal): opens it; pick(what, k): the steps; undo(): of the drawing; goTo(place); flash(text); tooBig(ring, was); pale(on): the drawing of before;
+// beyond(shapes): the portals of the plan, or of these shapes, in no zone;
 // ov, pane: where it draws
-export function createParams({ map, dock, ov, pane, nameAt, idAt, card, plan, recipe, work, numbers, known, portalAt, pick, undo, goTo, flash, tooBig, pale }) {
+export function createParams({ map, dock, ov, pane, nameAt, idAt, card, plan, recipe, work, numbers, known, portalAt, pick, undo, goTo, flash, tooBig, pale, beyond }) {
   // a plan of old knows its portals by their places alone
   const nameOf = (p) => p.name || nameAt(p) || 'Портал без названия';
   const el = document.createElement('div');
@@ -81,6 +82,11 @@ export function createParams({ map, dock, ov, pane, nameAt, idAt, card, plan, re
     // the button pressed with the keyboard is still under it
     if (act) (b.el.querySelector(`[data-act="${act}"]${v == null ? '' : `[data-v="${CSS.escape(v)}"]`}`) ?? b.el.querySelector(`[data-act="${act}"]`))?.focus();
   }
+  // names of the portals that are in no zone and not in the drawing that is to come
+  function goingOut(next) {
+    const stay = new Set(next.flatMap((s) => s.latLngs).map(coordKey));
+    return beyond().filter((p) => !stay.has(coordKey(p))).map((p) => nameAt(p) ?? '');
+  }
   function stateHtml(r) {
     const { busy, ask, error } = work;
     if (busy) {
@@ -89,7 +95,7 @@ export function createParams({ map, dock, ov, pane, nameAt, idAt, card, plan, re
       return `<div class="pp-line"><span>${phase === 'held' ? heldHtml(busy) : phase === 'load' ? 'Загружаю карту зоны…' : `Считаю план${progress > 0 ? `: ${Math.round(progress * 100)} %` : '…'}`}</span>${btn('stop', 'Отмена')}</div>`;
     }
     if (ask) {
-      const { title, lines, gone, added } = compareText(ask.result, { raze: r.capture });
+      const { title, lines, gone, added } = compareText(ask.result, { raze: r.capture, beyond: goingOut(ask.result.next.shapes) });
       // what of it is what on the map, see draw()
       const key = [gone > 0 && `<span><i class="pp-gone"></i>исчезнут: ${gone}</span>`, added > 0 && `<span><i class="pp-new"></i>появятся: ${added}</span>`].filter(Boolean);
       return `<div class="pp-ask"><b>${title}</b>${lines.map((t) => `<p>${esc(t)}.</p>`).join('')}${key.length ? `<p class="pp-key">Линки на карте: ${key.join('')}</p>` : ''}</div>`;
@@ -141,6 +147,8 @@ export function createParams({ map, dock, ov, pane, nameAt, idAt, card, plan, re
         // the only one stays: without it there is nothing to work out
         out.push(`<div class="pp-row"><span class="pp-name"><button type="button" class="pp-to" data-act="see" data-v="${k}" title="Показать на карте">${name}</button></span>${icon('name', 'Переименовать зону', PENCIL)}${zones.length > 1 ? icon('nozone', 'Удалить зону', '×') : ''}</div>`);
       });
+      const apart = work.busy ? [] : beyond();
+      if (apart.length) out.push(`<div class="pp-line pp-warn"><span>${esc(beyondText(apart.map((p) => nameAt(p) ?? '')))}</span>${btn('take', 'Включить в зону')}</div>`);
       out.push(`<div class="pg-row">${btn('fit', 'Показать план')}</div>`);
       out.push(`<p class="pp-hint">${plan().area?.ring ? '' : 'Зона проведена вокруг вершин плана. '}Точки на карте можно двигать. Кружок на стороне добавит точку, нажатие на точку предложит её удалить</p>`);
       if (said.across && crosses(r)) out.push(`<p class="pp-hint">${said.across}</p>`);
@@ -215,6 +223,13 @@ export function createParams({ map, dock, ov, pane, nameAt, idAt, card, plan, re
       change('Зона возвращена', { ring, rings, names: zonesOf(r).map((_, k) => r.names[k] ?? '').filter(others) });
     },
     fit: () => fit(),
+    take() {
+      const was = zonesOf(recipe()), zones = stretched(was, beyond()), big = zones?.map((z, k) => z !== was[k] && tooBig(z, was[k])).find(Boolean);
+      if (!zones || big) { flash(big || 'Зону не расширить: передвиньте её точки на карте'); return; }
+      const [ring, ...rings] = zones;
+      change('Зона возвращена', { ring, rings }, 'Зона расширена');
+      if (!zones.flat().every((p) => was.flat().includes(p) || dock.sees(p))) fit(); // what the zone has grown by is in sight
+    },
     raze: (v) => !!v !== recipe().capture && change('Мешающие линки: как было', { capture: !!v }),
     back: (v) => toggle(recipe().out[+v]),
     card(v) { const p = recipe().out[+v]; card({ ...p, id: idAt(p), name: p.name || nameAt(p) }); },

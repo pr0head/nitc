@@ -10,6 +10,8 @@ import { coordKey, possibleLinkRangeM } from '../game/link-rules.js';
 import { isCompleteAreaSnapshot } from './area-snapshot.js';
 import { createParamWork } from './param-work.js';
 import { calcWorker, createPlanCalc } from './plan-calc.js';
+import { droppedText } from './param-words.js';
+import { outsideZone } from './plan-figures.js';
 import { LIMITS, outgrown, recipeReader, zonesOf } from './plan-recipe.js';
 import { KINDS } from './plan-types.js';
 import { inRing } from './ring.js';
@@ -59,6 +61,9 @@ export function createParamsHost({ map, engine, dock, plans, book, crosses, snap
     return data.portals.filter((p) => !out.has(coordKey(p)) && has.some((fn) => fn(p))).length;
   }
 
+  // the portals of these shapes, the plan's, that are in no zone of it
+  const beyond = (shapes = book.shapes) => { const r = recipe(); return r ? outsideZone(shapes, r, crosses.facts().thrown) : []; };
+
   let panel = null, steps = null, make = null, asked = null, taps = [], loads = null;
   // the panel and the steps, loaded once; if the player has gone on meanwhile, nothing opens
   function bring(then) {
@@ -90,7 +95,7 @@ export function createParamsHost({ map, engine, dock, plans, book, crosses, snap
   function build({ createParams, createSteps }) {
     if (panel) return;
     panel = createParams({ map, dock, ov, pane, nameAt: (p) => names.at(p)?.name, idAt: (p) => p.id || names.at(p)?.id,
-      card: ({ id, name, lat, lng }) => bus.emit('openPortal', { portal: { id, name, lat, lng } }), plan: plans.active, recipe, work, numbers: () => crosses.numbers, known: inZones, portalAt, undo, flash, pale,
+      card: ({ id, name, lat, lng }) => bus.emit('openPortal', { portal: { id, name, lat, lng } }), plan: plans.active, recipe, work, numbers: () => crosses.numbers, known: inZones, portalAt, undo, flash, pale, beyond,
       tooBig: (ring, was) => (outgrown(recipe().type, ring, was) ? sizeText(recipe().type) : null),
       pick: (what, k) => go({ type: 'make', plan: recipe().type, change: { what, k } }),
       goTo: (place) => go({ type: 'place', place, tap: true }) });
@@ -115,6 +120,11 @@ export function createParamsHost({ map, engine, dock, plans, book, crosses, snap
 
   return {
     recipe,
+    // what is to be known of a portal of the plan just dropped at p; '': nothing
+    dropped(p) {
+      const key = coordKey(p), r = recipe();
+      return beyond().some((q) => coordKey(q) === key) ? droppedText(r.base.some((q) => coordKey(q) === key)) : '';
+    },
     // fresh: the plan has just been made, and is to be worked out
     open({ fresh } = {}) { bring(() => { panel.show(); if (fresh) first(); }); },
     hide() { asked = null; panel?.hide(); },

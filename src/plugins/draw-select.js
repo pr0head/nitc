@@ -21,8 +21,10 @@ import { drawingInk } from './draw-color.js';
 import { fmtLen } from './draw-linkplan.js';
 import { LOOSE } from './draw-snap.js';
 import { nLinks } from './draw-strip.js';
+import { zoneOutlines } from './plan-trace.js';
 
 const CLICK_PX = 6;  // a mouse that moved less has clicked
+const READ_MS = 8000; // a message of two sentences
 const FIELD_PX = 60; // how far out a field's vertex waits for its portal
 const ADD = 'Добавить поле'; // the first of the buttons, so that it stays under the finger
 const NO_FIELD = 'На экране нет портала, с которым поле не пересечёт линки плана';
@@ -30,10 +32,11 @@ const NO_ROOM = 'Ещё одно поле поверх полей этого п�
 
 // ov, marks, loose, shapes(): as in draw-pen.js; touch(): a finger, not a mouse;
 // edit(message, shapes, moved): a new version of the plan (draw-tools.js), moved: {from, to, free};
-// byHand(): the plan is «Свой рисунок»; carry(key, to): the plan as it is dragged, no `to`: as it was; repaint(): the
+// byHand(): the plan is «Свой рисунок»; zones(): {zones, names} it is worked out of;
+// dropped(p): what is to be known of a portal carried to p, or ''; carry(key, to): the plan as it is dragged, no `to`: as it was; repaint(): the
 // colours, for the picked links; undo(): the last edit back
-export function createSelect({ map, ov, marks, dock, strip, snap, names, loose, touch, shapes, byHand, edit, carry, repaint, undo, flash, changed }) {
-  const layer = L.layerGroup(), handles = L.layerGroup();
+export function createSelect({ map, ov, marks, dock, strip, snap, names, loose, touch, shapes, byHand, zones, dropped, edit, carry, repaint, undo, flash, changed }) {
+  const layer = L.layerGroup(), handles = L.layerGroup(), outline = L.layerGroup();
   let on = false, picked = new Set(), portal = null;
   let over = null, drag = null, links = new Map();
   let asked = null; // the bases to tap one of, for the next field of the picked portal
@@ -119,6 +122,14 @@ export function createSelect({ map, ov, marks, dock, strip, snap, names, loose, 
     const p = portal && where(portal);
     if (p) L.circleMarker(latLng(p), { radius: 13, color: '#fff', weight: 3, fill: false, interactive: false, ...ov }).addTo(layer);
   }
+  // where the plan is worked out, only to be seen; drawn anew when it is another
+  let outlined = null;
+  function drawZones() {
+    const { zones: rings, names: called } = zones(), sign = JSON.stringify([rings, called]);
+    if (sign === outlined) return;
+    outlined = sign; outline.clearLayers();
+    zoneOutlines(rings, ov, outline, '', called);
+  }
   function drawHandles() {
     handles.clearLayers();
     const size = handleSize(), ends = new Map();
@@ -150,7 +161,8 @@ export function createSelect({ map, ov, marks, dock, strip, snap, names, loose, 
     if (portal === key) portal = coordKey(to);
     const a = names.at(from)?.name, b = !r.free && names.at(to)?.name;
     edit('Портал плана возвращён на место', movePortal(shapes(), key, to), { from, to, free: r.free });
-    flash(`Портал плана перенесён${a && b ? `: ${a} → ${b}` : ''}${r.free ? `. ${r.msg}` : ''}`, { err: false, button: back });
+    const more = r.free ? r.msg : dropped(to);
+    flash(`Портал плана перенесён${a && b ? `: ${a} → ${b}` : ''}${more ? `. ${more}` : ''}`, { err: false, button: back, ...(more && { ms: READ_MS }) });
   }
 
   // ---- what can be done ----
@@ -235,7 +247,7 @@ export function createSelect({ map, ov, marks, dock, strip, snap, names, loose, 
     for (const id of picked) if (!links.has(id)) picked.delete(id);
     if (portal && !where(portal)) portal = null;
     over = asked = null;
-    drawHandles(); draw();
+    drawZones(); drawHandles(); draw();
   }
 
   return {
@@ -244,8 +256,8 @@ export function createSelect({ map, ov, marks, dock, strip, snap, names, loose, 
       if (drag) { drag = null; carry(null); }
       on = now; tapped = tapThrough;
       picked.clear(); portal = over = at = asked = null;
-      if (on) { layer.addTo(map); handles.addTo(map); sync(); }
-      else { layer.clearLayers(); handles.clearLayers(); layer.remove(); handles.remove(); map.getContainer().style.cursor = ''; }
+      if (on) { outline.addTo(map); layer.addTo(map); handles.addTo(map); sync(); }
+      else { layer.clearLayers(); handles.clearLayers(); layer.remove(); handles.remove(); outline.remove(); map.getContainer().style.cursor = ''; }
     },
     tap, hover, sync, say,
     // Escape: the question of the base first, then what is picked

@@ -42,8 +42,14 @@ export function doneText(what, { was, stats, lost }, { asked = false, raze = fal
 // «Пересчитать» has found nothing better
 export const sameText = ({ stats }) => ['План не изменился: по свежей карте лучше не выходит', stats.barred > 0 && `Не кинуть линков: ${num(stats.barred)}, посмотрите «Землю»`].filter(Boolean).join('. ');
 
-// the comparison: {title, lines, gone, added: how many links}; raze: links in the way are to be taken down
-export function compareText({ better, was, stats, lost }, { raze = false } = {}) {
+// The portals of the plan the zone hasn't: names of them. In the panel, by the button that takes them in
+export const beyondText = (names) => (names.length === 1 ? `Портал${quoted(names[0])} вне зоны` : `Вне зоны порталов плана: ${num(names.length)}`);
+// after a portal of the plan is dropped outside; anchor: it is one the zone has to hold
+export const droppedText = (anchor) => (anchor ? 'Опора вне зоны, план не пересчитать' : 'Он вне зоны, пересчёт его уберёт');
+
+// the comparison: {title, lines, gone, added: how many links}; raze: links in the way are to be taken down;
+// beyond: names of the portals that go because the zone hasn't them
+export function compareText({ better, was, stats, lost }, { raze = false, beyond = [] } = {}) {
   const { edits, order, marks } = lost, ways = [was.path, stats.path].map(pathText), unit = (t) => t.split(/\s/).at(-1);
   const from = unit(ways[0]) === unit(ways[1]) ? ways[0].slice(0, -unit(ways[0]).length).trim() : ways[0]; // one «км» for both
   return {
@@ -53,6 +59,7 @@ export function compareText({ better, was, stats, lost }, { raze = false } = {})
         : `Полей: ${num(was.fields)} → ${num(stats.fields)}. Линков: ${num(was.links)} → ${num(stats.links)}. Путь: ${from} → ${ways[1]}`,
       was.barred > 0 && `Сейчас ${unrazed(was, raze)}не кинуть линков: ${num(was.barred)}, полей выйдет ${num(was.can)}`,
       edits === 'links' && 'Ваши правки рисунка пропадут',
+      beyond.length > 0 && `${beyondText(beyond)}, линков с ${beyond.length === 1 ? 'ним' : 'ними'} не останется`,
       edits === 'old' && 'План из прежней версии. Если вы правили его руками, правки пропадут',
       order && (order.bad > 0 && !order.fields ? `Порядок шагов будет новым: с вашим не кинуть линков: ${num(order.bad)}` : `Порядок шагов будет новым: с вашим план потерял бы ${plural(order.fields, 'поле', 'поля', 'полей')}`),
       marks > 0 && `Отметок пропадёт: ${num(marks)}`,

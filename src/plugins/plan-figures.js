@@ -2,6 +2,7 @@
 // whether it was made by other parameters, and its numbers, read off the steps «Земля» has
 // (plan-steps.js). No DOM and no map here.
 import { coordKey } from '../game/link-rules.js';
+import { eachSide } from './plan-format.js';
 import { linksHash, recipeHash, workedOut, zonesOf } from './plan-recipe.js';
 import { KINDS } from './plan-types.js';
 import { inRing } from './ring.js';
@@ -15,6 +16,17 @@ export function handEdits({ shapes, route, area }) {
   if (linksHash(shapes) !== area.made[0]) return 'links';
   const { steps, auto } = openRoute(route);
   return steps && !auto ? 'order' : null;
+}
+// The portals of the drawing no zone has: [{lat, lng}]. A new calculation takes nothing to them. The anchors of a nest may
+// stand anywhere, and what is thrown already stays; thrown: links
+export function outsideZone(shapes, recipe, thrown = []) {
+  const zones = zonesOf(recipe).map(inRing), done = new Set(thrown), out = new Map();
+  if (!zones.length) return [];
+  const free = new Set(KINDS[recipe.type].zones.holds ? [] : recipe.base.map(coordKey));
+  eachSide(shapes, (id, { latLngs: v }, i) => {
+    if (!done.has(id)) for (const p of [v[i], v[(i + 1) % v.length]]) if (!free.has(coordKey(p))) out.set(coordKey(p), p);
+  });
+  return [...out.values()].filter((p) => !zones.some((has) => has(p))).map(({ lat, lng }) => ({ lat, lng }));
 }
 // the drawing was made by other parameters than these
 export const outdated = ({ shapes }, recipe) => !!shapes.length && !!recipe.made && recipeHash(recipe) !== recipe.made[1];

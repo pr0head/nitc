@@ -7,7 +7,8 @@ const { createParams, createSteps } = await import('../src/plugins/plan-params.j
 const { emptyRecipe, cleanRecipe, recipeOf } = await import('../src/plugins/plan-recipe.js');
 const ZONES_MAX = (await import('../src/plugins/plan-types.js')).KINDS.nest.zones.most;
 const { recalc } = await import('../src/plugins/plan-recalc.js');
-const { figures, numbersOf } = await import('../src/plugins/plan-figures.js');
+const { figures, numbersOf, outsideZone } = await import('../src/plugins/plan-figures.js');
+const { sideIds } = await import('../src/plugins/plan-format.js');
 const { planSteps } = await import('../src/plugins/plan-steps.js');
 const { coordKey } = await import('../src/game/link-rules.js');
 const { district, portalAt } = await import('./fixtures/districts.js');
@@ -25,7 +26,7 @@ function panel(plan, more = {}) {
   let box = null;
   const recipe = () => ({ ...recipeOf(plan), ...more.recipe });
   const it = createParams({ map, dock: { add: (_, o) => { box = o.el; }, fit: (p, how) => fits.push([p, how]), setFold() {} }, ov: {}, pane: 'p', nameAt: () => '', idAt: (p) => p.id, card: (p) => cards.push(p), plan: () => plan, recipe, work,
-    numbers: () => ({ fresh: more.fresh ?? true, now: numbersOf(stepsOf(plan), recipe()) }), known: () => 30, portalAt: () => ({}), pick() {}, undo() {}, goTo() {}, flash() {}, tooBig: () => null, pale() {} });
+    numbers: () => ({ fresh: more.fresh ?? true, now: numbersOf(stepsOf(plan), recipe()) }), known: () => 30, portalAt: () => ({}), pick() {}, undo() {}, goTo() {}, flash() {}, tooBig: () => null, pale() {}, beyond: () => more.beyond ?? [] });
   it.show();
   const [state, sum, body] = box.firstChild.kids, foot = box.kids.find((k) => k.className === 'pp-foot');
   return { it, work, fits, cards, state, sum, body, foot };
@@ -70,6 +71,28 @@ test('where the map shows no portals the panel asks to come closer, not to press
   map.zoom = 13;
   assert.equal(hint(), 'Нет. Чтобы исключить портал, приблизьте карту и нажмите его. Исключённый портал противника план не сносит');
   map.zoom = 15;
+});
+
+test('a portal of the plan outside the zone: said, with a button to take it in, and in the question what becomes of its links', () => {
+  const p = star(), far = { lat: 55.9, lng: 37.9 }, said = (more) => { const s = panel(p, more); s.it.hide(); return s; };
+  assert.doesNotMatch(said({}).body.innerHTML, /вне зоны/);
+  assert.match(said({ beyond: [far] }).body.innerHTML, /Портал вне зоны<\/span><button[^>]*data-act="take">Включить в зону/);
+  assert.match(said({ beyond: [far, D.portals[1]] }).body.innerHTML, /Вне зоны порталов плана: 2</);
+  assert.doesNotMatch(said({ beyond: [far], busy: { phase: 'calc', since: null, progress: 0 } }).body.innerHTML, /вне зоны/, 'not while it is being worked out');
+  const none = { edits: 'links', marks: 0, order: null, late: 0, arrows: 0, edges: [], away: [], roles: 0, skips: 0, gone: 1, added: 1 }, n = { fields: 5, links: 9, path: 100, barred: 0 };
+  const ask = { result: { better: true, was: n, stats: n, lost: none, next: { shapes: p.shapes } } }, inPlan = p.shapes[0].latLngs[0];
+  // one that stays in the new drawing loses nothing
+  assert.match(said({ ask, beyond: [far, inPlan] }).state.innerHTML, /Портал вне зоны, линков с ним не останется/);
+  assert.doesNotMatch(said({ ask, beyond: [inPlan] }).state.innerHTML, /вне зоны/);
+});
+
+test('the portals of the plan in no zone: the anchor of a star is one, those of a nest are not, nor what is thrown', () => {
+  const p = star(), r = recipeOf(p), all = new Set(p.shapes.flatMap((s) => s.latLngs).map(coordKey)), tiny = { ...r, ring: [[0, 0], [0, 1e-5], [1e-5, 0]].map(([y, x]) => ({ lat: 10 + y, lng: 10 + x })) };
+  assert.deepEqual(outsideZone(p.shapes, r), []);
+  assert.equal(outsideZone(p.shapes, tiny).length, all.size);
+  assert.equal(outsideZone(p.shapes, { ...tiny, type: 'nest' }).length, all.size - 1);
+  assert.deepEqual(outsideZone(p.shapes, tiny, [...sideIds(p.shapes)]), []);
+  assert.deepEqual(outsideZone(p.shapes, { ...r, ring: null }), []);
 });
 
 test('the name of a portal left out opens its card; one whose id nobody knows is a name alone', () => {

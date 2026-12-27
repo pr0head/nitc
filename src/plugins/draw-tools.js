@@ -40,6 +40,7 @@ import { createPlanScreen } from './plan-screen.js';
 import { createCrossCheck } from './draw-crosses.js';
 import { createDrawColor } from './draw-color.js';
 import { DEF_COLOR, fullName, linkCount } from './plan-format.js';
+import { zoneNames, zonesOf } from './plan-recipe.js';
 import { createLengths } from './draw-lengths.js';
 import { createSnap } from './draw-snap.js';
 import { createDrawBook } from './draw-book.js';
@@ -126,7 +127,7 @@ export function mountDrawTools(container, engine, menu) {
   const strip = createStrip(dock);
   const goTo = (place) => screen.go({ type: 'place', place, tap: true });
   // why the last tap did nothing, or what the edit did
-  const flash = (text, { err = true, button } = {}) => dock.say('flash', text && { text, err, button }, 3500);
+  const flash = (text, { err = true, button, ms = 3500 } = {}) => dock.say('flash', text && { text, err, button }, ms);
   // what happened to the plan stays for its time, whatever the tool says meanwhile
   // Its button, once pressed, takes it away
   bus.on('planNotice', (what) => {
@@ -171,7 +172,8 @@ export function mountDrawTools(container, engine, menu) {
   const shared = { map, ov: OV, marks: PANE, dock, snap, names, loose, shapes: () => book.shapes, flash, changed: () => hint() };
   const pen = createPen({ ...shared, reach: () => (touch() ? 22 : 10), color: () => color,
     add: (shape, message) => edit(message, addShapes(book.shapes, [shape])) });
-  const select = createSelect({ ...shared, strip, touch, byHand: () => (plans.active()?.type ?? 'own') === 'own', edit, carry, undo, repaint: () => palette.open() });
+  const select = createSelect({ ...shared, strip, touch, byHand: () => (plans.active()?.type ?? 'own') === 'own',
+    zones: () => { const r = params.recipe(); return { zones: zonesOf(r), names: zoneNames(r) }; }, dropped: (p) => params.dropped(p), edit, carry, undo, repaint: () => palette.open() });
 
   // pressing the lit-up tool again puts it away
   const toggle = (t) => screen.go({ type: 'tool', tool: t });

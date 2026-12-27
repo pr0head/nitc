@@ -32,7 +32,7 @@ function shown([type, said]) {
   const numbers = plan.shapes.length ? numbersOf(now, recipeOf(plan)) : null;
   let box = null;
   const it = createParams({ map, dock: { add: (_, o) => { box = o.el; }, fit() {}, setFold() {} }, ov: {}, pane: 'p', nameAt: () => '', idAt: (p) => p.id, card() {}, plan: () => plan, recipe: () => recipeOf(plan), work,
-    numbers: () => numbers && { fresh: true, now: numbers }, known: () => 30, portalAt: () => ({}), pick() {}, undo() {}, goTo() {}, flash() {}, tooBig: () => null, pale() {} });
+    numbers: () => numbers && { fresh: true, now: numbers }, known: () => 30, portalAt: () => ({}), pick() {}, undo() {}, goTo() {}, flash() {}, tooBig: () => null, pale() {}, beyond: () => [] });
   it.show();
   const [, sum, body] = box.firstChild.kids;
   it.hide();

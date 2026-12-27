@@ -99,6 +99,33 @@ export function ringAround(points) {
     return ring.every(fitPoint) ? ring : null;
   }
 }
+// The zones with the points in them, too: to each that is outside goes one side of a zone, the one that grows the
+// least, drawn out to a point past it. What was in a zone stays in it. null: it can't be done
+export function stretched(zones, points) {
+  if (!zones.length || !points.every(fitPoint)) return null;
+  let next = zones;
+  const inside = (p) => next.some((z) => inRing(z)(p)), far = (p) => Math.min(...zones.flat().map((q) => distanceM(latLng(p), latLng(q))));
+  // the farthest first: those on the way to it may be in then
+  for (const p of [...points].sort((a, b) => far(b) - far(a))) {
+    if (inside(p)) continue;
+    let best = null;
+    next.forEach((ring, k) => ring.forEach((a, i) => {
+      const b = ring[(i + 1) % ring.length], m = sideMiddle(ring, i), d = distanceM(latLng(m), latLng(p)), t = 1 + SPARE_M / Math.max(d, 1);
+      const [mx, my] = mercator(m), [px, py] = mercator(p), out = withPoint(ring, i, unflat(mx + (px - mx) * t, my + (py - my) * t));
+      const more = distanceM(latLng(a), latLng(out[i + 1])) + distanceM(latLng(out[i + 1]), latLng(b)) - distanceM(latLng(a), latLng(b));
+      if ((best && more >= best.more) || ringIssue(out) || !inRing(out)(p) || !ring.every(inRing(out))) return;
+      best = { k, ring: out, more };
+    }));
+    // no side sees it, or there are as many points as there may be: a new contour round them all
+    if (!best) {
+      const k = next.map((z, i) => ({ i, d: Math.min(...z.map((q) => distanceM(latLng(p), latLng(q)))) })).sort((x, y) => x.d - y.d)[0].i, ring = ringAround([...next[k], p]);
+      if (!ring || ringIssue(ring)) return null;
+      best = { k, ring };
+    }
+    next = next.map((z, i) => (i === best.k ? best.ring : z));
+  }
+  return next;
+}
 // what is wrong with a zone: null, 'points' (too few, too many or no points at all),
 // 'size' (larger than km, or over the 180th meridian) or 'cross'
 export function ringIssue(ring, km = Infinity) {
