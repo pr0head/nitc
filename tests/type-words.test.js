@@ -53,8 +53,10 @@ function making(type, change = null) {
   return out;
 }
 
-const CODES = ['zone', 'size', 'many', 'pick', 'few', 'taken', 'covered', 'gone', 'enemy', 'under', 'base', 'layers', 'rays', 'fields', 'keys', 'stock', 'faction', 'cut', 'load', 'changed', 'silent', 'worker'];
-const refusals = (type) => CODES.flatMap((code) => [{}, { helps: true }, { raze: true, none: true }].map((more) => `${code} ${JSON.stringify(more)}: ${JSON.stringify(errorText({ code, n: 7, max: 5, km: 40, theirs: 2, under: 1, name: 'Кафе', ...more }, type))}`));
+// each type has what can stand in its own way, and all of them have the rest
+const OWN = { star: ['enemy', 'under', 'rays'], nest: ['pick', 'enemy', 'under', 'base', 'layers'], max: ['fields', 'keys'] };
+const CODES = ['zone', 'size', 'many', 'few', 'taken', 'covered', 'gone', 'stock', 'faction', 'cut', 'load', 'changed', 'silent', 'worker'];
+const refusals = (type) => [...CODES, ...OWN[type]].flatMap((code) => [{}, { helps: true }, { raze: true, none: true }].map((more) => `${code} ${JSON.stringify(more)}: ${JSON.stringify(errorText({ code, n: 7, max: 5, km: 40, theirs: 2, under: 1, name: 'Кафе', ...more }, type))}`));
 
 test('«Параметры» of every type, its name, numbers and what is kept of it', () => same('words-params', Object.entries(PLANS).map(([name, p]) => `# ${name}\n${shown(p)}`).join('\n\n')));
 test('the steps every type is made by, and why it can\'t be', () => same('words-make', ['star', 'nest', 'max'].map((type) => [`# ${type}`, ...making(type), ...(type === 'max' ? [] : making(type, { what: 'base', k: 0 })), ...making(type, { what: 'zone', k: 0 }), ...refusals(type)].join('\n')).join('\n\n')));
