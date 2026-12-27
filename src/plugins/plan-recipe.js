@@ -23,7 +23,8 @@
 //            the last calculation has planned to take down: an answer «Небо» doesn't ask for (sky-ask.js). It is
 //            no parameter and not part of the revision
 //   held     ['<hash of the zones>', how many portals were in them] at the last calculation: the map on screen may not
-//            show the whole zone. No parameter and not part of the revision either
+//            show the whole zone. No parameter and not part of the revision either. If nothing of the plan was done yet, also
+//            '<hash of the drawing and its route>', the way in metres: it takes a map of the whole place to work it out
 //
 // The five stand first and in this order, always: the revisions of old plans depend on it.
 // The value may be anybody's: it is checked field by field, and a broken new one takes
@@ -65,7 +66,8 @@ export function seenOf(hurdles, at) {
   const list = hurdles.filter((h) => !h.mine && h.portal).slice(0, SEEN_MAX).map((h) => `${hashOf(h.id)}:${Math.min(h.over.length, 9999)}`);
   return list.length ? [at.toString(36), ...list] : null;
 }
-const isHeld = (x) => Array.isArray(x) && x.length === 2 && typeof x[0] === 'string' && HASH.test(x[0]) && Number.isInteger(x[1]) && x[1] >= 0 && x[1] < 1e6;
+const isHash = (h) => typeof h === 'string' && HASH.test(h);
+const isHeld = (x) => Array.isArray(x) && isHash(x[0]) && Number.isInteger(x[1]) && x[1] >= 0 && x[1] < 1e6 && (x.length === 2 || (x.length === 4 && isHash(x[2]) && Number.isFinite(x[3]) && x[3] >= 0));
 // → the recipe to keep, or null: there is none in it
 export function cleanRecipe(value) {
   if (!value || typeof value !== 'object') return null;
@@ -211,7 +213,8 @@ export function recipeHash(recipe) {
 }
 // how many portals the zones hold, as the last calculation has counted them; null: not counted, or the zones have been changed since
 const zonesHash = (recipe) => hashOf(JSON.stringify(zonesOf(recipe).map((z) => z.map(spot))));
-export const heldOf = (recipe, n) => [zonesHash(recipe), n];
+// way: {rev: drawingRev(), path} or null
+export const heldOf = (recipe, n, way = null) => [zonesHash(recipe), n, ...(way ? [way.rev, +way.path.toFixed(1)] : [])];
 export const heldIn = (recipe) => (recipe?.held?.[0] === zonesHash(recipe) ? recipe.held[1] : null);
 const baseHash = (base) => hashOf(base.map(spot).sort().join());
 // the two of `made`

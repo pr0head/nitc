@@ -291,9 +291,13 @@ export function createCrossCheck({ container, map, engine, names, ov, markerPane
 
   // «Параметры» show the numbers alone; till the new ones come those of before stay, with fresh: false
   let numbers = null; // {id: of the plan, fresh, now: numbersOf()}
+  function sofar() {
+    const { thrown, tasks, hold } = facts();
+    return { shapes: model, route: plans.active()?.route, begun: !!(thrown.length || tasks.size || hold?.size), whole: (key) => (planData?.whole?.(key) ?? 0) > 0 };
+  }
   function tell(ready) {
     const id = plans.active()?.id;
-    if (ready) numbers = now && { id, fresh: true, now: numbersOf(now, recipe()) };
+    if (ready) numbers = now && { id, fresh: true, now: numbersOf(now, recipe(), sofar()) };
     else numbers = numbers?.id === id ? { ...numbers, fresh: false } : null;
     onParams();
   }

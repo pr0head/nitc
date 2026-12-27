@@ -197,6 +197,12 @@ export function revOf(plan) {
   return hashOf(JSON.stringify([type, note, unseen(area), shapes, ...(route ? [route] : [])]));
 }
 
+// what the way through a plan goes by: its lines with all that is said of them, and the route, whatever its colours
+export function drawingRev(shapes, route) {
+  const sent = sentParts({ type: 'own', note: '', shapes, route });
+  return hashOf(JSON.stringify([sent.shapes.map(({ color, ...rest }) => rest), sent.route ?? null]));
+}
+
 // ---- sending and reading ----
 export function writePlan(plan) {
   const { type, note, area, shapes, route } = sentParts(plan);

@@ -22,7 +22,7 @@ import { calcShapes } from './calc-shapes.js';
 import { MAKERS } from './calc-types.js';
 import { dropArrows, pinArrows } from './plan-edits.js';
 import { figures, handEdits } from './plan-figures.js';
-import { cleanShapes, DEF_COLOR, eachSide, sideIds } from './plan-format.js';
+import { cleanShapes, DEF_COLOR, drawingRev, eachSide, sideIds } from './plan-format.js';
 import { cleanRecipe, heldOf, LIMITS, linksHash, rebased, recipeHash, recipeHashes, seenOf, tooWide, workedOut, zonesOf } from './plan-recipe.js';
 import { calcOf, changeRoute, copyOrder, openRoute, routeOf } from './plan-route.js';
 import { planSteps } from './plan-steps.js';
@@ -231,7 +231,8 @@ function work({ recipe, plan, data, faction, thrown = [], hold, tasks = new Map(
     if (!same) refuse(fresh.none, helped(fresh.none));
   }
   const { next, ids, pins, portals, lost: gone } = best ?? {};
-  const area = (list, of) => cleanRecipe({ ...recipe, ...(KINDS[type].anchors === 1 && { anchor: recipe.base[0].id ?? '' }), made: [linksHash(list), ...recipeHashes(recipe)], seen: raze ? seenOf(of.hurdles, when) : null, held: heldOf(recipe, g.zoned.all) });
+  const begun = thrown.length || tasks.size || hold?.size;
+  const area = (list, of, way) => cleanRecipe({ ...recipe, ...(KINDS[type].anchors === 1 && { anchor: recipe.base[0].id ?? '' }), made: [linksHash(list), ...recipeHashes(recipe)], seen: raze ? seenOf(of.hurdles, when) : null, held: heldOf(recipe, g.zoned.all, begun ? null : { rev: drawingRev(list, way), path: of.total.path }) });
   // the numbers of «Земля»; less: the fields the links left out cost
   const told = (it, now, all) => { const got = figures(now, recipe); return { ...got, less: got.skipped ? all().total.fields - got.fields : 0 }; };
   // the steps with the links left out: often there already
@@ -246,14 +247,14 @@ function work({ recipe, plan, data, faction, thrown = [], hold, tasks = new Map(
   const more = !raze && zone.theirs + zone.links > 0 && inPlan < zone.portals ? razed(recipe, () => progress?.(0.9)) : null;
   const stats = { ...now, zone: { ...zone, used: inPlan }, bare: bare(used), stopped: !!fresh.made?.stopped, ...maker.told?.(g, then), barred: same ? old.bars.size : best.told.bars.size,
     more: !!more && more.made.fields.length > now.fields };
-  if (same) return { same, better, next: { shapes, route, area: area(shapes, then) }, stats, was, lost: null, ask: false };
+  if (same) return { same, better, next: { shapes, route, area: area(shapes, then, route) }, stats, was, lost: null, ask: false };
   const marks = up.filter(([a, b]) => !ids.has(linkKey(a, b))).length;
   const lost = {
     edits, marks, ...gone,
     arrows: [...arrows.keys()].filter((id) => !pins.has(id)).length,
     gone: [...links.keys()].filter((id) => !ids.has(id)).length, added: [...ids].filter((id) => !links.has(id)).length,
   };
-  return { same, better, next: { ...next, area: area(next.shapes, then), ...(KINDS[type].byHub && { hub: hubName(next.shapes, data.portals) }) }, stats, was, lost, ask: !!present && (!!edits || marks > 0) };
+  return { same, better, next: { ...next, area: area(next.shapes, then, next.route), ...(KINDS[type].byHub && { hub: hubName(next.shapes, data.portals) }) }, stats, was, lost, ask: !!present && (!!edits || marks > 0) };
 }
 
 // The name of the portal with the most links, '' if it has none: a plan for as many fields as possible is called by it. Of

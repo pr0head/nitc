@@ -2,7 +2,7 @@
 // whether it was made by other parameters, and its numbers, read off the steps «Земля» has
 // (plan-steps.js). No DOM and no map here.
 import { coordKey } from '../game/link-rules.js';
-import { eachSide } from './plan-format.js';
+import { drawingRev, eachSide } from './plan-format.js';
 import { linksHash, recipeHash, workedOut, zonesOf } from './plan-recipe.js';
 import { KINDS } from './plan-types.js';
 import { inRing } from './ring.js';
@@ -41,8 +41,11 @@ export function figures(now, recipe) {
     ...KINDS[recipe.type].numbers({ links: plan.links, all, spots, base, recipe }), // all: the links left out too
   };
 }
-// what the panel shows of the plan as it is: the figures, and used: how many of its portals are in the zones
-export function numbersOf(now, recipe) {
-  const has = zonesOf(recipe).map(inRing);
-  return { ...figures(now, recipe), used: now.plan.portals.filter((p) => has.some((fn) => fn(p))).length };
+// What the panel shows of the plan as it is: the figures, and used: how many of its portals are in the zones.
+// begun: something of the plan is done; whole(key): whether the map has shown all there is around the portal. Until it has for
+// all of them, whose they are and what stands there isn't known, and the way comes out shorter: it is that of the calculation then
+export function numbersOf(now, recipe, { shapes, route = null, begun = false, whole = () => true } = {}) {
+  const has = zonesOf(recipe).map(inRing), got = figures(now, recipe), { held } = recipe;
+  if (held?.length === 4 && !begun && now.plan.portals.some((p) => !whole(p.key)) && drawingRev(shapes, route) === held[2]) got.path = held[3];
+  return { ...got, used: now.plan.portals.filter((p) => has.some((fn) => fn(p))).length };
 }

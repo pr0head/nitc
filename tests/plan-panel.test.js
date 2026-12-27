@@ -8,7 +8,8 @@ const { emptyRecipe, cleanRecipe, recipeOf } = await import('../src/plugins/plan
 const ZONES_MAX = (await import('../src/plugins/plan-types.js')).KINDS.nest.zones.most;
 const { recalc } = await import('../src/plugins/plan-recalc.js');
 const { figures, numbersOf, outsideZone } = await import('../src/plugins/plan-figures.js');
-const { sideIds } = await import('../src/plugins/plan-format.js');
+const { sideIds, readPlan, writePlan } = await import('../src/plugins/plan-format.js');
+const { changeRoute } = await import('../src/plugins/plan-route.js');
 const { planSteps } = await import('../src/plugins/plan-steps.js');
 const { coordKey } = await import('../src/game/link-rules.js');
 const { district, portalAt } = await import('./fixtures/districts.js');
@@ -55,6 +56,21 @@ test('how many portals the zone holds is kept from the calculation: the map need
   // a plan worked out before it was kept
   const { held, ...area } = p.area;
   assert.match(sum({ known: null }, { ...p, area }), />Порталов в плане: 30, ≈/);
+});
+
+test('the way is that of the calculation till the map has shown every portal of the plan, unless the plan is another now or begun', () => {
+  const p = star(), full = stepsOf(p), { path } = numbersOf(full, recipeOf(p)), near = (x) => assert.ok(Math.abs(x - path) < 0.1, `${x}, ${path}`);
+  near(p.area.held[3]);
+  const now = { ...full, total: { ...full.total, path: path - 700 } }, of = (more = {}, q = p) => numbersOf(now, recipeOf(q), { shapes: q.shapes, route: q.route, whole: () => false, ...more }).path;
+  near(of());
+  // as it comes out of the storage or from another player, and in another colour
+  const read = readPlan(writePlan({ id: 'pabcdefgh', name: 'n', updated: 1, past: [], ...p })), got = read.plan ?? read;
+  near(of({}, { ...got, shapes: got.shapes.map((s) => ({ ...s, color: '#ffffff' })) }));
+  const last = full.plan.portals.at(-1).key;
+  near(of({ whole: (key) => key !== last }));
+  for (const more of [{ whole: () => true }, { begun: true }, { shapes: p.shapes.slice(1) }, { route: changeRoute(p.route, (o, note) => { o.end = note(D.portals[3]); }) }]) assert.equal(of(more), path - 700, Object.keys(more)[0]);
+  // counted, but not the way: something was thrown by then
+  assert.equal(of({}, { ...p, area: { ...p.area, held: p.area.held.slice(0, 2) } }), path - 700);
 });
 
 test('the card of the comparison tells what of it is what on the map; the map has it so', () => {
