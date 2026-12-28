@@ -115,14 +115,15 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
   }
 
   // ---- on the map ----
-  function show(p, near = true) {
-    dock.center(p, near ? Math.max(map.getZoom(), MAP.minPortalZoom) : undefined);
-    if (p.id) cardBeside(p);
+  // keep: see toPortal() of plan-dock.js
+  function show(p, keep = false) {
+    if (p.id) cardBeside(p); // first: the portal is to be in sight beside it
+    dock.toPortal(p, { keep });
   }
-  function pick(id, p) {
+  function pick(id, p, keep) {
     open = id; trace = null; moving = null;
     paint(); it.draw();
-    show(p);
+    show(p, keep);
     rows.all();
     el.querySelector('.pg-step.on')?.scrollIntoView({ block: 'nearest' });
   }
@@ -407,7 +408,7 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
     step: (d) => { const s = stepOf(d.s); if (s) pick(d.s, s.portal); },
     open: (d) => {
       const p = stepOf(d.s)?.portal ?? portalOf(d.s);
-      if (open === d.s) { open = null; moving = null; paint(); it.draw(); } else if (p) pick(d.s, p);
+      if (open === d.s) { open = null; moving = null; paint(); it.draw(); } else if (p) pick(d.s, p, true);
     },
     card: (d) => { const p = portalOf(d.p); if (p?.id) card(p); },
     move: (d) => { moving = d.s; paint(); el.querySelector('.pg-places')?.scrollIntoView({ block: 'nearest' }); },

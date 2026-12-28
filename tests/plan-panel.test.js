@@ -23,15 +23,15 @@ function star(said = {}) {
 const stepsOf = (p) => planSteps({ shapes: p.shapes, route: p.route, faction: 'res', data: D });
 
 function panel(plan, more = {}) {
-  const work = { busy: null, ask: null, error: null, last: null, edits: null, changed: false, close() {}, ...more }, fits = [], cards = [];
+  const work = { busy: null, ask: null, error: null, last: null, edits: null, changed: false, close() {}, ...more }, fits = [], cards = [], shown = [];
   let box = null;
   const recipe = () => ({ ...recipeOf(plan), ...more.recipe });
-  const it = createParams({ map, dock: { add: (_, o) => { box = o.el; }, fit: (p, how) => fits.push([p, how]), setFold() {} }, ov: {}, pane: 'p', nameAt: () => '', idAt: (p) => p.id, card: (p) => cards.push(p), plan: () => plan, recipe, work,
+  const it = createParams({ map, dock: { add: (_, o) => { box = o.el; }, fit: (p, how) => fits.push([p, how]), toPortal: (p) => shown.push(p), setFold() {} }, ov: {}, pane: 'p', nameAt: () => '', idAt: (p) => p.id, card: (p) => cards.push(p), plan: () => plan, recipe, work,
     numbers: () => ({ fresh: more.fresh ?? true, now: numbersOf(stepsOf(plan), recipe()) }), known: () => (more.known === undefined ? 30 : more.known), portalAt: () => ({}), pick() {}, undo() {}, goTo() {}, flash() {}, tooBig: () => null, pale() {}, beyond: () => more.beyond ?? [], begun: () => !!more.begun });
   it.show();
   const [state, sum, body] = box.firstChild.kids, foot = box.kids.find((k) => k.className === 'pp-foot');
   const press = (act, v) => { const b = { dataset: { act, v }, getAttribute: () => null }; box.fire('click', { target: { closest: (sel) => (sel.startsWith('button') ? b : null) }, preventDefault() {} }); };
-  return { it, work, fits, cards, state, sum, body, foot, press };
+  return { it, work, fits, cards, shown, state, sum, body, foot, press };
 }
 
 test('the numbers under the first line: the portals and the experience; those of the drawing there is while another anchor is worked out', () => {
@@ -124,7 +124,12 @@ test('what stands in the way: said with its reason, «Снести» only for wh
   assert.match(html, /План обходит линки портала «&lt;i&gt;Икс»: портал вне зоны\. Без них слоёв больше: \+1</);
   assert.deepEqual([...html.matchAll(/data-act="down" data-v="(\d)"/g)].map((m) => m[1]), ['0', '2']);
   s.press('stand', '0');
-  assert.ok(far.every((p) => s.fits.at(-1)[0].includes(p)));
+  assert.deepEqual([s.fits.at(-1)[0], s.shown], [far, []], 'one link: the whole of it, not of the plan');
+  assert.match(s.body.innerHTML, /data-act="stand" data-v="0" aria-pressed="true"[^]*data-act="stand" data-v="1" aria-pressed="false"/);
+  s.press('stand', '2');
+  assert.deepEqual([s.fits.length, s.shown], [1, [far[0]]], 'links of a portal: the portal told of');
+  s.press('stand', '2');
+  assert.deepEqual([s.fits.length, s.shown.length, /data-act="stand"[^>]*aria-pressed="true"/.test(s.body.innerHTML)], [1, 1, false], 'pressed again: the map stays, nothing is lit');
   s.press('down', '0'); s.it.hide();
   assert.deepEqual(said.at(-1)[1].down.map(({ lat, lng }) => [lat, lng]), [[1, 2]]);
   const bare = panel({ type: 'nest', shapes: [], route: null, area: area({ capture: true }) }, { last: { stats: { stands: [{ more: 4, why: 'far', at: far[1], links: [[far[1], { lat: 9, lng: 9 }]] }] } } });
@@ -177,10 +182,11 @@ test('the portals of the plan in no zone: the anchor of a star is one, those of 
   assert.deepEqual(outsideZone(p.shapes, { ...r, ring: null }), []);
 });
 
-test('the name of a portal left out opens its card; one whose id nobody knows is a name alone', () => {
+test('the name of a portal left out shows it and opens its card; one whose id nobody knows is a name alone', () => {
   const p = star(), [a, b] = D.portals, s = panel(p, { recipe: { out: [{ ...a, name: '<b>Кафе' }, { lat: b.lat, lng: b.lng, name: 'Мост' }] } }), html = s.body.innerHTML;
-  s.it.hide();
-  assert.match(html, /data-act="card" data-v="0" title="Открыть карточку портала">&lt;b&gt;Кафе<\/button>/);
+  s.press('card', '0'); s.it.hide();
+  assert.deepEqual([s.shown.length, s.cards.map((c) => c.id)], [1, [a.id]], 'the map goes to it too');
+  assert.match(html, /data-act="card" data-v="0" title="Показать портал">&lt;b&gt;Кафе<\/button>/);
   assert.doesNotMatch(html, /data-act="card" data-v="1"/);
   assert.match(html, /<b title="Мост">Мост<\/b>/);
 });

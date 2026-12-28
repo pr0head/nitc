@@ -23,10 +23,10 @@ import { adaptPortalDetail } from '../adapter/model.js';
 import { favorites, favLabel } from '../state/favorites.js';
 import { bus } from '../state/bus.js';
 import { createListModal, confirmBox, promptBox, alertBox } from '../ui/dialog.js';
+import { portalZoom } from '../map/portal-zoom.js';
 import { esc } from '../ui/esc.js';
 import { STAR, TRASH, PENCIL } from '../ui/icons.js';
 
-const OPEN_ZOOM = 15;
 const svg = (body) => `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
 const EYE = svg('<path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/>');
 const COPY = svg('<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>');
@@ -183,13 +183,13 @@ export function mountFavorites(menu, engine) {
       const lng = Number.isFinite(d.lng) ? d.lng : f.lng;
       favorites.add({ id: f.id, name: d.name || f.title, lat, lng });
       modal.close();
-      if (Number.isFinite(lat) && Number.isFinite(lng)) engine.map.setView([lat, lng], OPEN_ZOOM);
+      if (Number.isFinite(lat) && Number.isFinite(lng)) engine.map.setView([lat, lng], portalZoom(engine.map, { lat, lng }));
       // hand the fetched detail to the card so it doesn't refetch
       bus.emit('openPortal', { portal: { ...d, lat, lng }, detail: d });
     } catch (err) {
       if (err?.code === 'portal_not_found' || err?.code === 'not_found') {
         modal.close();
-        if (Number.isFinite(f.lat) && Number.isFinite(f.lng)) engine.map.setView([f.lat, f.lng], OPEN_ZOOM);
+        if (Number.isFinite(f.lat) && Number.isFinite(f.lng)) engine.map.setView([f.lat, f.lng], portalZoom(engine.map, f));
         await alertBox(`Портал «${favLabel(f)}» не найден на сервере. Карта показывает место, где он был сохранён; ` +
           'если это ошибка в данных, уберите его из избранного.');
       } else {

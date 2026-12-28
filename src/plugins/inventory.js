@@ -13,11 +13,11 @@ import { getInventory } from '../api/intel.js';
 import { keys } from '../state/keys.js';
 import { bus } from '../state/bus.js';
 import { createListModal } from '../ui/dialog.js';
+import { portalZoom } from '../map/portal-zoom.js';
 import { esc } from '../ui/esc.js';
 import { myPosition } from '../ui/locate.js';
 
 const TTL_MS = 60000;
-const OPEN_ZOOM = 15;
 const ICON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8l-9-5-9 5v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/></svg>';
 // Item names are the game's own (English) terms, grouped as in the game's
 // inventory; anything unknown lands in "Прочее" under the server's code.
@@ -215,7 +215,7 @@ export function mountInventory(menu, engine) {
     if (!k) return;
     modal.close();
     if (Number.isFinite(k.lat) && Number.isFinite(k.lng)) {
-      engine.map.setView([k.lat, k.lng], Math.max(engine.map.getZoom(), OPEN_ZOOM));
+      engine.map.setView([k.lat, k.lng], portalZoom(engine.map, k));
     }
     bus.emit('openPortal', { portal: { id: k.id, name: k.name, lat: k.lat, lng: k.lng } });
   });

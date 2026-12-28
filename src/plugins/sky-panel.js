@@ -98,8 +98,7 @@ export function createSky({ dock, plans, ov, marks, ask, goTo, bringIn, cardBesi
     if (!points) return;
     // the sheet of an upright phone would cover the place
     if (narrow.matches && !dock.folded) { shut = true; dock.setFold(true); }
-    bringIn(points);
-    if (portal) cardBeside(portal);
+    if (portal) { cardBeside(portal); dock.toPortal(portal); } else bringIn(points);
   }
 
   // ---- the panel ----

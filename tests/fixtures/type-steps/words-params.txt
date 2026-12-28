@@ -545,7 +545,7 @@
   <h4>Исключённые порталы</h4>
   <div class="pp-row">
   <span class="pp-name">
-  <button type="button" class="pp-to" data-act="card" data-v="0" title="Открыть карточку портала">Пd24</button>
+  <button type="button" class="pp-to" data-act="card" data-v="0" title="Показать портал">Пd24</button>
   </span>
   <button type="button" class="ui-icon" data-act="back" data-v="0" title="Вернуть в план" aria-label="Вернуть в план Пd24">×</button>
   </div>

@@ -1,4 +1,5 @@
 import { bus } from '../state/bus.js';
+import { portalZoom } from '../map/portal-zoom.js';
 
 export function portalHash(id) {
   return `#p=${encodeURIComponent(id)}`;
@@ -79,7 +80,7 @@ export function openDeepLink(engine, pin, { still = false } = {}) {
     }
     const lat = +p[2], lng = +p[3];
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false;
-    engine.map.setView([lat, lng], Math.max(engine.map.getZoom(), 17));
+    engine.map.setView([lat, lng], portalZoom(engine.map, { lat, lng }));
     bus.emit('openPortal', { portal: { id, lat, lng, name: '' } });
     return true;
   }
@@ -99,6 +100,6 @@ export function focusResolvedPortal(map, requested, detail) {
   if (Number.isFinite(requested.lat) && Number.isFinite(requested.lng)) return false;
   if (!Number.isFinite(detail?.lat) || !Number.isFinite(detail?.lng)
     || Math.abs(detail.lat) > 90 || Math.abs(detail.lng) > 180) return false;
-  if (!requested.still) map.setView([detail.lat, detail.lng], Math.max(map.getZoom(), 17));
+  if (!requested.still) map.setView([detail.lat, detail.lng], portalZoom(map, detail));
   return true;
 }

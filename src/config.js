@@ -26,6 +26,7 @@ export const MAP = {
   center: [55.7558, 37.6173], // Moscow
   zoom: 15,
   minPortalZoom: 15, // below this the API omits portals (links-only LOD)
+  portalZoom: 17, // a portal gone to by its name is shown at least this close (map/portal-zoom.js)
   requestsPerMin: 60,
   moveDebounceMs: 350,
   moveDebounceMaxMs: 2500, // the same wait when the minute's budget is nearly spent

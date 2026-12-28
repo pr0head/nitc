@@ -39,11 +39,11 @@ const all = (it) => [it.innerHTML, ...it.kids.map(all)].join('');
 const attrs = (tag) => Object.fromEntries([...tag.matchAll(/data-([a-z]+)="([^"]*)"/g)].map(([, k, v]) => [k, v.replaceAll('&quot;', '"').replaceAll('&amp;', '&')]));
 
 function host(input) {
-  const said = [], moves = [], routes = [], plan = { id: 'p', shapes: input.shapes, route: input.route ?? null };
-  const dock = { say: (slot, what) => what && said.push(what), folded: false, setFold(on) { dock.folded = on; }, cardFits: true, fit: (p) => moves.push(p), center() {} };
+  const said = [], tos = [], moves = [], routes = [], plan = { id: 'p', shapes: input.shapes, route: input.route ?? null };
+  const dock = { say: (slot, what) => what && said.push(what), folded: false, setFold(on) { dock.folded = on; }, cardFits: true, fit: (p) => moves.push(p), toPortal: (p, how) => tos.push([p.key, !!how?.keep]) };
   const plans = { active: () => plan, setRoute(route, { shapes }) { routes.push(JSON.stringify([route, shapes])); } };
   const price = (what, done) => done(priceFor(input, planSteps({ ...input, advise: true }), what), 1);
-  return { said, moves, routes, dock, plans, price, trouble: (e) => { throw e; } };
+  return { said, moves, tos, routes, dock, plans, price, trouble: (e) => { throw e; } };
 }
 // presses in the panel's own text
 const presses = (box) => ({
@@ -156,11 +156,11 @@ test('«Показать» brings the place into sight, pulses it and folds the 
   const p = sky(input([[X, Y], [Z, Y]]), { before: input([]) }), layer = { addLayer() {} }, on = () => { p.drawn.length = 0; p.it.draw(layer); return p.drawn.length; };
   assert.equal(on(), 0);
   p.press(isAct('trace'), 1);
-  assert.deepEqual([p.moves.length, p.moves[0].length, p.cards.map((c) => c.id), p.dock.folded], [1, 1, ['Y'], false]);
+  assert.deepEqual([p.moves, p.tos, p.cards.map((c) => c.id), p.dock.folded], [[], [[coordKey(Y), false]], ['Y'], false], 'to the portal itself, near enough');
   assert.equal(on(), 1);
   assert.match(p.html(), /sky-q on/);
   p.press(isAct('trace'));
-  assert.deepEqual([p.moves.length, on()], [1, 0]);
+  assert.deepEqual([p.tos.length, on()], [1, 0]);
   phone = true;
   try {
     p.press(isAct('trace')); assert.equal(p.dock.folded, true);

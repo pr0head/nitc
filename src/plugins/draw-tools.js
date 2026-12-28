@@ -34,6 +34,7 @@ import { confirmBox } from '../ui/dialog.js';
 import { createPen } from './draw-pen.js';
 import { createSelect } from './draw-select.js';
 import { createPortalNames } from './portal-names.js';
+import { learnPlaces } from '../map/portal-zoom.js';
 import { createStrip, restText } from './draw-strip.js';
 import { createPlanDock } from './plan-dock.js';
 import { createPlanScreen } from './plan-screen.js';
@@ -164,7 +165,7 @@ export function mountDrawTools(container, engine, menu) {
     },
     recipe: () => params.recipe(), onParams: () => params.update(),
     onLive: (state) => screen.live(state),
-    onNames: (portals) => { names.learn(portals); keepNames(); },
+    onNames: (portals) => { names.learn(portals); learnPlaces(portals); keepNames(); },
     gesture: () => !!(select.dragging || pen.half), goSky: () => screen.go({ type: 'place', place: 'sky', tap: false }),
   });
 

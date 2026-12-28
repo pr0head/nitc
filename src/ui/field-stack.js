@@ -24,6 +24,7 @@ import { getMap, getPortal } from '../api/intel.js';
 import { adaptMap } from '../adapter/model.js';
 import { stackAt } from '../map/stack.js';
 import { geodesicPath, ringArea } from '../map/geo.js';
+import { portalZoom } from '../map/portal-zoom.js';
 import { fcol, fieldVisible } from '../map/render.js';
 import { prefs } from '../state/prefs.js';
 import { bus } from '../state/bus.js';
@@ -33,7 +34,6 @@ import { esc } from './esc.js';
 const PANE = 'nitcStack';
 const MIN_LAYERS = 8; // shallower stacks get no box…
 const BIG_M2 = 1e6;   // …unless the outermost of two or more covers 1 km²
-const ANCHOR_ZOOM = 16; // a tapped anchor is shown at least this close
 
 const plural = (n, one, few, many) => {
   const m10 = n % 10, m100 = n % 100;
@@ -137,7 +137,7 @@ export function mountFieldStack(engine) {
       const p = r.base[+e.target.closest('.fstk__p')?.dataset.i];
       if (!p) return;
       close();
-      map.setView([p.lat, p.lng], Math.max(map.getZoom(), ANCHOR_ZOOM));
+      map.setView([p.lat, p.lng], portalZoom(map, p));
       bus.emit('openPortal', { portal: { id: p.id, name: names.get(p.id) || '', lat: p.lat, lng: p.lng } });
     };
     draw(r);

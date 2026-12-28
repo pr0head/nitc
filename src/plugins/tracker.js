@@ -27,6 +27,7 @@ import { tracks, ago } from '../state/tracks.js';
 import { bus, tools } from '../state/bus.js';
 import { fcol } from '../map/render.js';
 import { geodesicPath } from '../map/geo.js';
+import { portalZoom } from '../map/portal-zoom.js';
 import { createListModal } from '../ui/dialog.js';
 import { coarsePointer } from '../ui/toolbar.js';
 import { agentLink } from '../ui/agent-card.js';
@@ -35,7 +36,7 @@ import { KIND_LABEL } from '../ui/events.js';
 import { newYearOn } from '../ui/new-year.js';
 
 const BUCKETS = 4;
-const OPEN_ZOOM = MAP.minPortalZoom; // a portal opens where portals are visible
+const OPEN_ZOOM = MAP.minPortalZoom; // an agent's last place: where portals are visible
 const pin = (col) =>
   '<svg width="20" height="28" viewBox="0 0 20 28"><path d="M10 27S2 16.5 2 10a8 8 0 0 1 16 0c0 6.5-8 17-8 17z" ' +
   `fill="${col}" stroke="#000" stroke-width="1.3"/><circle cx="10" cy="10" r="3.2" fill="#000" fill-opacity=".45"/></svg>`;
@@ -227,7 +228,7 @@ export function mountTracker(container, engine) {
       const portal = { id: p.id, name: p.name, lat: p.lat, lng: p.lng };
       if (coarsePointer) { // the window covers the map there: it makes way for the card
         ring(null); modal.close();
-        map.setView([p.lat, p.lng], Math.max(map.getZoom(), OPEN_ZOOM));
+        map.setView([p.lat, p.lng], portalZoom(map, p));
         bus.emit('openPortal', { portal });
         return;
       }
@@ -237,7 +238,7 @@ export function mountTracker(container, engine) {
       pinned = { key: pl.dataset.key, i: pl.dataset.i, p };
       markPinned(); ring(p);
       bus.emit('openPortal', { portal });
-      requestAnimationFrame(() => requestAnimationFrame(() => bringIntoView(p, OPEN_ZOOM)));
+      requestAnimationFrame(() => requestAnimationFrame(() => bringIntoView(p, portalZoom(map, p))));
       return;
     }
     const b = e.target.closest('.trk-btn');

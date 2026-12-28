@@ -36,6 +36,7 @@ import { preflightCooldown } from '../api/retry-after.js';
 import { adaptEvent } from '../adapter/model.js';
 import { fcol } from '../map/render.js';
 import { geodesicPath, distanceM, fmtLength } from '../map/geo.js';
+import { portalZoom } from '../map/portal-zoom.js';
 import { prefs } from '../state/prefs.js';
 import { bus } from '../state/bus.js';
 import { coarsePointer } from './toolbar.js';
@@ -46,7 +47,6 @@ import { GROUP, KIND_LABEL, MU_SIGN, fmtTime } from './events.js';
 import { backOpen, backClosed } from './back.js';
 import { phone } from './phone.js';
 
-const OPEN_ZOOM = MAP.minPortalZoom; // a clicked portal opens where portals are visible
 const KIND_OPTS = [['all', 'Все события'], ['capture', 'Захваты'], ['link', 'Линки'], ['field', 'Поля']];
 const EXPAND = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>';
 const COMM_ICON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>';
@@ -384,7 +384,7 @@ export function mountComm(container, engine, menu) {
       // a phone folds the feed anyway: it always follows the map there
       keepUntil = !phone.matches && inFeed(p) ? Date.now() + 2000 : 0;
       if (phone.matches) setOpen(false); // full screen there: show the map and the card
-      map.setView([p.lat, p.lng], Math.max(map.getZoom(), OPEN_ZOOM));
+      map.setView([p.lat, p.lng], portalZoom(map, p));
       bus.emit('openPortal', { portal: { id: p.id, name: p.name, lat: p.lat, lng: p.lng } });
       return;
     }

@@ -13,6 +13,8 @@
 // about to press: it lies over the free part of the map.
 import L from 'leaflet';
 import './plan-dock.css';
+import { MAP } from '../config.js';
+import { portalZoom } from '../map/portal-zoom.js';
 import { bus } from '../state/bus.js';
 import { narrow } from '../ui/phone.js';
 import { cardFits, roomBy } from './plan-state.js';
@@ -240,6 +242,13 @@ export function createPlanDock({ container, map }) {
     const shift = f.r - f.l < 80 || f.b - f.t < 80 ? null : at([(f.l + f.r) / 2, (f.t + f.b) / 2]).subtract(at(mid));
     map.setView(shift ? map.unproject(map.project([lat, lng], zoom).subtract(shift), zoom) : [lat, lng], zoom);
   }
+  // The portal the player goes to, near enough to tell it from the others. keep: the map comes to it by itself, so
+  // the zoom stays if portals are shown at it
+  function toPortal(p, { keep = false } = {}) {
+    // as in fit()
+    if (map._animatingZoom) { map.once('moveend', () => toPortal(p, { keep })); return; }
+    center(p, keep && map.getZoom() >= MAP.minPortalZoom ? map.getZoom() : portalZoom(map, p));
+  }
   // the share of the points in the free part f, were the point `middle` in the middle of it at that zoom
   function shareSeen(points, middle, zoom, f) {
     const now = map.getZoom(), at = (x, y) => map.project(map.containerPointToLatLng([x, y]), now), o = at(0, 0), [u, v] = [at(100, 0).subtract(o), at(0, 100).subtract(o)]; // the map may be turned
@@ -290,7 +299,7 @@ export function createPlanDock({ container, map }) {
     say, retract, place, free, fit, setFold,
     get cardFits() { return fitsCard(); },
     get folded() { return folded.has(key); },
-    center,
+    center, toPortal,
     // whether the point is in the free part, or no more than `over` pixels out of it
     sees({ lat, lng }, over = 16) {
       const p = map.latLngToContainerPoint([lat, lng]), f = free();

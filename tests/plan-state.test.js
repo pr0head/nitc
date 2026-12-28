@@ -94,7 +94,7 @@ test('beside a card the panel shows whole or not at all, the strip gets narrower
   assert.equal(by(700, 314).strip, 240);
   assert.deepEqual(roomBy({ narrow: true, width: 360, card: 0 }), { dock: false, strip: 0 });
   assert.deepEqual(roomBy({ narrow: true, width: 360, card: null }), { dock: true, strip: 360 });
-  assert.deepEqual([738, 737].map((width) => cardFits({ narrow: false, width, dock: 370 })), [true, false]);
+  assert.deepEqual([858, 857].map((width) => cardFits({ narrow: false, width, dock: 370 })), [true, false]);
   assert.equal(cardFits({ narrow: true, width: 550, dock: 0 }), false);
 });
 

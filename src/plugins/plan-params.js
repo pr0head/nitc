@@ -16,6 +16,7 @@ import { PENCIL } from '../ui/icons.js';
 import { narrow, phone } from '../ui/phone.js';
 import { createContour } from './area-contour.js';
 import { drawingInk } from './draw-color.js';
+import { traceLine } from './plan-trace.js';
 import { nameInRow } from './name-row.js';
 import { linksOf } from './draw-links.js';
 import { beyondText, compareText, errorText, moreText, nestMore, nestText, notesText, roundText, staleText, standText, sumText } from './param-words.js';
@@ -59,6 +60,7 @@ export function createParams({ map, dock, ov, pane, nameAt, idAt, card, plan, re
   blocks.state.el.setAttribute('role', 'status');
   let on = false, folded = false, quiet = null, pause = null, pauseOf = null, asking = null, naming = null; // naming: finish() of name-row.js
   const fresh = L.layerGroup(); // the drawing that waits for the answer
+  const lit = L.layerGroup(); let litKey = null; // what «Показать» has shown of the links that stand in the way
 
   const contour = createContour({ map, ov, pane, tooBig, flash,
     change(zones) {
@@ -128,7 +130,7 @@ export function createParams({ map, dock, ov, pane, nameAt, idAt, card, plan, re
     return `<p class="pp-main">${nest ? nestText(now) : sumText(now)}</p><p class="pp-more">${more}</p>` +
       notesText(last ?? {}, zoneNames(r), r.type).map((t) => `<p class="pp-note">${esc(t)}</p>`).join('');
   }
-  const row = (p, more, acts, card = '') => `<div class="pp-row"><span class="pp-name">${card ? `<button type="button" class="pp-to" ${card} title="Открыть карточку портала">${esc(nameOf(p))}</button>` : `<b title="${esc(nameOf(p))}">${esc(nameOf(p))}</b>`}${more ? `<small>${more}</small>` : ''}</span>${acts}</div>`;
+  const row = (p, more, acts, card = '') => `<div class="pp-row"><span class="pp-name">${card ? `<button type="button" class="pp-to" ${card} title="Показать портал">${esc(nameOf(p))}</button>` : `<b title="${esc(nameOf(p))}">${esc(nameOf(p))}</b>`}${more ? `<small>${more}</small>` : ''}</span>${acts}</div>`;
   function bodyHtml(r) {
     const { anchors, anchor, zones: said, own, razes } = KINDS[r.type], zones = zonesOf(r), names = zoneNames(r), auto = r.base.some((p) => p.auto), out = [];
     // of the whole plan, so above all that it is made of
@@ -177,7 +179,7 @@ export function createParams({ map, dock, ov, pane, nameAt, idAt, card, plan, re
     else if (r.capture) out.push('<p class="pp-hint">Что и когда снести, показывают <button type="button" class="pp-to" data-act="ground">«Шаги»</button></p>');
     else if (round) out.push(`<p class="pp-hint">${round}</p>`);
     if (r.capture) {
-      (work.last?.stats.stands ?? []).forEach((it, k) => out.push(`<p class="pp-hint pp-note">${esc(standText(it, nameAt))}</p><div class="pg-row">${btn('stand', 'Показать', ` data-v="${k}"`)}${razable(it) ? btn('down', 'Снести', ` data-v="${k}"`) : ''}</div>`));
+      (work.last?.stats.stands ?? []).forEach((it, k) => out.push(`<p class="pp-hint pp-note">${esc(standText(it, nameAt))}</p><div class="pg-row">${btn('stand', 'Показать', ` data-v="${k}" aria-pressed="${standKey(it) === litKey}"`)}${razable(it) ? btn('down', 'Снести', ` data-v="${k}"`) : ''}</div>`));
       if (r.down.length) out.push('<h4>Снос за зоной</h4>', ...r.down.map((p, k) => row(p, '', `<button type="button" class="ui-icon" data-act="nodown" data-v="${k}" title="Не сносить" aria-label="Не сносить ${esc(nameOf(p))}">×</button>`)));
     }
     out.push(`<h4>Исключённые порталы${r.out.length > 1 ? `: ${r.out.length}` : ''}</h4>`);
@@ -189,6 +191,7 @@ export function createParams({ map, dock, ov, pane, nameAt, idAt, card, plan, re
     if (!on) return;
     const r = recipe();
     if (!r) return;
+    if (litKey && !stands().some((it) => standKey(it) === litKey)) light(null);
     const { busy, ask } = work;
     // the first moments of a calculation are silent
     if (!busy) { clearTimeout(quiet); quiet = null; } else if (quiet === null) quiet = setTimeout(() => { quiet = true; paint(); }, QUIET_MS);
@@ -221,7 +224,14 @@ export function createParams({ map, dock, ov, pane, nameAt, idAt, card, plan, re
     contour.show({ zones: zonesOf(r), names: zoneNames(r), base: r.base, out: r.out, edit: true });
   }
 
-  const stands = () => work.last?.stats.stands ?? [];
+  const stands = () => (recipe()?.capture && work.last?.stats.stands) || [];
+  const standKey = ({ at, links }) => [at, ...links.flat()].map(coordKey).join(' ');
+  function light(it) {
+    lit.clearLayers(); litKey = it && standKey(it);
+    if (!it) return;
+    for (const ends of it.links) traceLine(ends.length > 2 ? [...ends, ends[0]] : ends, lit, { ov });
+    L.circleMarker([it.at.lat, it.at.lng], { radius: 16, color: GONE, weight: 4, fill: false, interactive: false, className: 'dx-pulse', ...ov }).addTo(lit);
+  }
   // the player may send the plan out of the zone for it
   const razable = ({ why }) => (why === 'far' || why === 'half') && recipe().down.length < (KINDS[recipe().type].down ?? 0);
 
@@ -253,14 +263,20 @@ export function createParams({ map, dock, ov, pane, nameAt, idAt, card, plan, re
       const anew = own.length < r.base.length && !many && !begun();
       change('Мешающие линки: как было', { capture: !!v, ...(anew && { base: own }) }, anew ? 'Основание подобрано заново' : undefined);
     },
-    stand: (v) => dock.fit([...zonesOf(recipe()).flat(), ...stands()[+v].links.flat()], { pad: 24 }),
+    // the portal told of; of one link, the whole of it. Pressed again: no longer lit
+    stand(v) {
+      const it = stands()[+v], [one] = it.links, off = standKey(it) === litKey;
+      light(off ? null : it); paint();
+      if (off) return;
+      if (it.links.length === 1 && one.length === 2) dock.fit(one, { pad: 24 }); else dock.toPortal(it.at);
+    },
     down(v) {
       const r = recipe(), { at } = stands()[+v];
       change('Линк снова обходим', { down: [...r.down, { ...at, id: idAt(at), name: at.name || nameAt(at) }] }, 'Снос за зоной добавлен');
     },
     nodown: (v) => change('Снос за зоной возвращён', { down: recipe().down.filter((_, k) => k !== +v) }, 'Снос за зоной убран'),
     back: (v) => toggle(recipe().out[+v]),
-    card(v) { const p = recipe().out[+v]; card({ ...p, id: idAt(p), name: p.name || nameAt(p) }); },
+    card(v) { const p = recipe().out[+v]; card({ ...p, id: idAt(p), name: p.name || nameAt(p) }); dock.toPortal(p); },
     ground: () => goTo('ground'),
   };
   // The name of a zone in its row. A press of anything else in the panel keeps it first and then does its own: the
@@ -322,7 +338,7 @@ export function createParams({ map, dock, ov, pane, nameAt, idAt, card, plan, re
   dock.add('params', { el, title: 'Параметры' });
   return {
     show() {
-      on = true; drawn = ''; fresh.addTo(map);
+      on = true; drawn = ''; fresh.addTo(map); lit.addTo(map);
       scroll.scrollTop = 0;
       marks(true); paint();
     },
@@ -332,7 +348,7 @@ export function createParams({ map, dock, ov, pane, nameAt, idAt, card, plan, re
       if (!on) return;
       naming?.(true);
       on = false; work.close(); clearTimeout(quiet); quiet = null; asking = null; pause = pauseOf = null;
-      contour.hide(); fresh.clearLayers(); fresh.remove(); pale(false);
+      contour.hide(); light(null); lit.remove(); fresh.clearLayers(); fresh.remove(); pale(false);
       folded = false;
     },
     fit, tap, contour,

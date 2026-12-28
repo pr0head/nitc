@@ -95,7 +95,7 @@ export function rowStep({ menu, short, words, icons, right }) {
 }
 
 // ---- beside a card ----
-const STRIP = 340, STRIP_MIN = 240, CARD = 350;
+const STRIP = 340, STRIP_MIN = 240, CARD = 350, SEEN = 120;
 // card: the left edge of the portal card or the tracker's window, null without
 // one; dock: the right edge of the panel; strip: the left edge of the strip.
 // most: how wide the strip may get. An upright phone's card takes the bottom, where
@@ -106,5 +106,5 @@ export function roomBy({ narrow, card, width, dock, strip, most = STRIP }) {
   const right = card ?? width, room = Math.min(most, right - GAP - strip);
   return { dock: card == null || dock + GAP <= right, strip: card != null && room < STRIP_MIN ? 0 : room };
 }
-// a card opened now would leave the panel in sight
-export const cardFits = ({ narrow, width, dock }) => !narrow && dock + GAP + CARD + LEFT <= width;
+// a card opened now would leave the panel in sight, and between the two the portal it is of
+export const cardFits = ({ narrow, width, dock }) => !narrow && dock + GAP + SEEN + CARD + LEFT <= width;

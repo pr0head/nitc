@@ -444,9 +444,9 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
     move(() => dock.fit(points, { pad: 24, animate: false }));
     return true;
   }
-  const toStep = () => {
+  const toStep = ({ keep = true } = {}) => {
     const p = steps()[idx]?.portal;
-    if (p) move(() => dock.center(p, Math.max(map.getZoom(), MAP.minPortalZoom)));
+    if (p) move(() => dock.toPortal(p, { keep }));
   };
   // The phone is turned, or the window has another size: the step's portal is brought back, if it was in sight
   // before; the player may have moved the map away
@@ -498,7 +498,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
     round: recalculate, unorder, refresh, reset: resetDone,
   };
   // the name in the head: the map may have been taken far away
-  head.addEventListener('click', guard((e) => { if (e.target.closest('.pg-to')) toStep(); }));
+  head.addEventListener('click', guard((e) => { if (e.target.closest('.pg-to')) toStep({ keep: false }); }));
   const AT_ONCE = new Set(['to', 'prev', 'next', 'refresh', 'reset']);
   el.addEventListener('click', guard((e) => {
     if (e.target.closest('[data-broken="again"]')) { recount(); return; }
