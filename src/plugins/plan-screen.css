@@ -11,7 +11,7 @@
 .plan-bar[hidden] { display: none; }
 .pb-name {
   display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; height: 34px; padding: 0 8px;
-  background: none; border: 0; border-radius: 7px; color: var(--text); font: 14px var(--font); text-align: left; cursor: pointer;
+  background: none; border: 0; border-radius: 7px; color: var(--text); font: 13px var(--font); text-align: left; cursor: pointer;
 }
 .pb-name[hidden] { display: none; }
 .pb-name:hover, .pb-name[aria-expanded=true] { background: var(--hover); }
@@ -19,7 +19,7 @@
 .pb-text em, .pb-text i { font-style: normal; color: var(--muted); }
 .pb-text i { white-space: pre; }
 /* too short a row for both, as on an upright phone: the type over the name */
-.pb-tight .pb-text { line-height: 16px; font-size: 13px; }
+.pb-tight .pb-text { line-height: 16px; }
 .pb-tight .pb-text em { display: block; font-size: 11px; line-height: 13px; }
 .pb-tight .pb-text i { display: none; }
 .pb-tight .pb-text b { display: block; overflow: hidden; text-overflow: ellipsis; }
@@ -53,7 +53,7 @@
 }
 /* an upright phone: the type over the name */
 @media (max-width: 560px) {
-  .pb-text { line-height: 16px; font-size: 13px; }
+  .pb-text { line-height: 16px; }
   .pb-text em { display: block; font-size: 11px; line-height: 13px; }
   .pb-text i { display: none; }
   .pb-text b { display: block; overflow: hidden; text-overflow: ellipsis; }
