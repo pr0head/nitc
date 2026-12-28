@@ -1,4 +1,4 @@
-// «Небо» as it is shown: the same things in the way as at «Земля», with the same portals; nothing is decided there; its words. And what is decided at «Земля»
+// «Небо» as it is shown: the same things in the way as at «Шаги», with the same portals; nothing is decided there; its words. And what is decided at «Шаги»
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { register } from 'node:module';
@@ -86,13 +86,13 @@ function war(seed) {
 }
 const idsOf = (html, attr = 'h') => new Set([...html.matchAll(new RegExp(`data-${attr}="([^"]*)"`, 'g'))].flatMap(([, ids]) => ids.split(' ')).filter(Boolean));
 
-test('what is in the way at «Небо» is what is at «Земля», with the same portals, on 300 random plans', () => {
+test('what is in the way at «Небо» is what is at «Шаги», with the same portals, on 300 random plans', () => {
   let many = 0, fields = 0;
   for (let seed = 1; seed <= 300; seed++) {
     const input = war(seed), now = planSteps({ ...input, advise: true }), problems = planProblems({ now, data: input.data, level: 8 }).filter((p) => p.hurdles);
     const there = new Map(problems.flatMap((p) => p.hurdles.map((h) => [h.id, p.portal?.key ?? h.advice?.key ?? '']))), plain = new Set(plainOf(now.hurdles).map((h) => h.id)), { raze, flip, others, left, links, fields: n } = sumOf(now);
     const here = [...[...raze, ...flip].flatMap((x) => x.hurdles.map((h) => [h.id, x.portal.key])), ...[...others, ...left].map((h) => [h.id, ''])];
-    assert.deepEqual(here.sort(), [...there].sort(), `seed ${seed}`); // «Земля» leaves the same fields out
+    assert.deepEqual(here.sort(), [...there].sort(), `seed ${seed}`); // «Шаги» leave the same fields out
     assert.equal(links + n, here.length, 'each once');
     // what is left out are fields, and a link of each is told of
     for (const h of now.hurdles.filter((x) => !plain.has(x.id))) { fields++; assert.ok(h.field && h.ends.some((p, i) => plain.has(linkKey(p, h.ends[(i + 1) % 3]))), `seed ${seed}`); }
@@ -128,7 +128,7 @@ test('several new ones by one portal are one block; «Отметить все п
   const p = sky(input([[X, Y], [Z, Y], [S, T, 'res']]), { before, ask });
   assert.match(p.html(), /Новое: 2<.*Через «Y» мешают 2 линка<.*Отметить все понятными \(2\)/s);
   ask.hear([{ kind: 'link_create', time: 9, portals: [S, T] }]); p.follow();
-  assert.match(p.html(), /Новое: 3<\/h4><div class="pg-item sky-q"><button[^>]*>Линк вашей фракции [ST] – [ST] пересекает план: 1 линк<\/button><p class="pg-warn">Линк кинули заново<\/p><p>Советуем вирус на «[ST]»\. Перекрасить или оставить, решите в «Земле»</);
+  assert.match(p.html(), /Новое: 3<\/h4><div class="pg-item sky-q"><button[^>]*>Линк вашей фракции [ST] – [ST] пересекает план: 1 линк<\/button><p class="pg-warn">Линк кинули заново<\/p><p>Советуем вирус на «[ST]»\. Перекрасить или оставить, решите в «Шагах»</);
   assert.match(p.html(), /Отметить все понятными \(3\)/);
   p.press((d) => d.act === 'ok' && d.h.split(' ').length === 3);
   assert.equal(ask.count(p.now), 0);
@@ -143,13 +143,13 @@ test('more than five new blocks wait behind «Ещё»', () => {
   assert.equal(p.html().match(/sky-q/g).length, 7);
 });
 
-test('the lists: by portal, the most first, in no order of steps; the ways to «Земля»', () => {
+test('the lists: by portal, the most first, in no order of steps; the ways to «Шаги»', () => {
   const U = foe('U', -200, 100), V = foe('V', 200, 30), p = sky(input([[X, Y], [Z, Y], [S, T, 'res'], [U, V]], [U, V])), { raze } = sumOf(p.now);
   assert.deepEqual(raze.map((x) => x.hurdles.length), raze.map((x) => x.hurdles.length).sort((a, b) => b - a));
-  assert.match(p.html(), /Снести: \d<\/h4><button[^>]*><b>«Y»<\/b><span>2 линка<\/span><\/button>.*<h4>Перекрасить: 1<.*<b>«[ST]»<\/b><span>1 линк<\/span><span class="pg-warn">не решено в «Земле»</s);
-  assert.match(p.html(), /Что снести и в каком порядке, решите в «Земле»\./);
+  assert.match(p.html(), /Снести: \d<\/h4><button[^>]*><b>«Y»<\/b><span>2 линка<\/span><\/button>.*<h4>Перекрасить: 1<.*<b>«[ST]»<\/b><span>1 линк<\/span><span class="pg-warn">не решено в «Шагах»</s);
+  assert.match(p.html(), /Что снести и в каком порядке, решите в «Шагах»\./);
   p.press(isAct('ground')); assert.deepEqual(p.went, ['ground']);
-  assert.doesNotMatch(p.html(), /<select|шаг/);
+  assert.doesNotMatch(p.html(), /<select|шаги? \d/);
 });
 
 test('«Показать» brings the place into sight, pulses it and folds the sheet of an upright phone; pressed again it lets go', () => {
@@ -219,7 +219,7 @@ const st = linkKey(S, T), others = { T2: own('T2', 700, 250), S2: own('S2', 250,
 
 test('a link of the player\'s own: undecided, left, a virus picked, left to others; nothing of it is picked here', () => {
   const given = input([[S, T, 'res']]), p = sky(given), rings = () => p.it.targets().map(({ p: q, own: mine }) => q.id + mine), g = ground(given);
-  assert.match(p.html(), /Нужно вирусов JARVIS.*не решено в «Земле»/s); assert.equal(rings().length, 1);
+  assert.match(p.html(), /Нужно вирусов JARVIS.*не решено в «Шагах»/s); assert.equal(rings().length, 1);
   p.ask.accept(p.now.hurdles, 1e12, { leave: true }); p.follow();
   assert.match(p.html(), /План пересекает 1 линк.*Остаются: 1<\/h4><p class="pg-warn">Из-за ваших линков не кинуть линков плана: 1<.*Линк S – T</s);
   assert.doesNotMatch(p.html(), /JARVIS|не решено|pg-fine|Перекрасить: /); assert.deepEqual(rings(), []);
@@ -232,13 +232,13 @@ test('a link of the player\'s own: undecided, left, a virus picked, left to othe
   assert.match(sky({ ...given, route: JSON.parse(out.routes[0])[0] }).html(), /Снимут другие: 1<.*Линк S – T</s);
 });
 
-test('one of the player\'s own that has come: what to do is asked at «Земля», the panel has the way there', () => {
+test('one of the player\'s own that has come: what to do is asked at «Шаги», the panel has the way there', () => {
   const p = sky(input([[S, T, 'res'], [X, Y]]), { before: input([]) });
-  assert.deepEqual(labels(p.html()).slice(0, 2).map((r) => r.filter(Boolean).join()).sort(), ['Понятно,Показать', 'Понятно,Показать,В «Землю»']);
-  assert.match(p.html(), /Советуем вирус на «[ST]»\. Перекрасить или оставить, решите в «Земле»/);
+  assert.deepEqual(labels(p.html()).slice(0, 2).map((r) => r.filter(Boolean).join()).sort(), ['Понятно,Показать', 'Понятно,Показать,К шагам']);
+  assert.match(p.html(), /Советуем вирус на «[ST]»\. Перекрасить или оставить, решите в «Шагах»/);
 });
 
-test('a virus that takes down what the player keeps: told of at «Земля» before it is picked', () => {
+test('a virus that takes down what the player keeps: told of at «Шаги» before it is picked', () => {
   // T is an end of both; the other end of the second is one of a third too, so there is no way round
   const [D, E, F] = [own('D', 100, -900), own('E', 700, -700), own('F', 400, -1200)], { P1 } = others, tp = linkKey(T, P1), pf = linkKey(P1, F);
   const given = input([[T, S, 'res'], [T, P1, 'res'], [P1, F, 'res']], [P1, D, E, F]); given.shapes.push({ type: 'polyline', color: '#a24ac3', latLngs: [D, E].map(({ lat, lng }) => ({ lat, lng })) });
@@ -257,7 +257,7 @@ test('a virus that takes down what the player keeps: told of at «Земля» b
   assert.equal(tollText(now, to, now.hurdles), '', 'what the virus is for itself');
 });
 
-test('one that falls with the virus picked for another: at «Небо» they are of one portal, at «Земля» it can\'t be left by itself', () => {
+test('one that falls with the virus picked for another: at «Небо» they are of one portal, at «Шаги» it can\'t be left by itself', () => {
   const given = input([[T, S, 'res'], [T, others.P1, 'res']], Object.values(others)), first = ground(given), tp = linkKey(T, others.P1);
   first.pick(st, coordKey(T));
   const next = { ...given, route: JSON.parse(first.routes.at(-1))[0] }, p = sky(next, { before: input([], Object.values(others)) }), g = ground(next);
@@ -360,7 +360,7 @@ test('В6: nothing is left of the plan to do: «План построен», the
   assert.ok(!/План построен/.test(part)); assert.match(part, /Продолжить линковку.*Сбросить отметки/s); assert.match(part, /Нажмите стрелку/);
 });
 
-test('В4: a link gone round stays, by the word of «Небо», for as long as the order goes round it; gone, «Земля» offers the old order with its price', () => {
+test('В4: a link gone round stays, by the word of «Небо», for as long as the order goes round it; gone, «Шаги» offer the old order with its price', () => {
   // D takes a link from every corner; the one of A is crossed by S1 – T1, and so is a side
   const D = own('D', 520, 330), S1 = own('S1', 150, 330), T1 = own('T1', 330, 100), stray = linkKey(S1, T1);
   const given = input([[S1, T1, 'res']], [D, S1, T1]);
@@ -369,7 +369,7 @@ test('В4: a link gone round stays, by the word of «Небо», for as long as 
   const { route, shapes } = goRound(given, now, whole, h).change, round = { ...given, route, shapes };
   const p = sky(round, { before: input([], [D, S1, T1]) });
   assert.equal(p.ask.count(p.now), 0, 'nothing to be told of'); assert.match(p.html(), /Остаются: 1<\/h4><p class="pg-warn">Из-за ваших линков не кинуть линков плана: 2</); assert.doesNotMatch(p.html(), /не решено/);
-  assert.match(sky(given).html(), /не решено в «Земле»/, 'taken back it is to be decided about');
+  assert.match(sky(given).html(), /не решено в «Шагах»/, 'taken back it is to be decided about');
   const free = { ...round, data: { ...given.data, links: [] } }, g = ground(free);
   assert.match(g.html(), /Сбросить порядок · путь/); assert.ok(!/обходит/.test(g.html()), 'not seen yet');
   const shown = (seen) => { g.it.update({ input: free, now: planSteps(free), problems: [], status: FULL, items: null, keysState: 'ready', stock: null, level: 8, progress: [0, 6], seen, draw() {} }); return g.html(); };

@@ -8,7 +8,8 @@
 // portal or a contour of the open one, with change: {what, k}. path: the numbers of the steps
 // gone through, the last is the present one; was: where to return, {shown, place, tool, back}.
 // While they last the plan stays open, a new one's out of sight.
-export const PLACES = ['draw', 'sky', 'ground', 'run'];
+// in the order of the work: drawn, planned («Шаги»), thrown, watched («Небо»)
+export const PLACES = ['draw', 'ground', 'run', 'sky'];
 export const cleanPlace = (p) => (PLACES.includes(p) ? p : 'draw');
 
 export const EMPTY = { shown: false, place: 'draw', tool: null, planId: null, back: null, make: null };

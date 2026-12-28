@@ -1,4 +1,4 @@
-// The check of the plan, one for «Небо», «Земля» and «Линковка»: the map around the plan
+// The check of the plan, one for «Шаги», «Линковка» and «Небо»: the map around the plan
 // loaded whole, then what the plan makes ask for — the keys, the cards of the
 // portals whose range or slots are in doubt, the items. And what is said of it. No
 // DOM here, and the requests are the caller's (draw-crosses.js).

@@ -93,7 +93,7 @@
   position: absolute; left: 11px; top: -7px; font: 700 11px var(--font); color: #fff;
   text-shadow: 0 0 2px #000, 0 0 2px #000, 0 0 2px #000;
 }
-/* the panel of «Небо» and «Земля» */
+/* the panel of «Небо» and «Шаги» */
 .dx-panel { display: flex; flex-direction: column; }
 .dx-body { overflow: auto; padding: 6px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; overscroll-behavior: contain; }
 /* the row in focus: its ring pulses, its crossings stand out */

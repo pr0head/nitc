@@ -1,6 +1,6 @@
 // «Параметры» of a plan of any type but one's own drawing: what it is worked out from, in one panel, and the
 // zones on the map to be moved with the finger. On top what the calculation says (param-work.js),
-// then the numbers, those of «Земля», and the parameters; «Пересчитать» at the bottom. A
+// then the numbers, those of «Шаги», and the parameters; «Пересчитать» at the bottom. A
 // press of a portal leaves it out or takes it back. A portal or a contour is picked by the
 // steps of a new plan (plan-create.js).
 //
@@ -173,8 +173,8 @@ export function createParams({ map, dock, ov, pane, nameAt, idAt, card, plan, re
     }
     const round = !r.capture && roundText(work.last?.stats.zone);
     if (!razes) out.push(`<h4>Мешающие линки</h4><div class="seg pp-raze" role="group" aria-label="Мешающие линки">${seg('raze', r.capture ? '1' : '', RAZE)}</div>`);
-    if (razes) out.push('<p class="pp-hint">Порталы и линки противника, которые мешают, план снесёт. Что и когда, показывает <button type="button" class="pp-to" data-act="ground">«Земля»</button></p>');
-    else if (r.capture) out.push('<p class="pp-hint">Что и когда снести, показывает <button type="button" class="pp-to" data-act="ground">«Земля»</button></p>');
+    if (razes) out.push('<p class="pp-hint">Порталы и линки противника, которые мешают, план снесёт. Что и когда, показывают <button type="button" class="pp-to" data-act="ground">«Шаги»</button></p>');
+    else if (r.capture) out.push('<p class="pp-hint">Что и когда снести, показывают <button type="button" class="pp-to" data-act="ground">«Шаги»</button></p>');
     else if (round) out.push(`<p class="pp-hint">${round}</p>`);
     if (r.capture) {
       (work.last?.stats.stands ?? []).forEach((it, k) => out.push(`<p class="pp-hint pp-note">${esc(standText(it, nameAt))}</p><div class="pg-row">${btn('stand', 'Показать', ` data-v="${k}"`)}${razable(it) ? btn('down', 'Снести', ` data-v="${k}"`) : ''}</div>`));

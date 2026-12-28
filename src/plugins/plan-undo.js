@@ -1,4 +1,4 @@
-// An edit of the plan made outside the drawing, at «Земля» or in the linking: applied at
+// An edit of the plan made outside the drawing, at «Шаги» or in the linking: applied at
 // once, with a message of what it came to and «Отменить». It takes back that very edit:
 // of a plan changed since nothing.
 const UNDO_MS = 8000;

@@ -1,4 +1,4 @@
-// A plan of a type worked out on a district, looked at by «Земля» and, apart from any code of
+// A plan of a type worked out on a district, looked at by «Шаги» and, apart from any code of
 // the calculations, throw by throw.
 import assert from 'node:assert/strict';
 import { calcGround } from '../../src/plugins/calc-base.js';

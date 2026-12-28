@@ -1,4 +1,4 @@
-/* «Небо» (sky-panel.js): what is in it is dressed as «Земля», see .pg-* in draw-tools.css */
+/* «Небо» (sky-panel.js): what is in it is dressed as «Шаги», see .pg-* in draw-tools.css */
 .sky { display: flex; flex-direction: column; min-height: 0; }
 .sky[hidden], .sky-body > [hidden] { display: none; }
 /* one height, whatever it has to say: the buttons of the first question are to be in sight */

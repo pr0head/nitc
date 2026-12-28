@@ -27,7 +27,7 @@ function fine(b, d, said, more = {}) {
   assert.equal(walk(b.shapes, d, { left: razed(b.g), said, ...more }), b.made.fields.length, `fields, throw by throw ${said}`);
 }
 
-test('М1: what is worked out is what «Земля» comes to, and can be built throw by throw', () => {
+test('М1: what is worked out is what «Шаги» come to, and can be built throw by throw', () => {
   let none = 0;
   for (let seed = 1; seed <= 60; seed++) {
     const r = rng(seed), n = 5 + r.int(seed % 10 ? 60 : 160);

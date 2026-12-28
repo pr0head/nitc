@@ -259,7 +259,7 @@ test('throws made one after another change the advice and ask nothing', () => {
   assert.ok(turned > 10, 'the advice did change');
 });
 
-test('a decision about a new one at «Земля» takes the mark away; only the thing itself makes it new again', () => {
+test('a decision about a new one at «Шаги» takes the mark away; only the thing itself makes it new again', () => {
   const it = app(), [l] = it.links;
   it.links = [l, link(G, H)]; it.load();
   assert.deepEqual(it.open(), ['GH']);

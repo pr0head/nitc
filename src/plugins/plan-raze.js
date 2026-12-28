@@ -1,5 +1,5 @@
 // What to do about links and fields on the map that are in the way of the plan: the
-// choice of the portal they fall with, the same at «Земля» and in the linking. HTML as
+// choice of the portal they fall with, the same at «Шаги» and in the linking. HTML as
 // text here, what is pressed is the panel's (`data-raze`).
 import { distanceM } from '../map/geo.js';
 import { esc } from '../ui/esc.js';

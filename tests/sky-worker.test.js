@@ -22,7 +22,7 @@ test('«Оставить» on a large plan: said at once, the virus advised for 
   await whoami(); await screen(null); await openPlan([line]);
   await go('sky'); await work(); await wait(3000); await work(); await wait(1000); await work();
   // the portals at «Небо», with the links that fall with each
-  const rows = () => [...text().matchAll(/«(\w+)» \| (\d) линк\S* \| не решено в «Земле»/g)].map(([, id, n]) => id + n);
+  const rows = () => [...text().matchAll(/«(\w+)» \| (\d) линк\S* \| не решено в «Шагах»/g)].map(([, id, n]) => id + n);
   assert.deepEqual([app.counts.open, app.counts.links, rows()], [0, 3, ['T3']]);
   await go('ground'); await work(); await wait(1000); await work();
   await pick(linkKey(T, S), '', true);
@@ -30,7 +30,7 @@ test('«Оставить» on a large plan: said at once, the virus advised for 
   await work(); await go('sky'); await work(); await wait(1000); await work();
   assert.match(text(), /Остаются: \d \| Из-за ваших линков не кинуть линков плана: 1/);
   assert.ok(rows().includes('P1') && !rows().some((x) => x.startsWith('T')), rows().join());
-  // at «Земля», the steps of before still on screen
+  // at «Шаги», the steps of before still on screen
   await go('ground'); await work(); await wait(1000); await work();
   assert.match(groundText(), /Нужно вирусов JARVIS/);
   await pick(linkKey(T, P), '', true);

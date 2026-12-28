@@ -1,5 +1,5 @@
 // What every type of a plan comes to, written down: the numbers and the steps of plans on invented districts,
-// new, after what the player says at «Земля», half thrown and worked out again. It says nothing of what is
+// new, after what the player says at «Шаги», half thrown and worked out again. It says nothing of what is
 // right. It shows which types a change has touched: a change made for one is to leave the others as they are.
 //
 // The lines are in fixtures/type-steps/. When a change is meant:

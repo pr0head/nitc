@@ -47,7 +47,7 @@ async function open({ type = 'star', said = {} } = {}) {
   return u;
 }
 
-test('a changed parameter is worked out by itself, the numbers told are those of «Земля»', async () => {
+test('a changed parameter is worked out by itself, the numbers told are those of «Шаги»', async () => {
   const u = await open(), first = u.all();
   assert.match(u.said[0][0], /^План рассчитан\. Полей: \d+$/);
   const p = u.others()[0];
@@ -240,7 +240,7 @@ test('what is gone with a portal, what stood in the way, and when nothing better
   assert.equal(doneText('Зона изменена', result), 'Зона изменена. Полей: 40 → 38');
   assert.equal(doneText('План пересчитан', { ...result, was: { fields: 40, barred: 3, bad: 3 } }, { asked: true }), 'План пересчитан. Раньше было не кинуть линков: 3. Полей: 40 → 38', 'the order alone was in the way');
   assert.equal(sameText({ stats: { barred: 0 } }), 'План не изменился: по свежей карте лучше не выходит');
-  assert.match(sameText({ stats: { barred: 2 } }), /Не кинуть линков: 2, посмотрите «Землю»$/);
+  assert.match(sameText({ stats: { barred: 2 } }), /Не кинуть линков: 2, посмотрите «Шаги»$/);
   const { title, lines, gone, added } = compareText({ better: true, was: { fields: 40, links: 50, path: 9000, barred: 3, can: 30 }, stats: { fields: 38, links: 45, path: 8000 }, lost: { ...none, edits: 'order', order: null, marks: 0, gone: 7, added: 2 } });
   assert.deepEqual([title, lines[1], gone, added], ['Пересчитать план?', 'Сейчас без сноса не кинуть линков: 3, полей выйдет 30', 7, 2]);
   assert.deepEqual(notesText({ stats: { more: true } }), ['С «Планировать снос» полей выйдет больше']);

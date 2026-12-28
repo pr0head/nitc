@@ -2,7 +2,7 @@
 // since the plan was first looked at (sky-ask.js), to be seen on a phone without scrolling; below that how much is in the way in all and
 // the portals it falls with, the crossings of the plan with itself, what has been looked at.
 //
-// Which portal a thing falls with is the steps' word (plan-steps.js), so it is the same as at «Земля», and what to do about it is decided there. «Понятно»
+// Which portal a thing falls with is the steps' word (plan-steps.js), so it is the same as at «Шаги», and what to do about it is decided there. «Понятно»
 // takes the mark of the new away, on this device: the plan stays as it is.
 //
 // While the plan is watched (sky-live.js) the losses are new too, links of the plan that fell and portals taken; the rest
@@ -135,7 +135,7 @@ export function createSky({ dock, plans, ov, marks, ask, goTo, bringIn, cardBesi
 
   const copyBtn = (kind, key) => `<button type="button" class="ui-icon" data-act="copy" data-kind="${kind}" data-k="${esc(key)}" title="Скопировать" aria-label="Скопировать">${COPY}</button>`;
   const whoHtml = (nick) => (nick ? line(esc(`Агент: ${nick}`)) : '');
-  const toGround = btn('ground', 'В «Землю»');
+  const toGround = btn('ground', 'К шагам');
   function groupHtml(g, { at = 0, born = 0 } = {}) {
     const { now } = it, { hurdles, key } = g, on = isOn(hurdles), again = againText(g, ask.why), [h] = hurdles;
     return `<div class="pg-item sky-q${on ? ' on' : ''}${isNew(born) ? ' new' : ''}"><button type="button" class="sky-title" data-act="trace"${idsAttr(hurdles)}>${esc(timed(at) + titleText(now, g))}</button>` +
@@ -175,7 +175,7 @@ export function createSky({ dock, plans, ov, marks, ask, goTo, bringIn, cardBesi
     }
     const toDo = now.faction && toDoText(sum), by = Object.entries(sum.by).map(([f, k]) => `<span style="color:${(FACTION[f] ?? FACTION.neu).color}">${esc(FACTION[f]?.name ?? f)} ${k}</span>`).join(' · ');
     return `<p class="sky-all">${esc(inWayText(sum))} (${by}).${toDo ? ` ${esc(toDo)}` : ''}</p>` + (sure ? line(esc(sure), 'sky-calm') : '') +
-      (toDo ? line('Что снести и в каком порядке, решите в «Земле».', 'sky-calm') + row(toGround) : '');
+      (toDo ? line('Что снести и в каком порядке, решите в «Шагах».', 'sky-calm') + row(toGround) : '');
   }
   function selfHtml() {
     const { self } = it, n = self.length;
@@ -187,13 +187,13 @@ export function createSky({ dock, plans, ov, marks, ask, goTo, bringIn, cardBesi
   // the portals it all falls with, then what stays
   const rowHtml = (hurdles, name, more = '', warn = '') => { const on = isOn(hurdles); return `<button type="button" class="sky-row${on ? ' on' : ''}" data-act="trace"${idsAttr(hurdles)} aria-pressed="${on && !focus.led}" title="Показать на карте"><b>${esc(name)}</b>${more ? `<span>${esc(more)}</span>` : ''}${warn ? `<span class="pg-warn">${esc(warn)}</span>` : ''}</button>`; };
   function listsHtml(sum) {
-    const { now, items, itemsState } = it, { faction } = now, parts = [], open = (h) => faction && h.mine && h.said === undefined && !h.portal && !ask.isKept(h), things = (hs) => hs.map((h) => rowHtml([h], thingIn(now, h), '', open(h) ? 'не решено в «Земле»' : '')).join('');
+    const { now, items, itemsState } = it, { faction } = now, parts = [], open = (h) => faction && h.mine && h.said === undefined && !h.portal && !ask.isKept(h), things = (hs) => hs.map((h) => rowHtml([h], thingIn(now, h), '', open(h) ? 'не решено в «Шагах»' : '')).join('');
     if (!faction) return things([...sum.others, ...sum.left]);
     if (sum.raze.length) parts.push(`<h4>Снести: ${sum.raze.length}</h4>`, ...sum.raze.map((x) => rowHtml(x.hurdles, nameIn(now, x.portal), fallsText(x))));
     if (sum.flip.length) {
       const n = sum.flip.length, have = items && VIRUS[faction] ? items.get(VIRUS[faction].kind) || 0 : null, short = have != null && have < n;
       const tail = have != null ? (short ? ', не хватает' : '') : itemsState === 'busy' ? ', инвентарь загружается…' : itemsState === 'failed' ? ', инвентарь не загрузился' : '';
-      parts.push(`<h4>Перекрасить: ${n}</h4>`, line(esc(virusText(faction, n, have) + tail), short ? 'pg-warn' : 'sky-calm'), ...sum.flip.map((x) => rowHtml(x.hurdles, nameIn(now, x.portal), fallsText(x) + (x.open ? '' : ' · вирус в плане'), x.open ? 'не решено в «Земле»' : '')));
+      parts.push(`<h4>Перекрасить: ${n}</h4>`, line(esc(virusText(faction, n, have) + tail), short ? 'pg-warn' : 'sky-calm'), ...sum.flip.map((x) => rowHtml(x.hurdles, nameIn(now, x.portal), fallsText(x) + (x.open ? '' : ' · вирус в плане'), x.open ? 'не решено в «Шагах»' : '')));
     }
     if (sum.others.length) parts.push(`<h4>Снимут другие: ${sum.others.length}</h4>`, things(sum.others));
     if (sum.left.length) parts.push(`<h4>Остаются: ${sum.left.length}</h4>`, sum.lost ? line(esc(lostText(sum.lost)), 'pg-warn') : '', things(sum.left));

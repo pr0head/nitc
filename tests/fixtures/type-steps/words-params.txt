@@ -39,7 +39,7 @@
   <span>меньше бросков</span>
   </button>
   </div>
-  <p class="pp-hint">Порталы и линки противника, которые мешают, план снесёт. Что и когда, показывает <button type="button" class="pp-to" data-act="ground">«Земля»</button>
+  <p class="pp-hint">Порталы и линки противника, которые мешают, план снесёт. Что и когда, показывают <button type="button" class="pp-to" data-act="ground">«Шаги»</button>
   </p>
   <h4>Исключённые порталы</h4>
   <p class="pp-hint">Нет. Нажмите портал на карте, чтобы исключить его. Исключённый портал противника план не сносит</p>
@@ -85,7 +85,7 @@
   <span>меньше бросков</span>
   </button>
   </div>
-  <p class="pp-hint">Порталы и линки противника, которые мешают, план снесёт. Что и когда, показывает <button type="button" class="pp-to" data-act="ground">«Земля»</button>
+  <p class="pp-hint">Порталы и линки противника, которые мешают, план снесёт. Что и когда, показывают <button type="button" class="pp-to" data-act="ground">«Шаги»</button>
   </p>
   <h4>Исключённые порталы</h4>
   <p class="pp-hint">Нет. Нажмите портал на карте, чтобы исключить его. Исключённый портал противника план не сносит</p>
@@ -128,7 +128,7 @@
   <span>меньше бросков</span>
   </button>
   </div>
-  <p class="pp-hint">Порталы и линки противника, которые мешают, план снесёт. Что и когда, показывает <button type="button" class="pp-to" data-act="ground">«Земля»</button>
+  <p class="pp-hint">Порталы и линки противника, которые мешают, план снесёт. Что и когда, показывают <button type="button" class="pp-to" data-act="ground">«Шаги»</button>
   </p>
   <h4>Исключённые порталы</h4>
   <p class="pp-hint">Нет. Нажмите портал на карте, чтобы исключить его. Исключённый портал противника план не сносит</p>
@@ -236,7 +236,7 @@
   <button type="button" data-act="raze" data-v="" class="" aria-pressed="false">Обходить</button>
   <button type="button" data-act="raze" data-v="1" class="on" aria-pressed="true">Планировать снос</button>
   </div>
-  <p class="pp-hint">Что и когда снести, показывает <button type="button" class="pp-to" data-act="ground">«Земля»</button>
+  <p class="pp-hint">Что и когда снести, показывают <button type="button" class="pp-to" data-act="ground">«Шаги»</button>
   </p>
   <h4>Исключённые порталы</h4>
   <p class="pp-hint">Нет. Нажмите портал на карте, чтобы исключить его. Исключённый портал противника план не сносит</p>
@@ -501,7 +501,7 @@
   <span>без возвратов</span>
   </button>
   </div>
-  <p class="pp-hint">Порталы и линки противника, которые мешают, план снесёт. Что и когда, показывает <button type="button" class="pp-to" data-act="ground">«Земля»</button>
+  <p class="pp-hint">Порталы и линки противника, которые мешают, план снесёт. Что и когда, показывают <button type="button" class="pp-to" data-act="ground">«Шаги»</button>
   </p>
   <h4>Исключённые порталы</h4>
   <p class="pp-hint">Нет. Нажмите портал на карте, чтобы исключить его. Исключённый портал противника план не сносит</p>
@@ -540,7 +540,7 @@
   <span>без возвратов</span>
   </button>
   </div>
-  <p class="pp-hint">Порталы и линки противника, которые мешают, план снесёт. Что и когда, показывает <button type="button" class="pp-to" data-act="ground">«Земля»</button>
+  <p class="pp-hint">Порталы и линки противника, которые мешают, план снесёт. Что и когда, показывают <button type="button" class="pp-to" data-act="ground">«Шаги»</button>
   </p>
   <h4>Исключённые порталы</h4>
   <div class="pp-row">

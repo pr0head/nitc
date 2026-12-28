@@ -31,7 +31,7 @@ test('the count at the place: not checked, then how many are new: none of what w
   await go('sky'); await wait(2000);
   assert.deepEqual([state(), app.counts.unchecked, app.counts.open], [`Проверено в ${clock()}`, false, 0]);
   assert.match(text(), /\| План пересекают 2 линка \( \| Enlightened 2 \| \)\. Чтобы их убрать, нужно снести 1 портал\. .*Снести: 1 \| «X» \| 2 линка/);
-  assert.doesNotMatch(text(), /шаг|Новое|Понятно/);
+  assert.doesNotMatch(text(), /шаги? \d|Новое|Понятно/);
   server.world.links.push(link(Z, Y)); await press('refresh'); await wait(3000);
   assert.equal(app.counts.open, 1);
   assert.match(text(), /Новое: 1 \| Линк \S+ – \S+ пересёк план/);
@@ -127,11 +127,11 @@ test('what was seen long ago is told of as of then, and there is «?»; so it is
   assert.equal(app.counts.unchecked, true, 'left while it waits, it has failed all the same');
 });
 
-test('a link of the player\'s own: undecided till «Земля» has its word, left standing it is told of as that', async () => {
+test('a link of the player\'s own: undecided till «Шаги» have their word, left standing it is told of as that', async () => {
   const S = portal('S', 300, 1000), T = portal('T', 320, 200);
   await start({ links: [{ ...link(S, T), faction: 'res' }], portals: [S, T] });
   await go('sky'); await wait(2000);
-  assert.match(text(), /Перекрасить: 1 \| Нужно вирусов JARVIS[^|]* \| «[ST]» \| 1 линк \| не решено в «Земле»/);
+  assert.match(text(), /Перекрасить: 1 \| Нужно вирусов JARVIS[^|]* \| «[ST]» \| 1 линк \| не решено в «Шагах»/);
   assert.equal(app.counts.open, 0);
   await go('ground'); await wait(1000); await pick(linkKey(S, T), '', true); await go('sky'); await wait(1000);
   const left = /Остаются: 1 \| Из-за ваших линков не кинуть линков плана: 1 \| Линк [ST] – [ST] \|/;
@@ -180,12 +180,12 @@ test('one left standing: the virus advised for another spares it at once; opened
   await comm(event('link_create', 'res', Date.now() - 1000, T, S)); await wait(1000);
   await comm(event('link_create', 'res', Date.now(), T, S)); await wait(1000);
   assert.deepEqual([app.counts.open, advised(), left()], [1, 'T2', undefined]);
-  assert.match(text(), /Новое: 1 .*Линк кинули заново \| Советуем вирус на «T»\. Перекрасить или оставить, решите в «Земле»/s);
+  assert.match(text(), /Новое: 1 .*Линк кинули заново \| Советуем вирус на «T»\. Перекрасить или оставить, решите в «Шагах»/s);
   localStorage.setItem('nitc.sky', kept); await tell('storage', { key: 'nitc.sky' }); await wait(1000);
   assert.deepEqual([advised(), left(), app.counts.open], ['P1', '1', 0], 'answered in another tab');
 });
 
-test('«Оставить» at «Земля» is known at «Небо»: after a virus taken back, and where nothing was picked', async () => {
+test('«Оставить» at «Шаги» is known at «Небо»: after a virus taken back, and where nothing was picked', async () => {
   const S = portal('S', 300, 1000), T = portal('T', 320, 200), P = portal('P', 200, -500), mine = (a, b) => ({ ...link(a, b), faction: 'res' }), ts = linkKey(T, S);
   await start({ links: [mine(T, S)], portals: [S, T, P] });
   await go('ground'); await wait(2000);

@@ -1,7 +1,7 @@
 // What a drawing is worth on the map as it is now, for two of them to be compared: only what can
 // really be built of it counts. No DOM and no map here.
 //
-// «Земля» counts the fields as if all in the way were taken down. Here a throw that can't be made
+// «Шаги» counts the fields as if all in the way were taken down. Here a throw that can't be made
 // as the plan is meant to be built is left out before counting: with «Обходить» that is one
 // a link, a field or a portal of the other faction bars; with «Планировать снос» only one that
 // stays barred after all is taken down.

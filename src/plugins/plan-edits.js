@@ -1,4 +1,4 @@
-// What the player changes in the steps of the plan on «Земля» and «Линковка». Each
+// What the player changes in the steps of the plan on «Шаги» and «Линковка». Each
 // → {shapes, route}, what to keep in the plan; nothing given is changed itself, so
 // what the plan had before is the way back. No DOM here.
 import { coordKey } from '../game/link-rules.js';

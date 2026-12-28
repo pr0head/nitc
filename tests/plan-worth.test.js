@@ -86,7 +86,7 @@ test('nothing can be built any more without taking down: said so, and «План
   assert.equal(again(star, under).error.code, 'covered');
 });
 
-test('what is said at «Земля» changes no drawing: «Пересчитать» keeps it, and a new one comes out the same', () => {
+test('what is said at «Шаги» changes no drawing: «Пересчитать» keeps it, and a new one comes out the same', () => {
   const sides = (it) => { const now = steps(it); return now.plan.links.map((e) => e.id).sort(); };
   for (const what of [...TYPES, 'max', 'once']) for (let seed = 1; seed <= 6; seed++) {
     const r = rng(seed), p = what === 'max' || what === 'once' ? planMax({ pass: what === 'once' ? 'once' : 'most' }) : plan(what), { portals, links } = steps(p).plan;
@@ -118,7 +118,7 @@ test('a portal leaves the drawing: its role, the start, the end and the links le
   assert.deepEqual([back.start, back.end, back.roles.size], [null, null, 0]);
 });
 
-test('the keys in hand count: the way and the numbers of the card are those of «Земля»', () => {
+test('the keys in hand count: the way and the numbers of the card are those of «Шаги»', () => {
   const p = plan('fan'), keys = new Map(D.portals.map((q) => [q.id, 0])), stock = (id) => keys.get(id) ?? 0;
   const free = again(p, D, { change: { out: [vertexOf(p)] } }), got = again(p, D, { change: { out: [vertexOf(p)] }, keys });
   const now = steps(got.next, D, { stock });
@@ -184,7 +184,7 @@ test('random, «Максимум полей»: a part is thrown, obstacles come 
     let d = district({ kind: r.pick(KINDS), n: 12 + r.int(20), side: 1500, seed, neutral: 0.1, links: r.int(4), enemy: 0.1 }), thrown = [], had = new Set();
     let hand = new Map(d.portals.map((x) => [x.id, r.int(4)]));
     const recipe = emptyRecipe('max', { ring: d.ring });
-    const count = (it) => planSteps(input(it, d, { thrown, keys: hand })), of = (it) => worthOf(count, { shapes: dropArrows({ shapes: it.shapes }).shapes, route: changeRoute(it.route, (o) => { o.roles.clear(); o.start = o.end = null; }) }, true); // the drawing, whatever is said at «Земля»
+    const count = (it) => planSteps(input(it, d, { thrown, keys: hand })), of = (it) => worthOf(count, { shapes: dropArrows({ shapes: it.shapes }).shapes, route: changeRoute(it.route, (o) => { o.roles.clear(); o.start = o.end = null; }) }, true); // the drawing, whatever is said at «Шаги»
     const first = recalc({ recipe, plan: { shapes: [], route: null, area: null }, data: d, faction: 'res', keys: hand });
     if (!first.next) continue;
     let p = { type: 'max', ...first.next };
@@ -256,7 +256,7 @@ test('«Планировать снос» and a link of the others across the ba
   const got = again(p, enemy, { change: { capture: true } });
   assert.ok(got.next, JSON.stringify(got.error));
   assert.equal(worth(got.next, enemy, true).bars.size, 0);
-  assert.ok(steps(got.next, enemy).hurdles.length > 0, '«Земля» has it taken down');
+  assert.ok(steps(got.next, enemy).hurdles.length > 0, '«Шаги» have it taken down');
   assert.ok(got.stats.fields > 0);
   // a field of theirs with that link for a side goes with it
   const w = portalAt('w', mx + 9000, my + 9000, { faction: 'enl' }), [u, v] = enemy.portals.slice(-2);

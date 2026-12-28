@@ -4,13 +4,13 @@
 // link. No DOM and no map here.
 //
 // The drawing is what is worked out here: by the parameters, the map and what is thrown already. Who throws, where
-// to begin and in what order is of its steps («Земля»), and no drawing is chosen by it: two of them are compared as the
+// to begin and in what order is of its steps («Шаги»), and no drawing is chosen by it: two of them are compared as the
 // app alone would throw them (alone).
 //
 // Kept through a new calculation: the thrown links and the way they were thrown, the arrows,
 // roles, links left out, what to take down, where to begin and to finish, colours; the links
 // put off are put off anew; the player's own order if it costs no field (keepOwn). The fields
-// are always counted by planSteps(), as «Земля» does.
+// are always counted by planSteps(), as «Шаги» does.
 //
 // Of a drawing made by these very parameters the best goes on (plan-worth.js): the new one, the one there
 // is, or what can still be built of that one. One of as many fields as possible is good for any parameters that
@@ -233,7 +233,7 @@ function work({ recipe, plan, data, faction, thrown = [], hold, tasks = new Map(
   const { next, ids, pins, portals, lost: gone } = best ?? {};
   const begun = thrown.length || tasks.size || hold?.size;
   const area = (list, of, way) => cleanRecipe({ ...recipe, ...(KINDS[type].anchors === 1 && { anchor: recipe.base[0].id ?? '' }), made: [linksHash(list), ...recipeHashes(recipe)], seen: raze ? seenOf(of.hurdles, when) : null, held: heldOf(recipe, g.zoned.all, begun ? null : { rev: drawingRev(list, way), path: of.total.path }) });
-  // the numbers of «Земля»; less: the fields the links left out cost
+  // the numbers of «Шаги»; less: the fields the links left out cost
   const told = (it, now, all) => { const got = figures(now, recipe); return { ...got, less: got.skipped ? all().total.fields - got.fields : 0 }; };
   // the steps with the links left out: often there already
   const counted = (it, value) => (openRoute(it.route).skip.size || value.bars.size ? count(it) : value.now);
@@ -265,7 +265,7 @@ function hubName(shapes, portals) {
   const [key] = [...n].reduce((a, b) => (b[1] > a[1] || (b[1] === a[1] && b[0] < a[0]) ? b : a), ['', 0]);
   return portals.find((p) => coordKey(p) === key)?.name ?? '';
 }
-// without what the player says at «Земля»: the drawing and the order it was worked out with
+// without what the player says at «Шаги»: the drawing and the order it was worked out with
 const unsaid = ({ shapes, route }, calculated) => ({ shapes: calculated ? dropArrows({ shapes }).shapes : shapes, route: changeRoute(route, (o) => { o.steps = o.start = o.end = null; o.auto = false; for (const k of ['roles', 'late', 'round']) o[k].clear(); }) });
 const noSkips = (route) => (openRoute(route).skip.size ? changeRoute(route, (o) => { o.skip.clear(); }) : route);
 function mostOf(shapes) {

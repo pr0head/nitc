@@ -1,5 +1,5 @@
 // What is new for «Небо»: which of the things in the way of the plan have come since the plan was first looked at. «Небо» only
-// watches: what to do about a thing is decided at «Земля», and nothing here is an answer to it but «Оставить» about a link of the
+// watches: what to do about a thing is decided at «Шаги», and nothing here is an answer to it but «Оставить» about a link of the
 // player's own, which is given there and kept here, on this device: the plan and its version stay as they are.
 //
 // Each thing goes by its own id (the two ends of a link, the three corners of a field), not by the portal it falls with: that
@@ -187,7 +187,7 @@ export function createAsk({ store = skyMarks, clock = () => Date.now() } = {}) {
       flush();
       return news;
     },
-    // «Понятно» about these hurdles; leave: «Оставить» at «Земля» and in the linking
+    // «Понятно» about these hurdles; leave: «Оставить» at «Шаги» and in the linking
     accept(hurdles, at, { leave = false } = {}) {
       for (const h of hurdles) set(h.id, markOf(h, at, leave && h.mine ? LEFT : KNOWN));
       flush();

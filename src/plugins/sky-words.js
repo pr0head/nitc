@@ -33,10 +33,10 @@ export function titleText(now, { hurdles, portal }) {
 }
 // how many throws of the plan these hurdles are in the way of
 const throwsOf = (hurdles) => new Set(hurdles.flatMap((h) => h.over)).size;
-// what comes of a new thing. Nothing is decided here: one's own is asked about at «Земля»
+// what comes of a new thing. Nothing is decided here: one's own is asked about at «Шаги»
 export function newsAdvice(now, { hurdles: [h], portal }) {
   if (h.others) return h.mine ? 'Снимут другие' : 'Снесут другие';
-  if (h.mine) return h.portal ? `План снимет его вирусом на ${nameIn(now, h.portal)}` : `${portal ? `Советуем вирус на ${nameIn(now, portal)}. ` : ''}Перекрасить или оставить, решите в «Земле»`;
+  if (h.mine) return h.portal ? `План снимет его вирусом на ${nameIn(now, h.portal)}` : `${portal ? `Советуем вирус на ${nameIn(now, portal)}. ` : ''}Перекрасить или оставить, решите в «Шагах»`;
   return h.portal ? `План снесёт ${nameIn(now, h.portal)}` : 'План его обходит';
 }
 const AGAIN = { made: ['Линк кинули заново', 'Поле поставили заново'], back: ['Линк снова на карте', 'Поле снова на карте'] };

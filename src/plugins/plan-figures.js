@@ -1,5 +1,5 @@
 // What is said of a plan beside its parameters: whether the player has worked on it by hand,
-// whether it was made by other parameters, and its numbers, read off the steps «Земля» has
+// whether it was made by other parameters, and its numbers, read off the steps «Шаги» have
 // (plan-steps.js). No DOM and no map here.
 import { coordKey } from '../game/link-rules.js';
 import { drawingRev, eachSide } from './plan-format.js';
@@ -31,7 +31,7 @@ export function outsideZone(shapes, recipe, thrown = []) {
 // the drawing was made by other parameters than these
 export const outdated = ({ shapes }, recipe) => !!shapes.length && !!recipe.made && recipeHash(recipe) !== recipe.made[1];
 
-// now: planSteps() of the plan; recipe: its parameters. fields, path, ap: as in «Земля»; what else, is by the type
+// now: planSteps() of the plan; recipe: its parameters. fields, path, ap: as in «Шаги»; what else, is by the type
 // (`numbers` of plan-types.js)
 export function figures(now, recipe) {
   const { total, plan } = now, base = recipe.base.map(coordKey), all = [...plan.links, ...plan.skipped];

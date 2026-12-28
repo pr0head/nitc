@@ -233,7 +233,7 @@ export function createCrossCheck({ container, map, engine, names, ov, markerPane
     counted = { id, links: hurdles.length - fields, fields, open: ask.count(now) + live.news.count, near: new Set(now.steps.filter((s) => !s.done).slice(0, NEAR).flatMap((s) => s.links.map((e) => e.id))) };
     count(true);
   }
-  // «Оставить» at «Земля» and in the linking. alone: no edit of the plan comes after it
+  // «Оставить» at «Шаги» and in the linking. alone: no edit of the plan comes after it
   function keep(hurdles, alone) {
     ask.accept(hurdles, Date.now(), { leave: true });
     if (alone) answered();
@@ -457,7 +457,7 @@ export function createCrossCheck({ container, map, engine, names, ov, markerPane
   panel.innerHTML = '<div class="dx-body"></div>';
   panel.append(sky.el, ground.el);
   dock.add('sky', { el: panel, title: 'Небо' });
-  dock.add('ground', { el: panel, title: 'Земля' });
+  dock.add('ground', { el: panel, title: 'Шаги' });
   const body = panel.querySelector('.dx-body');
   // the zones and the base, else the portals
   const placeOf = (steps) => { const points = zonePoints(planRecipe()); return points.length ? points : steps?.plan.portals ?? []; };

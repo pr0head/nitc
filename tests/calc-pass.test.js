@@ -14,7 +14,7 @@ import { rng } from './fixtures/random-plans.js';
 const once = (d, said = {}, more = {}) => build(d, 'once', said, { effort: 0.2, ...more });
 const throwsOf = (b) => b.now.steps.filter((s) => s.todo.length).map((s) => s.portal.key);
 
-test('every portal is come to once, every throw can be made, and the fields are those of «Земля»', () => {
+test('every portal is come to once, every throw can be made, and the fields are those of «Шаги»', () => {
   for (let seed = 1; seed <= 24; seed++) {
     const d = districtOf({ kind: KINDS[seed % 4], n: [12, 30, 50][seed % 3], how: seed % 2 ? 'busy' : 'clean', seed }), b = once(d), said = `seed ${seed}`;
     assert.ok(b.made, said);
@@ -24,7 +24,7 @@ test('every portal is come to once, every throw can be made, and the fields are 
     const from = b.made.throws.map(([i]) => i), turns = from.filter((i, k) => i !== from[k - 1]);
     assert.equal(new Set(turns).size, turns.length, `${said}: nobody throws at two visits`);
     const seen = throwsOf(b);
-    assert.equal(new Set(seen).size, seen.length, `${said}: nor in the steps of «Земля»`);
+    assert.equal(new Set(seen).size, seen.length, `${said}: nor in the steps of «Шаги»`);
   }
 });
 

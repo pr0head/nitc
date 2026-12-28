@@ -9,7 +9,7 @@ const el = () => {
   const found = new Map(), classes = new Set(), it = { style: {}, dataset: {}, hidden: false, children: [], textContent: '', innerHTML: '', offsetLeft: 0, offsetWidth: 100, scrollWidth: 0, clientWidth: 100,
     classList: { add: (c) => classes.add(c), remove: (c) => classes.delete(c), toggle: (c, on) => (on ? classes.add(c) : classes.delete(c)), contains: (c) => classes.has(c) },
     append() {}, prepend() {}, before() {}, remove() {}, setAttribute() {}, addEventListener() {}, contains: () => false, getBoundingClientRect: () => ({ left: 900, top: 0, width: 100, height: 40 }),
-    cloneNode() { copies++; return el(); }, querySelector(s) { if (!found.has(s)) found.set(s, el()); return found.get(s); }, querySelectorAll: (s) => (s === 'b' ? ['draw', 'sky', 'ground', 'run'].map((p) => it.querySelector(`[data-place=${p}]`).querySelector('b')) : []) };
+    cloneNode() { copies++; return el(); }, querySelector(s) { if (!found.has(s)) found.set(s, el()); return found.get(s); }, querySelectorAll: (s) => (s === 'b' ? ['draw', 'ground', 'run', 'sky'].map((p) => it.querySelector(`[data-place=${p}]`).querySelector('b')) : []) };
   made.push(it);
   return it;
 };

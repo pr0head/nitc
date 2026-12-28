@@ -231,7 +231,7 @@ test('an error of the server, a lost connection', async () => {
   }
 });
 
-test('З6: «Земля» right after the calculation loads nothing of the map', async () => {
+test('З6: «Шаги» right after the calculation load nothing of the map', async () => {
   const s = server(district({ n: 60, side: 3000, seed: 4 })), got = await calcOn(s).start(star(s.d));
   s.pass(30_000);
   const keys = new Set(got.next.shapes.flatMap((q) => q.latLngs.map(coordKey))), portals = s.d.portals.filter((p) => keys.has(coordKey(p))).map((p) => ({ ...p, key: coordKey(p) }));

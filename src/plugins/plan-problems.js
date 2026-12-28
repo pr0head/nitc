@@ -1,4 +1,4 @@
-// What «Земля» asks the player to look at: the steps of the plan (plan-steps.js) held
+// What «Шаги» asks the player to look at: the steps of the plan (plan-steps.js) held
 // against what is known of its portals, the keys and the items. Counted for one agent
 // of the player's level who builds it all. No DOM here; the words are plan-ground.js's.
 import { GAME } from '../config.js';

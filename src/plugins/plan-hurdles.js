@@ -1,4 +1,4 @@
-// What stands in the way of the plan, as «Земля» and «Небо» show it: a link or a field in words, what can be
+// What stands in the way of the plan, as «Шаги» and «Небо» show it: a link or a field in words, what can be
 // done about it, what that costs, and the edit it comes to. HTML as text here; the names are the players'
 // and are escaped. What is pressed is the panel's (`data-act`, `data-raze`).
 import { distanceM } from '../map/geo.js';

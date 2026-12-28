@@ -82,7 +82,7 @@ function grid(box, count) {
 }
 
 // type: see `ground` of plan-types.js; recipe: plan-recipe.js, all its parameters said; data: a load of the
-// map; faction: the agent's; thrown: [[from, to]], points, in the order thrown. What the player says at «Земля», who throws
+// map; faction: the agent's; thrown: [[from, to]], points, in the order thrown. What the player says at «Шаги», who throws
 // and where to begin, is of the steps and not of the drawing: nothing of it comes here
 export function calcGround({ type, recipe, data, faction = null, thrown = [] }) {
   const { ground: { beyond, over: across } } = KINDS[type];

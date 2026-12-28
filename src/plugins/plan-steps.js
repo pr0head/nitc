@@ -1,7 +1,7 @@
 // The steps the plan is built in, all of them: the throws in their order
 // (draw-linkorder.js) and before each what it needs — a portal in the way taken
 // down, the portals of the link taken and complete, a key in hand. One calculation
-// for «Земля», «Линковка», «Небо» and the prices of the player's changes. No DOM and
+// for «Шаги», «Линковка», «Небо» and the prices of the player's changes. No DOM and
 // no map here.
 //
 // A link stands (it is thrown) if it is marked so or the map shows it and it is the

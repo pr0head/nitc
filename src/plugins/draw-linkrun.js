@@ -14,7 +14,7 @@
 // throws are read from the map, everybody with the same plan sees the same progress.
 //
 // A throw that can't be made has its way out under it: run-fail.js. What is chosen
-// there is an edit of the plan, as at «Земля», and the linking goes on by it.
+// there is an edit of the plan, as at «Шаги», and the linking goes on by it.
 //
 // The marks are kept from the first place of the plan opened, whichever it is, and
 // while the plan is open: with another place on screen or the plan hidden they are

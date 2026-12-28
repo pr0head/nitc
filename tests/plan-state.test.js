@@ -6,6 +6,10 @@ const at = (place, extra) => ({ ...EMPTY, shown: true, planId: 'a', place, ...ex
 const hidden = (place) => at(place, { shown: false });
 const go = (state, type, extra) => next(state, { type, ...extra });
 
+test('the places stand in the order of the work: drawn, planned, thrown, watched', () => {
+  assert.deepEqual(PLACES, ['draw', 'ground', 'run', 'sky']);
+});
+
 test('«Планы»: the list, or the hidden plan where it was left, without a tool', () => {
   assert.deepEqual(go(EMPTY, 'plans'), { state: EMPTY, catalog: true });
   assert.equal(go(at('run'), 'plans').catalog, true);

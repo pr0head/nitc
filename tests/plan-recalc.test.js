@@ -442,7 +442,7 @@ test('a link that stood before the plan has fallen and is left out, then stands 
   assert.deepEqual([[...openRoute(got.next.route).skip], got.lost.skips], [[id], 0]);
 });
 
-test('what is told of a plan: the numbers of «Земля», and whether it was made by these parameters', () => {
+test('what is told of a plan: the numbers of «Шаги», and whether it was made by these parameters', () => {
   const p = plan('fan'), f = figures(steps(p), recipeOf(p));
   assert.deepEqual([f.fields, f.ap], [steps(p).total.fields, steps(p).total.ap]);
   assert.equal(outdated(p, recipeOf(p)), false);
@@ -531,7 +531,7 @@ test('«Планировать снос» notes what of the other factions it wa
   assert.ok(some > 20, String(some));
 });
 
-test('an anchor that throws, by its role: when its eight are gone it takes links, as at «Земля», and no zone comes to nothing', () => {
+test('an anchor that throws, by its role: when its eight are gone it takes links, as at «Шаги», and no zone comes to nothing', () => {
   const zones = [[-1000, 1800], [-1000, 3600], [-1000, 5400]].map(([x, y]) => [x, y, x + 1500, y + 1200]), base = [portalAt('a', -2500, 0), portalAt('b', 2500, 0)];
   const r = rng(3), tops = zones.flatMap(([x1, y1, x2, y2], k) => Array.from({ length: 12 }, (_, i) => portalAt(`z${k}-${i}`, x1 + r.next() * (x2 - x1), y1 + r.next() * (y2 - y1))));
   const data = { portals: [...base, ...tops].map((p) => ({ faction: 'res', level: 8, resoCount: 8, ...p })), links: [], fields: [], corners: [], truncated: {} };

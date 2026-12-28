@@ -1,4 +1,4 @@
-// The prices of what can be changed at «Земля», counted before the press: links left out, the list of the
+// The prices of what can be changed at «Шаги», counted before the press: links left out, the list of the
 // player's dropped, a portal to begin or to finish at. The steps as they come out of that very change. No DOM here: they are counted
 // in the worker too (plan-aside.js).
 import { dropOrder, priceOf, sayEdge, skipLinks } from './plan-edits.js';

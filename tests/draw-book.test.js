@@ -34,7 +34,7 @@ function open(type = 'star') {
     },
     input: () => ({ shapes: u.plan.shapes, route: u.plan.route, faction: 'res', data: D }),
     steps: () => planSteps(u.input()),
-    // at «Земля»
+    // at «Шаги»
     set(change) { plans.setRoute(change.route, { shapes: change.shapes }); },
     all: () => clone({ shapes: u.plan.shapes, route: u.plan.route ?? null, area: u.plan.area, name: u.plan.name }),
   };
@@ -73,7 +73,7 @@ test('П5: undone while it is being worked out: the parameter goes back, the edi
   assert.equal(handEdits(u.plan), 'links');
 });
 
-test('П5: after a role given at «Земля» the undo returns the order, the role stays, and so do later skips and arrows', () => {
+test('П5: after a role given at «Шаги» the undo returns the order, the role stays, and so do later skips and arrows', () => {
   const u = open(), now = u.steps(), s = now.steps.find((x) => x.todo.length > 1);
   u.set(putOff(u.input(), now, s, s.todo[0]).change);
   u.set(setEdge(u.input(), 'end', now.steps[2].portal));

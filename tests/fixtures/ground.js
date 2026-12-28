@@ -1,4 +1,4 @@
-// What «Земля» writes into the shapes on screen (draw-linkplan.js, which needs a
+// What «Шаги» write into the shapes on screen (draw-linkplan.js, which needs a
 // map to load): a link turned, the order numbered, both reset. In place, as there.
 import { coordKey, linkKey, pairKey } from '../../src/game/link-rules.js';
 

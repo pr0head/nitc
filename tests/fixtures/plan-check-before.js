@@ -1,5 +1,5 @@
 // The check as it was at f019ccf, before a plan could be looked at in parts: what it cost is held against now
-// The check of the plan, one for «Земля» and «Линковка»: the map around the plan
+// The check of the plan, one for «Шаги» and «Линковка»: the map around the plan
 // loaded whole, then what the plan makes ask for — the keys, the cards of the
 // portals whose range or slots are in doubt, the items. And what is said of it. No
 // DOM here, and the requests are the caller's (draw-crosses.js).

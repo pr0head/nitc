@@ -182,7 +182,7 @@ export async function pressRun(act) {
 // an event of the page itself
 export async function tell(type, e) { page.tell(type, e); await settle(); }
 // a choice in a list: ids of the hurdles, what is picked
-// at «Земля» with ground
+// at «Шаги» with ground
 export async function pick(ids, value, ground = false) { panels.sky.kids[+ground].tell('change', { target: { dataset: { raze: ids }, value, blur() {} } }); await settle(); }
 export const maps = (from = 0) => server.log.slice(from).filter((x) => x.path.startsWith('map')).length;
 cross.show();

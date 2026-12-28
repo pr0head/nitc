@@ -1,4 +1,4 @@
-// «Земля»: what building the plan takes, in one panel. On top what needs the player's
+// «Шаги»: what building the plan takes, in one panel. On top what needs the player's
 // eye (plan-problems.js) with what can be done about it, below the order of the steps
 // (plan-steps.js): where to begin and to finish, each step with the way to move it. On
 // the map the arrows of the links, the numbers of the steps, the picked portal.

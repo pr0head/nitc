@@ -22,7 +22,7 @@ function fine(b, d, said, { less = 0, ...more } = {}) {
   assert.equal(walk(b.shapes, d, { left: razed(b.g), said, ...more }), b.made.fields.length, `fields, throw by throw ${said}`);
 }
 
-test('С1: what is worked out is what «Земля» comes to, and can be built throw by throw', () => {
+test('С1: what is worked out is what «Шаги» come to, and can be built throw by throw', () => {
   for (let seed = 1; seed <= 90; seed++) {
     const r = rng(seed), n = 5 + r.int(seed % 10 ? 60 : 200);
     const d = district({ kind: KINDS[seed % 4], n, side: 800 + r.int(3000), seed, enemy: 0.2 * r.next(), links: r.int(n / 5), own: r.int(6), low: 0.2 });

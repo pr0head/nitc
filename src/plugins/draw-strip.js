@@ -47,7 +47,7 @@ export function restText({ empty, own, links, fields, open, ...known }, { onShow
   if (empty) return { title: 'В плане пока нет линков', text: 'Включите «Линию» или «Треугольник».' };
   if (own) return { title: `Линки плана пересекают друг друга: ${own}`, text: 'На месте жёлтого креста построится только один из двух.', buttons: [{ label: 'Показать', onClick: onShow }] };
   const { less, asOf } = knownOf(known), sure = less && (asOf ? `проверено в ${clock(asOf)}` : 'проверено не всё');
-  if (links + fields) return { title: `Мешают ${[links && `линки: ${links}`, fields && `поля: ${fields}`, open && `нового: ${open}`, sure].filter(Boolean).join(', ')}`, text: 'Что мешает, показывает «Небо». Что с этим делать, решите в «Земле».', buttons: [{ label: 'Показать', onClick: onSky }] };
+  if (links + fields) return { title: `Мешают ${[links && `линки: ${links}`, fields && `поля: ${fields}`, open && `нового: ${open}`, sure].filter(Boolean).join(', ')}`, text: 'Что мешает, показывает «Небо». Что с этим делать, решите в «Шагах».', buttons: [{ label: 'Показать', onClick: onSky }] };
   // links of the plan that fell, a portal taken
   if (open) return { title: `Нового в «Небе»: ${open}`, text: 'Упали линки плана или захвачен его портал.', buttons: [{ label: 'Показать', onClick: onSky }] };
   return null;

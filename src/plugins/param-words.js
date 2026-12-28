@@ -23,7 +23,7 @@ export function moreText(s, zone) {
     s.skipped > 0 && `пропущено линков: ${num(s.skipped)}`].filter(Boolean).join(', ');
 }
 export const nestMore = (s) => `Порталов: ${num(s.portals)}, линков: ${num(s.links)}, ${apText(s)}`;
-// for the links and the fields, as «Земля» has it
+// for the links and the fields, as «Шаги» has it
 const apText = ({ ap }) => `≈ ${num(ap)} AP`;
 export const changeOf = (was, now) => (was == null ? `Полей: ${num(now)}` : was === now ? `Полей по-прежнему ${num(now)}` : `Полей: ${num(was)} → ${num(now)}`);
 
@@ -39,11 +39,11 @@ export function lostText(lost) {
 const unrazed = (was, raze) => (raze || was.barred <= (was.bad ?? 0) ? '' : 'без сноса ');
 // what: «Зона изменена», none: what is in sight already isn't told; result: of recalc(); asked: by «Пересчитать», then what stood in the way is told
 export function doneText(what, { was, stats, lost }, { asked = false, raze = false } = {}) {
-  return [what, asked && was?.barred > 0 && `Раньше ${unrazed(was, raze)}было не кинуть линков: ${num(was.barred)}`, what && changeOf(was?.fields, stats.fields), stats.bad > 0 && `Не кинуть линков: ${num(stats.bad)}, посмотрите «Землю»`, lostText(lost)].filter(Boolean).join('. ');
+  return [what, asked && was?.barred > 0 && `Раньше ${unrazed(was, raze)}было не кинуть линков: ${num(was.barred)}`, what && changeOf(was?.fields, stats.fields), stats.bad > 0 && `Не кинуть линков: ${num(stats.bad)}, посмотрите «Шаги»`, lostText(lost)].filter(Boolean).join('. ');
 }
 
 // «Пересчитать» has found nothing better
-export const sameText = ({ stats }) => ['План не изменился: по свежей карте лучше не выходит', stats.barred > 0 && `Не кинуть линков: ${num(stats.barred)}, посмотрите «Землю»`].filter(Boolean).join('. ');
+export const sameText = ({ stats }) => ['План не изменился: по свежей карте лучше не выходит', stats.barred > 0 && `Не кинуть линков: ${num(stats.barred)}, посмотрите «Шаги»`].filter(Boolean).join('. ');
 
 // The portals of the plan the zone hasn't: names of them. In the panel, by the button that takes them in
 export const beyondText = (names) => (names.length === 1 ? `Портал${quoted(names[0])} вне зоны` : `Вне зоны порталов плана: ${num(names.length)}`);
