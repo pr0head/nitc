@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { planSteps } from '../src/plugins/plan-steps.js';
 import { setRaze } from '../src/plugins/plan-edits.js';
+import { plainOf } from '../src/plugins/sky-ask.js';
 import { blindText, chatFeed, chatLoss, chatLosses, chatQuestion, feedText, groupsOf, lossAdvice, lossTitle, newsTitle, watchText } from '../src/plugins/sky-words.js';
 import { coordKey } from '../src/game/link-rules.js';
 import { portalAt } from './fixtures/districts.js';
@@ -15,7 +16,7 @@ const count = ({ links = [], fields = [], faction = 'res', route = null, portals
   const input = { shapes: [{ type: 'polygon', color: '#a24ac3', latLngs: [A, B, C].map(({ lat, lng }) => ({ lat, lng })) }], route, thrown: [], faction, advise: true, data: { portals, corners: [], links: links.map(([a, b, f = 'enl']) => ({ id: a.id + b.id, a, b, faction: f })), fields, names: new Map([...portals, ...links.flat().filter((p) => p.lat), ...fields.flatMap((f) => f.v)].map((p) => [coordKey(p), p.name])), wholes: new Map(), sinces: new Map() } };
   return { input, now: planSteps(input) };
 };
-const say = (now, more = {}) => chatQuestion({ now, group: groupsOf(now, now.hurdles)[0], plan: 'Центр', at: AT, link, ...more });
+const say = (now, more = {}) => chatQuestion({ now, group: groupsOf(plainOf(now.hurdles))[0], plan: 'Центр', at: AT, link, ...more });
 
 test('К1: the questions in the words of the plan', () => {
   const { input, now } = count({ links: [[E, F]] });
@@ -31,7 +32,7 @@ test('К1: the questions in the words of the plan', () => {
   const many = count({ links: [[E, F], [E, G]] }).now;
   assert.match(say(many), /^План «Центр», 13:56\. Мешают 2 линка Enlightened, не кинуть \d линк\S* плана\.\nСнести: Почта https:\S+$/);
   const field = count({ fields: [{ id: 'f', faction: 'enl', v: [named('U', 'Угол', -300, -200, 'enl'), named('V', 'Вокзал', 300, -200, 'enl'), named('W', 'Верх', 0, 400, 'enl')] }] }).now;
-  assert.match(say(field), /^План «Центр», 13:56\. Мешают линк и поле Enlightened, не кинуть 2 линка плана\.\nСнести: Вокзал https:\S+$/, 'its side is a link');
+  assert.match(say(field), /^План «Центр», 13:56\. Линк Enlightened \S+ – \S+ пересёк \d линк\S* плана\.\nСнести: Вокзал https:\S+$/, 'its side is a link: the field is no news besides');
   const wide = count({ fields: [{ id: 'f', faction: 'enl', v: [named('U', 'Угол', -3000, -2000, 'enl'), named('V', 'Вокзал', 4000, -2000, 'enl'), named('W', 'Верх', 500, 5000, 'enl')] }] }).now;
   assert.match(say(wide), /^План «Центр», 13:56\. Поле Enlightened накрыло порталов: 3, не кинуть 3 линка\.\nСнести: Вокзал https:\S+$/);
   const [f] = wide.hurdles, one = { ...f, under: new Set([coordKey(A)]) };
@@ -57,7 +58,7 @@ test('К1: no question, loss or line has coordinates, whatever the plan', () => 
     const { input } = randomWar(rng(seed));
     for (const faction of ['res', null]) {
       const now = planSteps({ ...input, faction, advise: true });
-      for (const group of groupsOf(now, now.hurdles)) {
+      for (const group of groupsOf(now.hurdles)) {
         const text = chatQuestion({ now, group, plan: 'П', at: seed % 2 ? AT : 0, link });
         assert.doesNotMatch(text, /\d{2}\.\d{3,}|undefined|null|NaN|\[object/);
         assert.match(text, /^План «П»(, 13:56)?\. \S.*[\n ](Снести|Просим снести|Просим применить вирус|Нужен вирус на|Концы)/s);
@@ -75,14 +76,14 @@ test('К2: a name is text: marks in it stay as they are, a line break doesn\'t',
   assert.ok(chatFeed({ rec: { type: 'near', nick: bad, what: 'raze', p: { id: '1', name: bad }, by: { name: '' }, m: 0, at: AT }, plan: 'Ц', link }).includes(`${bad} снёс ${bad} `));
 });
 test('the titles of the losses, what is said at another place, the line of the watching', () => {
-  const p = { name: 'Кафе', key: 'k' }, q = { name: 'Музей' }, now = { steps: [{ n: 8, done: false, portal: { key: 'k' }, todo: [{ id: 'l' }] }] };
+  const p = { name: 'Кафе', key: 'k' }, q = { name: 'Музей' };
   const taken = { kind: 'portal', key: 'k', held: true, p, ids: [1, 2, 3] }, link1 = { kind: 'link', id: 'l', ends: [p, q] };
-  assert.deepEqual([lossTitle(taken), lossAdvice(now, taken)], ['Противник захватил «Кафе», упало линков плана: 3', 'Снести и захватить заново: шаг 8']);
+  assert.deepEqual([lossTitle(taken), lossAdvice(taken)], ['Противник захватил «Кафе», упало линков плана: 3', 'Снести и захватить заново']);
   assert.deepEqual([lossTitle({ ...taken, ids: [] }), lossTitle({ ...taken, held: false })], ['Противник захватил «Кафе»', 'Портал «Кафе» снесли, упало линков плана: 3']);
-  assert.deepEqual([lossTitle(link1), lossAdvice(now, link1)], ['Упал линк плана Кафе – Музей', 'Кинуть заново: шаг 8']);
+  assert.deepEqual([lossTitle(link1), lossAdvice(link1)], ['Упал линк плана Кафе – Музей', 'Кинуть заново']);
   const { now: war } = count({ links: [[E, F]] }), h = war.hurdles[0];
   assert.equal(newsTitle(war, [{ kind: 'hurdle', h }]), 'Новая помеха: линк Почта – Гидрант пересёк план');
-  assert.equal(newsTitle(war, [{ kind: 'hurdle', h }, { kind: 'link', x: link1 }, { kind: 'link', x: link1 }]), 'Новых вопросов в «Небе»: 3');
+  assert.equal(newsTitle(war, [{ kind: 'hurdle', h }, { kind: 'link', x: link1 }, { kind: 'link', x: link1 }]), 'Новое в «Небе»: 3');
   assert.equal(newsTitle(war, [{ kind: 'portal', x: { ...taken, ids: new Map([[1, []], [2, []]]) } }]), 'Противник захватил «Кафе», упало линков плана: 2');
   const w = (more, partly) => watchText({ state: 'on', at: AT, since: AT - 1000, ...more }, { partly }, AT + 23_000);
   assert.deepEqual([w({}), w({}, true), w({ at: AT - 200_000, since: 0 }), w({ at: 0 }), w({ at: AT + 22_000 })], ['● Слежу · 20 с назад', '● Слежу · 20 с назад, проверено не всё', '● Слежу · 4 мин назад', '● Слежу', '● Слежу · только что']);

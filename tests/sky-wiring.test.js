@@ -25,14 +25,19 @@ async function start({ links = [], portals = [], shapes = [tri(A, B, C)], most =
 }
 beforeEach(() => hide(false));
 
-test('the count at the place: not checked, then how many wait, then «Понятно» takes them off at once', async () => {
+test('the count at the place: not checked, then how many are new: none of what was there at the first look; «Понятно» takes the mark off at once', async () => {
   await start({ links: [link(X, Y), link(X, Z)] });
   assert.deepEqual([app.counts.unchecked, app.counts.empty], [true, false], 'the map is away: nothing is known');
   await go('sky'); await wait(2000);
-  assert.deepEqual([state(), app.counts.unchecked, app.counts.open], [`Проверено в ${clock()}`, false, 2]);
+  assert.deepEqual([state(), app.counts.unchecked, app.counts.open], [`Проверено в ${clock()}`, false, 0]);
+  assert.match(text(), /\| План пересекают 2 линка \( \| Enlightened 2 \| \)\. Чтобы их убрать, нужно снести 1 портал\. .*Снести: 1 \| «X» \| 2 линка/);
+  assert.doesNotMatch(text(), /шаг|Новое|Понятно/);
+  server.world.links.push(link(Z, Y)); await press('refresh'); await wait(3000);
+  assert.equal(app.counts.open, 1);
+  assert.match(text(), /Новое: 1 \| Линк \S+ – \S+ пересёк план/);
   await press('ok');
-  assert.equal(app.counts.open, 0, 'both fall with X');
-  assert.match(text(), /Всё решено\. Мешающих линков: 2\./);
+  assert.deepEqual([app.counts.open, app.counts.links], [0, 3]);
+  assert.doesNotMatch(text(), /Новое/);
 });
 
 test('the first request fails: the wait told of is kept, and the check goes on by itself; not when the place is left', async () => {
@@ -48,7 +53,7 @@ test('the first request fails: the wait told of is kept, and the check goes on b
     assert.equal(state(), `${say} через ${ms / 2000} с`);
     assert.equal(maps(), 1);
     await wait(ms / 2 + 2000);
-    assert.deepEqual([maps(), app.counts.unchecked, app.counts.open], [2, false, 1], String(no));
+    assert.deepEqual([maps(), app.counts.unchecked, app.counts.links], [2, false, 1], String(no));
     assert.match(state(), /^Проверено в/);
   }
   await start(); server.fail = () => 500;
@@ -113,49 +118,48 @@ test('what was seen long ago is told of as of then, and there is «?»; so it is
 
   // three minutes old, but the check since has failed
   await start({ links: [link(X, Y)] });
-  await go('sky'); await wait(1000); await press('ok');
-  assert.match(text(), /Всё решено\./);
+  await go('sky'); await wait(1000);
+  assert.match(text(), /План пересекает 1 линк/); assert.doesNotMatch(text(), /Так было|не всё/);
   const solved = clock(); await leave(); await wait(3 * MIN); server.fail = () => 500; await go('sky');
-  assert.match(text(), new RegExp(`На ${solved} всё решено\\. Мешающих линков: 1\\.`));
+  assert.match(text(), new RegExp(`План пересекает 1 линк .*Так было в ${solved}\\.`));
   assert.equal(app.counts.unchecked, true);
   await leave();
   assert.equal(app.counts.unchecked, true, 'left while it waits, it has failed all the same');
 });
 
-test('a link of the player\'s own left standing: the place and the strip are told of it at once', async () => {
+test('a link of the player\'s own: undecided till «Земля» has its word, left standing it is told of as that', async () => {
   const S = portal('S', 300, 1000), T = portal('T', 320, 200);
   await start({ links: [{ ...link(S, T), faction: 'res' }], portals: [S, T] });
   await go('sky'); await wait(2000);
-  assert.deepEqual([app.counts.open, app.counts.lost], [1, null]);
-  await press('keep');
-  assert.deepEqual([app.counts.open, app.counts.lost], [0, { throws: 1, links: 1, fields: 0 }]);
-  assert.match(text(), /Вопросов нет\. Из-за ваших линков не кинуть линков плана: 1\./);
+  assert.match(text(), /Перекрасить: 1 \| Нужно вирусов JARVIS[^|]* \| «[ST]» \| 1 линк \| не решено в «Земле»/);
+  assert.equal(app.counts.open, 0);
+  await go('ground'); await wait(1000); await pick(linkKey(S, T), '', true); await go('sky'); await wait(1000);
+  const left = /Остаются: 1 \| Из-за ваших линков не кинуть линков плана: 1 \| Линк [ST] – [ST] \|/;
+  assert.match(text(), left); assert.doesNotMatch(text(), /Перекрасить: |не решено/);
   await leave(); await go('sky'); await wait(1000);
-  assert.deepEqual(app.counts.lost, { throws: 1, links: 1, fields: 0 });
-  await openPlan([tri(A, B, Z)]);
-  assert.equal(app.counts.lost, null, 'of the plan that is open');
+  assert.match(text(), left);
+  await openPlan([tri(A, B, Z)]); await go('sky'); await wait(1000);
+  assert.doesNotMatch(text(), /Остаются/, 'of the plan that is open');
 });
 
-test('all that was found is answered, but not all is checked', async () => {
+test('some of it is in the way, but not all is checked', async () => {
   const far = [tri(portal('a', 0, 0), portal('b', 30_000, 0), portal('c', 15_000, 25_000))], cut = Array.from({ length: 60 }, (_, i) => { const p = at(500 * i, 40); return { id: 's' + i, a: { id: 'p' + i, ...p }, b: { id: 'q' + i, lat: p.lat - 0.0001, lng: p.lng + 0.001 }, faction: 'res' }; });
   for (const l of cut.splice(0, 2) && cut) for (const p of [l.a, l.b]) p.lat += 0.002; // inside the plan, across nothing
   const P = portal('P', 4000, -900, 'enl'), Q = portal('Q', 4000, 900, 'enl');
   await start({ shapes: far, links: [link(P, Q), ...cut], portals: [P, Q], most: { links: 8 } });
   await go('sky'); await wait(1000);
-  assert.ok(app.counts.unchecked && app.counts.open);
-  await press('ok');
-  assert.match(text(), /Из найденного всё решено\. Проверено не всё\./);
+  assert.match(text(), /План пересекает 1 линк .*Проверено не всё\./);
   assert.ok(!html().includes('pg-fine'));
-  assert.ok(app.counts.unchecked && app.counts.open === 0 && !app.counts.asOf);
+  assert.ok(app.counts.unchecked && app.counts.links === 1 && app.counts.open === 0 && !app.counts.asOf);
 });
 
-test('the plan changes under the open place: what is new in it is looked at at once', async () => {
+test('the plan changes under the open place: what is new in it is looked at at once, and the links it comes across are not new', async () => {
   const far = portal('F', 9000, 200), across = [portal('G', 5000, -500, 'enl'), portal('H', 5000, 900, 'enl')];
   await start({ portals: [far, ...across], links: [link(...across)] });
   await go('sky'); await wait(1000);
-  assert.deepEqual([maps(), app.counts.open], [1, 0]);
+  assert.deepEqual([maps(), app.counts.links], [1, 0]);
   await draw([tri(A, B, C), { type: 'polyline', color: '#a24ac3', latLngs: [B, far].map(({ lat, lng }) => ({ lat, lng })) }]); await wait(1000);
-  assert.deepEqual([maps(), app.counts.open, app.counts.unchecked], [2, 1, false]);
+  assert.deepEqual([maps(), app.counts.links, app.counts.open, app.counts.unchecked], [2, 1, 0, false]);
   assert.ok(!/План ещё не проверен|не всё/.test(text()), text());
   // a line taken away brings nothing to look at
   await draw([tri(A, B, C)]); await wait(1000);
@@ -163,44 +167,43 @@ test('the plan changes under the open place: what is new in it is looked at at o
 });
 
 test('one left standing: the virus advised for another spares it at once; opened again, here or in another tab, it is counted anew', async () => {
-  const S = portal('S', 300, 1000), T = portal('T', 320, 200), P = portal('P', 200, -500), mine = (a, b) => ({ ...link(a, b), faction: 'res' }), ts = linkKey(T, S), advised = () => /Советуем вирус на «(.)»/.exec(text())?.[1];
+  const S = portal('S', 300, 1000), T = portal('T', 320, 200), P = portal('P', 200, -500), mine = (a, b) => ({ ...link(a, b), faction: 'res' }), ts = linkKey(T, S), advised = () => [.../Перекрасить: .*/s.exec(text())?.[0].matchAll(/«(\w)» \| (\d) линк/g) ?? []].map(([, id, n]) => id + n).join(), left = () => /Остаются: (\d)/.exec(text())?.[1];
   await start({ links: [mine(T, S), mine(T, P)], portals: [S, T, P] });
   await go('sky'); await wait(2000);
-  assert.deepEqual([advised(), app.counts.open], ['T', 2]);
-  await pick(ts, '');
-  assert.deepEqual([advised(), app.counts.open, app.counts.lost?.throws], ['P', 1, 1]);
+  assert.deepEqual([advised(), left(), app.counts.open], ['T2', undefined, 0]);
+  await go('ground'); await wait(1000); await pick(ts, '', true); await go('sky'); await wait(1000);
+  assert.deepEqual([advised(), left()], ['P1', '1']);
   await leave(); await go('sky'); await wait(1000);
-  assert.equal(advised(), 'P', 'the place opened anew');
+  assert.deepEqual([advised(), left()], ['P1', '1'], 'the place opened anew');
   const kept = localStorage.getItem('nitc.sky');
-  // made anew, as COMM tells: a question again, and it is spared no more
+  // made anew, as COMM tells: new, and it is spared no more
   await comm(event('link_create', 'res', Date.now() - 1000, T, S)); await wait(1000);
   await comm(event('link_create', 'res', Date.now(), T, S)); await wait(1000);
-  assert.deepEqual([app.counts.open, app.counts.lost], [2, null]);
-  assert.match(text(), /Линк кинули заново.*Советуем вирус на «T»/s);
+  assert.deepEqual([app.counts.open, advised(), left()], [1, 'T2', undefined]);
+  assert.match(text(), /Новое: 1 .*Линк кинули заново \| Советуем вирус на «T»\. Перекрасить или оставить, решите в «Земле»/s);
   localStorage.setItem('nitc.sky', kept); await tell('storage', { key: 'nitc.sky' }); await wait(1000);
-  assert.deepEqual([advised(), app.counts.open], ['P', 1], 'answered in another tab');
+  assert.deepEqual([advised(), left(), app.counts.open], ['P1', '1', 0], 'answered in another tab');
 });
 
-test('«Оставить» at «Земля» is the answer of «Небо»: after a virus taken back, and where nothing was picked', async () => {
+test('«Оставить» at «Земля» is known at «Небо»: after a virus taken back, and where nothing was picked', async () => {
   const S = portal('S', 300, 1000), T = portal('T', 320, 200), P = portal('P', 200, -500), mine = (a, b) => ({ ...link(a, b), faction: 'res' }), ts = linkKey(T, S);
   await start({ links: [mine(T, S)], portals: [S, T, P] });
   await go('ground'); await wait(2000);
   assert.match(groundText(), /✓Не выбрано \| Оставить \| .*Нужно вирусов JARVIS/);
   await pick(ts, 'ask', true);
-  assert.deepEqual([app.counts.open, plans().route ?? null], [1, null], 'nothing is picked');
+  assert.deepEqual(plans().route ?? null, null, 'nothing is picked');
   await pick(ts, linkKey(T, S).split('|')[0], true); await draw(plans().shapes);
-  assert.deepEqual([app.counts.open, app.counts.lost], [0, null]);
+  await go('sky'); await wait(1000); assert.match(text(), /Перекрасить: 1 .*«[ST]» \| 1 линк · вирус в плане/); await go('ground'); await wait(1000);
   await pick(ts, '', true); await draw(plans().shapes);
-  assert.deepEqual([app.counts.open, app.counts.lost?.throws], [0, 1], 'no question again');
   assert.match(groundText(), /✓Оставить \| /); assert.ok(!/JARVIS|Не выбрано/.test(groundText()));
   await go('sky');
-  assert.match(text(), /Вопросов нет\. Из-за ваших линков/);
+  assert.match(text(), /Остаются: 1 \| Из-за ваших линков не кинуть линков плана: 1/);
   // with nothing in the plan to take out
   await start({ links: [mine(T, S)], portals: [S, T, P] });
   await go('ground'); await wait(2000);
   const route = JSON.stringify(plans().route ?? null);
   await pick(ts, '', true);
-  assert.deepEqual([app.counts.open, app.counts.lost?.throws, JSON.stringify(plans().route ?? null)], [0, 1, route]);
+  assert.equal(JSON.stringify(plans().route ?? null), route);
   assert.match(groundText(), /✓Оставить \| /); assert.ok(!/JARVIS/.test(groundText()));
 });
 
@@ -259,16 +262,15 @@ test('a plan of more than forty pieces: «?» is of the nearest steps, the words
   let near = 0;
   for (let i = 0; i < 80 && /^Проверяю|^Пауза/.test(state()); i++) {
     await wait(10_000);
-    if (app.counts.open) await press('ok');
     assert.equal(app.counts.partly, !/Линки: проверены все/.test(text()), text());
-    if (app.counts.partly && !app.counts.unchecked && app.counts.links) { near++; assert.match(text(), /Из найденного всё решено\. Проверено не всё\./); }
+    if (app.counts.partly && !app.counts.unchecked && app.counts.links) { near++; assert.match(text(), /План пересекает 1 линк .*Проверено не всё\./); }
   }
   assert.ok(near, `the nearest steps were seen before the rest: ${text()}`);
 });
 
-test('a week and more later the map is away yet: the answers hold till the place has been seen', async () => {
+test('a week and more later the map is away yet: what is known holds till the place has been seen', async () => {
   await start({ links: [link(X, Y)] });
-  await go('sky'); await wait(1000); await press('ok');
+  await go('sky'); await wait(1000);
   const { id } = app.plans.active(), kept = () => Object.keys(JSON.parse(tab.storage.getItem('nitc.sky'))[id]?.marks ?? {}).length;
   await leave(); await openPlan([tri(A, B, Z)]);
   sleep(9 * 24 * 60 * MIN); await screen(null);
@@ -328,7 +330,7 @@ test('who the player is couldn\'t be learnt: the button is there while the piece
 
 test('events of COMM as the server gives them: when a link was thrown is no news, a throw after it is', async () => {
   await start({ links: [link(X, Y)] });
-  await go('sky'); await wait(1000); await press('ok');
+  await go('sky'); await wait(1000);
   await comm(event('link_create', 'enl', Date.now() - 20 * MIN, X, Y), event('capture', 'enl', Date.now() - MIN, Z)); await wait(1000);
   assert.equal(app.counts.open, 0);
   await comm(event('link_create', 'enl', Date.now(), Y, X)); await wait(1000);

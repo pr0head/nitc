@@ -46,7 +46,7 @@ export function createNewsRig({ tab = createStorage().openTab(), session = new M
   r.onNamed = (it, what) => r.news.named(it, what);
   r.onGone = (id, at) => { r.news.gone(id, at); r.count(); };
   r.onBack = (b) => r.news.back(b);
-  r.questions = () => r.now.hurdles.filter(r.ask.isOpen);
+  r.questions = () => r.now.hurdles.filter(r.ask.isNew);
   r.open = () => r.questions().length + r.news.count;
   r.feed = (type) => r.news.feed.filter((x) => !type || x.type === type);
   r.start = (options) => { r.news.begin(r.plan.id, { on: !!options?.kept }); return r.watch.start(options); };

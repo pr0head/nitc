@@ -8,7 +8,9 @@
 .sky-acts { flex: none; display: flex; align-items: center; gap: 4px; padding: 4px 0; }
 .sky-state .ui-icon { flex: none; font-size: 16px; }
 .sky-state .ui-icon:disabled { opacity: 0.5; cursor: default; }
-.sky-ask > h4:first-child { margin-top: 0; }
+.sky-ask > h4:first-child, .sky-ask[hidden] + .sky-sum > p:first-child { margin-top: 0; }
+.sky-ask:not([hidden]) + .sky-sum { margin-top: 9px; padding-top: 6px; border-top: 1px solid var(--line); }
+.sky-all { color: var(--text); }
 .sky-calm { color: var(--muted); }
 .sky-q.on { margin: 0 -11px; padding-left: 11px; padding-right: 11px; background: var(--accent-bg); box-shadow: inset 2px 0 0 var(--accent); }
 .sky-title {
@@ -17,6 +19,12 @@
 }
 @media (pointer: coarse) { .sky-title { min-height: 36px; } }
 .sky-q.new { margin: 0 -11px; padding-left: 11px; padding-right: 11px; background: var(--accent-bg); }
+/* a portal of the lists: its name, what falls with it */
+.sky-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; width: 100%; min-height: 32px; padding: 6px 0; background: none; border: 0; color: var(--muted); font: 12px/1.4 var(--font); text-align: left; cursor: pointer; }
+.sky-row > b { min-width: 0; overflow-wrap: anywhere; font-size: 13px; font-weight: 600; color: var(--text); }
+.sky-row:hover > b, .sky-row.on > b { color: var(--accent); }
+.sky-row.on { margin: 0 -11px; width: calc(100% + 22px); padding-left: 11px; padding-right: 11px; background: var(--accent-bg); box-shadow: inset 2px 0 0 var(--accent); }
+@media (pointer: coarse) { .sky-row { min-height: 36px; } }
 .sky-event { display: flex; align-items: flex-start; gap: 8px; border-top: 1px solid var(--line); color: var(--muted); }
 .sky-event > p { flex: 1; min-width: 0; margin: 0; padding: 8px 0; }
 .sky-event > .ui-icon { flex: none; }
@@ -31,8 +39,7 @@
 .sky-hour p { margin: 2px 0 0; color: var(--muted); }
 .sky-hour .pg-row > .ui-btn { flex: 1; }
 @media (max-width: 560px) { .sky-hour { left: 10px; right: 10px; width: auto; } }
-/* a phone on its side: four buttons in one row, and no scrolling to those of the first question, asked again and with names of
-   sixty letters. The portal advised is one of the two in the title over it, so its name is cut, not the step after it */
+/* a phone on its side: the buttons in one row, and no scrolling to those of the first new thing */
 @media (max-height: 500px) and (min-width: 561px) {
   .sky-q .pg-row { gap: 5px; }
   .sky-q .pg-row > .ui-btn { padding-left: 7px; padding-right: 7px; }
@@ -42,13 +49,4 @@
   .sky-title { line-height: 1.3; }
   .sky-ask .sky-q { padding-top: 3px; }
   .sky-ask .sky-q > .pg-row { margin-top: 4px; }
-  .sky-advice, .sky-advice > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .sky-advice:has(> span) { display: flex; }
-  .sky-advice > span { flex: 0 1 auto; min-width: 0; }
-  .sky-toll.sky-brief { -webkit-line-clamp: 1; }
-}
-/* on any phone the warning gives way to the buttons */
-@media (max-width: 560px), (max-height: 500px) {
-  .sky-toll { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-  .sky-ask:has(.sky-toll) > h4:first-child { display: none; } /* how many wait is at the place's button */
 }

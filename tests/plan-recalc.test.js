@@ -7,7 +7,7 @@ import { cleanRecipe, emptyRecipe, recipeOf } from '../src/plugins/plan-recipe.j
 import { calcOf, changeRoute, copyOrder, openRoute, pinOrder } from '../src/plugins/plan-route.js';
 import { dropOrder, keepOrder, setEdge, setRaze, setRole, skipLinks, turnLink } from '../src/plugins/plan-edits.js';
 import { putOff } from '../src/plugins/plan-ways.js';
-import { createAsk, createSkyMarks } from '../src/plugins/sky-ask.js';
+import { createAsk, createSkyMarks, plainOf } from '../src/plugins/sky-ask.js';
 import { planSteps } from '../src/plugins/plan-steps.js';
 import { removeLinks } from '../src/plugins/draw-links.js';
 import { cleanShapes, eachSide, revOf } from '../src/plugins/plan-format.js';
@@ -506,7 +506,7 @@ test('М9: the anchor is gone from the game: it says so and asks for another; on
   assert.match(said(again(nest, { base: [a, mine] }, { data: off(D, b) }), 'nest'), /^Опорного портала.* больше нет\. Выберите другой$/);
 });
 
-test('«Планировать снос» notes what of the other factions it was counted with: nothing of it is a question then', () => {
+test('«Планировать снос» notes what of the other factions it was counted with: nothing of it is new then, all else is', () => {
   let some = 0;
   for (const seed of [1, 4, 9, 22, 31, 40]) for (const type of ['max', 'nest']) {
     const d = district({ kind: KINDS[seed % 4], n: 40, side: 1200, seed, enemy: 0.15, neutral: 0.05, links: 10 });
@@ -514,9 +514,12 @@ test('«Планировать снос» notes what of the other factions it wa
     if (!got.next) continue;
     const { area, shapes } = got.next, now = steps(got.next, [], d), theirs = now.hurdles.filter((h) => !h.mine);
     assert.deepEqual(cleanRecipe(area), area);
-    const ask = createAsk({ store: createSkyMarks({ storage: createStorage().openTab().storage, bus: createBus() }) }), see = (seen) => { ask.update({ id: 'a', now, plan: 'x', data: d, at: 1_800_000_100_000, seen }); return now.hurdles.filter((h) => !h.mine && ask.isOpen(h)).length; };
-    assert.equal(see(null), theirs.length);
+    const ask = createAsk({ store: createSkyMarks({ storage: createStorage().openTab().storage, bus: createBus() }) }), see = (seen) => { ask.update({ id: 'a', now, plan: 'x', data: d, at: 1_800_000_100_000, seen }); return now.hurdles.filter((h) => !h.mine && ask.isNew(h)).length; };
     assert.equal(see(area.seen ?? null), 0, `seed ${seed}`);
+    // of another calculation, that has seen none of these
+    const other = createAsk({ store: createSkyMarks({ storage: createStorage().openTab().storage, bus: createBus() }) });
+    other.update({ id: 'a', now, data: d, at: 1_800_000_100_000, seen: [1_800_000_000_000..toString(36), 'zzz:1'] });
+    assert.equal(other.count(now), plainOf(theirs).filter((h) => h.portal).length, `seed ${seed}`);
     some += theirs.length;
     // it makes no other revision, and nothing is out of date by it
     const { seen, ...bare } = area;

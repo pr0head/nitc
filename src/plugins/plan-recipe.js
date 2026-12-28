@@ -22,7 +22,7 @@
 //   made     [hash of the links, of the parameters, of the base alone] as the last calculation left
 //            them; the first 'old': the plan is of before, its drawing goes with those parameters
 //   seen     with capture: ['<when>', '<hash of its id>:<throws it was across>', …], what of the other factions
-//            the last calculation has planned to take down: an answer «Небо» doesn't ask for (sky-ask.js). It is
+//            the last calculation has planned to take down: it is not new for «Небо» (sky-ask.js). It is
 //            no parameter and not part of the revision
 //   held     ['<hash of the zones>', how many portals were in them] at the last calculation: the map on screen may not
 //            show the whole zone. No parameter and not part of the revision either. If nothing of the plan was done yet, also
@@ -41,7 +41,8 @@ import { changeRoute, openRoute } from './plan-route.js';
 // LIMITS: how much of a type can be worked out. A larger plan opens and is built as it is, only a new calculation is refused
 export { LIMITS, MODE_OF, TYPE_OF };
 export const OUT_MAX = 300, ZONE_NAME_MAX = 40;
-const OLD = 'old', ID_MAX = 64, NAME_MAX = 200, HASH = /^[a-z0-9]{1,16}$/, SEEN = /^[a-z0-9]{1,16}:\d{1,4}$/, SEEN_MAX = 500;
+const OLD = 'old', ID_MAX = 64, NAME_MAX = 200, HASH = /^[a-z0-9]{1,16}$/, SEEN = /^[a-z0-9]{1,16}:\d{1,4}$/;
+export const SEEN_MAX = 500;
 
 const cut = (n) => +n.toFixed(7);
 const bare = ({ lat, lng }) => ({ lat, lng });

@@ -41,17 +41,14 @@ export function createStrip(dock) {
 }
 
 // no tool in hand: what is the matter with the plan. own: crossings of its links
-// with each other; links, fields: of the map in its way; open: how many of them wait for an answer, null: not counted yet;
-// lost: see lostOf(); unchecked, partly, asOf: see knownOf()
-export function restText({ empty, own, links, fields, open, lost, ...known }, { onShow, onSky }) {
+// with each other; links, fields: of the map in its way; open: how many of them are new, null: not counted yet;
+// unchecked, partly, asOf: see knownOf()
+export function restText({ empty, own, links, fields, open, ...known }, { onShow, onSky }) {
   if (empty) return { title: 'В плане пока нет линков', text: 'Включите «Линию» или «Треугольник».' };
   if (own) return { title: `Линки плана пересекают друг друга: ${own}`, text: 'На месте жёлтого креста построится только один из двух.', buttons: [{ label: 'Показать', onClick: onShow }] };
-  const { less, asOf } = knownOf(known);
-  const solved = lost ? `не кинуть линков плана: ${lost.throws}${!less ? '' : asOf ? `, проверено в ${clock(asOf)}` : ', проверено не всё'}` : !less ? 'всё решено' : asOf ? `на ${clock(asOf)} всё решено` : 'всё решено, проверено не всё';
-  // with every answer there, or not counted yet, nothing is asked for
-  const text = open ? 'Их нужно убрать или обойти.' : open == null ? '' : 'Решения можно посмотреть и изменить в «Небе».';
-  if (links + fields) return { title: `Мешают ${[links && `линки: ${links}`, fields && `поля: ${fields}`, open == null ? '' : open ? `ждут решения: ${open}` : solved].filter(Boolean).join(', ')}`, text, buttons: [{ label: open ? 'Что делать' : 'Показать', onClick: onSky }] };
+  const { less, asOf } = knownOf(known), sure = less && (asOf ? `проверено в ${clock(asOf)}` : 'проверено не всё');
+  if (links + fields) return { title: `Мешают ${[links && `линки: ${links}`, fields && `поля: ${fields}`, open && `нового: ${open}`, sure].filter(Boolean).join(', ')}`, text: 'Что мешает, показывает «Небо». Что с этим делать, решите в «Земле».', buttons: [{ label: 'Показать', onClick: onSky }] };
   // links of the plan that fell, a portal taken
-  if (open) return { title: `Ждут решения: ${open}`, text: 'Упали линки плана или захвачен его портал.', buttons: [{ label: 'Что делать', onClick: onSky }] };
+  if (open) return { title: `Нового в «Небе»: ${open}`, text: 'Упали линки плана или захвачен его портал.', buttons: [{ label: 'Показать', onClick: onSky }] };
   return null;
 }

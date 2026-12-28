@@ -1,6 +1,6 @@
 // The watching of «Небо» (sky-watch.js) at work: its requests, what it has noticed (sky-news.js), and how the player is told
 // at whichever place of the plan is open. A trouble is one message, on the place that is open, unless that is «Небо», where it
-// stands among the questions. A message waits for the end of a drag or of a line half drawn. The first of what came sounds (state/chime.js).
+// stands under «Новое». A message waits for the end of a drag or of a line half drawn. The first of what came sounds (state/chime.js).
 //
 // An hour of it ends with a question (sky-hour.js). A page loaded anew goes on with it: the tab's own storage keeps the feed and how much of
 // the hour is left. A copy of the tab has that storage too, so what goes on is only what has been written while the page was leaving.
@@ -33,7 +33,7 @@ const HELD_MS = 60_000; // a pause of the watching so long is told of at the oth
 // parts, sight, ask: of draw-crosses.js; load(box, zoom, signal) → the map there, told to all; checking(): the check goes on;
 // steps(): those of now or null; open(): the portal of the step open in the linking, its key; hands(): what the player has marked: throw → its record;
 // lines(): the links of the plan as drawn; shown(): the plan is on screen; empty(): it has no links; place(): the one open; gesture(): a finger draws or drags;
-// askNames(): the names of unnamed() are to be asked for; goSky(): «Небо» opens, the map stays; point(what): to that question; compute(): what is known has changed; resumed(): the watching goes on after the page was loaded anew; repaint(line): only what is said, line: of the state alone; onLive(state): it is 'on', 'held' in a pause or off, null; dock: plan-dock.js
+// askNames(): the names of unnamed() are to be asked for; goSky(): «Небо» opens, the map stays; point(what): at that thing; compute(): what is known has changed; resumed(): the watching goes on after the page was loaded anew; repaint(line): only what is said, line: of the state alone; onLive(state): it is 'on', 'held' in a pause or off, null; dock: plan-dock.js
 export function createLive({ parts, sight, ask, askNames = () => {}, load, checking, steps, open, hands, lines, shown, empty, place, gesture, goSky, point, compute, resumed, repaint, onLive = () => {}, dock, container }) {
   let name = '', near = [], how;    // the plan watched; its nearest steps; how: of the events on their way to the page
   let heard = [], told = [], till = 0; // [{kind, h | x}]: not told yet; in the message on screen, and till when
@@ -118,11 +118,11 @@ export function createLive({ parts, sight, ask, askNames = () => {}, load, check
 
   // ---- what is said ----
   const say = (text, ms, button) => { told = []; dock.say('sky', { text, ...(button && { button }) }, ms); };
-  // What is to be told of as it is now: no question any more, it goes; a link that has joined the question of its portal is that question; each once
+  // What is to be told of as it is now: not new any more, it goes; a link that has joined the loss of its portal is that loss; each once
   function current(list) {
     const { hurdles } = steps(), { lost } = news, all = new Map();
     for (const { kind, h, x } of list) {
-      if (kind === 'hurdle') { const y = hurdles.find((z) => z.id === h.id); if (y && ask.isOpen(y)) all.set(y.id, { kind, h: y }); continue; }
+      if (kind === 'hurdle') { const y = hurdles.find((z) => z.id === h.id); if (y && ask.isNew(y)) all.set(y.id, { kind, h: y }); continue; }
       const y = (kind === 'link' && lost.find((z) => z.id === x.id)) || lost.find((z) => z.kind === 'portal' && (kind === 'link' ? z.ids.some(([id]) => id === x.id) : z.key === x.key));
       if (y) all.set(y.key ?? y.id, { kind: y.kind, x: y });
     }
@@ -143,7 +143,7 @@ export function createLive({ parts, sight, ask, askNames = () => {}, load, check
     if (nameless.length && Date.now() - heardAt < NAMES_MS) { unnamed = nameless; askNames(); return; }
     heard = [];
     if (!all.length) return;
-    say(newsTitle(now, all), TOLD_MS, { label: 'Что делать', onClick() { point(all.at(-1)); goSky(); } });
+    say(newsTitle(now, all), TOLD_MS, { label: 'Показать', onClick() { point(all.at(-1)); goSky(); } });
     told = all; till = Date.now() + TOLD_MS;
   }
   const hush = () => { told = []; till = 0; dock.say('sky', null); };

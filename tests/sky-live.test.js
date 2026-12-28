@@ -66,7 +66,7 @@ test('a new question at another place: one message for eight seconds with the wa
   app.said.sky.button.onClick(); await wait(1000);
   assert.equal(app.said.sky, null, 'the message goes');
   assert.match(html(), /sky-q on new/, html());
-  assert.match(text(), /Требует решения: 1 \| \d\d:\d\d Линк Почта – Гидрант пересёк план: 1 линк/);
+  assert.match(text(), /Новое: 1 \| \d\d:\d\d Линк Почта – Гидрант пересёк план: 1 линк \| План снесёт «Почта» \| Агент: Кто-то/);
   assert.deepEqual(app.moves, [], 'the map stays');
   await press('trace', 1); assert.equal(app.moves.length, 1, '«Показать» shows the place at the first press'); assert.match(html(), /sky-q on/);
   await press('trace', 1); assert.doesNotMatch(html(), /sky-q on/); await press('trace', 1);
@@ -91,7 +91,7 @@ test('several at once are one message; it waits while something is dragged; what
   throws(X, Y); throws(X, Z); await wait(MIN + 3000);
   assert.deepEqual(app.told, []);
   app.busy = false; await wait(2000);
-  assert.deepEqual(app.told, ['Новых вопросов в «Небе»: 2']);
+  assert.deepEqual(app.told, ['Новое в «Небе»: 2']);
   await start(); app.busy = true;
   throws(X, Y); await wait(MIN + 3000); drops(X, Y); await wait(MIN + 3000);
   app.busy = false; await wait(3000);
@@ -103,7 +103,7 @@ test('a link of the plan falls, a portal is taken: the loss at any place, «По
   drops(A, B, 'res'); await wait(MIN + 3000);
   assert.deepEqual([app.told, app.counts.open, app.counts.links], [['Упал линк плана A – B'], 1, 0]);
   await go('sky');
-  assert.match(text(), /Требует решения: 1 \| \d\d:\d\d Упал линк плана A – B \| Кинуть заново: шаг \d/);
+  assert.match(text(), /Новое: 1 \| \d\d:\d\d Упал линк плана A – B \| Кинуть заново \|/);
   await press('loss');
   assert.match(html(), /sky-q on/);
   await press('seen');
@@ -238,7 +238,7 @@ test('the plan goes on under another id: so does the watching, with its question
 test('a question that comes while a message is on screen is told of with it', async () => {
   await start(); await wait(11 * MIN); throws(X, Y); await until(() => app.told.length); assert.equal(app.told.length, 1);
   const b = at(-500, -1000), t = at(1500, 1500); server.world.links.push(link(X, Z)); await screen({ w: b.lng, s: b.lat, e: t.lng, n: t.lat }); await wait(1000);
-  assert.equal(app.told.at(-1), 'Новых вопросов в «Небе»: 2');
+  assert.equal(app.told.at(-1), 'Новое в «Небе»: 2');
 });
 
 test('a link the map has shown before COMM: the message waits for the names of its ends, no longer than eight seconds', async () => {
@@ -290,7 +290,6 @@ test('К2: names and nicknames stay text in the questions, the losses, the feed 
   const evil = '<img src=x onerror=alert(1)>"\'', E = portal('E', 500, -200, 'enl', evil), F = portal('F', 450, 300, 'enl', evil), G = portal('G', 700, -200, 'enl', evil);
   await start({ portals: [E, F, G], place: 'sky' });
   throws(E, F); happens('capture', 'enl', [G]); await until(() => /sky-q/.test(html()), 130);
-  await press('fold');
   assert.match(html(), /&lt;img src=x/);
   assert.doesNotMatch(html(), /<img/);
 });
@@ -298,12 +297,12 @@ test('К2: names and nicknames stay text in the questions, the losses, the feed 
 test('the sound: once for one trouble, once for five at once, not oftener than in ten seconds; none for the first look, the advice, the player\'s own', async () => {
   const many = Array.from({ length: 5 }, (_, i) => [portal('n' + i, 520 + i * 40, -200, 'enl'), portal('s' + i, 520 + i * 40, 60, 'enl')]);
   await start({ links: [link(X, Y)], portals: many.flat() }); sound.rung = 0;
-  assert.equal(app.counts.open, 1);
+  assert.deepEqual([app.counts.open, app.counts.links], [0, 1]);
   await wait(3 * MIN);
   assert.equal(sound.rung, 0, 'what was there before');
   for (const [a, b] of many) throws(a, b);
   await until(() => app.told.length); await wait(5000);
-  assert.deepEqual([sound.rung, app.told], [1, ['Новых вопросов в «Небе»: 5']]);
+  assert.deepEqual([sound.rung, app.told], [1, ['Новое в «Небе»: 5']]);
   throws(X, Z, 'enl', 'me'); await wait(MIN);
   assert.equal(sound.rung, 1, 'the player\'s own doing');
   await go('sky'); await press('ok'); await wait(MIN);
@@ -400,7 +399,7 @@ test('a link that waits to be told of has joined the question of its portal by t
     taken('A', 'enl'); await wait(MIN + 5000); assert.deepEqual([app.told, app.counts.open], [[], 1]);
     view.comm = false; await wait(1000); assert.deepEqual(app.told, ['Противник захватил «A», упало линков плана: 2']);
     await wait(30_000); assert.equal(app.told.length, 1);
-    await go('sky'); assert.match(text(), /Требует решения: 1 \| \d\d:\d\d Противник захватил «A»/);
+    await go('sky'); assert.match(text(), /Новое: 1 \| \d\d:\d\d Противник захватил «A»/);
   } finally { view.phone = view.comm = false; }
 });
 test('several links of one portal gone by the map, COMM not read yet: the words wait for it, no longer than eight seconds; the sound doesn\'t', async () => {
@@ -411,7 +410,7 @@ test('several links of one portal gone by the map, COMM not read yet: the words 
     if (late == null) { drops(A, B, 'res', { silent: true }); drops(A, C, 'res', { silent: true }); } else { taken('A', 'enl', { silent: true }); server.commLate = late; happens('capture', 'enl', [A], { who: 'f1' }); }
     let rang = 0, said = 0; for (let k = 0; k < 150 && !said; k++) { await wait(1000); if (k === 0 || k === 35) await screen({ s: A.lat - 0.02, n: C.lat + 0.02, w: A.lng - 0.03, e: B.lng + 0.03 }, 13); if (sound.rung) rang ||= Date.now(); if (app.told.length) said = Date.now(); }
     assert.ok(said - rang <= 9000, `${late}: ${said - rang}`); assert.equal(app.told.length, 1);
-    if (app.told[0].startsWith('Новых')) {
+    if (app.told[0].startsWith('Новое')) {
       const read = server.log.find((x) => x.path.startsWith('activity') && x.at >= rang)?.at;
       if (read && read < said) { cut++; assert.ok(said - read <= 2000, `COMM has been read, and has no word of it: ${said - read}`); } else { waited++; assert.ok(said - rang >= 7000, `${late}: said at once`); }
     }
@@ -504,13 +503,15 @@ test('without a connection for long it is said once at another place, not every 
   server.fail = null; await wait(6 * MIN); assert.match(state(), /^● Слежу/);
 });
 
-test('«Отметить все понятными» is of what was there before; what came is above it with its time', async () => {
+test('what came is on top with its time, apart from what was there before; «Отметить все понятными» is of what came', async () => {
   await start({ links: [link(X, Y), link(Z, Y)], place: 'sky' });
   throws(X, Z); await until(() => /\d\d:\d\d (Линк|Через)/.test(text()), 100);
   const n = app.counts.open;
-  assert.ok(n >= 2);
-  assert.match(text(), /Требует решения: \d \| \d\d:\d\d /, 'new ones on top');
-  assert.doesNotMatch(text(), new RegExp(`Отметить все понятными \\(${n}\\)`));
+  assert.deepEqual([n, app.counts.links], [1, 3]);
+  assert.match(text(), /Новое: 1 \| \d\d:\d\d Линк Почта – [^|]* \|.*План пересекают 3 линка/, 'what is new on top, then all there is');
+  assert.doesNotMatch(text(), /Отметить все/);
+  throws(X, portal('U', 560, 60, 'enl')); await until(() => app.counts.open === 2, 200);
+  assert.match(text(), /Отметить все понятными \(2\)/);
 });
 
 test('seven links of the plan fall at once: one question of all of them, their names are text', async () => {
@@ -518,9 +519,9 @@ test('seven links of the plan fall at once: one question of all of them, their n
   await start({ shapes: [line], portals: ring, links: ring.slice(1).map((p, i) => link(ring[i], p, 'res')) });
   for (let i = 1; i < 8; i++) drops(ring[i - 1], ring[i], 'res', { who: 'agent' + i });
   await until(() => app.told.length, 100);
-  assert.deepEqual([app.told, app.counts.open], [['Новых вопросов в «Небе»: 7'], 7]);
+  assert.deepEqual([app.told, app.counts.open], [['Новое в «Небе»: 7'], 7]);
   await go('sky');
-  assert.match(text(), /Требует решения: 7 \| \d\d:\d\d Упало линков плана: 7 \| Они снова в шагах плана/);
+  assert.match(text(), /Новое: 7 \| \d\d:\d\d Упало линков плана: 7 \| Они снова в шагах плана/);
   await press('fold');
   assert.match(html(), /&lt;b&gt;r&lt;\/b&gt;0 – /);
   assert.doesNotMatch(html(), /<b>r/);
@@ -543,23 +544,23 @@ test('a link of the plan gone with no word of COMM is lost after the second look
 test('a link of the player\'s own that is kept: news of it, of the virus for another and of the plan answered elsewhere are silent and open nothing; thrown anew it is a question', async () => {
   const S = portal('S', 450, -250, 'res'), T = portal('T', 520, 350, 'res'), K = portal('K', 640, -260, 'res'), ts = linkKey(T, S), tk = linkKey(T, K), t = ts.split('|').find((k) => tk.includes(k));
   await start({ portals: [S, T, K], links: [link(T, S, 'res'), link(T, K, 'res')], place: 'sky' });
-  assert.equal(app.counts.open, 2);
-  await press('fold'); await pick(ts, ''); await go(null); app.told = []; sound.rung = 0;
+  assert.deepEqual([app.counts.open, app.counts.links], [0, 2]);
+  await go('ground'); await pick(ts, '', true); await go(null); app.told = []; sound.rung = 0;
   const quiet = async (open, what) => { await wait(3 * MIN); assert.deepEqual([app.told, sound.rung, app.counts.open], [[], 0, open], what); };
-  await quiet(1, 'kept');
-  happens('link_create', 'res', [T, S], { who: 'friend' }); await quiet(1, 'when it was thrown');
-  await screen(null); await quiet(1, 'the map again');
+  await quiet(0, 'kept');
+  happens('link_create', 'res', [T, S], { who: 'friend' }); await quiet(0, 'when it was thrown');
+  await screen(null); await quiet(0, 'the map again');
   // in another tab: a virus for the other link; the kept one goes with it. Then it is taken back
   const { route } = app.plans.active(), h = { id: tk, ends: [T, K] };
   const answer = async (to) => { app.plans.setRoute(to, { shapes: app.plans.active().shapes }); await draw(app.plans.active().shapes); };
   await go('ground'); await pick(tk, t, true); await draw(app.plans.active().shapes); await go(null); app.told = []; await quiet(0, 'the virus is picked');
   await reload(); await quiet(0, 'loaded anew');
-  await answer(route); await quiet(1, `taken back ${h.id}`);
+  await answer(route); await quiet(0, `taken back ${h.id}`);
   // it falls: a line, no question; and is thrown again by somebody
-  drops(T, S, 'res'); await quiet(1, 'fallen');
+  drops(T, S, 'res'); await quiet(0, 'fallen');
   await tell('click', {}); // touched, the page may sound again
   throws(T, S, 'res', 'friend'); await until(() => app.told.length, 100); await wait(2000);
-  assert.deepEqual([app.told.length, app.counts.open, sound.rung], [1, 2, 1]);
+  assert.deepEqual([app.told.length, app.counts.open, sound.rung], [1, 1, 1]);
 });
 
 test('a loss opened from its message: «Показать» shows the place at the first press, the second puts it out', async () => {

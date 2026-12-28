@@ -20,17 +20,16 @@ test('«Оставить» on a large plan: said at once, the virus advised for 
   const mine = (a, b) => ({ id: a.id + b.id, a, b, faction: 'res' }), line = { type: 'polyline', color: '#a24ac3', latLngs: pts.map(({ lat, lng }) => ({ lat, lng })) };
   Object.assign(server, { world: { portals: [...pts, T, S, S2, P], links: [mine(T, S), mine(T, S2), mine(T, P)], fields: [] }, me: true });
   await whoami(); await screen(null); await openPlan([line]);
-  const advised = (html) => [...html.matchAll(/вирус на «(\w+)»/g)].map(([, id]) => id);
   await go('sky'); await work(); await wait(3000); await work(); await wait(1000); await work();
-  assert.equal(app.counts.open, 3);
-  assert.deepEqual(advised(text()), ['T']);
-  await pick(linkKey(T, S), '');
+  // the portals at «Небо», with the links that fall with each
+  const rows = () => [...text().matchAll(/«(\w+)» \| (\d) линк\S* \| не решено в «Земле»/g)].map(([, id, n]) => id + n);
+  assert.deepEqual([app.counts.open, app.counts.links, rows()], [0, 3, ['T3']]);
+  await go('ground'); await work(); await wait(1000); await work();
+  await pick(linkKey(T, S), '', true);
   assert.ok(asked.length, 'they are being counted');
-  assert.deepEqual([app.counts.open, app.counts.lost?.throws], [2, 1]);
-  assert.match(text(), /Если оставить, не кинуть 1 линк \|/, 'of the two one can\'t be thrown anyway');
-  await work();
-  assert.deepEqual(advised(text()), ['P']);
-  assert.match(text(), /Этот линк и так не кинуть: мешает линк, который вы оставили/);
+  await work(); await go('sky'); await work(); await wait(1000); await work();
+  assert.match(text(), /Остаются: \d \| Из-за ваших линков не кинуть линков плана: 1/);
+  assert.ok(rows().includes('P1') && !rows().some((x) => x.startsWith('T')), rows().join());
   // at «Земля», the steps of before still on screen
   await go('ground'); await work(); await wait(1000); await work();
   assert.match(groundText(), /Нужно вирусов JARVIS/);
@@ -38,5 +37,5 @@ test('«Оставить» on a large plan: said at once, the virus advised for 
   assert.ok(asked.length);
   assert.ok(!/JARVIS|✓Не выбрано \| Оставить \| Вирус на «T»[^|]*\| Вирус на «P»/.test(groundText()), groundText());
   await work();
-  assert.equal(app.counts.open, 1);
+  assert.equal(app.counts.open, 0);
 });

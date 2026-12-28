@@ -24,7 +24,7 @@ test('Н1: the first look with 39 hurdles makes no sound, and none has a time', 
   r.start(); await flush(); await run(r, 10 * MIN);
   assert.equal(r.now.hurdles.length, 39);
   assert.equal(r.rings, 0);
-  assert.equal(r.open(), 39);
+  assert.equal(r.open(), 0, 'what stood there is not new');
   assert.ok(r.now.hurdles.every((h) => !r.news.timeOf(h.id)));
 });
 test('Н2: a link that a frame, a piece and the screen have shown is one question and one sound', async () => {

@@ -1,7 +1,7 @@
 // What the watching has noticed: the steps of the plan as they were and as they are, and what COMM tells between the two.
-// New questions come of the comparison, never of the events: those only say who and when. Besides the hurdles, which
-// are asked about by sky-ask.js, there are losses here: a link of the plan the map had shown and doesn't show any more, and
-// a portal of the plan with throws left that the other faction has taken. And the feed: what is no question.
+// What is new comes of the comparison, never of the events: those only say who and when. Besides the hurdles, which
+// are marked by sky-ask.js, there are losses here: a link of the plan the map had shown and doesn't show any more, and
+// a portal of the plan with throws left that the other faction has taken. And the feed: the rest.
 //
 // One trouble is told of once. What makes no sound: the first look at a place, a reload, a break and what came in it, a
 // change of the plan or of the advice, the player's own doing. A place counts as looked at once a load of the watching's time has had all of
@@ -80,7 +80,7 @@ export function createNews({ me, watch, ask, seenAt, covered = () => [], crossed
     let best = null;
     for (const q of work.values()) { const m = distanceM(latLng(p), latLng(q)); if (m <= NEAR_M && (!best || m < best.m)) best = { q, m }; }
     if (!best) return false;
-    // told of by a question, or by a line of its own
+    // told of as new, or by a line of its own
     if ((own.has(coordKey(p)) && ['capture', 'raze'].includes(what)) || (what === 'unlink' && last.now.plan.links.some((x) => x.id === linkKey(...e.portals)))) return true;
     if ((what === 'link' && e.portals.length === 2 && crossed(...e.portals).length) || (what === 'field' && covered(e.portals).length)) return true;
     const who = e.actorId ?? e.nick, had = feed.find((x) => x.type === 'near' && x.who === who && e.time - x.first < AGENT_MS);
@@ -244,7 +244,7 @@ export function createNews({ me, watch, ask, seenAt, covered = () => [], crossed
   const tell = (key, { at, nick, who, from, to, blind, mute }) => { told.delete(key); told.set(key, { at, nick, who, from, to, blind: !!blind, mute: !!mute, done: false }); if (told.size > EVENTS) told.delete(told.keys().next().value); };
   // the same trouble: as it was told of then, but COMM's time and name are taken
   function same(key, was, t) { if (!was.blind || t.blind) return { ...t, ...was, loud: false }; const x = { ...t, loud: false, mute: was.mute }; tell(key, x); return x; }
-  // One question of a portal may be of several troubles: the last has its own time, and what it has brought is told apart, see anew
+  // One loss of a portal may be of several troubles: the last has its own time, and what it has brought is told apart, see anew
   function renew(x, t, what, heard) {
     Object.assign(x, t, { anew: { what, ids: [] } });
     if (t.loud) heard.push({ kind: 'portal', x });
@@ -277,7 +277,7 @@ export function createNews({ me, watch, ask, seenAt, covered = () => [], crossed
     lost.set(id, x);
     if (x.loud) heard.push({ kind: 'link', x });
   }
-  // The portal is taken down, or the other faction's (held) → the question about it, null: it has been answered
+  // The portal is taken down, or the other faction's (held) → the loss of it, null: «Понятно» has been pressed about it
   function take(p, { held, ...what }, heard) {
     let t = timed(what);
     const had = taken.get(p.key), was = toldOf(p.key, t);
@@ -305,7 +305,7 @@ export function createNews({ me, watch, ask, seenAt, covered = () => [], crossed
   function hurdles(now, data, at, edited, heard) {
     const had = last?.hurdles ?? new Map(), here = new Set(now.hurdles.map((h) => h.id));
     for (const h of now.hurdles) {
-      const e = made.get(h.id), since = data.sinces?.get(h.id) ?? at, off = gone.get(h.id), fresh = e?.how === 'news', isOpen = ask.isOpen(h), why = ask.why(h);
+      const e = made.get(h.id), since = data.sinces?.get(h.id) ?? at, off = gone.get(h.id), fresh = e?.how === 'news', isOpen = ask.isNew(h), why = ask.why(h);
       const known = watch.knew(h, since), anew = (x) => fresh && e.time > Math.max(x.made, x.at - SKEW_MS);
       let news = false;
       if (!had.has(h.id)) {
@@ -322,7 +322,7 @@ export function createNews({ me, watch, ask, seenAt, covered = () => [], crossed
         // it was away for a moment, and COMM tells now that it was thrown again
         news = true; times.set(h.id, { at: e.time, nick: e.nick, born: clock(), loud: !isMine(e) && isOpen });
       } else if (times.has(h.id) && e && ['news', 'back'].includes(e.how) && !times.get(h.id).told) Object.assign(times.get(h.id), { at: e.time, nick: e.nick, told: true }); // COMM's word came later
-      // one answered already is open again: it was made anew, or is another's now
+      // a known one is new again: it was made anew, or is another's now
       if (!news && ['made', 'back', 'side'].includes(why) && whys.get(h.id) !== why) {
         news = why === 'back' ? known : fresh || known;
         if (news) times.set(h.id, { at: fresh ? e.time : since, nick: fresh ? e.nick : '', born: clock(), loud: !isMine(e) });
@@ -397,7 +397,7 @@ export function createNews({ me, watch, ask, seenAt, covered = () => [], crossed
       if (!now.faction) return heard;
       ours = now.faction;
       const edited = !!last && last.plan !== plan, t = clock();
-      const list = new Map(now.hurdles.map((h) => [h.id, { h, open: ask.isOpen(h) }])), steps = steppedOf(now);
+      const list = new Map(now.hurdles.map((h) => [h.id, { h, open: ask.isNew(h) }])), steps = steppedOf(now);
       if (watch.on) {
         hurdles(now, data, at, edited, heard);
         losses(now, data, at, heard);
@@ -444,7 +444,7 @@ export function createNews({ me, watch, ask, seenAt, covered = () => [], crossed
     clear() { open(null); kept?.set(null); onChange(); },
     forget(id) { if (id === planId) { open(null); kept?.set(null); } },
     rename(from, to) { if (planId === from) { planId = to; written = ''; keep(); } },
-    // the open questions about losses: [{kind, …}], the newest first
+    // the losses that are new: [{kind, …}], the newest first
     get lost() { return [...[...taken.values()].map((x) => ({ kind: 'portal', ...x, ids: [...x.ids] })), ...[...lost.values()].map((x) => ({ kind: 'link', ...x }))].sort((a, b) => b.at - a.at); },
     get count() { return lost.size + taken.size; },
     get feed() { return feed; },
