@@ -6,6 +6,7 @@
 // by the one, the longest growing run of the other.
 import { openOnly, side } from './calc-base.js';
 import { full, goesWith, spotIn, stepsFor, without } from './calc-common.js';
+import { standsOf } from './calc-stands.js';
 import { coordKey } from '../game/link-rules.js';
 import { KINDS } from './plan-types.js';
 
@@ -35,6 +36,11 @@ function depthOf(rows) {
 }
 // can p be thrown to q, or the other way round
 const linked = (g, p, q) => g.up(p, q) || g.can(p, q) || g.can(q, p);
+// how many layers there can be over the anchors of the ground
+function depthAt(g) {
+  const [a, b] = g.base;
+  return [1, -1].reduce((sum, bank) => sum + depthOf(rowsOf(g, a, b, bank, (p) => g.use(p) && linked(g, p, a) && linked(g, p, b))), 0);
+}
 
 // The chain itself, from the inside out. fixed: the vertices the thrown links have, they
 // stay; was: those of the present drawing. Of the longest the one with the most of these, then the
@@ -155,7 +161,7 @@ export const maker = {
     return { g, recipe, made };
   },
   nothing: () => ['layers'],
-  told: (g, now) => ({ untied: untied(g, now) }),
+  told: (g, now, ground) => ({ untied: untied(g, now), stands: standsOf(g, depthAt, ground) }),
 };
 // The vertices side by side that the drawing leaves without a link, and why → [{ends: [the outer, the inner], why, by}], names
 function untied(g, now) {

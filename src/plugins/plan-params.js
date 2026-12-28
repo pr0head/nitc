@@ -18,7 +18,7 @@ import { createContour } from './area-contour.js';
 import { drawingInk } from './draw-color.js';
 import { nameInRow } from './name-row.js';
 import { linksOf } from './draw-links.js';
-import { beyondText, compareText, errorText, moreText, nestMore, nestText, notesText, roundText, staleText, sumText } from './param-words.js';
+import { beyondText, compareText, errorText, moreText, nestMore, nestText, notesText, roundText, staleText, standText, sumText } from './param-words.js';
 import { heldHtml, pauseHtml, pauseUntil, tickPauses, waitAttr } from './pause-line.js';
 import { heldIn, OUT_MAX, rebased, ZONE_NAME_MAX, zoneNames, zonePoints, zonesOf } from './plan-recipe.js';
 import { KINDS } from './plan-types.js';
@@ -44,7 +44,7 @@ const RAZE = [['', 'Обходить'], ['1', 'Планировать снос']
 // nameAt(portal), idAt(portal): by the map; card(portal): opens it; pick(what, k): the steps; undo(): of the drawing; goTo(place); flash(text); tooBig(ring, was); pale(on): the drawing of before;
 // beyond(shapes): the portals of the plan, or of these shapes, in no zone;
 // ov, pane: where it draws
-export function createParams({ map, dock, ov, pane, nameAt, idAt, card, plan, recipe, work, numbers, known, portalAt, pick, undo, goTo, flash, tooBig, pale, beyond }) {
+export function createParams({ map, dock, ov, pane, nameAt, idAt, card, plan, recipe, work, numbers, known, begun = () => false, portalAt, pick, undo, goTo, flash, tooBig, pale, beyond }) {
   // a plan of old knows its portals by their places alone
   const nameOf = (p) => p.name || nameAt(p) || 'Портал без названия';
   const el = document.createElement('div');
@@ -175,6 +175,10 @@ export function createParams({ map, dock, ov, pane, nameAt, idAt, card, plan, re
     if (razes) out.push('<p class="pp-hint">Порталы и линки противника, которые мешают, план снесёт. Что и когда, показывает <button type="button" class="pp-to" data-act="ground">«Земля»</button></p>');
     else if (r.capture) out.push('<p class="pp-hint">Что и когда снести, показывает <button type="button" class="pp-to" data-act="ground">«Земля»</button></p>');
     else if (round) out.push(`<p class="pp-hint">${round}</p>`);
+    if (r.capture) {
+      (work.last?.stats.stands ?? []).forEach((it, k) => out.push(`<p class="pp-hint pp-note">${esc(standText(it, nameAt))}</p><div class="pg-row">${btn('stand', 'Показать', ` data-v="${k}"`)}${razable(it) ? btn('down', 'Снести', ` data-v="${k}"`) : ''}</div>`));
+      if (r.down.length) out.push('<h4>Снос за зоной</h4>', ...r.down.map((p, k) => row(p, '', `<button type="button" class="ui-icon" data-act="nodown" data-v="${k}" title="Не сносить" aria-label="Не сносить ${esc(nameOf(p))}">×</button>`)));
+    }
     out.push(`<h4>Исключённые порталы${r.out.length > 1 ? `: ${r.out.length}` : ''}</h4>`);
     if (!r.out.length) out.push(`<p class="pp-hint">Нет. ${map.getZoom() >= MAP.minPortalZoom ? 'Нажмите портал на карте, чтобы исключить его' : 'Чтобы исключить портал, приблизьте карту и нажмите его'}${r.capture ? '. Исключённый портал противника план не сносит' : ''}</p>`);
     else r.out.forEach((p, k) => out.push(row(p, '', `<button type="button" class="ui-icon" data-act="back" data-v="${k}" title="Вернуть в план" aria-label="Вернуть в план ${esc(nameOf(p))}">×</button>`, idAt(p) && `data-act="card" data-v="${k}"`)));
@@ -216,6 +220,10 @@ export function createParams({ map, dock, ov, pane, nameAt, idAt, card, plan, re
     contour.show({ zones: zonesOf(r), names: zoneNames(r), base: r.base, out: r.out, edit: true });
   }
 
+  const stands = () => work.last?.stats.stands ?? [];
+  // the player may send the plan out of the zone for it
+  const razable = ({ why }) => (why === 'far' || why === 'half') && recipe().down.length < (KINDS[recipe().type].down ?? 0);
+
   // ---- what is pressed ----
   const change = (message, next, what) => work.change(message, { ...recipe(), ...next }, what);
   const ACTS = {
@@ -237,7 +245,19 @@ export function createParams({ map, dock, ov, pane, nameAt, idAt, card, plan, re
       change('Зона возвращена', { ring, rings }, 'Зона расширена');
       if (!zones.flat().every((p) => was.flat().includes(p) || dock.sees(p))) fit(); // what the zone has grown by is in sight
     },
-    raze: (v) => !!v !== recipe().capture && change('Мешающие линки: как было', { capture: !!v }),
+    // Which anchors are the best depends on it, so the app's are picked anew; not under links thrown already, nor both of them among too many
+    raze(v) {
+      const r = recipe(), own = r.base.filter((p) => !p.auto), many = !own.length && (known(r) ?? heldIn(r) ?? 0) - r.out.length > KINDS[r.type].picks;
+      if (!!v === r.capture) return;
+      const anew = own.length < r.base.length && !many && !begun();
+      change('Мешающие линки: как было', { capture: !!v, ...(anew && { base: own }) }, anew ? 'Основание подобрано заново' : undefined);
+    },
+    stand: (v) => dock.fit([...zonesOf(recipe()).flat(), ...stands()[+v].links.flat()], { pad: 24 }),
+    down(v) {
+      const r = recipe(), { at } = stands()[+v];
+      change('Линк снова обходим', { down: [...r.down, { ...at, id: idAt(at), name: at.name || nameAt(at) }] }, 'Снос за зоной добавлен');
+    },
+    nodown: (v) => change('Снос за зоной возвращён', { down: recipe().down.filter((_, k) => k !== +v) }, 'Снос за зоной убран'),
     back: (v) => toggle(recipe().out[+v]),
     card(v) { const p = recipe().out[+v]; card({ ...p, id: idAt(p), name: p.name || nameAt(p) }); },
     ground: () => goTo('ground'),

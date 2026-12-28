@@ -27,10 +27,11 @@ function panel(plan, more = {}) {
   let box = null;
   const recipe = () => ({ ...recipeOf(plan), ...more.recipe });
   const it = createParams({ map, dock: { add: (_, o) => { box = o.el; }, fit: (p, how) => fits.push([p, how]), setFold() {} }, ov: {}, pane: 'p', nameAt: () => '', idAt: (p) => p.id, card: (p) => cards.push(p), plan: () => plan, recipe, work,
-    numbers: () => ({ fresh: more.fresh ?? true, now: numbersOf(stepsOf(plan), recipe()) }), known: () => (more.known === undefined ? 30 : more.known), portalAt: () => ({}), pick() {}, undo() {}, goTo() {}, flash() {}, tooBig: () => null, pale() {}, beyond: () => more.beyond ?? [] });
+    numbers: () => ({ fresh: more.fresh ?? true, now: numbersOf(stepsOf(plan), recipe()) }), known: () => (more.known === undefined ? 30 : more.known), portalAt: () => ({}), pick() {}, undo() {}, goTo() {}, flash() {}, tooBig: () => null, pale() {}, beyond: () => more.beyond ?? [], begun: () => !!more.begun });
   it.show();
   const [state, sum, body] = box.firstChild.kids, foot = box.kids.find((k) => k.className === 'pp-foot');
-  return { it, work, fits, cards, state, sum, body, foot };
+  const press = (act, v) => { const b = { dataset: { act, v }, getAttribute: () => null }; box.fire('click', { target: { closest: (sel) => (sel.startsWith('button') ? b : null) }, preventDefault() {} }); };
+  return { it, work, fits, cards, state, sum, body, foot, press };
 }
 
 test('the numbers under the first line: the portals and the experience; those of the drawing there is while another anchor is worked out', () => {
@@ -95,6 +96,43 @@ test('a refusal that taking down would end has its button; the hint of where the
   assert.doesNotMatch(nest([a, b]), text);
   // in the order of the steps
   assert.ok(nest([a, b]).indexOf('Зона вершин') < nest([a, b]).indexOf('Основание'));
+});
+
+test('«Мешающие линки» changed: the anchors the app has picked are picked anew, not the player\'s, nor under links thrown, nor among too many', () => {
+  const [a, b] = D.portals.map(({ lat, lng, id }) => ({ lat, lng, id })), auto = (p) => ({ ...p, auto: true });
+  const changed = (base, more = {}, capture = false) => {
+    const said = [], s = panel({ type: 'nest', shapes: [], route: null, area: cleanRecipe(emptyRecipe('nest', { ring: D.ring, base, capture })) }, { change: (...args) => said.push(args), ...more });
+    s.press('raze', capture ? '' : '1'); s.it.hide();
+    const [[, next, what]] = said;
+    return [next.capture, next.base.map((p) => p.id), !!what];
+  };
+  assert.deepEqual(changed([auto(a), auto(b)]), [true, [], true]);
+  assert.deepEqual(changed([auto(a), auto(b)], {}, true), [false, [], true], 'and back: those of the other faction are no good then');
+  assert.deepEqual(changed([a, auto(b)]), [true, [a.id], true]);
+  assert.deepEqual(changed([a, b]), [true, [a.id, b.id], false]);
+  assert.deepEqual(changed([auto(a), auto(b)], { begun: true }), [true, [a.id, b.id], false]);
+  assert.deepEqual(changed([auto(a), auto(b)], { known: KINDS.nest.picks + 1 }), [true, [a.id, b.id], false]);
+  assert.deepEqual(changed([a, auto(b)], { known: KINDS.nest.picks + 1 }), [true, [a.id], true], 'one is found among any number');
+});
+
+test('what stands in the way: said with its reason, «Снести» only for what is out of the zone; what was agreed to is listed and taken back', () => {
+  const far = [{ lat: 1, lng: 2, name: '<i>Икс' }, { lat: 3, lng: 4 }], own = [{ lat: 5, lng: 6, name: 'Наш' }, { lat: 7, lng: 8, name: 'Свой' }], said = [];
+  const stands = [{ more: 5, why: 'far', at: far[0], links: [far] }, { more: 2, why: 'own', at: own[0], links: [own] }, { more: 1, why: 'far', at: far[0], links: [far, [far[0], own[0]]] }], area = (r) => cleanRecipe(emptyRecipe('nest', { ring: D.ring, base: D.portals.slice(0, 2), ...r }));
+  const show = (r) => panel({ type: 'nest', shapes: [], route: null, area: area(r) }, { last: { stats: { stands } }, change: (...args) => said.push(args) }), s = show({ capture: true }), html = s.body.innerHTML;
+  assert.match(html, /План обходит линк «&lt;i&gt;Икс» – портал без названия: оба конца вне зоны\. Без него слоёв больше: \+5</);
+  assert.match(html, /План не сносит линк «Наш» – «Свой»: он вашей фракции\. Без него слоёв больше: \+2</);
+  assert.match(html, /План обходит линки портала «&lt;i&gt;Икс»: портал вне зоны\. Без них слоёв больше: \+1</);
+  assert.deepEqual([...html.matchAll(/data-act="down" data-v="(\d)"/g)].map((m) => m[1]), ['0', '2']);
+  s.press('stand', '0');
+  assert.ok(far.every((p) => s.fits.at(-1)[0].includes(p)));
+  s.press('down', '0'); s.it.hide();
+  assert.deepEqual(said.at(-1)[1].down.map(({ lat, lng }) => [lat, lng]), [[1, 2]]);
+  const t = show({ capture: true, down: [far[0]] });
+  assert.match(t.body.innerHTML, /Снос за зоной<[^]*&lt;i&gt;Икс[^]*data-act="nodown" data-v="0"/);
+  t.press('nodown', '0'); t.it.hide();
+  assert.deepEqual(said.at(-1)[1].down, []);
+  const round = show({ down: [far[0]] }); round.it.hide();
+  assert.doesNotMatch(round.body.innerHTML, /План обходит|Снос за зоной/);
 });
 
 test('where the map shows no portals the panel asks to come closer, not to press them', () => {

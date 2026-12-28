@@ -17,6 +17,8 @@
 //   tie, way, pass, …  a type's own, said in its file (plan-types.js): tie: a nest's, true — it has no base yet; way: a star's,
 //            'fan', absent — 'wheel'; pass: 'once' — «Максимум полей» in one pass
 //   out      [{lat, lng, id, name}]: portals left out
+//   down     [{lat, lng, id, name}]: portals out of the zones to be taken down with «Планировать снос», for their links
+//            are in the way: the player has said so
 //   made     [hash of the links, of the parameters, of the base alone] as the last calculation left
 //            them; the first 'old': the plan is of before, its drawing goes with those parameters
 //   seen     with capture: ['<when>', '<hash of its id>:<throws it was across>', …], what of the other factions
@@ -83,7 +85,7 @@ export function cleanRecipe(value) {
   const more = (ring && Array.isArray(value.rings) ? value.rings : []).slice(0, kind.zones.most - 1).map((z, i) => ({ z: cleanRing(z), name: said[i + 1] })).filter(({ z }) => z), rings = more.map(({ z }) => z);
   const names = ring ? [said[0], ...more.map(({ name }) => name)].map((name) => cleanText(name, ZONE_NAME_MAX)) : [];
   while (names.length && !names.at(-1)) names.pop();
-  const out = cleanPortals(value.out, OUT_MAX), own = kind.own.filter((o) => o.keep(value, base)).map(({ key }) => [key, value[key]]);
+  const out = cleanPortals(value.out, OUT_MAX), down = cleanPortals(value.down, kind.down ?? 0), own = kind.own.filter((o) => o.keep(value, base)).map(({ key }) => [key, value[key]]);
   return {
     ...(ring && { ring }), mode, ...(anchor && { anchor }), capture: value.capture === true, start,
     ...(rings.length && { rings }),
@@ -92,6 +94,7 @@ export function cleanRecipe(value) {
     // the revision of a plan is by the order of these
     ...Object.fromEntries(own),
     ...(out.length && { out }),
+    ...(down.length && { down }),
     ...(Array.isArray(value.made) && value.made.length === 3 && value.made.every((h) => typeof h === 'string' && HASH.test(h)) && { made: [...value.made] }),
     ...(value.capture === true && isSeen(value.seen) && { seen: [...value.seen] }),
     ...(isHeld(value.held) && { held: [...value.held] }),
@@ -106,11 +109,11 @@ export function plainRecipe(value) {
 }
 
 // ---- in the app ----
-// Every parameter said: {type, ring or null, rings, names, base, tie, way, pass, out, capture,
+// Every parameter said: {type, ring or null, rings, names, base, tie, way, pass, out, down, capture,
 // anchor, start, made or null, seen or null, held or null}. cleanRecipe() takes it as it is
 const open = (type, r = {}) => ({
   type, mode: MODE_OF[type], ring: r.ring ?? null, rings: r.rings ?? [], names: r.names ?? [], base: r.base ?? [],
-  ...NONE, ...Object.fromEntries(KINDS[type].own.map((o) => [o.key, o.open(r)])), out: r.out ?? [], capture: !!KINDS[type].razes || (r.capture ?? false), anchor: r.anchor ?? '', start: r.start ?? '', made: r.made ?? null, seen: r.seen ?? null, held: r.held ?? null,
+  ...NONE, ...Object.fromEntries(KINDS[type].own.map((o) => [o.key, o.open(r)])), out: r.out ?? [], down: r.down ?? [], capture: !!KINDS[type].razes || (r.capture ?? false), anchor: r.anchor ?? '', start: r.start ?? '', made: r.made ?? null, seen: r.seen ?? null, held: r.held ?? null,
 });
 // of a plan about to be made
 export const emptyRecipe = (type, said) => open(type, { ...Object.fromEntries(KINDS[type].own.map((o) => [o.key, o.fresh])), ...said });
@@ -209,6 +212,7 @@ export function recipeHash(recipe) {
   const type = TYPE_OF[recipe.mode], r = open(type, cleanRecipe(recipe) ?? {});
   // The first eight are as they are in the plans made already, the last of them a parameter that is no more; a later one is there only if it says something
   const more = KINDS[type].own.filter(({ key, none }) => !['tie', 'way'].includes(key) && r[key] !== none).map(({ key }) => [key, r[key]]);
+  if (r.down.length) more.push(['down', r.down.map(spot).sort()]);
   return hashOf(JSON.stringify([type, zonesOf(r).map((z) => z.map(spot)), r.base.map(spot), r.capture, r.tie, r.way, r.out.map(spot).sort(), false, ...more]));
 }
 // how many portals the zones hold, as the last calculation has counted them; null: not counted, or the zones have been changed since

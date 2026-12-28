@@ -221,6 +221,54 @@ test('the vertices are tied wherever they can be; nothing is taken down for a ti
   assert.deepEqual([got.stats.untied, got.stats.layers, got.stats.fields], [[], 5, 13]);
 });
 
+test('«Планировать снос»: what still stands in the way of the nest is told of, with the layers it costs; the player has a link right through taken down', () => {
+  // tops on one side, and a link across half of them
+  const across = (faction, x1, x2, more = {}) => {
+    const s = stack(), foe = [portalAt('x', x1, 500, { faction, name: 'Икс' }), portalAt('y', x2, 500, { faction, name: 'Игрек' })];
+    return { ...s, foe, d: { ...s.d, portals: [...s.d.portals, ...foe], links: [{ id: 'xy', a: foe[0], b: foe[1], faction }], ...more } };
+  };
+  const told = (it) => it.stats.stands.map(({ more, why, links }) => [more, why, links.map((ends) => ends.map((p) => p.name).sort())]), link = [['Игрек', 'Икс']];
+  const thru = across('enl', -300, 1300), mine = across('res', -300, 1300);
+  const got = nestBy(thru.d, [thru.a, thru.b], { capture: true });
+  assert.deepEqual([got.stats.layers, told(got)], [2, [[2, 'far', link]]]);
+  assert.deepEqual(told(nestBy(thru.d, [thru.a, thru.b])), [], '«Обходить» goes round all there is, and that is what was asked for');
+  assert.deepEqual(told(nestBy(mine.d, [mine.a, mine.b], { capture: true })), [[2, 'own', link]]);
+  // agreed to: it is among the steps, whichever end of it was named, and nothing is told of any more
+  for (const p of thru.foe) {
+    const all = nestBy(thru.d, [thru.a, thru.b], { capture: true, down: [p] }), now = planSteps({ ...all.next, faction: 'res', data: thru.d });
+    assert.deepEqual([all.stats.layers, told(all), now.hurdles.length, now.total.bad.length], [4, [], 1, 0]);
+    assert.ok(now.hurdles[0].step, 'a step takes it down');
+    assert.equal(all.next.area.down.length, 1);
+    assert.equal(nestBy(thru.d, [thru.a, thru.b], { down: [p] }).stats.layers, 2, 'not with «Обходить»');
+  }
+  // one's own is never taken down, whatever a plan says
+  assert.equal(nestBy(mine.d, [mine.a, mine.b], { capture: true, down: mine.foe }).stats.layers, 2);
+  // with an end in the zone it is planned to be taken down anyway, unless the player has left that portal out
+  const near = across('enl', 500, 1300, {}), out = (list) => nestBy(near.d, [near.a, near.b], { capture: true, out: list });
+  assert.deepEqual(told(out([])), []);
+  const half = out([near.foe[0]]);
+  assert.deepEqual([half.stats.stands[0].why, half.stats.stands[0].at.name], ['half', 'Игрек']);
+  assert.equal(out(near.foe).stats.stands[0].why, 'out');
+});
+
+test('random: without what is told of there are as many layers more as is said, and all of it can be thrown', () => {
+  // an anchor may be short of its own links, and that is not counted: a layer more or less then, seldom
+  let cases = 0, exact = 0;
+  for (let seed = 1; seed <= 40; seed++) {
+    const S = 1500, d = district({ kind: KINDS[seed % 4], n: 50, side: S, seed, enemy: 0.2, links: 10, own: 4 }), foe = [portalAt('x', -400, S * 0.3, { faction: 'enl' }), portalAt('y', S + 400, S * 0.4, { faction: 'enl' })];
+    const data = { ...d, portals: [...d.portals, ...foe], links: [...d.links, { id: 'xy', a: foe[0], b: foe[1], faction: 'enl' }] }, base = d.portals.filter((p) => p.faction === 'res').slice(0, 2);
+    const got = nestBy(data, base, { capture: true }), it = got.stats?.stands.find(({ why }) => why === 'far');
+    if (!it) continue;
+    cases++;
+    const all = nestBy(data, base, { capture: true, down: [it.at] });
+    const off = all.stats.layers - got.stats.layers - it.more;
+    assert.ok(Math.abs(off) <= 1, `seed ${seed}: ${off}`);
+    if (!off) exact++;
+    assert.deepEqual(planSteps({ ...all.next, faction: 'res', data }).total.bad, [], `seed ${seed}`);
+  }
+  assert.ok(cases > 5 && exact >= cases * 0.8, `${exact} of ${cases}`);
+});
+
 test('random: the ties never cost a layer, and are not made at the price of taking down', () => {
   let some = 0, told = 0;
   for (let seed = 1; seed <= 120; seed++) {

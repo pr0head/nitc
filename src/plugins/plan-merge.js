@@ -105,10 +105,10 @@ export function diffLines(diff, nameOf, { virus = () => false, note = true } = {
 // The file's shapes, route and recipe on our exact points: what was sent is rounded to 6
 // decimals, and the marks of the thrown links go by 7 (game/link-rules.js)
 export function stitch({ shapes, route, area }, ours) {
-  const exact = new Map([...(ours.area?.out ?? []), ...(ours.area?.base ?? []), ...(ours.route?.at ?? [])].map((p) => [spot(p), p]));
+  const exact = new Map([...(ours.area?.out ?? []), ...(ours.area?.down ?? []), ...(ours.area?.base ?? []), ...(ours.route?.at ?? [])].map((p) => [spot(p), p]));
   for (const [k, p] of points(ours.shapes)) exact.set(k, p);
   const at = (p) => { const { lat, lng } = exact.get(spot(p)) ?? p; return { lat, lng }; };
   const put = (list) => list.map((p) => ({ ...p, ...at(p) }));
   return { shapes: shapes.map((s) => ({ ...s, latLngs: s.latLngs.map(at) })), route: mapRoute(route, at),
-    area: area && { ...area, ...(area.base && { base: put(area.base) }), ...(area.out && { out: put(area.out) }) } };
+    area: area && { ...area, ...(area.base && { base: put(area.base) }), ...(area.out && { out: put(area.out) }), ...(area.down && { down: put(area.down) }) } };
 }

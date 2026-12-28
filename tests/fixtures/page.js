@@ -7,7 +7,7 @@ register('data:text/javascript,' + encodeURIComponent(
 const made = [];
 const el = () => { const it = { style: { setProperty() {} }, dataset: {}, innerHTML: '', hidden: false, classes: new Set(), kids: [],
   classList: { add: (c) => it.classes.add(c), remove: (c) => it.classes.delete(c), toggle: (c, on) => (on ?? !it.classes.has(c) ? it.classes.add(c) : it.classes.delete(c)), contains: (c) => it.classes.has(c) },
-  append: (...k) => it.kids.push(...k), prepend() {}, remove() {}, contains: () => false, focus() {}, addEventListener() {}, removeEventListener() {}, setAttribute() {}, querySelector: () => null, querySelectorAll: () => [], getElementsByTagName: () => [] };
+  append: (...k) => it.kids.push(...k), prepend() {}, remove() {}, contains: () => false, focus() {}, on: {}, addEventListener(type, fn) { (it.on[type] ??= []).push(fn); }, fire(type, event) { for (const fn of it.on[type] ?? []) fn(event); }, removeEventListener() {}, setAttribute() {}, querySelector: () => null, querySelectorAll: () => [], getElementsByTagName: () => [] };
   let first; Object.defineProperty(it, 'firstChild', { get: () => first ??= el() }); made.push(it); return it; };
 Object.assign(globalThis, {
   window: globalThis, devicePixelRatio: 1, addEventListener() {}, removeEventListener() {}, setInterval: () => 0,

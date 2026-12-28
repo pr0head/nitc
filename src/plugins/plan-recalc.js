@@ -107,7 +107,7 @@ function work({ recipe, plan, data, faction, thrown = [], hold, tasks = new Map(
   const up = (present?.marks ?? []).map((id) => { const l = map.get(id), e = links.get(id); return l ? [l.a, l.b] : [e.from, e.to]; });
   // In a plan of before every side has an arrow: the app's, there is no telling which are the player's
   const calculated = workedOut(plan.area), arrows = new Map(calculated ? [...links.values()].filter((e) => e.pin).map((e) => [e.id, e.pin.key]) : []);
-  const ground = (r) => calcGround({ type, recipe: r, data, faction, thrown: up });
+  const ground = (r, map = data) => calcGround({ type, recipe: r, data: map, faction, thrown: up });
   const mine = [...new Set([...links.values()].flatMap((e) => [e.a.key, e.b.key]))];
   const unchanged = plan.area?.made?.[1] === recipeHash(recipe); // the drawing was made by these parameters
   // made in another way of the same type («Один проход», say): that drawing is nothing to begin with
@@ -245,7 +245,7 @@ function work({ recipe, plan, data, faction, thrown = [], hold, tasks = new Map(
   const then = same ? present : counted(next, best.told), now = same ? was : told(next, then, () => count(whole(next)));
   // would there be more with the links in the way taken down
   const more = !raze && zone.theirs + zone.links > 0 && inPlan < zone.portals ? razed(recipe, () => progress?.(0.9)) : null;
-  const stats = { ...now, zone: { ...zone, used: inPlan }, bare: bare(used), stopped: !!fresh.made?.stopped, ...maker.told?.(g, then), barred: same ? old.bars.size : best.told.bars.size,
+  const stats = { ...now, zone: { ...zone, used: inPlan }, bare: bare(used), stopped: !!fresh.made?.stopped, ...maker.told?.(g, then, ground), barred: same ? old.bars.size : best.told.bars.size,
     more: !!more && more.made.fields.length > now.fields };
   if (same) return { same, better, next: { shapes, route, area: area(shapes, then, route) }, stats, was, lost: null, ask: false };
   const marks = up.filter(([a, b]) => !ids.has(linkKey(a, b))).length;

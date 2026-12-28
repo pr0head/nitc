@@ -111,6 +111,13 @@ export function notesText({ partial, stats }, names = [], type = null) {
   ].filter(Boolean);
 }
 // The vertices of a nest side by side that are not linked, and why. untied: [{ends: two names, why, by: the names of what is in the way}]
+// What stays in the way of a nest and what it costs. it: of standsOf() (calc-stands.js); nameAt(p): what else is known of the names
+export function standText({ more, why, at, links }, nameAt = () => null) {
+  const name = (p) => named(p.name || nameAt(p)), one = links.length === 1, field = one && links[0].length > 2, link = one && !field;
+  const what = field ? `поле с порталом ${name(at)}` : one ? `линк ${links[0].map(name).join(' – ')}` : `линки портала ${name(at)}`;
+  const because = { own: `${field ? 'оно' : one ? 'он' : 'они'} вашей фракции`, out: link ? 'портал на его конце исключён' : 'этот портал исключён', half: 'один конец исключён, другой вне зоны', far: link ? 'оба конца вне зоны' : 'портал вне зоны' }[why];
+  return `План ${why === 'own' ? 'не сносит' : 'обходит'} ${what}: ${because}. Без ${one ? 'него' : 'них'} слоёв больше: +${num(more)}`;
+}
 const PAIRS = 3, named = (name) => quoted(name).trim() || 'портал без названия';
 const WHY = {
   link: ({ by }) => (by.some(Boolean) ? `мешает линк ${by.map(named).join(' – ')}` : 'мешает чужой линк'), field: () => 'мешает чужое поле',

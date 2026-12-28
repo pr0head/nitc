@@ -17,6 +17,7 @@
 //   zones               {most, first: it is said before the anchors, holds: the anchors stand in one of them, and the words: title, titles, name, step, …}
 //   razes               all of the other faction's that is in the way is planned to be taken down, and the player isn't asked. Without
 //                       it that is a parameter, «Мешающие линки»
+//   down                how many portals out of the zones the player may have taken down for their links to go (calc-stands.js); none if it isn't said
 //   own                 the parameters no other type has: [{key, none: its value in the other types, fresh: in a new plan,
 //                       open(area): as the app has it, keep(area, base): whether it is worth storing, control: none, if the player
 //                       has no say in it}]

@@ -150,6 +150,17 @@ test('the parameters’ hash: the names and the start are no part of it, all the
   assert.notEqual(linksHash([tri(A, B, C)]), linksHash([line(C, B), line(B, A)]));
 });
 
+test('the portals to be taken down out of the zones: a nest\'s alone, kept and told apart only if there are any', () => {
+  const [star, nest] = [full.star, full.nest].map((r) => ({ ...r, down: [named(E, 'Маяк')] })), { down, ...bare } = nest;
+  assert.equal(recipeHash({ ...bare, down: [] }), recipeHash(full.nest), 'a plan without them is what it was');
+  assert.notEqual(recipeHash(nest), recipeHash(full.nest));
+  assert.deepEqual(cleanRecipe(nest).down, [named(E, 'Маяк')]);
+  assert.ok(!('down' in cleanRecipe(full.nest)) && !('down' in cleanRecipe(star)));
+  const many = Array.from({ length: 50 }, (_, i) => ({ lat: 50 + i / 1000, lng: 30 }));
+  assert.equal(cleanRecipe({ ...nest, down: many }).down.length, KINDS.nest.down);
+  for (const v of [null, 7, 'x', {}, [null], [{ lat: 'a' }]]) assert.ok(!('down' in cleanRecipe({ ...nest, down: v })));
+});
+
 test('names, sizes and the place of a plan', () => {
   assert.equal(nameOf(full.star), 'Кафе');
   assert.equal(nameOf(full.nest), 'Вокзал – Маяк');

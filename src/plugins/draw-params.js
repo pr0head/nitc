@@ -101,7 +101,7 @@ export function createParamsHost({ map, engine, dock, plans, book, crosses, snap
   function build({ createParams, createSteps }) {
     if (panel) return;
     panel = createParams({ map, dock, ov, pane, nameAt: (p) => names.at(p)?.name, idAt: (p) => p.id || names.at(p)?.id,
-      card: ({ id, name, lat, lng }) => bus.emit('openPortal', { portal: { id, name, lat, lng } }), plan: plans.active, recipe, work, numbers: () => crosses.numbers, known: inZones, portalAt, undo, flash, pale, beyond,
+      card: ({ id, name, lat, lng }) => bus.emit('openPortal', { portal: { id, name, lat, lng } }), plan: plans.active, recipe, work, numbers: () => crosses.numbers, known: inZones, begun: () => crosses.facts().thrown.length > 0, portalAt, undo, flash, pale, beyond,
       tooBig: (ring, was) => (outgrown(recipe().type, ring, was) ? sizeText(recipe().type) : null),
       pick: (what, k) => go({ type: 'make', plan: recipe().type, change: { what, k } }),
       goTo: (place) => go({ type: 'place', place, tap: true }) });

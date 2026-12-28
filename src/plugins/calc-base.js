@@ -11,7 +11,7 @@
 // in the zone may be crossed and a field with a corner there covers nothing. What exactly
 // to take down, and when, is not said here: only planSteps() works that out. A link that
 // only passes through stays, unless it lies across the base of a nest: without the base there is
-// nothing to build. One's own stay in either case, and a portal left out of the plan is not taken down:
+// nothing to build, or the player has said so of a portal at its end (recipe.down). One's own stay in either case, and a portal left out of the plan is not taken down:
 // what stands on two or three such portals stays too.
 //
 // A link of the plan thrown already stands: it is an obstacle and a ready side, its fields
@@ -89,7 +89,7 @@ export function calcGround({ type, recipe, data, faction = null, thrown = [] }) 
   const tests = zonesOf(recipe).map(inRing), inZone = (p) => tests.some((has) => has(p));
   const raze = recipe.capture && !!faction, theirs = (f) => !!faction && !!f && f !== 'neu' && f !== faction;
   const known = new Map(data.portals.filter(validPoint).map((p) => [coordKey(p), p]));
-  const out = new Set(recipe.out.map(coordKey)), base = recipe.base.map(coordKey);
+  const out = new Set(recipe.out.map(coordKey)), agreed = new Set(recipe.down.map(coordKey)), base = recipe.base.map(coordKey);
   const flat = projection(zonePoints(recipe));
 
   // ---- the portals ----
@@ -117,7 +117,7 @@ export function calcGround({ type, recipe, data, faction = null, thrown = [] }) 
   const index = new Map(list.map((p, i) => [p.key, i])), at = (p) => index.get(coordKey(p)) ?? -1;
 
   // ---- what stands ----
-  const falls = (p) => raze && !out.has(coordKey(p)) && (inZone(p) || (theirs(known.get(coordKey(p))?.faction) && base.includes(coordKey(p))));
+  const falls = (p) => raze && !out.has(coordKey(p)) && (inZone(p) || agreed.has(coordKey(p)) || (theirs(known.get(coordKey(p))?.faction) && base.includes(coordKey(p))));
   const ours = new Set(thrown.map(([a, b]) => linkKey(a, b))), lines = [], standing = [], left = { links: 0 }, down = [], lids = []; // down, lids: the links and the fields to be taken down
   // the far ends of those of the agent's are numbered in turn, whatever order the map has them in
   const seen = [...mapLinks(data)].sort((a, b) => (a.key < b.key ? -1 : 1)), onBase = new Set(); // those of the other factions over the base
@@ -181,7 +181,10 @@ export function calcGround({ type, recipe, data, faction = null, thrown = [] }) 
   // What is to be taken down before a link i–j can be there, and before anything is thrown from i: [{ends: the keys of its portals, field}]
   const inWay = (i, j) => down.filter((l) => crosses(xy[i], xy[j], l.a, l.b)), over = (i) => lids.filter((l) => l.over(list[i]));
   // the first of the links that stay across i–j, or null
-  const barrier = (i, j) => lines.find((l) => ![l.i, l.j].some((k) => k === i || k === j) && crosses(xy[i], xy[j], l.a, l.b)) ?? null;
+  const blocks = (i, j) => (l) => ![l.i, l.j].some((k) => k === i || k === j) && crosses(xy[i], xy[j], l.a, l.b);
+  const barrier = (i, j) => lines.find(blocks(i, j)) ?? null;
+  // all of them, and the fields of another's that stay over i
+  const barriers = (i, j) => lines.filter(blocks(i, j)), above = (i) => (lost[i] ? stays.filter((f) => f.faction !== faction && fieldTest(f.v)(list[i])).map((f) => ({ ends: f.v.map(coordKey) })) : []);
 
   // ---- what is thrown ----
   const sent = Array.from({ length: N }, () => new Set());
@@ -244,7 +247,7 @@ export function calcGround({ type, recipe, data, faction = null, thrown = [] }) 
 
   return {
     type, recipe, faction, raze, list, n, xy, zoned: { ...zoned, links: left.links }, thrown: throwsUp, standing, data: { links: seen, fields: stays }, map: data, index, base: based,
-    len, joins, run, covers, room, inWay, over, barrier,
+    len, joins, run, covers, room, inWay, over, barrier, barriers, above,
     // the link stands: the plan's own or one's on the map; it was there before the plan
     up: (i, j) => up.has(pair(i, j)), live: (i, j) => liveKeys.has(pair(i, j)),
     // under a field, so nothing is thrown from it; lost: under another's, so nothing to it either
