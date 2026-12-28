@@ -9,7 +9,7 @@ import L from 'leaflet';
 import { bus } from '../state/bus.js';
 import { prefs } from '../state/prefs.js';
 import { ringArea, fmtArea, geodesicPath } from '../map/geo.js';
-import { labelPx, plateHtml, screenArea } from '../map/label.js';
+import { labelPx, plateHtml, screenArea, thinOut } from '../map/label.js';
 import { drawingInk } from './draw-color.js';
 import { linksOf } from './draw-links.js';
 import { keyOf } from './draw-snap.js';
@@ -25,7 +25,7 @@ export function createRender({ map, ov, pane, loose, onLate }) {
   let fills = [], lines = [];  // [{el, s}], [{e, look}]
   let strokes = [], own = null; // the lines on the map; while a portal is dragged: [{el, e}] of its links
   let rest = [], frame = 0;    // what of the drawing is not on the map yet
-  let areaLabels = [];         // [{marker, lls}], sized like the field overlay's, by the area on screen
+  let areaLabels = [];         // [{marker, lls, m2}], the biggest first, sized like the field overlay's, by the area on screen
   const path = (points, closed) => geodesicPath(points.map((p) => [p.lat, p.lng]), closed);
   // The layers panel's «Рисунки» opacity fades only the polygons' fill: the
   // lines, vertices and labels stay, so a plan can be read as bare links
@@ -37,8 +37,25 @@ export function createRender({ map, ov, pane, loose, onLate }) {
       const el = marker.getElement();
       if (el) el.style.fontSize = labelPx(screenArea(lls.map((ll) => map.latLngToLayerPoint(ll)))) + 'px';
     }
+    placeAreas();
   }
   map.on('zoomend', sizeLabels);
+  map.on('rotate', () => placeAreas());
+  // A matryoshka's labels fall on one spot: a smaller field's one that would
+  // cover a bigger one's is hidden. → the boxes of those shown (upright), for
+  // the link lengths to keep clear of
+  function placeAreas() {
+    const boxes = [];
+    for (const { marker } of areaLabels) {
+      const el = marker.getElement(), plate = el?.firstElementChild;
+      if (!plate) continue;
+      const { x, y } = map.latLngToContainerPoint(marker.getLatLng());
+      boxes.push({ el, x, y, hw: plate.offsetWidth / 2 + 1, hh: plate.offsetHeight / 2 + 1, c: 1, s: 0 });
+    }
+    const kept = new Set(thinOut(boxes));
+    for (const b of boxes) b.el.style.visibility = kept.has(b) ? '' : 'hidden';
+    return [...kept];
+  }
 
   function field(s) {
     const ink = drawingInk(s.color);
@@ -47,12 +64,12 @@ export function createRender({ map, ov, pane, loose, onLate }) {
     // toggled by the layers panel's field highlight. No size threshold: drawn
     // shapes are deliberate and few
     if (s.latLngs.length < 3 || !prefs.highlight.fieldArea || !ink.opacity) return;
-    const lls = s.latLngs.map((p) => [p.lat, p.lng]);
+    const lls = s.latLngs.map((p) => [p.lat, p.lng]), m2 = ringArea(lls);
     const marker = L.marker(el.getBounds().getCenter(), {
       interactive: false, keyboard: false, pane, opacity: ink.opacity,
-      icon: L.divIcon({ className: 'map-lbl', iconSize: null, html: plateHtml(fmtArea(ringArea(lls)), ink.color) }),
+      icon: L.divIcon({ className: 'map-lbl', iconSize: null, html: plateHtml(fmtArea(m2), ink.color) }),
     }).addTo(layer);
-    areaLabels.push({ marker, lls });
+    areaLabels.push({ marker, lls, m2 });
   }
   // links on the map, those of one look together
   function stroke(list) {
@@ -73,13 +90,7 @@ export function createRender({ map, ov, pane, loose, onLate }) {
   return {
     show() { layer.addTo(map); },
     hide() { map.removeLayer(layer); },
-    // where the area labels are on screen, upright: the link lengths keep clear of them
-    areas() {
-      return areaLabels.map(({ marker }) => {
-        const el = marker.getElement()?.firstElementChild, { x, y } = map.latLngToContainerPoint(marker.getLatLng());
-        return { x, y, hw: (el?.offsetWidth || 0) / 2 + 1, hh: (el?.offsetHeight || 0) / 2 + 1, c: 1, s: 0 };
-      });
-    },
+    areas: placeAreas,
     // left: the links the player has left out (their keys)
     draw(model, left = new Set()) {
       layer.clearLayers(); fills = []; lines = []; areaLabels = []; strokes = []; own = null;
@@ -96,6 +107,7 @@ export function createRender({ map, ov, pane, loose, onLate }) {
           L.marker([v.lat, v.lng], { interactive: false, keyboard: false, pane,
             icon: L.divIcon({ className: 'draw-vtx draw-vtx-loose', iconSize: [14, 14] }) }).addTo(layer);
         }
+        areaLabels.sort((x, y) => y.m2 - x.m2);
         sizeLabels();
       });
       slice();

@@ -33,6 +33,17 @@ export function plateHtml(text, color, css = '') {
   return `<span${plateIsLight(rgb) ? ' class="on-light"' : ''} style="background:rgb(${rgb});${css}">${text}</span>`;
 }
 
+// Nested fields share a middle, and so would their labels. Upright boxes
+// {x, y, hw, hh} (centre, half sizes; px), the important first → those that
+// cover none kept before them. Zooming in makes room for the rest.
+export function thinOut(boxes, gap = 2) {
+  const kept = [];
+  for (const b of boxes) {
+    if (!kept.some((k) => Math.abs(k.x - b.x) < k.hw + b.hw + gap && Math.abs(k.y - b.y) < k.hh + b.hh + gap)) kept.push(b);
+  }
+  return kept;
+}
+
 // Absolute area of an on-screen polygon (points with x/y), shoelace formula.
 export function screenArea(pts) {
   let s = 0;

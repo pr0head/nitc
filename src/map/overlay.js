@@ -9,7 +9,7 @@
 // overlay pans and zoom-animates in lockstep with the vector canvas.
 import L from 'leaflet';
 import { MAP } from '../config.js';
-import { labelPx, screenArea } from './label.js';
+import { labelPx, screenArea, thinOut } from './label.js';
 import { createMapPane, paddedLayerBounds } from './panes.js';
 import { pinching, redrawOnTurn } from './gestures.js';
 
@@ -19,6 +19,7 @@ const PAD = 0.1; // draw a little beyond the viewport so pans need fewer redraws
 // another monitor change it
 const dpr = () => Math.min(3, window.devicePixelRatio || 1);
 const MIN_LABEL_PX = 2500; // ~50×50 px of on-screen triangle before it gets an area label
+const LABEL_OFF = 150; // px past the canvas a field label can still reach into it from
 const FONT = '-apple-system, system-ui, "Segoe UI", Roboto, Arial, sans-serif';
 // portal captions (name, links, MU): under the dot, regular weight, up to two
 // lines this wide, then "…"
@@ -150,7 +151,7 @@ const HighlightLayer = L.Layer.extend({
     }
     if (this._fieldOpacity > 0) {
       ctx.globalAlpha = this._fieldOpacity;
-      this._drawLabels(ctx);
+      this._drawLabels(ctx, b);
     }
     ctx.globalAlpha = 1;
   },
@@ -233,7 +234,11 @@ const HighlightLayer = L.Layer.extend({
     ctx.beginPath(); ctx.arc(p.x, p.y, m.r, 0, 2 * Math.PI); ctx.stroke();
   },
 
-  _drawLabels(ctx) {
+  // the biggest fields on screen first; a label that would cover one of theirs
+  // is left out (nested fields share a middle)
+  _drawLabels(ctx, b) {
+    const seen = L.bounds(b.min.subtract([LABEL_OFF, LABEL_OFF]), b.max.add([LABEL_OFF, LABEL_OFF]));
+    const boxes = [];
     for (const lb of this._labels) {
       const pts = lb.ring.map((ll) => this._map.latLngToLayerPoint(ll));
       // on-screen triangle area; skip slivers / tiny fields (they nest heavily)
@@ -241,8 +246,14 @@ const HighlightLayer = L.Layer.extend({
       if (px < MIN_LABEL_PX) continue;
       const cx = (pts[0].x + pts[1].x + pts[2].x) / 3;
       const cy = (pts[0].y + pts[1].y + pts[2].y) / 3;
-      this._label(ctx, lb.text, cx, cy, lb.color, labelPx(px));
+      if (!seen.contains([cx, cy])) continue;
+      const size = labelPx(px);
+      ctx.font = `700 ${size}px ${FONT}`;
+      const { x, y } = this._map.layerPointToContainerPoint([cx, cy]); // upright, whatever the bearing
+      boxes.push({ x, y, hw: ctx.measureText(lb.text).width / 2 + 2, hh: size / 2 + 2, px, size, cx, cy, lb });
     }
+    boxes.sort((p, q) => q.px - p.px);
+    for (const { lb, cx, cy, size } of thinOut(boxes)) this._label(ctx, lb.text, cx, cy, lb.color, size);
   },
 
   // bold text over a crisp dark outline (a stroke under the fill, not a
