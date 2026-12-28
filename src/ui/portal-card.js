@@ -477,7 +477,7 @@ export function mountPortalCard(engine) {
         // around p, as long as the text (on screen the circle is not quite a
         // circle at long ranges, so its curvature is taken right there)
         const text = `дальность линка ${fmtDist(rangeSpec.m)}`;
-        RANGE_MEASURE.font = `700 11px ${getComputedStyle(document.body).fontFamily}`;
+        RANGE_MEASURE.font = `600 11px ${getComputedStyle(document.body).fontFamily}`;
         const half = RANGE_MEASURE.measureText(text).width / 2 + 8;
         const q = map.latLngToContainerPoint(rangePoint(br + 1, at[1]));
         const dBr = half / Math.max(1e-6, p.distanceTo(q)); // degrees of bearing per half the text
@@ -496,7 +496,7 @@ export function mountPortalCard(engine) {
           interactive: false, keyboard: false, pane: 'nitcSelectionLabel',
           icon: L.divIcon({
             className: 'map-lbl', iconSize: null,
-            html: `<svg><path id="nitc-range-arc" d="${d}" fill="none"/><text fill="${SEL_COL}" dy="0.35em">` +
+            html: `<svg><path id="nitc-range-arc" d="${d}" fill="none"/><text dy="0.35em">` +
               `<textPath href="#nitc-range-arc" startOffset="50%" text-anchor="middle">${text}</textPath></text></svg>`,
           }),
         }).addTo(map);

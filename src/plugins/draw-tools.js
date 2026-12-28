@@ -196,7 +196,7 @@ export function mountDrawTools(container, engine, menu) {
     if (select.links.size) edit('Цвет возвращён', paintLinks(book.shapes, new Set(select.links), value)); else pen.draw();
   } });
   palette.set(color);
-  const lengths = createLengths({ map, pane: SHAPES_PANE });
+  const lengths = createLengths({ map, pane: SHAPES_PANE, areas: () => render.areas() });
   // a switch of the view, not a tool: it stays lit whatever the tool
   const lenBtn = button('len', 'Длины', () => press(lenBtn, lengths.toggle()));
   const undoBtn = button('undo', 'Отменить', undo);
@@ -294,7 +294,7 @@ export function mountDrawTools(container, engine, menu) {
   }
 
   // ---- render ----
-  const render = createRender({ map, ov: SHAPE_OV, pane: SHAPES_PANE, loose });
+  const render = createRender({ map, ov: SHAPE_OV, pane: SHAPES_PANE, loose, onLate: () => lengths.layout() });
   function redraw() {
     const { shapes } = book;
     render.draw(shapes, openRoute(plans.active()?.route).skip); lengths.update(shapes); select.sync(); crosses.update(shapes);

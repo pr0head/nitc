@@ -9,8 +9,7 @@ import L from 'leaflet';
 import { bus } from '../state/bus.js';
 import { prefs } from '../state/prefs.js';
 import { ringArea, fmtArea, geodesicPath } from '../map/geo.js';
-import { labelPx, screenArea } from '../map/label.js';
-import { esc } from '../ui/esc.js';
+import { labelPx, plateHtml, screenArea } from '../map/label.js';
 import { drawingInk } from './draw-color.js';
 import { linksOf } from './draw-links.js';
 import { keyOf } from './draw-snap.js';
@@ -19,8 +18,9 @@ const FILL = 0.08; // a polygon's fill at full «Рисунки» opacity
 const SLICE_MS = 25;
 const LEFT = { opacity: 0.35, dashArray: '6,7' }; // a link left out
 
-// ov: the vector pane of the drawing, pane: its labels'; loose: the free vertices (keys)
-export function createRender({ map, ov, pane, loose }) {
+// ov: the vector pane of the drawing, pane: its labels'; loose: the free vertices (keys);
+// onLate(): the last slice of a drawing that has taken several frames is on the map
+export function createRender({ map, ov, pane, loose, onLate }) {
   const layer = L.layerGroup();
   let fills = [], lines = [];  // [{el, s}], [{e, look}]
   let strokes = [], own = null; // the lines on the map; while a portal is dragged: [{el, e}] of its links
@@ -50,7 +50,7 @@ export function createRender({ map, ov, pane, loose }) {
     const lls = s.latLngs.map((p) => [p.lat, p.lng]);
     const marker = L.marker(el.getBounds().getCenter(), {
       interactive: false, keyboard: false, pane, opacity: ink.opacity,
-      icon: L.divIcon({ className: 'map-lbl', iconSize: null, html: `<span style="color:${esc(ink.color)}">${fmtArea(ringArea(lls))}</span>` }),
+      icon: L.divIcon({ className: 'map-lbl', iconSize: null, html: plateHtml(fmtArea(ringArea(lls)), ink.color) }),
     }).addTo(layer);
     areaLabels.push({ marker, lls });
   }
@@ -67,12 +67,19 @@ export function createRender({ map, ov, pane, loose }) {
     let i = 0;
     while (i < rest.length && (all || performance.now() - from < SLICE_MS)) rest[i++]();
     rest = rest.slice(i);
-    if (rest.length) frame = requestAnimationFrame(() => slice());
+    if (rest.length) frame = requestAnimationFrame(() => { slice(); if (!rest.length) onLate(); });
   }
 
   return {
     show() { layer.addTo(map); },
     hide() { map.removeLayer(layer); },
+    // where the area labels are on screen, upright: the link lengths keep clear of them
+    areas() {
+      return areaLabels.map(({ marker }) => {
+        const el = marker.getElement()?.firstElementChild, { x, y } = map.latLngToContainerPoint(marker.getLatLng());
+        return { x, y, hw: (el?.offsetWidth || 0) / 2 + 1, hh: (el?.offsetHeight || 0) / 2 + 1, c: 1, s: 0 };
+      });
+    },
     // left: the links the player has left out (their keys)
     draw(model, left = new Set()) {
       layer.clearLayers(); fills = []; lines = []; areaLabels = []; strokes = []; own = null;
