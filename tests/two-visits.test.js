@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { coordKey } from '../src/game/link-rules.js';
-import { arrowPlaces } from '../src/plugins/draw-linkplan.js';
+import { arrowPlaces, numbersText } from '../src/plugins/draw-linkplan.js';
 import { createWalk } from '../src/plugins/link-walk.js';
 import { dropOrder, edgesOf, keepOrder, sayEdge, sayRole, setEdge, setRole } from '../src/plugins/plan-edits.js';
 import { endPlace } from '../src/plugins/plan-prices.js';
@@ -207,4 +207,11 @@ test('the arrows of links side by side stand apart, no farther than the middle o
   }
   assert.ok([...arrowPlaces(fan(3, 10, 100)).values()].every((px) => px <= 50));
   assert.equal(arrowPlaces([link(0, 0, 60)]).get('e0'), null);
+});
+
+test('the label of a portal with many steps: the first three, or those from the present one on', () => {
+  const list = [1, 3, 7, 10, 13, 16, 19, 22], of = (n, here) => numbersText(list.slice(0, n), here);
+  assert.deepEqual([1, 2, 3, 4, 8].map((n) => of(n)), ['1', '1, 3', '1, 3, 7', '1, 3, 7…', '1, 3, 7…']);
+  assert.deepEqual([1, 7, 10, 19, 22, 5].map((here) => of(8, here)), ['1, 3, 7…', '1, 3, 7…', '…10, 13, 16…', '…16, 19, 22', '…16, 19, 22', '1, 3, 7…']);
+  assert.equal(of(3, 7), '1, 3, 7');
 });

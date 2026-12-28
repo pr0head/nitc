@@ -28,12 +28,17 @@ export const wayText = (w) => `${plural(w.agents, 'агент', 'агента', 
 // something in the step can't be done or comes to nothing. now: planSteps()
 export const troubled = (now, st) => !st.done && (!!st.bad || lostIn(now, st) > 0 || now.total.bad.some((b) => b.step === st));
 // the numbers of the steps by their portals (map-pins.js), none for the finished ones; the portal the
-// player comes back to has them all
-export function numberPins(now) {
+// player comes back to has the first of them, or from the step `here` on, if that is farther
+const NUMBERS = 3;
+export function numbersText(list, here = null) {
+  const k = list.length > NUMBERS ? list.indexOf(here) : 0, from = k < NUMBERS ? 0 : Math.min(k, list.length - NUMBERS);
+  return (from ? '…' : '') + list.slice(from, from + NUMBERS).join(', ') + (from + NUMBERS < list.length ? '…' : '');
+}
+export function numberPins(now, here = null) {
   const at = new Map();
   for (const st of now.steps) if (!st.done) at.set(st.portal.key, [...(at.get(st.portal.key) ?? []), st]);
   return [...at].map(([id, list]) => ({ id, at: [list[0].portal.lat, list[0].portal.lng],
-    cls: 'lp-num' + (list.some((st) => troubled(now, st)) ? ' bad' : ''), html: `<b>${list.map((st) => st.n).join(', ')}</b>` }));
+    cls: 'lp-num' + (list.some((st) => troubled(now, st)) ? ' bad' : ''), html: `<b>${numbersText(list.map((st) => st.n), here?.n)}</b>` }));
 }
 // an arrow on every link past the portal it is thrown from (clear of the
 // vertex handle), pointing the way it goes: standing at a portal, its own

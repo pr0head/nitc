@@ -399,7 +399,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
     }
     const next = ahead.show(now, st, input);
     if (next) ring(next.portal, { radius: 12, weight: 2, dashArray: '4,4' });
-    numbers.set(numberPins(now));
+    numbers.set(numberPins(now, st));
     ring(st.portal, { radius: 16, weight: 4, className: 'dx-pulse' });
   }
   // The panel as last written: a recount that changes nothing leaves it alone. The list stays
