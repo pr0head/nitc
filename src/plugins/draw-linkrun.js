@@ -261,11 +261,9 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
     noRoom = unkept();
     const stuck = st.todo.find((e) => e.id === fail.id), asked = walk.question(), warn = finished ? [] : warnings(st);
 
-    head.innerHTML = `<b class="pg-n lr-n${st.done ? ' ok' : ''}">${finished ? '✓' : `${st.n}/${s.length}`}</b><b class="ui-title">${finished ? 'План построен' : esc(nameOf(p))}</b>` +
-      (warn.length || asked || noRoom ? '<b class="lr-dot" title="Есть предупреждения"></b>' : '') + `<span class="lr-count" title="Брошено линков">${count}</span>`;
-    const title = head.querySelector('.ui-title');
-    if (!finished) title.title = nameOf(p);
-    const cut = finished || title.scrollWidth > title.clientWidth;
+    writeHead(`<b class="pg-n lr-n${st.done ? ' ok' : ''}">${finished ? '✓' : `${st.n}/${s.length}`}</b><b class="ui-title">${finished ? 'План построен' : `<button type="button" class="pg-to" title="${esc(nameOf(p))}. Показать на карте">${esc(nameOf(p))}</button>`}</b>` +
+      (warn.length || asked || noRoom ? '<b class="lr-dot" title="Есть предупреждения"></b>' : '') + `<span class="lr-count" title="Брошено линков">${count}</span>`);
+    const title = finished ? null : head.querySelector('.pg-to'), cut = finished || title.scrollWidth > title.clientWidth;
 
     const sight = dock.sees(p), here = `${acts.edits} ${p.key} ${st.links[0]?.id ?? ''}`;
     if (stuck) write(`<div class="lr-scroll">${unkeptHtml()}${rowHtml(st, stuck)}${fail.html({ input, now, s: st, e: stuck })}${fail.looks ? '' : reportHtml()}</div>`, here, stuck.id);
@@ -315,7 +313,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
   }
   const thrownText = () => `${lp.links.filter((e) => shownMark({ e })).length} из ${lp.links.length}`;
   const rowsHtml = (st) => st.tasks.map((t) => rowHtml(st, null, t)).join('') + st.links.map((e) => rowHtml(st, e)).join('');
-  let rows = '', got = '';  // as last written
+  let rows = '', got = '', headed = '';  // as last written
   const rowsBox = (html) => `<div class="lr-tasks">${html}</div>`, gotHtml = (count) => `<span class="lr-got">готово ${count}</span>`;
   // the marks of the step on screen alone, as they are now; what hasn't changed isn't touched: it may be under the finger
   function tick() {
@@ -326,7 +324,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
     const html = rowsHtml(steps()[idx]), count = thrownText();
     if (html !== rows) { keepFocus(() => { box.innerHTML = html; }); written = written.replace(rowsBox(rows), () => rowsBox(html)); rows = html; }
     if (count === got) return;
-    head.querySelector('.lr-count').textContent = count;
+    head.querySelector('.lr-count').textContent = count; headed = '';
     el.querySelector('.lr-got').textContent = `готово ${count}`;
     written = written.replace(gotHtml(got), () => gotHtml(count)); got = count;
   }
@@ -423,9 +421,16 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
     rewrite();
     if (was?.act) [...el.querySelectorAll(`[data-act="${was.act}"]`)].find((b) => ['e', 't', 'v', 'p'].every((k) => b.dataset[k] === was[k]))?.focus({ preventScroll: true });
   }
+  // what hasn't changed isn't touched: the name may be under the finger
+  function writeHead(html) {
+    if (html === headed) return;
+    const had = document.activeElement?.closest?.('.lr-head');
+    head.innerHTML = headed = html;
+    if (had) head.querySelector('.pg-to')?.focus({ preventScroll: true });
+  }
   function bare(html) {
     layer.clearLayers(); numbers.set([]);
-    head.innerHTML = '<b class="ui-title">Линковка</b>';
+    writeHead('<b class="ui-title">Линковка</b>');
     write(html);
   }
   const empty = () => bare(emptyHtml());
@@ -492,6 +497,8 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
     prev: () => go(Math.max(0, idx - 1)), next: () => go(Math.min(steps().length - 1, idx + 1)),
     round: recalculate, unorder, refresh, reset: resetDone,
   };
+  // the name in the head: the map may have been taken far away
+  head.addEventListener('click', guard((e) => { if (e.target.closest('.pg-to')) toStep(); }));
   const AT_ONCE = new Set(['to', 'prev', 'next', 'refresh', 'reset']);
   el.addEventListener('click', guard((e) => {
     if (e.target.closest('[data-broken="again"]')) { recount(); return; }

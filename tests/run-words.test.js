@@ -35,6 +35,9 @@ test('keys: how many and for which steps; said by the player; not in the invento
   const t = now.steps.flatMap((s) => s.tasks).find((x) => x.kind === 'keys'), at = now.steps.filter((s) => s.links.length).map((s) => s.n);
   assert.deepEqual(jobWords(t, now), { text: 'Взять 2 ключа', sub: `Пригодятся на шагах ${at.join(', ')}` });
   assert.equal(jobWords({ ...t, mark: 'hand' }, now).sub, 'отмечено вами, ждём инвентарь');
+  // up to three steps by their numbers, of more the first alone
+  const many = (n) => ({ steps: Array.from({ length: n }, (_, i) => ({ n: 5 + i, todo: [{ id: 'e' + i }] })) }), keys = (n) => jobWords({ kind: 'keys', count: n, of: Array.from({ length: n }, (_, i) => 'e' + i) }, many(n)).sub;
+  assert.deepEqual([1, 3, 4, 64].map(keys), ['Пригодится на шаге 5', 'Пригодятся на шагах 5, 6, 7', 'Пригодятся с шага 5', 'Пригодятся с шага 5']);
   assert.deepEqual(jobWords(t, now, '', true), { text: 'Взять 2 ключа', sub: 'Отметка снята: в инвентаре ключей не хватает', bad: true });
 });
 

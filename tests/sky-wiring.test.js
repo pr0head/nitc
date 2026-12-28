@@ -345,7 +345,7 @@ test('«Линковка»: the names of the portals are text', async () => {
   await screen({ w: 37.59, s: 55.74, e: 37.63, n: 55.77 });
   await go('run'); await wait(2000);
   const said = panelHtml('run');
-  assert.match(said, /<b class="ui-title">&lt;img src=x title=&quot;[ABC]&quot; onerror=alert\(1\)&gt;<\/b>/);
+  assert.match(said, /<b class="ui-title"><button type="button" class="pg-to" title="&lt;img[^<]*>&lt;img src=x title=&quot;[ABC]&quot; onerror=alert\(1\)&gt;<\/button><\/b>/);
   assert.ok(!said.includes('<img'), said);
   await leave(); server.world = was;
 });

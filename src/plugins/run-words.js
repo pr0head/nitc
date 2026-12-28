@@ -18,6 +18,7 @@ function fallText(ends) {
   return `${one ? 'Упадёт' : 'Упадут'} ${one ? thingName(ends[0]) : thingsText(ends)}` + (one && ends[0].field ? '' : `, освободится линков плана: ${freed}`);
 }
 
+const KEY_STEPS = 3; // the steps that need the keys are named one by one up to so many
 // Task t of a step. → {text, sub, bad: sub tells of a trouble}; virus: its name; refused:
 // the player has marked these keys and the inventory hasn't them
 export function jobWords(t, now, virus = 'вирус', refused = false) {
@@ -33,7 +34,8 @@ export function jobWords(t, now, virus = 'вирус', refused = false) {
   if (t.kind === 'keys') {
     const ids = t.ids ?? new Set(t.of); // a done one just taken back, not counted yet, has its record alone
     const at = now.steps.filter((s) => s.todo.some((e) => ids.has(e.id))).map((s) => s.n);
-    return { text, sub: at.length ? `${t.count === 1 ? 'Пригодится' : 'Пригодятся'} на ${at.length > 1 ? 'шагах' : 'шаге'} ${at.join(', ')}` : '' };
+    // of many steps only the first tells anything: the keys are needed by then
+    return { text, sub: at.length ? `${t.count === 1 ? 'Пригодится' : 'Пригодятся'} ${at.length > KEY_STEPS ? `с шага ${at[0]}` : `на ${at.length > 1 ? 'шагах' : 'шаге'} ${at.join(', ')}`}` : '' };
   }
   return { text, sub: [t.fall && `${isOne(t.fall) ? 'Упадёт' : 'Упадут'} ${linksText(t.fall)} плана, ${t.fall > 1 ? 'их' : 'его'} кинете заново`, fallText(t.ends)].filter(Boolean).join('. ') };
 }

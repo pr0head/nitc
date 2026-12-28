@@ -204,6 +204,8 @@ button.pg-far:hover { color: var(--accent); text-decoration: underline; }
 }
 /* the linking (draw-linkrun.js): its head, in the dock's; one step */
 .lr-head { display: flex; flex: 1; min-width: 0; align-items: center; gap: 8px; }
+.lr-head .pg-to { display: block; max-width: 100%; min-height: 32px; font-size: 14px; font-weight: 700; }
+@media (pointer: coarse) { .lr-head .pg-to { min-height: 36px; } }
 .lr-n { white-space: nowrap; }
 .lr-n.ok { background: var(--done); }
 .lr-count { flex: none; color: var(--muted); font-size: 11px; white-space: nowrap; }
