@@ -1,5 +1,5 @@
 // What the plan and its recipe are both checked and told apart by: a text cleaned, a
-// text's hash, a coordinate as it is sent. No imports: both of them need it.
+// text's hash, a coordinate as it is sent, a number with its word. No imports: both of them need it.
 
 // lines: line breaks may stay (a note)
 export function cleanText(value, max, lines = false) {
@@ -23,3 +23,9 @@ export function hashOf(text) {
 
 // coordinates to 6 decimals (~10 cm), as they are sent
 export const round6 = (n) => Math.round(n * 1e6) / 1e6;
+
+export const isOne = (n) => n % 10 === 1 && n % 100 !== 11;
+export const plural = (n, one, few, many) => {
+  const d = n % 10, h = n % 100;
+  return n + ' ' + (isOne(n) ? one : d >= 2 && d <= 4 && (h < 12 || h > 14) ? few : many);
+};

@@ -1,5 +1,5 @@
-// The steps a plan of a type is made by, over the map: the anchor or the two of a base, then
-// the zone round the portals. The strip asks, a press on the map answers. The same steps change
+// The steps a plan of a type is made by, over the map: the anchor, then the zone round the portals; where the
+// app may find the anchors the zone comes first, for it to be known whether it can. The strip asks, a press on the map answers. The same steps change
 // a portal of a plan there is or add a zone to it («Изменить», «Добавить зону»). Which step it is
 // is the screen's (plan-state.js), what has been answered is here: a step back finds it whole.
 // Nothing is stored before all of it is said.
@@ -10,23 +10,44 @@ import { emptyRecipe, LIMITS, zoneNames, zonesOf } from './plan-recipe.js';
 import { KINDS } from './plan-types.js';
 import { inRing, nextIssue, RING_MIN, ringIssue } from './ring.js';
 
-// the steps of a type: its anchors, then the zone
-export const stepsOf = ({ type, change }) => (change ? [change.what === 'zone' ? 'zone' : 'base' + change.k] : [...Array.from({ length: KINDS[type].anchors }, (_, k) => 'base' + k), 'zone']);
+export function stepsOf({ type, change }) {
+  if (change) return [change.what === 'zone' ? 'zone' : 'base' + change.k];
+  const { anchors, zones } = KINDS[type], bases = Array.from({ length: anchors }, (_, k) => 'base' + k);
+  return zones.first ? ['zone', ...bases] : [...bases, 'zone'];
+}
 const FAR_OUT = 'Приблизьте карту, чтобы увидеть порталы';
 const km = (m) => (m / 1000 < 10 ? (m / 1000).toFixed(1).replace('.', ',') : String(Math.round(m / 1000)));
 
 // ov, pane: where it draws; portalAt(latlng) → {p} or {err}; seesPortals(): the map shows them at this zoom;
-// enemy(portal): held by the other faction; reach(portal): as far as it can throw, metres; tooBig(type): the text; flash(text, {err}), null: hush; go(event): of the
-// screen; done(recipe, change): all is said; hint(): the strip says something else now
-export function createSteps({ map, ov, pane, portalAt, seesPortals, enemy, reach, tooBig, flash, go, done, hint }) {
-  let make = null, draft = null; // draft: {recipe, points, raze: the parameter as it was, held: the portals picked that the other faction has}
+// enemy(portal): held by the other faction; reach(portal): as far as it can throw, metres; tooBig(type): the text; count(recipe): how many portals its
+// zone has, null: the map on screen doesn't tell, then look(recipe, signal) → the same of a load; flash(text, {err}), null: hush; go(event): of the screen; done(recipe, change): all is said; hint(): the strip says something else now
+export function createSteps({ map, ov, pane, portalAt, seesPortals, enemy, reach, tooBig, count, look, flash, go, done, hint }) {
+  let make = null, draft = null; // draft: {recipe, points, raze: the parameter as it was, held: the portals picked that the other faction has, has: {ring, n}: how many portals the zone has}
   const contour = createContour({ map, ov, pane, flash, close, tapped: (latlng) => addPoint(latlng) });
   const step = () => make && stepsOf(make)[make.path.at(-1)];
-  const next = () => go({ type: 'step', step: make.path.at(-1) + 1 });
+  function next() {
+    const to = make.path.at(-1) + 1;
+    if (to < stepsOf(make).length) go({ type: 'step', step: to }); else finish();
+  }
 
   function show() {
     const { recipe, points } = draft, zone = step() === 'zone', { change } = make;
-    contour.show({ ...(change ? { zones: zonesOf(recipe), names: zoneNames(recipe) } : { zones: [] }), base: recipe.base.filter(Boolean), points: zone ? points : null });
+    contour.show({ ...(change || !zone ? { zones: zonesOf(recipe), names: zoneNames(recipe) } : { zones: [] }), base: recipe.base.filter(Boolean), points: zone ? points : null });
+    if (!zone && !change && KINDS[recipe.type].picks) counted();
+    hint();
+  }
+  // How many portals the zone has, asked once: both anchors are not looked for among too many. Not known: nothing is said of it
+  let asking = null;
+  const hush = () => { asking?.abort(); asking = null; };
+  async function counted() {
+    const { recipe } = draft, { ring } = recipe;
+    if (draft.has?.ring === ring) return;
+    hush();
+    const has = draft.has = { ring, n: count(recipe) };
+    if (has.n != null) return;
+    const { signal } = asking = new AbortController(), n = await look(recipe, signal).catch(() => null);
+    if (signal.aborted || draft?.has !== has) return;
+    has.n = n;
     hint();
   }
 
@@ -47,8 +68,9 @@ export function createSteps({ map, ov, pane, portalAt, seesPortals, enemy, reach
     if (enemy(p)) draft.held.add(coordKey(p));
     flash(null); // why the press before did nothing is over
     if (picked(base) && !recipe.capture) told = 'Портал держит противник, поэтому включено «Планировать снос»';
-    if (make.change) finish(); else next();
-    if (told && make) flash(told, { err: false });
+    const { change } = make;
+    if (change) finish(); else next();
+    if (told && !change) flash(told, { err: false });
   }
   // the anchors are these: links are to be taken down if one of them has to be. → whether they are
   function picked(base) {
@@ -56,10 +78,10 @@ export function createSteps({ map, ov, pane, portalAt, seesPortals, enemy, reach
     draft.recipe = { ...draft.recipe, base, capture };
     return capture;
   }
-  // the app is to find it once the zone is known
+  // the app is to find it, and the second one if it is the first
   function letPick(k) {
     picked(make.change ? draft.recipe.base.filter((_, i) => i !== k) : draft.recipe.base.slice(0, k));
-    if (make.change) finish(); else go({ type: 'step', step: stepsOf(make).length - 1 });
+    finish();
   }
 
   // ---- the zone ----
@@ -78,9 +100,9 @@ export function createSteps({ map, ov, pane, portalAt, seesPortals, enemy, reach
     const zones = zonesOf(recipe);
     zones[make.change ? make.change.k : 0] = points;
     draft.recipe = { ...recipe, ring: zones[0], rings: zones.slice(1) };
-    finish();
+    if (make.change) finish(); else next();
   }
-  function finish() { const { recipe } = draft, { change } = make; done(recipe, change); }
+  function finish() { hush(); const { recipe } = draft, { change } = make; done(recipe, change); }
 
   return {
     // the state of the screen; of(): the parameters a change is of
@@ -88,7 +110,7 @@ export function createSteps({ map, ov, pane, portalAt, seesPortals, enemy, reach
       const begins = now && (!make || now.id !== make.id);
       if (make && now?.path.at(-1) !== make.path.at(-1)) flash(null); // of the step before
       make = now;
-      if (!now) { draft = null; contour.hide(); return; }
+      if (!now) { hush(); draft = null; contour.hide(); return; }
       if (begins) {
         const recipe = now.change ? of() : emptyRecipe(now.type);
         draft = { recipe, points: [], raze: recipe.capture, held: new Set() };
@@ -104,16 +126,20 @@ export function createSteps({ map, ov, pane, portalAt, seesPortals, enemy, reach
     say() {
       const s = step(), cancel = { label: 'Отмена', onClick: () => go({ type: 'cancel' }) };
       if (!s) return null;
-      const n = draft.points.length, { type } = draft.recipe;
+      const { type } = draft.recipe;
       if (s === 'zone') {
+        const n = draft.points.length;
         const undo = n > 0 && { label: 'Убрать точку', onClick: () => { draft.points = draft.points.slice(0, -1); show(); } };
         return { title: `${KINDS[type].zones.step}. Точек: ${n}`, still: true,
           text: n < RING_MIN ? `Обведите порталы${KINDS[type].zones.holds ? ' вместе с опорой' : ''}: нажимайте на карту по кругу` : 'Чтобы закончить, нажмите первую точку или «Готово»',
           buttons: [n >= RING_MIN && { label: 'Готово', onClick: close, primary: true }, undo, cancel] };
       }
       const k = +s.at(-1), { anchor } = KINDS[type], far = !seesPortals(), change = !!make.change;
-      return { title: anchor.step(k), text: far ? FAR_OUT : anchor.ask(k, change),
-        buttons: [anchor.let && { label: anchor.let(k, change), onClick: () => letPick(k) }, cancel] };
+      // of the second one, or one changed, nothing is said: it is found among as many as there can be
+      const { picks } = KINDS[type], n = k || change ? null : draft.has?.n ?? null, off = n > picks, has = n == null ? '' : anchor.zone(n, picks);
+      const text = has + (far ? FAR_OUT + (picks && !off ? ', или доверьте выбор приложению' : '') : anchor.ask(k, change, off));
+      return { title: anchor.step(k), text,
+        buttons: [anchor.let && { label: anchor.let(k, change), off, onClick: () => (off ? flash(anchor.many(picks)) : letPick(k)) }, cancel] };
     },
   };
 }

@@ -30,6 +30,7 @@ test('every type is described in full and has a generator', () => {
     const kind = KINDS[type], { make, nothing } = MAKERS[type], keys = ['name', 'about', 'icon', 'limits', 'around', 'zones', 'own', 'ground', 'numbers', 'refusals'];
     assert.deepEqual(keys.filter((k) => !kind[k]), [], type);
     assert.deepEqual([typeof make, typeof nothing, typeof kind.anchors, typeof kind.picks], ['function', 'function', 'number', 'number'], type);
+    if (kind.picks) assert.ok(kind.zones.first, `${type}: how many portals there are to look through is known before the anchors`);
     if (kind.anchors) assert.deepEqual([kind.anchor.each.length, !!kind.baseOf, !!kind.anchor.let], [kind.anchors, true, kind.picks > 0], type);
     if (kind.zones.most > 1) assert.ok(kind.zones.titles && kind.zones.full && kind.zones.bare, type);
     for (const { key, control } of kind.own) assert.ok(key in NONE && (!control || control.undo && (control.list ? control.title : control.text)), `${type}: ${key}`);

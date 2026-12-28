@@ -131,31 +131,38 @@ export function createParams({ map, dock, ov, pane, nameAt, idAt, card, plan, re
   const row = (p, more, acts, card = '') => `<div class="pp-row"><span class="pp-name">${card ? `<button type="button" class="pp-to" ${card} title="Открыть карточку портала">${esc(nameOf(p))}</button>` : `<b title="${esc(nameOf(p))}">${esc(nameOf(p))}</b>`}${more ? `<small>${more}</small>` : ''}</span>${acts}</div>`;
   function bodyHtml(r) {
     const { anchors, anchor, zones: said, own, razes } = KINDS[r.type], zones = zonesOf(r), names = zoneNames(r), auto = r.base.some((p) => p.auto), out = [];
-    if (anchors) out.push(`<h4>${anchor.title}</h4>`);
-    for (let k = 0; k < anchors; k++) {
-      const p = r.base[k], label = anchor.each[k];
-      out.push(p ? row(p, p.auto && 'подобран', btn('base', 'Изменить', ` data-v="${k}" aria-label="Изменить ${label}"`))
-        : `<div class="pp-row"><span class="pp-name">${anchor.none}</span>${btn('base', 'Выбрать', ` data-v="${k}" aria-label="Выбрать ${label}"`)}</div>`);
+    if (!said.first) baseHtml();
+    zoneHtml();
+    if (said.first) baseHtml();
+    function baseHtml() {
+      if (anchors) out.push(`<h4>${anchor.title}</h4>`);
+      for (let k = 0; k < anchors; k++) {
+        const p = r.base[k], label = anchor.each[k];
+        out.push(p ? row(p, p.auto ? 'подобран' : anchor.own, btn('base', 'Изменить', ` data-v="${k}" aria-label="Изменить ${label}"`))
+          : `<div class="pp-row"><span class="pp-name">${anchor.none}</span>${btn('base', 'Выбрать', ` data-v="${k}" aria-label="Выбрать ${label}"`)}</div>`);
+      }
+      if (auto) out.push(`<div class="pg-row">${btn('anew', 'Подобрать заново')}</div>`);
+      if (auto) out.push(`<p class="pp-hint">${anchor.found}</p>`);
     }
-    if (auto) out.push(`<div class="pg-row">${btn('anew', 'Подобрать заново')}</div>`);
-    if (r.base.length === 2 && r.base.every((p) => p.auto)) out.push(`<p class="pp-hint">${anchor.found}</p>`);
-    out.push(`<h4>${zones.length > 1 ? said.titles : said.title}</h4>`);
-    if (!zones.length) out.push(`<div class="pp-row"><span class="pp-name">Не задана</span>${btn('zone', 'Обвести на карте', ' data-v="0"')}</div>`);
-    else {
-      zones.forEach((_, k) => {
-        const name = esc(names[k] || said.name), icon = (act, title, text) => `<button type="button" class="ui-icon" data-act="${act}" data-v="${k}" title="${title}" aria-label="${title}: ${name}">${text}</button>`;
-        // the only one stays: without it there is nothing to work out
-        out.push(`<div class="pp-row"><span class="pp-name"><button type="button" class="pp-to" data-act="see" data-v="${k}" title="Показать на карте">${name}</button></span>${icon('name', 'Переименовать зону', PENCIL)}${zones.length > 1 ? icon('nozone', 'Удалить зону', '×') : ''}</div>`);
-      });
-      const apart = work.busy ? [] : beyond();
-      if (apart.length) out.push(`<div class="pp-line pp-warn"><span>${esc(beyondText(apart.map((p) => nameAt(p) ?? '')))}</span>${btn('take', 'Включить в зону')}</div>`);
-      out.push(`<div class="pg-row">${btn('fit', 'Показать план')}</div>`);
-      out.push(`<p class="pp-hint">${plan().area?.ring ? '' : 'Зона проведена вокруг вершин плана. '}Точки на карте можно двигать. Кружок на стороне добавит точку, нажатие на точку предложит её удалить</p>`);
-      if (said.across && crosses(r)) out.push(`<p class="pp-hint">${said.across}</p>`);
-      if (said.most > 1 && zones.length >= said.most) out.push(`<p class="pp-hint">${said.full(said.most)}</p>`);
-      else if (said.most > 1) {
-        out.push(`<div class="pg-row">${btn('zone', 'Добавить зону', ` data-v="${zones.length}"`)}</div>`);
-        if (said.beside && sideOf(r)) out.push(`<p class="pp-hint">${said.beside}</p>`);
+    function zoneHtml() {
+      out.push(`<h4>${zones.length > 1 ? said.titles : said.title}</h4>`);
+      if (!zones.length) out.push(`<div class="pp-row"><span class="pp-name">Не задана</span>${btn('zone', 'Обвести на карте', ' data-v="0"')}</div>`);
+      else {
+        zones.forEach((_, k) => {
+          const name = esc(names[k] || said.name), icon = (act, title, text) => `<button type="button" class="ui-icon" data-act="${act}" data-v="${k}" title="${title}" aria-label="${title}: ${name}">${text}</button>`;
+          // the only one stays: without it there is nothing to work out
+          out.push(`<div class="pp-row"><span class="pp-name"><button type="button" class="pp-to" data-act="see" data-v="${k}" title="Показать на карте">${name}</button></span>${icon('name', 'Переименовать зону', PENCIL)}${zones.length > 1 ? icon('nozone', 'Удалить зону', '×') : ''}</div>`);
+        });
+        const apart = work.busy ? [] : beyond();
+        if (apart.length) out.push(`<div class="pp-line pp-warn"><span>${esc(beyondText(apart.map((p) => nameAt(p) ?? '')))}</span>${btn('take', 'Включить в зону')}</div>`);
+        out.push(`<div class="pg-row">${btn('fit', 'Показать план')}</div>`);
+        out.push(`<p class="pp-hint">${plan().area?.ring ? '' : 'Зона проведена вокруг вершин плана. '}Точки на карте можно двигать. Кружок на стороне добавит точку, нажатие на точку предложит её удалить</p>`);
+        if (said.across && crosses(r)) out.push(`<p class="pp-hint">${said.across}</p>`);
+        if (said.most > 1 && zones.length >= said.most) out.push(`<p class="pp-hint">${said.full(said.most)}</p>`);
+        else if (said.most > 1) {
+          out.push(`<div class="pg-row">${btn('zone', 'Добавить зону', ` data-v="${zones.length}"`)}</div>`);
+          if (said.beside && sideOf(r)) out.push(`<p class="pp-hint">${said.beside}</p>`);
+        }
       }
     }
     for (const { key, control } of own) {

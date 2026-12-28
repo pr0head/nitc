@@ -15,12 +15,12 @@
 import { hasOwn } from '../compat.js';
 import { TEXT_MAX } from '../config.js';
 import { cleanRecipe } from './plan-recipe.js';
-import { cleanText, hashOf, round6 } from './plan-text.js';
+import { cleanText, hashOf, isOne, plural, round6 } from './plan-text.js';
 import { typeByLines, TYPES } from './plan-types.js';
 import { cleanRoute, routeOf } from './plan-route.js';
 import { coordKey, pairKey, validPoint } from '../game/link-rules.js';
 
-export { cleanText, hashOf, round6, TEXT_MAX, typeByLines, TYPES };
+export { cleanText, hashOf, isOne, plural, round6, TEXT_MAX, typeByLines, TYPES };
 export const VERSION = 2;
 export const DEF_COLOR = '#a24ac3'; // as IITC DrawTools: shapes without a colour of their own get it too
 
@@ -168,11 +168,6 @@ export function planParts(shapes) {
 }
 export const linkCount = (shapes) => planParts(shapes).size;
 
-export const isOne = (n) => n % 10 === 1 && n % 100 !== 11;
-export const plural = (n, one, few, many) => {
-  const d = n % 10, h = n % 100;
-  return n + ' ' + (isOne(n) ? one : d >= 2 && d <= 4 && (h < 12 || h > 14) ? few : many);
-};
 export const linksText = (n) => plural(n, 'линк', 'линка', 'линков');
 
 // ---- revision ----

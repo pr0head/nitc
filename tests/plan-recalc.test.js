@@ -285,7 +285,7 @@ test('what can\'t be worked out, and why; the plan is not touched', () => {
   assert.deepEqual(code('nest', { ring: tiny }), { code: 'few', n: 0 });
   assert.deepEqual(code('fan', {}, big), { code: 'many', n: 320, max: 300 });
   assert.equal(code('fan', { ring: square(0, 0, 31000, 9) }).code, 'size');
-  assert.deepEqual(code('nest', {}, big), { code: 'pick', n: 320, max: 150 });
+  assert.deepEqual(code('nest', {}, big), { code: 'pick', n: 320, max: 300 });
   assert.equal(code('nest', { base: [middle(big)] }, big).code, undefined);
   const theirs = { ...D, portals: D.portals.map((p, i) => (i < 38 ? { ...p, faction: 'enl' } : p)) };
   const two = [D.portals[38], D.portals[39]];

@@ -175,11 +175,14 @@ test('«Планировать снос» for a nest: what has an end in the zon
   assert.ok(over > 20);
 });
 
-test('the second anchor is looked for around the zones too, both of them inside', () => {
+test('the app looks for the anchors in the zones alone, the second one too; the player\'s own may be out of them', () => {
   const tops = Array.from({ length: 6 }, (_, i) => portalAt('v' + i, 500 + (i % 2) * 60, 300 + i * 100)), [a, b] = [portalAt('a', 0, 0), portalAt('b', 1000, 100)];
   const data = { portals: [a, b, ...tops], links: [], fields: [], corners: [], truncated: {} }, recipe = emptyRecipe('nest', { ring: square(0, 200, 1000, 900), base: [a] });
   const pick = (r) => { const g = calcGround({ type: 'nest', recipe: r, data, faction: 'res' }), got = pickAnchors(g); return got?.map((i) => g.list[i].id); };
-  assert.deepEqual(pick(recipe), ['a', 'b']);
+  const second = pick(recipe);
+  assert.equal(second[0], 'a');
+  assert.ok(second[1] !== 'b' && tops.some((p) => p.id === second[1]), second[1]);
+  assert.equal(pick({ ...recipe, ring: square(0, 50, 1100, 900) })[1], 'b', 'in the zone it is the best one');
   const both = pick({ ...recipe, base: [] });
   assert.ok(!both.includes('a') && !both.includes('b'));
 });

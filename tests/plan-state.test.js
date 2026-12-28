@@ -108,7 +108,7 @@ test('К: a new plan begins over whatever is open, or over nothing; the steps go
     assert.deepEqual(third.make.path, [0, 1, 2]);
     assert.equal(third.make.id, first.make.id);
     assert.deepEqual(steps(third, ['home']).make.path, [0, 1]);
-    // «Подобрать оба» goes past the second one, and back to the first
+    // a step may be passed over, and back is to where it was
     assert.deepEqual(steps(first, ['step', { step: 2 }], ['home']).make.path, [0]);
     // given up: at the first step, by «Отмена» or ×
     for (const gone of [steps(first, ['home']), steps(third, ['cancel']), steps(third, ['home'], ['home'], ['home'])]) assert.deepEqual(gone, from);

@@ -94,9 +94,11 @@ export function createCrossCheck({ container, map, engine, names, ov, markerPane
     return data;
   }
   const snapshots = createAreaSnapshotLoader({ readViewport: () => engine.getSnapshot(), fetchDetail, cooldown: planPause });
+  // area(): for a plan only being made, it isn't of the open one
+  const area = (points, options) => snapshots.load(points, { maxAge: FRESH_MS, ...options });
   // what a calculation of the plan has loaded is of use to the check for as long
   async function zone(points, options) {
-    const got = await snapshots.load(points, { maxAge: FRESH_MS, ...options });
+    const got = await area(points, options);
     // the numbers of the plan are by what is known now, a calculation's comparison goes beside them
     if (got.data) { take(got.data, true); if (place === 'params') soon(); }
     return got;
@@ -584,7 +586,7 @@ export function createCrossCheck({ container, map, engine, names, ov, markerPane
     get now() { return now; },
     // the numbers of «Параметры», {fresh, now: numbersOf()}, null: none yet
     get numbers() { return numbers?.id === plans.active()?.id ? numbers : null; },
-    facts, zone, links: snapshots.links,
+    facts, zone, area, links: snapshots.links,
     update, carry,
     // where the linking of the plan is, and back there
     walk: { place: () => (walked() ? { id: run.walk.planId, at: run.walk.place } : null), back: ({ id, at }) => { if (walked() && run.walk.planId === id) run.walk.reopen(at); } },

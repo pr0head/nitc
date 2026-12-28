@@ -61,6 +61,12 @@ export function createParamsHost({ map, engine, dock, plans, book, crosses, snap
     return data.portals.filter((p) => has.some((fn) => fn(p))).length;
   }
 
+  // the same by a load, one the calculation after it goes by too; null: it hasn't come whole
+  async function look(r, signal) {
+    const zones = zonesOf(r), got = await crosses.area(zones.flat(), { signal, margin: KINDS[r.type].around }), has = zones.map(inRing);
+    return got.status === 'ready' ? got.data.portals.filter((p) => has.some((fn) => fn(p))).length : null;
+  }
+
   // the portals of these shapes, the plan's, that are in no zone of it
   const beyond = (shapes = book.shapes) => { const r = recipe(); return r ? outsideZone(shapes, r, crosses.facts().thrown) : []; };
 
@@ -99,7 +105,7 @@ export function createParamsHost({ map, engine, dock, plans, book, crosses, snap
       tooBig: (ring, was) => (outgrown(recipe().type, ring, was) ? sizeText(recipe().type) : null),
       pick: (what, k) => go({ type: 'make', plan: recipe().type, change: { what, k } }),
       goTo: (place) => go({ type: 'place', place, tap: true }) });
-    steps = createSteps({ map, ov, pane, portalAt, enemy, reach, flash, go, hint, tooBig: sizeText,
+    steps = createSteps({ map, ov, pane, portalAt, enemy, reach, flash, go, hint, tooBig: sizeText, count: inZones, look,
       seesPortals: () => engine.getData()?.lod?.has_portals !== false && snap.targets().length > 0,
       done(next, change) {
         if (!change) {

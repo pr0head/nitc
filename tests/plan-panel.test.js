@@ -5,7 +5,7 @@ import { L, map } from './fixtures/page.js';
 
 const { createParams, createSteps } = await import('../src/plugins/plan-params.js');
 const { emptyRecipe, cleanRecipe, recipeOf } = await import('../src/plugins/plan-recipe.js');
-const ZONES_MAX = (await import('../src/plugins/plan-types.js')).KINDS.nest.zones.most;
+const { KINDS } = await import('../src/plugins/plan-types.js'), ZONES_MAX = KINDS.nest.zones.most;
 const { recalc } = await import('../src/plugins/plan-recalc.js');
 const { figures, numbersOf, outsideZone } = await import('../src/plugins/plan-figures.js');
 const { sideIds, readPlan, writePlan } = await import('../src/plugins/plan-format.js');
@@ -84,14 +84,17 @@ test('the card of the comparison tells what of it is what on the map; the map ha
   shown.it.hide();
 });
 
-test('a refusal that taking down would end has its button; the hint of two picked anchors is there while both are the app\'s', () => {
+test('a refusal that taking down would end has its button; the hint of where the anchors are looked for is there while one is the app\'s', () => {
   const p = { type: 'nest', shapes: [], route: null, area: cleanRecipe(emptyRecipe('nest', { ring: D.ring })) }, of = (helps) => { const s = panel(p, { error: { code: 'enemy', name: 'Кафе', helps } }); s.it.hide(); return s.state.innerHTML; };
   assert.match(of(true), /data-act="raze" data-v="1">Планировать снос</);
   assert.doesNotMatch(of(false), /<button/);
   const nest = (base) => { const s = panel({ type: 'nest', shapes: [], route: null, area: cleanRecipe(emptyRecipe('nest', { ring: D.ring, base })) }); s.it.hide(); return s.body.innerHTML; };
-  const [a, b] = D.portals, text = /приложение ищет внутри зоны/;
+  const [a, b] = D.portals, text = /ищет опорники внутри зоны/;
   assert.match(nest([{ ...a, auto: true }, { ...b, auto: true }]), text);
-  assert.doesNotMatch(nest([a, { ...b, auto: true }]), text);
+  assert.match(nest([a, { ...b, auto: true }]), /<small>выбран вручную<[^]*<small>подобран<[^]*ищет опорники внутри зоны/);
+  assert.doesNotMatch(nest([a, b]), text);
+  // in the order of the steps
+  assert.ok(nest([a, b]).indexOf('Зона вершин') < nest([a, b]).indexOf('Основание'));
 });
 
 test('where the map shows no portals the panel asks to come closer, not to press them', () => {
@@ -133,10 +136,10 @@ test('the name of a portal left out opens its card; one whose id nobody knows is
 });
 
 // ---- the steps of a new plan ----
-function making(type, held) {
+function making(type, held, more = {}) {
   const said = [], out = [];
   let state = { id: 1, type, path: [0] }, p = null;
-  const steps = createSteps({ map, ov: {}, pane: 'p', portalAt: () => ({ p }), seesPortals: () => true, enemy: (q) => held.includes(q), reach: () => Infinity, tooBig: () => 'big', hint() {},
+  const steps = createSteps({ map, ov: {}, pane: 'p', portalAt: () => ({ p }), seesPortals: () => true, enemy: (q) => held.includes(q), reach: () => Infinity, tooBig: () => 'big', count: () => 30, look: async () => null, hint() {}, ...more,
     flash: (text) => said.push(text), done: (r) => out.push(r),
     go(ev) { state = { ...state, path: ev.type === 'back' ? state.path.slice(0, -1) : [...state.path, ev.step] }; steps.at(state); } });
   steps.at(state);
@@ -145,13 +148,14 @@ function making(type, held) {
 }
 test('an anchor the other faction holds turns the taking down on, another one picked instead turns it off again', () => {
   const [bad, good, second] = D.portals, told = 'Портал держит противник, поэтому включено «Планировать снос»', u = making('nest', [bad]);
+  u.close();
   u.pick(bad);
   assert.equal(u.said.at(-1), told, 'said at the step it leads to');
   u.back();
   assert.equal(u.said.at(-1), null, 'and hushed with the step');
   u.pick(good); u.pick(second);
   assert.equal(u.said.at(-1), null);
-  assert.equal(u.close().capture, false);
+  assert.equal(u.out.at(-1).capture, false);
   // a star has everything taken down anyway, and it isn't asked about; its anchor is in the zone
   const s = making('star', [bad]), out = making('star', []);
   s.pick(bad);
@@ -161,11 +165,62 @@ test('an anchor the other faction holds turns the taking down on, another one pi
   assert.deepEqual([out.said.at(-1), out.out.length], ['Опора должна быть внутри зоны', 0]);
   // of two anchors one is enough, whichever
   const n = making('nest', [bad]);
-  n.pick(good); n.pick(bad); n.back(); n.pick(second);
-  assert.equal(n.close().capture, false);
+  n.close(); n.pick(good); n.pick(bad);
+  assert.equal(n.out.at(-1).capture, true);
+  assert.equal(n.said.at(-1), told, 'of the last one, over the plan made');
+  n.pick(second);
+  assert.equal(n.out.at(-1).capture, false);
   const m = making('nest', [bad]);
-  m.pick(bad); m.pick(good);
-  assert.equal(m.close().capture, true);
+  m.close(); m.pick(bad); m.pick(good);
+  assert.equal(m.out.at(-1).capture, true);
+});
+
+test('a nest: the zone first, then the anchors by hand or by the app; both by the app only among as many as it can look through, and that is said before', async () => {
+  const [a, b] = D.portals, press = (u, label) => u.steps.say().buttons.filter(Boolean).find((x) => x.label === label), out = (u) => u.out.map((r) => r.base.map((p) => p.id));
+  const u = making('nest', []);
+  assert.match(u.steps.say().title, /^Зона вершин/);
+  u.close();
+  assert.deepEqual([u.steps.say().title, u.steps.say().text], ['Основание, 1 из 2', 'В зоне 30 порталов. Нажмите первый опорник или доверьте выбор приложению']);
+  press(u, 'Подобрать оба').onClick();
+  u.pick(a);
+  assert.equal(u.steps.say().text, 'Нажмите второй опорник или доверьте выбор приложению');
+  press(u, 'Подобрать второй').onClick();
+  u.pick(b);
+  assert.deepEqual(out(u), [[], [a.id], [a.id, b.id]]);
+  assert.ok(u.out.every((r) => r.ring.length === D.ring.length));
+  // back at the zone its points are all there
+  u.back(); u.back();
+  assert.equal(u.steps.say().title, `Зона вершин. Точек: ${D.ring.length}`);
+  // too many: the button says why and does nothing, the anchors are the player's
+  const { picks } = KINDS.nest, many = making('nest', [], { count: () => picks + 1 }), at = making('nest', [], { count: () => picks });
+  many.close(); at.close();
+  assert.equal(!!press(at, 'Подобрать оба').off, false);
+  assert.equal(press(many, 'Подобрать оба').off, true);
+  assert.equal(many.steps.say().text, `В зоне ${picks + 1} портал, оба опорника подбираем до ${picks}. Нажмите первый опорник`);
+  press(many, 'Подобрать оба').onClick();
+  assert.deepEqual([many.said.at(-1), many.out.length], [`Чтобы подобрать оба, вернитесь на шаг и уменьшите зону: нужно не больше ${picks} порталов`, 0]);
+  many.pick(a);
+  assert.equal(!!press(many, 'Подобрать второй').off, false, 'the second one is found among as many as there are');
+  // the map on screen doesn't tell: a load is asked once for a zone, and dropped with the steps
+  const asked = [], hints = [];
+  let got;
+  const far = making('nest', [], { count: () => null, look: (r, signal) => { asked.push(signal); return new Promise((done) => { got = done; }); }, hint: () => hints.push(1) });
+  far.close();
+  assert.equal(far.steps.say().text, 'Нажмите первый опорник или доверьте выбор приложению', 'not known yet');
+  const before = hints.length;
+  got(picks + 5); await new Promise((done) => setTimeout(done));
+  assert.ok(hints.length > before);
+  assert.equal(press(far, 'Подобрать оба').off, true);
+  far.pick(a); far.back();
+  assert.equal(asked.length, 1);
+  const gone = making('nest', [], { count: () => null, look: (r, signal) => { asked.push(signal); return new Promise(() => {}); } });
+  gone.close(); gone.steps.at(null);
+  assert.equal(asked.at(-1).aborted, true);
+  // one that failed says nothing, and the plan can be made
+  const failed = making('nest', [], { count: () => null, look: async () => { throw new Error('no'); } });
+  failed.close(); await new Promise((done) => setTimeout(done));
+  press(failed, 'Подобрать оба').onClick();
+  assert.equal(failed.out.length, 1);
 });
 
 // ---- the host ----

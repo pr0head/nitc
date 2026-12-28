@@ -74,7 +74,7 @@ function secondOf(g, a, others, floor = 0) {
   return best;
 }
 
-// Both anchors, or the second one, picked where the player leaves it to the app: the
+// Both anchors, or the second one, picked in the zones where the player leaves it to the app: the
 // deepest nest → [a, b], or null: there is none. A layer under a field is one field and not three, so
 // with such portals it is what the nests come to that tells
 export function pickAnchors(g, progress) {
@@ -83,12 +83,11 @@ export function pickAnchors(g, progress) {
   return less && (!all || worth(less) >= worth(all)) ? less : all;
 }
 function pick(g, progress, may) {
-  const list = Array.from({ length: g.n }, (_, i) => i);
+  const inside = Array.from({ length: g.n }, (_, i) => i).filter((p) => g.use(p) && may(p));
   if (g.base.length === 1) {
-    const got = secondOf(g, g.base[0], list.filter(may));
+    const got = secondOf(g, g.base[0], inside);
     return got && [g.base[0], got.b];
   }
-  const inside = list.filter((p) => g.use(p) && may(p));
   if (inside.length > KINDS.nest.picks) return null;
   let best = null;
   inside.forEach((a, k) => {

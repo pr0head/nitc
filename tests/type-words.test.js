@@ -44,7 +44,7 @@ function shown([type, said]) {
 function making(type, change = null) {
   const out = [], of = () => emptyRecipe(type, { ring: D.ring, base: type === 'max' ? [] : type === 'star' ? [hub] : [a, b] });
   for (let i = 0; i < stepsOf({ type, change }).length; i++) for (const far of [false, true]) {
-    const steps = createSteps({ map, ov: {}, pane: 'p', portalAt: () => ({}), seesPortals: () => !far, enemy: () => false, reach: () => Infinity, tooBig: () => 'big', hint() {}, flash() {}, done() {}, go() {} });
+    const steps = createSteps({ map, ov: {}, pane: 'p', portalAt: () => ({}), seesPortals: () => !far, enemy: () => false, reach: () => Infinity, tooBig: () => 'big', count: () => 30, look: async () => null, hint() {}, flash() {}, done() {}, go() {} });
     steps.at({ id: 1, type, path: [i], change }, of);
     const { title, text, buttons } = steps.say();
     out.push(`${change ? JSON.stringify(change) + ' ' : ''}шаг ${i + 1}${far ? ', далеко' : ''}: ${title} · ${text} · ${buttons.filter(Boolean).map((x) => x.label).join(', ')}`);

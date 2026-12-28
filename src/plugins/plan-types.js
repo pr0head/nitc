@@ -10,10 +10,11 @@
 //   limits              {portals, km}: how much can be worked out, portals in the zones and km across a zone
 //   around              the map loaded on each side of a zone, a share of it
 //   anchors             how many portals it stands on: 0, 1 or 2
-//   picks               the app may find the anchors: both of them among so many portals at most. 0: the player says them
-//   anchor              the words of the anchors: title, each: of the buttons, step(k), ask(k, change), let(k, change), undo,
-//                       pressed, found: both are the app's
-//   zones               {most, holds: the anchors stand in one of them, and the words: title, titles, name, step, …}
+//   picks               the app may find the anchors, in the zones: both of them among so many portals at most. Then the zone is
+//                       the first step (zones.first), for that to be known. 0: the player says them
+//   anchor              the words of the anchors: title, each: of the buttons, step(k), ask(k, change, off: the app can't find them),
+//                       zone(n, max): how many portals it has, many(max): what to do if too many, let(k, change), undo, pressed, found: the app has found one, own: the player has
+//   zones               {most, first: it is said before the anchors, holds: the anchors stand in one of them, and the words: title, titles, name, step, …}
 //   razes               all of the other faction's that is in the way is planned to be taken down, and the player isn't asked. Without
 //                       it that is a parameter, «Мешающие линки»
 //   own                 the parameters no other type has: [{key, none: its value in the other types, fresh: in a new plan,

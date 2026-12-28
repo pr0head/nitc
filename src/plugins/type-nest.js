@@ -1,23 +1,26 @@
 // «Матрёшка»: fields one in another over the link of two anchors, on both of its sides if there are zones
 // there. What the fields mean: plan-types.js; how it is worked out: calc-nest.js. No DOM and no map here.
 import { coordKey, fieldBank, fieldSize, fieldTest, linkKey } from '../game/link-rules.js';
+import { plural } from './plan-text.js';
 
 const KM2 = 6371 ** 2; // of a unit of fieldSize()
 export const nest = {
   name: 'Матрёшка', about: 'Вложенные поля на двух опорниках', mode: 'layers',
   icon: '<path d="M4 33H40L22 3zM4 33L22 13 40 33M4 33L22 23 40 33"/>',
-  limits: { portals: 1000, km: 30 }, around: 0.25, // a second anchor is looked for that far out
-  anchors: 2, picks: 150,
+  limits: { portals: 1000, km: 30 }, around: 0.25,
+  anchors: 2, picks: 300,
   anchor: {
     title: 'Основание', each: ['первый опорник', 'второй опорник'], none: 'Не задан', undo: 'Основание прежнее', pressed: 'опорник. Чтобы сменить его',
-    found: 'Оба опорника приложение ищет внутри зоны',
+    found: 'Приложение ищет опорники внутри зоны. Портал вне зоны выберите сами: «Изменить»', own: 'выбран вручную',
     step: (k) => `Основание, ${k + 1} из 2`,
-    ask: (k, change) => (change ? 'Нажмите портал или доверьте выбор приложению' : k ? 'Нажмите второй опорник или доверьте выбор приложению' : 'Нажмите первый опорник'),
-    let: (k, change) => (k || change ? 'Подобрать' : 'Подобрать оба'),
+    ask: (k, change, off) => `Нажмите ${change ? 'портал' : k ? 'второй опорник' : 'первый опорник'}${off ? '' : ' или доверьте выбор приложению'}`,
+    zone: (n, max) => `В зоне ${plural(n, 'портал', 'портала', 'порталов')}${n > max ? `, оба опорника подбираем до ${max}` : ''}. `,
+    many: (max) => `Чтобы подобрать оба, вернитесь на шаг и уменьшите зону: нужно не больше ${max} порталов`,
+    let: (k, change) => (change ? 'Подобрать' : k ? 'Подобрать второй' : 'Подобрать оба'),
   },
   // each zone apart from the others is a load of its own, and a calculation has two dozen (plan-calc.js)
   zones: {
-    most: 5, title: 'Зона вершин', titles: 'Зоны вершин', name: 'Зона 1', step: 'Зона вершин',
+    first: true, most: 5, title: 'Зона вершин', titles: 'Зоны вершин', name: 'Зона 1', step: 'Зона вершин',
     full: (n) => `В матрёшке может быть не больше ${n} зон`, across: 'Зона пересекает основание: слои строятся с обеих сторон', beside: 'Зона по другую сторону основания достроит матрёшку туда',
     bare: (names) => `Нет вершин в зонах: ${names}. Их порталы не вкладываются в слои или до опорников не дотянуться`,
   },
