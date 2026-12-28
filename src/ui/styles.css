@@ -482,9 +482,10 @@ body:has(.lm.trk-lm:not([hidden])) .toolbar { right: calc(10px + min(350px, 100v
 .ui-select:disabled { opacity: 0.5; cursor: default; }
 @media (pointer: coarse) { .ui-icon, .ui-btn, .ui-select { min-height: 36px; } .ui-icon { min-width: 36px; } }
 
-/* a text label on the map (field area, link length, link range): a
-   zero-size marker, the text centred on it (a span may turn it), over a crisp
-   dark outline like the field overlay's canvas labels */
+/* a text label on the map: a zero-size marker, the text centred on it (a span
+   may turn it). A drawn shape's length or area is a plate in the shape's
+   colour (map/label.js): text in that colour over a dark outline was
+   unreadable for the dark ones, on any base map */
 .map-lbl { width: 0; height: 0; font: 700 11px var(--font); pointer-events: none; }
 /* Leaflet stacks a marker by its layer y (z-index = y) while the lines of the
    same pane sit in an SVG at z-index 200 (leaflet.css): a label near the top,
@@ -493,11 +494,14 @@ body:has(.lm.trk-lm:not([hidden])) .toolbar { right: calc(10px + min(350px, 100v
 .leaflet-marker-icon.map-lbl { z-index: 1000000000 !important; }
 .map-lbl span {
   position: absolute; transform: translate(-50%, -50%); white-space: nowrap;
-  -webkit-text-stroke: 3.5px rgba(0, 0, 0, 0.85); paint-order: stroke fill;
+  padding: 0 4px; border-radius: 4px; font-weight: 600; line-height: 1.35;
+  color: #fff; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.75);
 }
-/* a label bent along a curve: an SVG at the marker, drawn past its 0×0 box */
+.map-lbl span.on-light { color: #000; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55); }
+/* a label bent along a curve (link range): an SVG at the marker, drawn past
+   its 0×0 box, white over a crisp outline in a darker red of its circle */
 .map-lbl svg { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; }
-.map-lbl text { stroke: rgba(0, 0, 0, 0.85); stroke-width: 3.5px; stroke-linejoin: round; paint-order: stroke fill; }
+.map-lbl text { fill: #fff; font-weight: 600; stroke: #c4161c; stroke-width: 4px; stroke-linejoin: round; paint-order: stroke fill; }
 
 .nitc-nav { display: flex; padding: 2px; gap: 1px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); box-shadow: 0 4px 16px #0006; }
 .nitc-nav button { display: grid; place-items: center; width: 30px; height: 32px; border: 0; border-radius: 8px; padding: 0; color: var(--text); background: transparent; cursor: pointer; font-size: 21px; line-height: 1; }

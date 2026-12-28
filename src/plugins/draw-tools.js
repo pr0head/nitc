@@ -57,7 +57,7 @@ import { prefs } from '../state/prefs.js';
 import { plans } from './plans.js';
 import { createMapPane } from '../map/panes.js';
 import { ringArea, fmtArea, geodesicPath } from '../map/geo.js';
-import { labelPx, screenArea } from '../map/label.js';
+import { labelPx, plateHtml, screenArea } from '../map/label.js';
 import { confirmBox, alertBox } from '../ui/dialog.js';
 import { exportPlanBox, importPlanBox } from './draw-share.js';
 import { esc } from '../ui/esc.js';
@@ -303,7 +303,7 @@ export function mountDrawTools(container, engine, menu) {
 
   const secEdit = section();
   // the ruler is a view switch, not a tool: it stays lit whatever the tool
-  const lengths = createLengths({ map, pane: SHAPES_PANE, defColor: DEF_COLOR });
+  const lengths = createLengths({ map, pane: SHAPES_PANE, defColor: DEF_COLOR, areas: areaBoxes });
   toolBtn(secEdit, null, I.ruler, 'Длины линков', () => rulerBtn.classList.toggle('on', lengths.toggle()));
   const rulerBtn = secEdit.lastChild; rulerBtn.classList.toggle('on', lengths.on);
   toolBtn(secEdit, 'edit', I.edit, 'Правка: перетаскивание вершин', () => toggleTool('edit'));
@@ -529,6 +529,13 @@ export function mountDrawTools(container, engine, menu) {
     }
   }
   map.on('zoomend', sizeLabels);
+  // where they are on screen, upright: the link lengths keep clear of them
+  function areaBoxes() {
+    return areaLabels.map(({ marker }) => {
+      const el = marker.getElement()?.firstElementChild, { x, y } = map.latLngToContainerPoint(marker.getLatLng());
+      return { x, y, hw: (el?.offsetWidth || 0) / 2 + 1, hh: (el?.offsetHeight || 0) / 2 + 1, c: 1, s: 0 };
+    });
+  }
 
   function redraw() {
     undoBtn.disabled = !!drag || !history.available;
@@ -571,7 +578,7 @@ export function mountDrawTools(container, engine, menu) {
           interactive: false, keyboard: false, pane: SHAPES_PANE, opacity: ink.opacity,
           icon: L.divIcon({
             className: 'map-lbl', iconSize: null,
-            html: `<span style="color:${esc(ink.color)}">${fmtArea(ringArea(lls))}</span>`,
+            html: plateHtml(fmtArea(ringArea(lls)), ink.color),
           }),
         }).addTo(layer);
         areaLabels.push({ marker, lls });
