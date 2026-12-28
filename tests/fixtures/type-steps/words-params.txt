@@ -5,6 +5,9 @@
 числа: {"fields":64,"links":78,"path":9244.954902899064,"ap":104414,"portals":30,"bad":0,"skipped":0,"used":30}
   <p class="pp-main">Полей: 64 · линков: 78 · путь 9,2 км</p>
   <p class="pp-more">Порталов в зоне: 30, в плане: 30, ≈ 104 414 AP</p>
+  <div class="pg-row">
+  <button type="button" class="ui-btn" data-act="fit">Показать план</button>
+  </div>
   <h4>Опора</h4>
   <div class="pp-row">
   <span class="pp-name">
@@ -23,9 +26,6 @@
   <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>
   </svg>
   </button>
-  </div>
-  <div class="pg-row">
-  <button type="button" class="ui-btn" data-act="fit">Показать план</button>
   </div>
   <p class="pp-hint">Точки на карте можно двигать. Кружок на стороне добавит точку, нажатие на точку предложит её удалить</p>
   <h4>Что построить</h4>
@@ -51,6 +51,9 @@
 числа: {"fields":29,"links":58,"path":8258.844814410624,"ap":54404,"portals":30,"bad":0,"skipped":0,"used":30}
   <p class="pp-main">Полей: 29 · линков: 58 · путь 8,3 км</p>
   <p class="pp-more">Порталов в зоне: 30, в плане: 30, ≈ 54 404 AP</p>
+  <div class="pg-row">
+  <button type="button" class="ui-btn" data-act="fit">Показать план</button>
+  </div>
   <h4>Опора</h4>
   <div class="pp-row">
   <span class="pp-name">
@@ -69,9 +72,6 @@
   <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>
   </svg>
   </button>
-  </div>
-  <div class="pg-row">
-  <button type="button" class="ui-btn" data-act="fit">Показать план</button>
   </div>
   <p class="pp-hint">Точки на карте можно двигать. Кружок на стороне добавит точку, нажатие на точку предложит её удалить</p>
   <h4>Что построить</h4>
@@ -96,6 +96,9 @@
 хранится: ring,mode,capture,start,way 1mywu802rpo
 числа: null
   
+  <div class="pg-row">
+  <button type="button" class="ui-btn" data-act="fit">Показать план</button>
+  </div>
   <h4>Опора</h4>
   <div class="pp-row">
   <span class="pp-name">Не задана</span>
@@ -112,9 +115,6 @@
   <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>
   </svg>
   </button>
-  </div>
-  <div class="pg-row">
-  <button type="button" class="ui-btn" data-act="fit">Показать план</button>
   </div>
   <p class="pp-hint">Точки на карте можно двигать. Кружок на стороне добавит точку, нажатие на точку предложит её удалить</p>
   <h4>Что построить</h4>
@@ -141,6 +141,9 @@
   <p class="pp-main">Слоёв: 8 · от 0,01 до 0,61 км²</p>
   <p class="pp-more">Порталов: 10, линков: 23, ≈ 32 199 AP</p>
   <p class="pp-note">С «Планировать снос» полей выйдет больше</p>
+  <div class="pg-row">
+  <button type="button" class="ui-btn" data-act="fit">Показать план</button>
+  </div>
   <h4>Зона вершин</h4>
   <div class="pp-row">
   <span class="pp-name">
@@ -152,9 +155,6 @@
   <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>
   </svg>
   </button>
-  </div>
-  <div class="pg-row">
-  <button type="button" class="ui-btn" data-act="fit">Показать план</button>
   </div>
   <p class="pp-hint">Точки на карте можно двигать. Кружок на стороне добавит точку, нажатие на точку предложит её удалить</p>
   <p class="pp-hint">Зона пересекает основание: слои строятся с обеих сторон</p>
@@ -192,6 +192,9 @@
 числа: {"fields":23,"links":26,"path":4486.593443841548,"ap":36888,"portals":11,"bad":0,"skipped":0,"layers":9,"sizes":[0.010577832356536808,0.8119777675082323],"used":11}
   <p class="pp-main">Слоёв: 9 · от 0,01 до 0,81 км²</p>
   <p class="pp-more">Порталов: 11, линков: 26, ≈ 36 888 AP</p>
+  <div class="pg-row">
+  <button type="button" class="ui-btn" data-act="fit">Показать план</button>
+  </div>
   <h4>Зона вершин</h4>
   <div class="pp-row">
   <span class="pp-name">
@@ -203,9 +206,6 @@
   <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>
   </svg>
   </button>
-  </div>
-  <div class="pg-row">
-  <button type="button" class="ui-btn" data-act="fit">Показать план</button>
   </div>
   <p class="pp-hint">Точки на карте можно двигать. Кружок на стороне добавит точку, нажатие на точку предложит её удалить</p>
   <p class="pp-hint">Зона пересекает основание: слои строятся с обеих сторон</p>
@@ -249,6 +249,9 @@
   <p class="pp-main">Слоёв: 9 · от 0,01 до 0,70 км²</p>
   <p class="pp-more">Порталов: 11, линков: 26, ≈ 36 888 AP</p>
   <p class="pp-note">С «Планировать снос» полей выйдет больше</p>
+  <div class="pg-row">
+  <button type="button" class="ui-btn" data-act="fit">Показать план</button>
+  </div>
   <h4>Зона вершин</h4>
   <div class="pp-row">
   <span class="pp-name">
@@ -260,9 +263,6 @@
   <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>
   </svg>
   </button>
-  </div>
-  <div class="pg-row">
-  <button type="button" class="ui-btn" data-act="fit">Показать план</button>
   </div>
   <p class="pp-hint">Точки на карте можно двигать. Кружок на стороне добавит точку, нажатие на точку предложит её удалить</p>
   <p class="pp-hint">Зона пересекает основание: слои строятся с обеих сторон</p>
@@ -306,6 +306,9 @@
   <p class="pp-more">Порталов: 10, линков: 23, ≈ 32 199 AP</p>
   <p class="pp-note">Нет вершин в зонах: Север. Их порталы не вкладываются в слои или до опорников не дотянуться</p>
   <p class="pp-note">С «Планировать снос» полей выйдет больше</p>
+  <div class="pg-row">
+  <button type="button" class="ui-btn" data-act="fit">Показать план</button>
+  </div>
   <h4>Зоны вершин</h4>
   <div class="pp-row">
   <span class="pp-name">
@@ -330,9 +333,6 @@
   </svg>
   </button>
   <button type="button" class="ui-icon" data-act="nozone" data-v="1" title="Удалить зону" aria-label="Удалить зону: Север">×</button>
-  </div>
-  <div class="pg-row">
-  <button type="button" class="ui-btn" data-act="fit">Показать план</button>
   </div>
   <p class="pp-hint">Точки на карте можно двигать. Кружок на стороне добавит точку, нажатие на точку предложит её удалить</p>
   <p class="pp-hint">Зона пересекает основание: слои строятся с обеих сторон</p>
@@ -372,6 +372,9 @@
   <p class="pp-more">Порталов: 12, линков: 29, ≈ 41 577 AP</p>
   <p class="pp-note">Нет вершин в зонах: Зона 2, Зона 3, Зона 4, Зона 5. Их порталы не вкладываются в слои или до опорников не дотянуться</p>
   <p class="pp-note">С «Планировать снос» полей выйдет больше</p>
+  <div class="pg-row">
+  <button type="button" class="ui-btn" data-act="fit">Показать план</button>
+  </div>
   <h4>Зоны вершин</h4>
   <div class="pp-row">
   <span class="pp-name">
@@ -433,9 +436,6 @@
   </button>
   <button type="button" class="ui-icon" data-act="nozone" data-v="4" title="Удалить зону" aria-label="Удалить зону: Зона 5">×</button>
   </div>
-  <div class="pg-row">
-  <button type="button" class="ui-btn" data-act="fit">Показать план</button>
-  </div>
   <p class="pp-hint">Точки на карте можно двигать. Кружок на стороне добавит точку, нажатие на точку предложит её удалить</p>
   <p class="pp-hint">Зона пересекает основание: слои строятся с обеих сторон</p>
   <p class="pp-hint">В матрёшке может быть не больше 5 зон</p>
@@ -474,6 +474,9 @@
 числа: {"fields":70,"links":78,"path":9786.66007165922,"ap":111914,"portals":30,"bad":0,"skipped":0,"used":30}
   <p class="pp-main">Полей: 70 · линков: 78 · путь 9,8 км</p>
   <p class="pp-more">Порталов в зоне: 30, в плане: 30, ≈ 111 914 AP</p>
+  <div class="pg-row">
+  <button type="button" class="ui-btn" data-act="fit">Показать план</button>
+  </div>
   <h4>Зона</h4>
   <div class="pp-row">
   <span class="pp-name">
@@ -485,9 +488,6 @@
   <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>
   </svg>
   </button>
-  </div>
-  <div class="pg-row">
-  <button type="button" class="ui-btn" data-act="fit">Показать план</button>
   </div>
   <p class="pp-hint">Точки на карте можно двигать. Кружок на стороне добавит точку, нажатие на точку предложит её удалить</p>
   <h4>Как строить</h4>
@@ -513,6 +513,9 @@
 числа: {"fields":55,"links":67,"path":6039.768908946369,"ap":89721,"portals":26,"bad":0,"skipped":0,"used":26}
   <p class="pp-main">Полей: 55 · линков: 67 · путь 6,0 км</p>
   <p class="pp-more">Порталов в зоне: 30, в плане: 26, ≈ 89 721 AP</p>
+  <div class="pg-row">
+  <button type="button" class="ui-btn" data-act="fit">Показать план</button>
+  </div>
   <h4>Зона</h4>
   <div class="pp-row">
   <span class="pp-name">
@@ -524,9 +527,6 @@
   <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>
   </svg>
   </button>
-  </div>
-  <div class="pg-row">
-  <button type="button" class="ui-btn" data-act="fit">Показать план</button>
   </div>
   <p class="pp-hint">Точки на карте можно двигать. Кружок на стороне добавит точку, нажатие на точку предложит её удалить</p>
   <h4>Как строить</h4>

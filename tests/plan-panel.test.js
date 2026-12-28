@@ -127,12 +127,24 @@ test('what stands in the way: said with its reason, «Снести» only for wh
   assert.ok(far.every((p) => s.fits.at(-1)[0].includes(p)));
   s.press('down', '0'); s.it.hide();
   assert.deepEqual(said.at(-1)[1].down.map(({ lat, lng }) => [lat, lng]), [[1, 2]]);
+  const bare = panel({ type: 'nest', shapes: [], route: null, area: area({ capture: true }) }, { last: { stats: { stands: [{ more: 4, why: 'far', at: far[1], links: [[far[1], { lat: 9, lng: 9 }]] }] } } });
+  bare.it.hide();
+  assert.match(bare.body.innerHTML, /План обходит чужой линк: оба конца вне зоны\. Без него слоёв больше: \+4</, 'no names, and none are made up');
   const t = show({ capture: true, down: [far[0]] });
   assert.match(t.body.innerHTML, /Снос за зоной<[^]*&lt;i&gt;Икс[^]*data-act="nodown" data-v="0"/);
   t.press('nodown', '0'); t.it.hide();
   assert.deepEqual(said.at(-1)[1].down, []);
   const round = show({ down: [far[0]] }); round.it.hide();
   assert.doesNotMatch(round.body.innerHTML, /План обходит|Снос за зоной/);
+});
+
+test('«Показать план» stands right under the numbers, above what the plan is made of, in every type', () => {
+  for (const type of ['star', 'nest', 'max']) {
+    const s = panel({ type, shapes: [], route: null, area: cleanRecipe(emptyRecipe(type, { ring: D.ring, base: type === 'max' ? [] : D.portals.slice(0, KINDS[type].anchors) })) }); s.it.hide();
+    const html = s.body.innerHTML;
+    assert.ok(html.indexOf('data-act="fit"') >= 0 && html.indexOf('data-act="fit"') < html.indexOf('<h4>'), type);
+    assert.equal(html.split('data-act="fit"').length, 2, type);
+  }
 });
 
 test('where the map shows no portals the panel asks to come closer, not to press them', () => {

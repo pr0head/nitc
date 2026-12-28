@@ -131,6 +131,8 @@ export function createParams({ map, dock, ov, pane, nameAt, idAt, card, plan, re
   const row = (p, more, acts, card = '') => `<div class="pp-row"><span class="pp-name">${card ? `<button type="button" class="pp-to" ${card} title="Открыть карточку портала">${esc(nameOf(p))}</button>` : `<b title="${esc(nameOf(p))}">${esc(nameOf(p))}</b>`}${more ? `<small>${more}</small>` : ''}</span>${acts}</div>`;
   function bodyHtml(r) {
     const { anchors, anchor, zones: said, own, razes } = KINDS[r.type], zones = zonesOf(r), names = zoneNames(r), auto = r.base.some((p) => p.auto), out = [];
+    // of the whole plan, so above all that it is made of
+    if (zones.length) out.push(`<div class="pg-row">${btn('fit', 'Показать план')}</div>`);
     if (!said.first) baseHtml();
     zoneHtml();
     if (said.first) baseHtml();
@@ -155,7 +157,6 @@ export function createParams({ map, dock, ov, pane, nameAt, idAt, card, plan, re
         });
         const apart = work.busy ? [] : beyond();
         if (apart.length) out.push(`<div class="pp-line pp-warn"><span>${esc(beyondText(apart.map((p) => nameAt(p) ?? '')))}</span>${btn('take', 'Включить в зону')}</div>`);
-        out.push(`<div class="pg-row">${btn('fit', 'Показать план')}</div>`);
         out.push(`<p class="pp-hint">${plan().area?.ring ? '' : 'Зона проведена вокруг вершин плана. '}Точки на карте можно двигать. Кружок на стороне добавит точку, нажатие на точку предложит её удалить</p>`);
         if (said.across && crosses(r)) out.push(`<p class="pp-hint">${said.across}</p>`);
         if (said.most > 1 && zones.length >= said.most) out.push(`<p class="pp-hint">${said.full(said.most)}</p>`);

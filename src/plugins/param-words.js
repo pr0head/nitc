@@ -114,7 +114,7 @@ export function notesText({ partial, stats }, names = [], type = null) {
 // What stays in the way of a nest and what it costs. it: of standsOf() (calc-stands.js); nameAt(p): what else is known of the names
 export function standText({ more, why, at, links }, nameAt = () => null) {
   const name = (p) => named(p.name || nameAt(p)), one = links.length === 1, field = one && links[0].length > 2, link = one && !field;
-  const what = field ? `поле с порталом ${name(at)}` : one ? `линк ${links[0].map(name).join(' – ')}` : `линки портала ${name(at)}`;
+  const what = field ? `поле с порталом ${name(at)}` : one ? (links[0].some((p) => p.name || nameAt(p)) ? `линк ${links[0].map(name).join(' – ')}` : why === 'own' ? 'линк' : 'чужой линк') : `линки портала ${name(at)}`;
   const because = { own: `${field ? 'оно' : one ? 'он' : 'они'} вашей фракции`, out: link ? 'портал на его конце исключён' : 'этот портал исключён', half: 'один конец исключён, другой вне зоны', far: link ? 'оба конца вне зоны' : 'портал вне зоны' }[why];
   return `План ${why === 'own' ? 'не сносит' : 'обходит'} ${what}: ${because}. Без ${one ? 'него' : 'них'} слоёв больше: +${num(more)}`;
 }
