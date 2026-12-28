@@ -20,6 +20,7 @@
 //   drawChanged shapes              draw tools saved its model
 //   drawLoad    shapes              plans hands draw tools a model to show
 //   mapData     data                the map loaded a viewport (adapted)
+//   layersOpened                   the layers panel opened
 //   toolActivated name              a map tool took over map clicks
 //   mapTap      {lat, lng, handled?}  a tap no portal took; a handler that
 //                                   answers it sets handled, later ones skip it
@@ -46,8 +47,8 @@ export const bus = {
 
 // One map tool at a time: a tool announces itself on open and every other tool
 // hears 'toolActivated' with a name not its own and closes, so two crosshair
-// modes never fight over the same map click. `drawMode` is true while a drawing
-// tool captures portal clicks as vertices (the portal card then stays shut).
+// modes never fight over the same map click. `drawMode` is true while a map
+// tool captures clicks as points (the portal card then stays shut).
 export const tools = {
   active: null,
   drawMode: false,
