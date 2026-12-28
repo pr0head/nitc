@@ -40,12 +40,36 @@ test('П links and fields in the way, theirs and ours; all that one portal ends 
   const rows = look([tri(A, B, C)], world([A, B, C], { fields }));
   assert.deepEqual([codes(rows), rows[0].hurdles.length], [['raze'], 10]);
   const mixed = look([tri(A, B, C)], world([A, B, C], { fields: [field([X, base[0], far(1)])], links: [link(X, Y), link(X, at('Y2', 20, 6, 'enl'))] }));
-  assert.deepEqual([codes(mixed), mixed[0].hurdles.map((h) => h.field)], [['raze'], [false, false, false, true]]); // a side of the field is a link too
+  assert.deepEqual([codes(mixed), mixed[0].hurdles.map((h) => h.field)], [['raze'], [false, false, false]]); // a side of the field is a link too, and the field falls with it
   assert.deepEqual(codes(look([tri(A, B, C)], world([A, B, C], { links: [link(at('P', -5, 5), at('Q', 20, 5), 'res')] }))), ['stays']);
   const own = look([tri(A, B, C)], world([A, B, C], { fields: [field([...base, far(1)], 'res')] }));
   assert.deepEqual([codes(own), own[0].hurdles[0].under.size, own[0].step], [['stays'], 3, null]);
   // a thrown link is in nobody's way any more
   assert.deepEqual(look([from(A, B)], world([A, B], { links: [link(X, Y)] }), { thrown: [linkKey(A, B)] }), []);
+});
+
+test('П a field goes by its own link that is in the way, and is not told of; by itself in the way it is', () => {
+  // X – Y crosses the plan, the third corner is far to the side: all of the plan is under the field
+  const [E, F, G] = [at('E', -5, 5, 'enl'), at('F', 30, 8, 'enl'), at('G', -5, -60, 'enl')], shapes = [tri(A, B, C)], ef = linkKey(E, F);
+  for (const faction of ['enl', 'res']) {
+    const data = world([A, B, C], { fields: [field([E, F, G], faction)] }), input = { shapes, data, faction: 'res', advise: true }, now = planSteps(input), mine = faction === 'res';
+    const f = now.hurdles.find((h) => h.field), h = now.hurdles.find((x) => x.id === ef), rows = (more) => look(shapes, data, more).map((p) => [p.code, p.hurdles.filter((x) => x.field).length, p.hurdles.some((x) => x.id === ef)]);
+    assert.ok(f && h && f.sides.includes(ef));
+    assert.deepEqual(rows(), [[mine ? 'stays' : 'raze', 0, true]]);
+    // left to others: nobody is sent to take the field down
+    const all = now.hurdles.filter((x) => !x.field), route = setRaze(input, all, null).route, then = planSteps({ ...input, route });
+    assert.deepEqual(rows({ route }), [['others', 0, true]]);
+    assert.ok(then.hurdles.every((x) => x.others) && !then.steps.some((s) => s.tasks.some((t) => ['raze', 'virus'].includes(t.kind))));
+    // what was said of the field before goes with a new word about its link; by itself it is told of
+    const said = setRaze(input, [f], null).route;
+    assert.ok(look(shapes, data, { route: said }).some((p) => p.code === 'others' && p.hurdles[0].field));
+    const end = h.ends.find((p) => p.key === key(E)), taken = planSteps({ ...input, route: setRaze({ shapes, route: said }, [h], end).route });
+    assert.deepEqual([taken.hurdles.find((x) => x.field).said, taken.hurdles.every((x) => x.portal?.key === key(E))], [undefined, true]);
+    if (!mine) continue;
+    // kept with its links, all of them: what is under it can't be thrown either
+    const kept = planSteps({ ...input, kept: all.map((x) => x.id) });
+    assert.ok(kept.hurdles.every((x) => x.kept)); assert.equal(planSteps({ ...input, kept: [f.id] }).hurdles.some((x) => x.kept), false);
+  }
 });
 
 test('П another portal picked for one of several: it parts from the rest; others and unknown ones by themselves', () => {

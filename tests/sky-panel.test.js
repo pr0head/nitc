@@ -92,7 +92,7 @@ test('what is in the way at «Небо» is what is at «Земля», with the 
     const input = war(seed), now = planSteps({ ...input, advise: true }), problems = planProblems({ now, data: input.data, level: 8 }).filter((p) => p.hurdles);
     const there = new Map(problems.flatMap((p) => p.hurdles.map((h) => [h.id, p.portal?.key ?? h.advice?.key ?? '']))), plain = new Set(plainOf(now.hurdles).map((h) => h.id)), { raze, flip, others, left, links, fields: n } = sumOf(now);
     const here = [...[...raze, ...flip].flatMap((x) => x.hurdles.map((h) => [h.id, x.portal.key])), ...[...others, ...left].map((h) => [h.id, ''])];
-    assert.deepEqual(here.sort(), [...there].filter(([id]) => plain.has(id)).sort(), `seed ${seed}`);
+    assert.deepEqual(here.sort(), [...there].sort(), `seed ${seed}`); // «Земля» leaves the same fields out
     assert.equal(links + n, here.length, 'each once');
     // what is left out are fields, and a link of each is told of
     for (const h of now.hurdles.filter((x) => !plain.has(x.id))) { fields++; assert.ok(h.field && h.ends.some((p, i) => plain.has(linkKey(p, h.ends[(i + 1) % 3]))), `seed ${seed}`); }
@@ -280,6 +280,17 @@ test('it is of another faction now: new again, the panel says why', () => {
   p.press(isAct('ok'));
   p = sky(foes, { ask });
   assert.match(p.html(), /Новое: 1<.*pg-warn">Линк теперь другой фракции<.*План снесёт «[ST]»/s);
+});
+
+test('one\'s own link left standing keeps its field up: the price has the throws under it, the words are of links', () => {
+  const v = [own('U', -500, -300), own('V', 1500, -300), own('W', 500, 700)], given = input([], v); given.data.fields = [{ id: 'f', faction: 'res', v }];
+  const p = sky(given), f = p.now.hurdles.find((h) => h.field), lines = p.now.hurdles.filter((h) => !h.field);
+  assert.ok(f.sides.length === lines.length && f.over.some((id) => !lines.some((h) => h.over.includes(id))), 'something is under the field alone');
+  p.ask.accept(lines, 1e12, { leave: true }); p.follow();
+  const all = new Set([...f.over, ...lines.flatMap((h) => h.over)]).size;
+  assert.match(p.html(), new RegExp(`Из-за ваших линков не кинуть линков плана: ${all}<`));
+  const g = ground(given, p.ask.kept('p'));
+  assert.doesNotMatch(g.html(), /накрывает|и поле|ваше поле/);
 });
 
 test('a field of one\'s own left standing', () => {

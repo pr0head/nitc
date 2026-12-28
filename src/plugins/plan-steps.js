@@ -185,6 +185,11 @@ export function planSteps(input) {
     for (const h of hurdles) if (h.mine && h.said) virus.add(h.said);
     grown = virus.size > before;
   }
+  // A field one of whose own links is in the way as well falls with that link: while nothing is said about the field itself
+  // it goes by what is said about them, and isn't told of. sides: those links
+  const lines = new Map(hurdles.filter((h) => !h.field).map((h) => [h.id, h]));
+  for (const h of hurdles) if (h.field && h.said === undefined) { const own = h.ends.map((p, i) => linkKey(p, h.ends[(i + 1) % 3])).filter((id) => lines.has(id)); if (own.length) h.sides = own; }
+  const sidesOf = (h) => (h.sides ?? []).map((id) => lines.get(id));
   const flipped = new Set([...virus, ...turned]), side = (p) => sideOf(p, flipped, faction);
   const targets = plan.capture.filter(validPoint).map((c) => {
     const now = [...data.portals, ...(data.corners || [])].find((p) => validPoint(p) && coordKey(p) === coordKey(c));
@@ -199,19 +204,20 @@ export function planSteps(input) {
     if (!near.has(key)) { const p = hurdles.flatMap((h) => h.ends).find((q) => q.key === key); near.set(key, Math.min(...sources.map((q) => far(p, q)))); }
     return near.get(key);
   };
-  const free = foreign.filter((h) => !h.ends.some((p) => leaving.has(p.key) || razed.has(p.key)));
+  const free = foreign.filter((h) => !h.ends.some((p) => leaving.has(p.key) || razed.has(p.key)) && !sidesOf(h).some((x) => x.said === null));
   const leftOut = new Set(spare), endsOf = (h) => { const all = h.ends.map((p) => p.key), some = all.filter((key) => !leftOut.has(key)); h.forced = !some.length; return some.length ? some : all; };
   for (const key of coverOf(free.map(endsOf), cost)) razed.add(key);
   const goes = (key) => leaving.has(key) || razed.has(key) || virus.has(key) || down.has(key);
   // how each hurdle is dealt with: others — somebody else does it; from — the portals still
   // to take down or to flip that end it; none of both: it stays. One said to be down already
   // ends nothing that was not there then
-  for (const h of hurdles) {
+  for (const h of [...lines.values(), ...hurdles.filter((x) => x.field)]) {
     h.others = !!faction && h.said === null;
     // the list goes round it: it stays, by the player's word as well, unless it is in the way of a throw that isn't of the list
     if (h.mine && h.said === undefined && open.round.has(h.id) && h.over.every((id) => list.links.has(id))) h.round = true;
-    if (h.round || (h.mine && h.said === undefined && input.kept?.includes(h.id))) h.kept = true;
+    if (h.sides ? sidesOf(h).every((x) => x.kept) : h.round || (h.mine && h.said === undefined && input.kept?.includes(h.id))) h.kept = true;
     h.from = !faction || h.others ? [] : h.ends.map((p) => p.key).filter((k) => (h.mine ? virus.has(k) : leaving.has(k) || razed.has(k) || virus.has(k)));
+    if (!h.from.length && sidesOf(h).some((x) => x.others)) h.others = true;
   }
 
   // ---- the order of the throws, as if all that were done ----
@@ -692,7 +698,7 @@ export function planSteps(input) {
 function advise(hurdles, up) {
   const kept = hurdles.filter(isKept), lost = new Set(kept.flatMap((h) => h.over)), count = new Map(), takes = (key) => count.get(key) ?? 0;
   for (const h of kept) for (const { key } of h.ends) count.set(key, takes(key) + 1);
-  const rest = hurdles.filter((h) => h.mine && h.said === undefined && !h.portal && !h.over.every((id) => lost.has(id)));
+  const rest = hurdles.filter((h) => h.mine && h.said === undefined && !h.others && !h.portal && !h.over.every((id) => lost.has(id)));
   const good = new Map(rest.map((h) => { const free = h.ends.filter((p) => !takes(p.key)); return [h, free.length ? free : h.ends]; })), of = (hs) => hs.map((h) => good.get(h).map((p) => p.key)), cost = (key) => 1 + takes(key) + up(key);
   const flips = new Set(coverOf(of(rest.filter((h) => !h.field)), cost));
   // a field falls with the links more often than not
@@ -812,7 +818,8 @@ function closes({ links, skipped }, e) {
 export function shortText({ plan, steps, hurdles, total, faction }) {
   if (total.fields >= total.of) return '';
   const sides = new Set(plan.triangles.flatMap((f) => f.edges)), bad = total.bad.filter(({ e }) => sides.has(e.id));
-  const by = new Set(bad.map((b) => b.by.id)), stay = hurdles.filter((h) => by.has(h.id)), n = stay.length;
+  // a field goes by the links of its own that are in the way
+  const by = new Set(bad.flatMap((b) => b.by.sides ?? [b.by.id])), stay = hurdles.filter((h) => by.has(h.id)), n = stay.length;
   const out = [];
   if (n) out.push((n > 1 || !faction ? 'мешают ' : 'мешает ') + (faction ? (n > 1 ? 'ваши ' : stay[0].field ? 'ваше ' : 'ваш ') + thingsText(stay) : 'линки и поля на карте'));
   if (plan.skipped.some((e) => closes(plan, e))) out.push('пропущены линки');

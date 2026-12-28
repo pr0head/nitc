@@ -126,11 +126,13 @@ function settled(input, keys) {
 
 // What to do about the hurdles: portal of theirs to take down (a virus on one's own),
 // null: somebody else does it, undefined: as the app advises, one's own stays. Of
-// several only those that have the portal are told
+// several only those that have the portal are told. What was said about a field goes with a new word about a link
+// of its own: it goes by that link
 export function setRaze({ shapes, route = null }, hurdles, portal) {
   return { shapes, route: changeRoute(route, (open, note) => {
-    for (const h of hurdles) {
-      if (portal && !h.ends.some((p) => p.key === portal.key)) continue;
+    const told = hurdles.filter((h) => !portal || h.ends.some((p) => p.key === portal.key)), links = new Set(told.filter((h) => !h.field).map((h) => h.id));
+    for (const id of [...open.raze.keys()]) { const v = id.split('|'); if (v.length === 3 && [[0, 1], [1, 2], [0, 2]].some(([i, k]) => links.has(`${v[i]}|${v[k]}`))) open.raze.delete(id); }
+    for (const h of told) {
       open.raze.delete(h.id);
       if (portal !== undefined) open.raze.set(h.id, { ends: h.ends.map(note), portal: portal && note(portal) });
     }

@@ -202,7 +202,8 @@ export function createAsk({ store = skyMarks, clock = () => Date.now() } = {}) {
     // Why a known one is new again: 'side', 'made' or 'back', null: it isn't, or it is new altogether
     why(h) { const m = marks.get(h.id); return m?.[HOW] === NEW ? m[WHY] : null; },
     // a link or a field of the player's own faction that is to stay: by the player's word, or the order goes round it
-    isKept: (h) => h.mine && h.said === undefined && !h.portal && (!!h.round || marks.get(h.id)?.[HOW] === LEFT),
+    // A field goes by its own links, see sides in plan-steps.js
+    isKept: (h) => h.mine && h.said === undefined && !h.portal && (h.sides ? !h.others && h.sides.every((id) => ask.isKept(last.now.hurdles.find((x) => x.id === id))) : !!h.round || marks.get(h.id)?.[HOW] === LEFT),
     // The ids of all that is to stay so in the plan, for planSteps(): sorted, whether they are in the way now or not
     kept: (id) => [...(id === planId ? marks : store.get(id))].filter(([, m]) => m[HOW] === LEFT && m[SIDE].endsWith(' mine')).map(([key]) => key).sort(),
     // how many are new

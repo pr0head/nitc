@@ -15,7 +15,7 @@ export const endText = (now, p) => p.name || `без имени (${awayText(now,
 // The links of the plan that stand and go with a virus on portal q
 const thrownToo = (now, q) => fallsWith(now.plan, now.standing)(q.key);
 // What the player keeps (isKept() of plan-steps.js) and the virus takes down as well. hurdles: those the virus is for
-const goesToo = (now, q, hurdles) => now.hurdles.filter((h) => isKept(h) && !hurdles.includes(h) && h.ends.some((p) => p.key === q.key));
+const goesToo = (now, q, hurdles) => now.hurdles.filter((h) => isKept(h) && !h.sides && !hurdles.includes(h) && h.ends.some((p) => p.key === q.key));
 const FEW = 3; // told by name
 const keptWords = (hs) => {
   const links = hs.some((h) => !h.field), fields = hs.some((h) => h.field);

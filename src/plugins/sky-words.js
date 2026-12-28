@@ -62,8 +62,8 @@ export function sumOf(now, isKept = () => false) {
 }
 // what the kept ones cost: {throws: of the plan that can't be made, links, fields: how many are kept}, null: none are
 export function lostOf(now, isKept) {
-  const kept = now.hurdles.filter(isKept), fields = kept.filter((h) => h.field).length;
-  return kept.length ? { throws: throwsOf(kept), links: kept.length - fields, fields } : null;
+  const kept = now.hurdles.filter(isKept), told = kept.filter((h) => !h.sides), fields = told.filter((h) => h.field).length;
+  return kept.length ? { throws: throwsOf(kept), links: told.length - fields, fields } : null;
 }
 export const lostText = ({ throws, links, fields }) => `Из-за ваших ${[links && 'линков', fields && 'полей'].filter(Boolean).join(' и ')} не кинуть линков плана: ${throws}`;
 const both = (links, fields) => [links && linksText(links), fields && fieldsText(fields)].filter(Boolean).join(' и ');
