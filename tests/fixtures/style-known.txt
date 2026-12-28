@@ -1,0 +1,144 @@
+# What tests/style-guide.test.js lets through: "file | selector | declaration", by the reason.
+# A line that is no longer in the style sheets is to be taken out
+
+# A field to write in or choose from on a touch screen: at less than 16 px an iPhone zooms the page in
+src/plugins/draw-tools.css | .plan-dock .ui-select | font-size: 16px
+src/plugins/plan-dock.css | .ps-list .fav-search | font-size: 16px
+src/plugins/plans.css | .plan-rename | font-size: 16px
+src/ui/dialog.css | .dlg-body .dlg-field | font-size: 16px
+
+# A sign, not a text: ⇄, ‹ ›, ↻
+src/plugins/draw-tools.css | .pg-body .pg-flip | font-size: 14px
+src/plugins/draw-tools.css | .lr-nav .ui-btn:not(.lr-reload) | font-size: 14px
+src/plugins/sky.css | .sky-state .ui-icon | font-size: 16px
+
+# Drawn on the map: the points of a zone, its name
+src/plugins/plan-params.css | .ac-point::after | background: #ffc16e
+src/plugins/plan-params.css | .ac-mid::after | background: #20262b
+src/plugins/plan-params.css | .ac-mid::after | border: 2px solid #ffc16e
+src/plugins/plan-params.css | .ac-out svg | stroke: #ff6b6b
+src/plugins/plan-params.css | .ac-out svg | filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000)
+src/ui/styles.css | .zone-lbl span | color: #ffc16e
+src/ui/styles.css | .zone-lbl span | -webkit-text-stroke: 3.5px rgba(0, 0, 0, 0.85)
+
+# There before the check, not looked at one by one: to be mended when the place is worked on
+src/plugins/draw-tools.css | .draw-handle::after | background: #fff
+src/plugins/draw-tools.css | .draw-handle::after | border: 2px solid #ff2d2d
+src/plugins/draw-tools.css | .draw-hex | font: 16px ui-monospace, monospace
+src/plugins/draw-tools.css | .draw-swatch | background: repeating-conic-gradient(#576160 0 25%, #252e2d 0 50%) 0 0 / 10px 10px
+src/plugins/draw-tools.css | .draw-vtx | background: #fff
+src/plugins/draw-tools.css | .draw-vtx | border: 2px solid #000
+src/plugins/draw-tools.css | .draw-vtx.draw-vtx-loose | border: 2px dashed #fff
+src/plugins/draw-tools.css | .draw-x b | color: #fff
+src/plugins/draw-tools.css | .lp-num b | background: #ffe14a
+src/plugins/draw-tools.css | .lp-num b | color: #000
+src/plugins/draw-tools.css | .lp-num.bad b | background: #ff2d2d
+src/plugins/draw-tools.css | .lp-num.bad b | color: #fff
+src/plugins/favorites.css | .fav-del:hover | background: #2a1416
+src/plugins/favorites.css | .fav-del:hover | color: #ff9aa5
+src/plugins/tracker.css | .trk-chip | background: rgba(16, 21, 22, 0.92)
+src/plugins/tracker.css | .trk-chip-x:hover | color: #fff
+src/plugins/tracker.css | .trk-n | font: 600 10px/14px var(--font)
+src/plugins/tracker.css | .trk-nick i | color: #fff
+src/plugins/tracker.css | .trk-nick | -webkit-text-stroke: 3px rgba(0, 0, 0, 0.85)
+src/plugins/tracker.css | .trk-pin svg | filter: drop-shadow(0 1px 2px #0009)
+src/ui/agent-card.css | .ag-ap | font-size: 15px
+src/ui/agent-card.css | .ag-credit | font-size: 10px
+src/ui/agent-card.css | .ag-cur b | font-size: 14px
+src/ui/agent-card.css | .ag-cur span | font-size: 10px
+src/ui/agent-card.css | .ag-lvl | font: 700 18px var(--font)
+src/ui/agent-card.css | .ag-medal span | font-size: 10px
+src/ui/comm.css | .comm--open + .comm-shade | background: #000a
+src/ui/comm.css | .comm-err | color: #ffb86b
+src/ui/comm.css | .comm-fac span | border: 1px solid #000
+src/ui/comm.css | .comm-mu | color: #ffd24a
+src/ui/comm.css | .comm-toggle.comm-close | font-size: 22px
+src/ui/dialog.css | .dlg | background: #000a
+src/ui/dialog.css | .dlg-ok | color: #06120f
+src/ui/dialog.css | .lm | background: #000a
+src/ui/dialog.css | .lm-close | font-size: 20px
+src/ui/dialog.css | .lm-close:hover | color: #fff
+src/ui/dialog.css | .lm-del:hover | background: #2a1416
+src/ui/dialog.css | .lm-del:hover | color: #ff9aa5
+src/ui/dialog.css | .lm-hint | color: #ffd24a
+src/ui/field-stack.css | .fstk__t b | font-size: 16px
+src/ui/portal-card.css | .pd-close | font-size: 20px
+src/ui/portal-card.css | .pd-close | font-size: 26px
+src/ui/portal-card.css | .pd-close:hover | color: #fff
+src/ui/portal-card.css | .pd-fav.on polygon | fill: #ffd24a
+src/ui/portal-card.css | .pd-fav:hover, .pd-fav.on, .pd-fav.open | color: #ffd24a
+src/ui/portal-card.css | .pd-lb | background: #000d
+src/ui/portal-card.css | .pd-lb-x | background: #0008
+src/ui/portal-card.css | .pd-lb-x | color: #fff
+src/ui/portal-card.css | .pd-lb-x | font-size: 26px
+src/ui/portal-card.css | .pd-rlvl | color: #e6ecf3
+src/ui/portal-card.css | .pd-rlvl | font: 700 15px/1 var(--font)
+src/ui/portal-card.css | .pd-rown | font-size: 10px
+src/ui/portal-card.css | .pd-slabel | border: 1px solid #0006
+src/ui/portal-card.css | .pd-slabel | color: #06080b
+src/ui/portal-card.css | .pd-sowner | font-size: 10px
+src/ui/styles.css | .leaflet-container .leaflet-control-attribution | font: 10px/10px var(--font)
+src/ui/styles.css | .login | background: radial-gradient(70% 60% at 50% 32%, #10201d 0%, var(--bg) 70%)
+src/ui/styles.css | .login__apk b | font-size: 14px
+src/ui/styles.css | .login__btn | color: #06120f
+src/ui/styles.css | .login__btn | font-size: 15px
+src/ui/styles.css | .login__field input | font-size: 15px
+src/ui/styles.css | .login__hat .ny-hat | filter: drop-shadow(0 2px 4px #000a)
+src/ui/styles.css | .login__title | font-size: 26px
+src/ui/styles.css | .map-lbl .map-arc | stroke: #c4161c
+src/ui/styles.css | .map-lbl .map-arc-edge | stroke: rgba(255, 255, 255, 0.75)
+src/ui/styles.css | .map-lbl span | color: #fff
+src/ui/styles.css | .map-lbl span.on-light | color: #000
+src/ui/styles.css | .map-lbl text | fill: #fff
+src/ui/styles.css | .menu | background: rgba(16, 21, 22, 0.97)
+src/ui/styles.css | .nitc-me__dot | border: 3px solid #fff
+src/ui/styles.css | .nitc-me__head | filter: drop-shadow(0 0 1.5px rgba(0, 0, 0, 0.8))
+src/ui/styles.css | .nitc-nav .nitc-locate.follow, .nitc-nav .nitc-locate.follow:is(:hover, :focus-visible) | background: #ffb300
+src/ui/styles.css | .nitc-nav .nitc-locate.follow, .nitc-nav .nitc-locate.follow:is(:hover, :focus-visible) | color: #1a1200
+src/ui/styles.css | .nitc-nav .nitc-locate.on | color: #ffb300
+src/ui/styles.css | .nitc-nav button | font-size: 21px
+src/ui/styles.css | .nitc-pin svg | filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.5))
+src/ui/styles.css | .nitc-pin-reach span | border: 1px solid #ff3b30
+src/ui/styles.css | .nitc-pin__pulse | border: 2.5px solid #ff3b30
+src/ui/styles.css | .ny :is(.who, .score, .tb-btn, .comm, .trk-chip, .ny-count, .leaflet-bar)::before | filter: drop-shadow(0 1px 1px #0006)
+src/ui/styles.css | .ny-big | color: #ffd54a
+src/ui/styles.css | .ny-big | font: 800 min(30vw, 30vh)/1 var(--font)
+src/ui/styles.css | .ny-count b | font-size: 15px
+src/ui/styles.css | .ny-count | background: rgba(16, 21, 22, 0.92)
+src/ui/styles.css | .ny-count | border: 1px solid #ffd54a88
+src/ui/styles.css | .ny-count | color: #ffd54a
+src/ui/styles.css | .ny-hello | border: 1px solid #d32f2f
+src/ui/styles.css | .ny-hello | color: #ffe3a0
+src/ui/styles.css | .ny-sky | background: #050a1900
+src/ui/styles.css | .ny-sky.night | background: #050a1980
+src/ui/styles.css | .ny-sleigh svg | filter: drop-shadow(0 0 5px #ffd54acc)
+src/ui/styles.css | .sc-side b | font-size: 16px
+src/ui/styles.css | .sc-side b | font-size: 20px
+src/ui/styles.css | .sc-warn | color: #ffb86b
+src/ui/styles.css | .score | background: rgba(16, 21, 22, 0.92)
+src/ui/styles.css | .score-st | font-size: 10px
+src/ui/styles.css | .tb-btn | background: rgba(16, 21, 22, 0.92)
+src/ui/styles.css | .tb-mx-hint | font-size: 10px
+src/ui/styles.css | .tb-panel | background: rgba(16, 21, 22, 0.96)
+src/ui/styles.css | .tb-sw | border: 1px solid #000
+src/ui/styles.css | .ui-icon | font: 20px/1 var(--font)
+src/ui/styles.css | .ui-icon.ui-fold | font-size: 16px
+src/ui/styles.css | .ui-icon:hover | color: #fff
+src/ui/styles.css | .who | background: rgba(16, 21, 22, 0.92)
+src/ui/xm-signal.css | .xm-bloom .xm-green | background: linear-gradient(90deg, transparent, currentColor 62%, #bdffd2 100%)
+src/ui/xm-signal.css | .xm-bloom .xm-green | color: #19eb69
+src/ui/xm-signal.css | .xm-bloom em | background: linear-gradient(90deg, transparent, currentColor 62%, #e0f6ff 100%)
+src/ui/xm-signal.css | .xm-bloom em | color: #2683ff
+src/ui/xm-signal.css | .xm-bloom::before | background: #fbffff
+src/ui/xm-signal.css | .xm-cube | filter: drop-shadow(0 0 4px #a865c490)
+src/ui/xm-signal.css | .xm-key | filter: drop-shadow(0 0 5px #efbb5f99)
+src/ui/xm-signal.css | .xm-motes i | background: #d3fff2
+src/ui/xm-signal.css | .xm-notice strong | color: #b5ffee
+src/ui/xm-signal.css | .xm-notice | background: #102124f5
+src/ui/xm-signal.css | .xm-notice | border-left: 3px solid #8cf7df
+src/ui/xm-signal.css | .xm-notice | border: 1px solid #4d9b8b
+src/ui/xm-signal.css | .xm-notice | color: #b7d7d1
+src/ui/xm-signal.css | .xm-notice | font: 13px/1.3 system-ui, sans-serif
+src/ui/xm-signal.css | .xm-ring | border: 3px solid #8cf7df
+src/ui/xm-signal.css | .xm-ring.is-cold | border-color: #9aa5ad
+src/ui/xm-signal.css | .xm-target:focus-visible | outline: 2px solid #8cf7df
