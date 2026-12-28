@@ -499,9 +499,14 @@ body:has(.lm.trk-lm:not([hidden])) .toolbar { right: calc(10px + min(350px, 100v
 }
 .map-lbl span.on-light { color: #000; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55); }
 /* a label bent along a curve (link range): an SVG at the marker, drawn past
-   its 0×0 box, white over a crisp outline in a darker red of its circle */
+   its 0×0 box. A plate too: a thick stroke along the curve, a darker red than
+   its circle. No outline on the letters: on a path each is painted on its own,
+   and its outline bites into the one before */
 .map-lbl svg { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; }
-.map-lbl text { fill: #fff; font-weight: 600; stroke: #c4161c; stroke-width: 4px; stroke-linejoin: round; paint-order: stroke fill; }
+.map-lbl path { fill: none; stroke-linecap: round; }
+.map-lbl .map-arc { stroke: #c4161c; stroke-width: 15px; }
+.map-lbl .map-arc-edge { stroke: rgba(255, 255, 255, 0.75); stroke-width: 17px; }
+.map-lbl text { fill: #fff; font-weight: 600; }
 
 .nitc-nav { display: flex; padding: 2px; gap: 1px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); box-shadow: 0 4px 16px #0006; }
 .nitc-nav button { display: grid; place-items: center; width: 30px; height: 32px; border: 0; border-radius: 8px; padding: 0; color: var(--text); background: transparent; cursor: pointer; font-size: 21px; line-height: 1; }

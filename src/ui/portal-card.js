@@ -79,6 +79,7 @@ const ROSE = [7, 0, 1, 6, null, 2, 5, 4, 3];
 // where a step comes near the screen, down to this many pixels
 const RANGE_STEP_DEG = 2, RANGE_STEP_PX = 6;
 const RANGE_MEASURE = document.createElement('canvas').getContext('2d'); // the range label's width
+const RANGE_BEND = 55, RANGE_MIN_R = 6; // the label bends over ±55° of the circle at most; no label on one under 6 px
 const COPY = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>';
 
 const fmtK = (n) => (n >= 10000 ? Math.round(n / 1000) + 'k'
@@ -473,30 +474,47 @@ export function mountPortalCard(engine) {
         if (p.x < M || p.y < 12 || p.x > size.x - M || p.y > size.y - 12) continue;
         if (pr && mr.left + p.x > pr.left - M && mr.left + p.x < pr.right + M &&
           mr.top + p.y > pr.top - 12 && mr.top + p.y < pr.bottom + 12) continue;
-        // the text follows the drawn circle: an arc through three points of it
-        // around p, as long as the text (on screen the circle is not quite a
-        // circle at long ranges, so its curvature is taken right there)
-        const text = `дальность линка ${fmtDist(rangeSpec.m)}`;
+        // px per degree of bearing here: unrounded, as a degree of a small
+        // circle is a pixel or two
+        const perDeg = map.project(at).distanceTo(map.project(rangePoint(br + 1, at[1])));
+        if (perDeg * 57.3 < RANGE_MIN_R) return; // a speck: nothing to label
+        // the whole text while it bends over less than a third of the circle,
+        // else the distance alone, else that one straight, beside the circle
         RANGE_MEASURE.font = `600 11px ${getComputedStyle(document.body).fontFamily}`;
-        const half = RANGE_MEASURE.measureText(text).width / 2 + 8;
-        const q = map.latLngToContainerPoint(rangePoint(br + 1, at[1]));
-        const dBr = half / Math.max(1e-6, p.distanceTo(q)); // degrees of bearing per half the text
-        let a = map.latLngToContainerPoint(rangePoint(br - dBr, at[1])).subtract(p);
-        let b = map.latLngToContainerPoint(rangePoint(br + dBr, at[1])).subtract(p);
-        if (b.x < a.x) [a, b] = [b, a]; // read left to right: never upside down
-        // circumcircle of a, (0,0), b → its radius; clockwise on screen when
-        // the arc bulges to the left of a→b
-        const crs = a.x * b.y - a.y * b.x; // (b−a)×(0−a)
-        const r = crs ? (Math.hypot(a.x, a.y) * Math.hypot(b.x, b.y) * Math.hypot(b.x - a.x, b.y - a.y)) / (2 * Math.abs(crs)) : 0;
+        const km = fmtDist(rangeSpec.m);
+        let text, half, dBr; // half the plate's line, px and degrees of bearing
+        for (text of [`дальность линка ${km}`, km]) {
+          half = RANGE_MEASURE.measureText(text).width / 2 + 3; // its round ends add their own
+          dBr = half / perDeg;
+          if (dBr <= RANGE_BEND) break;
+        }
         const f = (v) => v.toFixed(1);
-        const d = r && r < 1e5
-          ? `M${f(a.x)},${f(a.y)} A${f(r)},${f(r)} 0 0 ${crs < 0 ? 1 : 0} ${f(b.x)},${f(b.y)}`
-          : `M${f(a.x)},${f(a.y)} L${f(b.x)},${f(b.y)}`;
+        let d;
+        if (dBr > RANGE_BEND) {
+          const o = p.subtract(map.latLngToContainerPoint([rangeSpec.lat, rangeSpec.lng]));
+          const n = Math.hypot(o.x, o.y) || 1, ux = o.x / n, uy = n > 1 ? o.y / n : -1;
+          const off = Math.abs(ux) * (half + 9) + Math.abs(uy) * 9 + 3; // clear of the line
+          d = `M${f(ux * off - half)},${f(uy * off)} h${f(2 * half)}`;
+        } else {
+          // the text follows the drawn circle: an arc through three points of it
+          // around p, as long as the text (on screen the circle is not quite a
+          // circle at long ranges, so its curvature is taken right there)
+          let a = map.latLngToContainerPoint(rangePoint(br - dBr, at[1])).subtract(p);
+          let b = map.latLngToContainerPoint(rangePoint(br + dBr, at[1])).subtract(p);
+          if (b.x < a.x) [a, b] = [b, a]; // read left to right: never upside down
+          // circumcircle of a, (0,0), b → its radius; clockwise on screen when
+          // the arc bulges to the left of a→b
+          const crs = a.x * b.y - a.y * b.x; // (b−a)×(0−a)
+          const r = crs ? (Math.hypot(a.x, a.y) * Math.hypot(b.x, b.y) * Math.hypot(b.x - a.x, b.y - a.y)) / (2 * Math.abs(crs)) : 0;
+          d = r && r < 1e5
+            ? `M${f(a.x)},${f(a.y)} A${f(r)},${f(r)} 0 0 ${crs < 0 ? 1 : 0} ${f(b.x)},${f(b.y)}`
+            : `M${f(a.x)},${f(a.y)} L${f(b.x)},${f(b.y)}`;
+        }
         rangeLabel = L.marker(map.containerPointToLatLng(p), {
           interactive: false, keyboard: false, pane: 'nitcSelectionLabel',
           icon: L.divIcon({
             className: 'map-lbl', iconSize: null,
-            html: `<svg><path id="nitc-range-arc" d="${d}" fill="none"/><text dy="0.35em">` +
+            html: `<svg><path class="map-arc-edge" d="${d}"/><path class="map-arc" id="nitc-range-arc" d="${d}"/><text dy="0.35em">` +
               `<textPath href="#nitc-range-arc" startOffset="50%" text-anchor="middle">${text}</textPath></text></svg>`,
           }),
         }).addTo(map);

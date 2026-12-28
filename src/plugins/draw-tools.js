@@ -57,7 +57,7 @@ import { prefs } from '../state/prefs.js';
 import { plans } from './plans.js';
 import { createMapPane } from '../map/panes.js';
 import { ringArea, fmtArea, geodesicPath } from '../map/geo.js';
-import { labelPx, plateHtml, screenArea } from '../map/label.js';
+import { labelPx, plateHtml, screenArea, thinOut } from '../map/label.js';
 import { confirmBox, alertBox } from '../ui/dialog.js';
 import { exportPlanBox, importPlanBox } from './draw-share.js';
 import { esc } from '../ui/esc.js';
@@ -303,7 +303,7 @@ export function mountDrawTools(container, engine, menu) {
 
   const secEdit = section();
   // the ruler is a view switch, not a tool: it stays lit whatever the tool
-  const lengths = createLengths({ map, pane: SHAPES_PANE, defColor: DEF_COLOR, areas: areaBoxes });
+  const lengths = createLengths({ map, pane: SHAPES_PANE, defColor: DEF_COLOR, areas: placeAreas });
   toolBtn(secEdit, null, I.ruler, 'Длины линков', () => rulerBtn.classList.toggle('on', lengths.toggle()));
   const rulerBtn = secEdit.lastChild; rulerBtn.classList.toggle('on', lengths.on);
   toolBtn(secEdit, 'edit', I.edit, 'Правка: перетаскивание вершин', () => toggleTool('edit'));
@@ -521,20 +521,30 @@ export function mountDrawTools(container, engine, menu) {
 
   // ---- render ----
   // area labels sized like the field overlay's, by the shape's on-screen area
-  let areaLabels = []; // [{ marker, lls }]
+  let areaLabels = []; // [{ marker, lls, m2 }], the biggest first
   function sizeLabels() {
     for (const { marker, lls } of areaLabels) {
       const el = marker.getElement();
       if (el) el.style.fontSize = labelPx(screenArea(lls.map((ll) => map.latLngToLayerPoint(ll)))) + 'px';
     }
+    placeAreas();
   }
   map.on('zoomend', sizeLabels);
-  // where they are on screen, upright: the link lengths keep clear of them
-  function areaBoxes() {
-    return areaLabels.map(({ marker }) => {
-      const el = marker.getElement()?.firstElementChild, { x, y } = map.latLngToContainerPoint(marker.getLatLng());
-      return { x, y, hw: (el?.offsetWidth || 0) / 2 + 1, hh: (el?.offsetHeight || 0) / 2 + 1, c: 1, s: 0 };
-    });
+  map.on('rotate', () => placeAreas());
+  // A matryoshka's labels fall on one spot: a smaller field's one that would
+  // cover a bigger one's is hidden. → the boxes of those shown (upright), for
+  // the link lengths to keep clear of.
+  function placeAreas() {
+    const boxes = [];
+    for (const { marker } of areaLabels) {
+      const el = marker.getElement(), plate = el?.firstElementChild;
+      if (!plate) continue;
+      const { x, y } = map.latLngToContainerPoint(marker.getLatLng());
+      boxes.push({ el, x, y, hw: plate.offsetWidth / 2 + 1, hh: plate.offsetHeight / 2 + 1, c: 1, s: 0 });
+    }
+    const kept = new Set(thinOut(boxes));
+    for (const b of boxes) b.el.style.visibility = kept.has(b) ? '' : 'hidden';
+    return [...kept];
   }
 
   function redraw() {
@@ -574,16 +584,18 @@ export function mountDrawTools(container, engine, menu) {
       // area label, toggled by the layers panel's field highlight. No size
       // threshold: drawn shapes are deliberate and few.
       if (s.type === 'polygon' && lls.length >= 3 && prefs.highlight.fieldArea && ink.opacity > 0) {
+        const m2 = ringArea(lls);
         const marker = L.marker(el.getBounds().getCenter(), {
           interactive: false, keyboard: false, pane: SHAPES_PANE, opacity: ink.opacity,
           icon: L.divIcon({
             className: 'map-lbl', iconSize: null,
-            html: plateHtml(fmtArea(ringArea(lls)), ink.color),
+            html: plateHtml(fmtArea(m2), ink.color),
           }),
         }).addTo(layer);
-        areaLabels.push({ marker, lls });
+        areaLabels.push({ marker, lls, m2 });
       }
     });
+    areaLabels.sort((a, b) => b.m2 - a.m2);
     sizeLabels(); lengths.update(model);
     if (active && (tool === 'edit' || tool === 'clone' || tool === 'nest')) renderHandles();
     crosses.update(model);
