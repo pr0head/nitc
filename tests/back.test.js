@@ -60,3 +60,14 @@ test('what comes late goes under what is open already', async () => {
   assert.deepEqual([back(), back(), back(), back()], ['card,plan,place', 'plan,place', 'plan', '']);
   back(); assert.equal(left, true);
 });
+
+test('a list closed by what is chosen in it: the address changes on the way back, and the card it has opened stays', async () => {
+  const { open, layer, passLink, back } = await setup();
+  const list = layer('list');
+  history.replaceState({ ...history.state, nitcHash: '#p=1' }, '', '/#p=1');
+  list(); layer('card'); // its entry waits for the way back
+  land(); passLink(); // the browser's 'hashchange': the first entry has another address
+  assert.deepEqual(open, ['card']);
+  layer('comm'); back(); passLink();
+  assert.deepEqual(open, ['card'], 'one Back, one layer');
+});

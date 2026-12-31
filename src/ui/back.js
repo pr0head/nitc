@@ -12,13 +12,15 @@
 //                       the app that has come late (plugins/planning-door.js)
 //   passLink()        — a link was put into the open tab. It is an entry of its own,
 //                       not a Back: the topmost layer makes way for what it opens,
-//                       but one opened with {stays: true} (a place of the plan)
+//                       but one opened with {stays: true} (a place of the plan). Told by the entry: a step back
+//                       to an address of before changes it too, and that is no link
 const stack = []; // close functions, the newest last
 let skip = 0;     // our own history.back() calls: their popstate is not a Back
 let owed = 0;     // entries for layers opened while such a call is in flight
 let waiting = []; // afterBack() callbacks
 let floor = null; // backUnder(): where the next layer goes
 const staying = new WeakSet();
+let linked = false; // the entry we are at was a link's a moment ago
 
 // a new entry repeats the current address, and with it the tag deep-link.js puts on it
 const push = () => { claim(); history.pushState({ ...history.state, nitc: true }, ''); };
@@ -53,14 +55,16 @@ export function backUnder(fn) {
 
 export function passLink() {
   const top = stack[stack.length - 1], { href } = location;
-  if (!top || staying.has(top)) return;
+  if (!linked || !top || staying.has(top)) return;
+  linked = false;
   stack.pop();
   top();
   if (location.href !== href) history.replaceState(history.state, '', href); // a card takes its #p= along
 }
 
 addEventListener('popstate', () => {
-  if (!history.state?.nitc) { claim(); return; }
+  linked = !history.state?.nitc;
+  if (linked) { claim(); return; }
   if (skip) {
     if (--skip === 0) {
       for (; owed; owed--) push();
