@@ -654,10 +654,13 @@ export function planSteps(input) {
     for (let at = from; at <= to; at++) {
       if (at === steps.indexOf(s)) continue;
       const next = relist([...rest.slice(0, at), s, ...rest.slice(at)]), t = tally(next);
-      const more = t.bad.length > sum.bad.length ? t.bad.find((b) => !sum.bad.some((x) => x.e === b.e)) ?? t.bad[0] : null;
-      out.push({ at, after: rest[at - 1] ?? null, path: t.path - sum.path, fields: t.fields - sum.fields, why: more ? more.by : null, steps: next });
+      out.push({ at, after: rest[at - 1] ?? null, path: t.path - sum.path, fields: t.fields - sum.fields, why: worse(t), steps: next });
     }
     return out;
+  }
+  // what a throw can't be made for in another list, if there are more such throws than now
+  function worse(t) {
+    return t.bad.length > sum.bad.length ? (t.bad.find((b) => !sum.bad.some((x) => x.e === b.e)) ?? t.bad[0]).by : null;
   }
   // a list as the player would keep it: the stops at their places, unless too late
   function relist(all) {
@@ -670,7 +673,7 @@ export function planSteps(input) {
   // what comes of another list of the same throws, see places()
   function reorder(all) {
     const next = relist(all), t = tally(next);
-    return { steps: next, fields: t.fields, path: t.path, bad: t.bad };
+    return { steps: next, fields: t.fields, path: t.path, bad: t.bad, why: worse(t) };
   }
 
   // what of the plan is made: the links that can be thrown, the fields that close

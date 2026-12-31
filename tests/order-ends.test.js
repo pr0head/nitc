@@ -1,0 +1,49 @@
+// «Начать с» and «Закончить на» in an order of the player's own: they put a portal only where «Перенести» would
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { coordKey } from '../src/game/link-rules.js';
+import { keepOrder } from '../src/plugins/plan-edits.js';
+import { endPlace, priceFor, whyCode } from '../src/plugins/plan-prices.js';
+import { recalc } from '../src/plugins/plan-recalc.js';
+import { emptyRecipe } from '../src/plugins/plan-recipe.js';
+import { planSteps } from '../src/plugins/plan-steps.js';
+import { middle } from './fixtures/calc-run.js';
+import { district } from './fixtures/districts.js';
+import { randomPlan, rng } from './fixtures/random-plans.js';
+
+const TYPES = {
+  nest: (d) => ['nest', { base: [middle(d, 0.1, 0.2), middle(d, 0.9, 0.2)] }], fan: (d) => ['star', { base: [middle(d)], way: 'fan' }],
+  wheel: (d) => ['star', { base: [middle(d)], way: 'wheel' }], max: () => ['max', {}], once: () => ['max', { pass: 'once' }],
+};
+function inputs(what) {
+  if (what === 'own') return Array.from({ length: 10 }, (_, i) => {
+    const { portals, shapes } = randomPlan(rng(i + 1), { size: 6 + i % 5 });
+    return { shapes, route: null, thrown: [], faction: 'res', data: { portals, links: [], fields: [], corners: [], truncated: {}, observedAt: 1 } };
+  });
+  return [1, 2, 3].flatMap((seed) => {
+    const data = district({ n: 18, side: 1200, seed }), [type, more] = TYPES[what](data);
+    const got = recalc({ recipe: emptyRecipe(type, { ring: data.ring, ...more }), plan: { shapes: [], route: null, area: null }, data, faction: 'res' });
+    return got.error ? [] : [{ shapes: got.next.shapes, route: got.next.route, thrown: [], faction: 'res', data }];
+  });
+}
+
+for (const what of ['own', ...Object.keys(TYPES)]) test(`${what}: an end that would leave throws that can't be made is refused, the others are not`, () => {
+  let shut = 0, free = 0;
+  for (const it of inputs(what)) for (const thrown of [0, 3]) {
+    const was = planSteps(it), pinned = { ...it, ...keepOrder(it, was.steps), thrown: was.steps.flatMap((s) => s.links.map((e) => e.id)).slice(0, thrown) }, now = planSteps(pinned);
+    assert.ok(now.own);
+    for (const which of ['start', 'end']) for (const p of now.plan.portals) {
+      const to = endPlace(now, which, coordKey(p));
+      if (!to) continue;
+      const next = planSteps({ ...pinned, ...keepOrder(pinned, to.steps) }), more = next.total.bad.length > now.total.bad.length, tell = `${what} ${which} ${p.id ?? p.key}`;
+      assert.equal(!!to.why, more, tell);
+      assert.equal(priceFor(pinned, now, { edge: which, portal: p }).why, whyCode(to.why), tell);
+      if (to.why) shut++; else free++;
+    }
+  }
+  assert.ok(free > 0, 'some can be chosen');
+  if (what !== 'own' && what !== 'wheel') assert.ok(shut > 0, 'and some can not');
+});
+test('the reason is one of those there are words for', () => {
+  assert.deepEqual([null, { cover: {} }, { cover: null }, { self: true }, { id: 'x' }].map(whyCode), [null, 'covers', 'covered', 'self', 'link']);
+});

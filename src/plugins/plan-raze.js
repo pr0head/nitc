@@ -6,7 +6,7 @@ import { esc } from '../ui/esc.js';
 import { isOne, linksText } from './plan-format.js';
 import { cap, fallsWith, isKept, nameOf, pathText, quoted } from './plan-steps.js';
 
-export const option = (value, text, on) => `<option value="${esc(value)}"${on ? ' selected' : ''}>${esc(text)}</option>`;
+export const option = (value, text, on, off = false) => `<option value="${esc(value)}"${on ? ' selected' : ''}${off ? ' disabled' : ''}>${esc(text)}</option>`;
 // the ends without names are told apart by where they are
 export const awayText = (now, q) => `${pathText(Math.min(...now.plan.portals.map((p) => distanceM([p.lat, p.lng], [q.lat, q.lng]))))} от плана`;
 const apart = (now, q) => (q.name ? '' : `, ${awayText(now, q)}`);

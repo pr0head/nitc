@@ -27,7 +27,7 @@ import { createRows } from './rows.js';
 import { isAsked, option, razePick } from './plan-raze.js';
 import { traceLine } from './plan-trace.js';
 import { linksText, plural } from './plan-format.js';
-import { endPlace } from './plan-prices.js';
+import { endPlace, whyCode } from './plan-prices.js';
 import { recipeOf } from './plan-recipe.js';
 
 const RING = '#ff8c1a';
@@ -35,6 +35,9 @@ const ROWS = 5; // of one kind shown at once
 const SHARE = 'Если вас несколько, ключи можно поделить';
 const ENDS_MS = 1500; // so much for the prices of the ends
 const ROLE = { in: 'Принимает', out: 'Кидает', auto: 'Авто' };
+// why a step can't go there: whyCode() of plan-prices.js
+const WHY = { covers: 'портал накроет поле', covered: 'портал под полем', self: 'линк пересечёт брошенный', link: 'мешает линк на карте' };
+const REFUSED_MS = 5000;
 const one = (n) => n % 10 === 1 && n % 100 !== 11;
 const num = (n) => n.toLocaleString('ru-RU');
 // a portal's name in the text, that shows it on the map
@@ -98,7 +101,7 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
   function moved(to) {
     edit(keepOrder(input(), to.steps, { set: to.step.links }), () => `Шаг перенесён. ${signed(to.path)[0].toUpperCase()}${signed(to.path).slice(1)}, ${changeText(to.fields)}`);
   }
-  // with a list of the player's the ends are moved in it
+  // with a list of the player's the ends are moved in it. → false: refused
   function edge(which, key) {
     const { now } = it;
     if (!now.own) {
@@ -107,6 +110,11 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
       return;
     }
     const to = endPlace(now, which, key);
+    // the price may not have been told yet, or at all
+    if (to?.why) {
+      dock.say('flash', { text: `${which === 'start' ? 'Начать с' : 'Закончить на'} ${quoted(portalOf(key))} нельзя: ${WHY[whyCode(to.why)]}`, err: true }, REFUSED_MS);
+      return false;
+    }
     if (to) moved(to);
   }
   function giveBack(ids) {
@@ -312,9 +320,10 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
     const throwing = steps.filter((s) => !s.done), { start, end } = now.own ? { start: throwing[0]?.portal.key, end: throwing.at(-1)?.portal.key } : edgesOf(input().route);
     const of = [...new Map((now.own ? throwing.map((s) => s.portal) : plan.portals.filter((p) => p.inc || p.out)).map((p) => [p.key, p])).values()]
       .sort((a, b) => nameOf(a).localeCompare(nameOf(b), 'ru'));
-    const cost = (which, p) => { const c = spent <= ENDS_MS && prices.get(which + ' ' + p.key); return c ? ` · ${costText(c)}` : ''; };
+    const why = (which, p) => WHY[prices.get(which + ' ' + p.key)?.why];
+    const cost = (which, p) => { const c = spent <= ENDS_MS && prices.get(which + ' ' + p.key); return why(which, p) ? ` · ${why(which, p)}` : c ? ` · ${costText(c)}` : ''; };
     const edges = (which, text, value, off) => `<label><span>${text}</span><select class="ui-select" data-edge="${which}"${off ? ' disabled title="Линковка уже начата"' : ''}>` +
-      (now.own ? '' : option('', 'Авто', !value)) + (lean ? of.filter((p) => p.key === value) : of).map((p) => option(p.key, nameOf(p) + (p.key === value ? '' : cost(which, p)), p.key === value)).join('') + '</select></label>';
+      (now.own ? '' : option('', 'Авто', !value)) + (lean ? of.filter((p) => p.key === value) : of).map((p) => option(p.key, nameOf(p) + (p.key === value ? '' : cost(which, p)), p.key === value, p.key !== value && !!why(which, p))).join('') + '</select></label>';
     if (throwing.length) parts.push(`<div class="pg-edges">${edges('start', 'Начать с', start, begun && !now.own)}${edges('end', 'Закончить на', end)}</div>`);
     const first = throwing[0];
     if (!now.own && start && !begun && first && first.portal.key !== start) parts.push(line(esc(`На первом портале пока нечего делать: ${quoted(portalOf(start) ?? {})} готов. Сначала ${quoted(first.portal)}`)));
@@ -347,12 +356,10 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
       `<span class="pg-what"><b>${esc(nameOf(p))}</b><span>${esc(meta)}</span>${notes.map((t) => `<span class="pg-warn">${esc(t)}</span>`).join('')}</span></button>` +
       (may && moving !== id ? btn('move', 'Перенести', ` data-s="${esc(id)}"`) : '') + (moving === id ? placesHtml(s) : '') + (on ? detailsHtml(p) : '') + '</div>';
   }
-  // why the step can't go there
-  const whyText = (w) => (w.cover ? 'портал накроет поле' : w.cover === null ? 'портал под полем' : w.self ? 'линк пересечёт брошенный' : 'мешает линк на карте');
   function placesHtml(s) {
     const places = it.now.places(s);
     return `<select class="ui-select pg-places" data-move="${esc(stepId(s))}" aria-label="Куда перенести">${option('', places.length ? 'Куда…' : 'Переносить некуда', true)}${places.map((p) =>
-      `<option value="${p.at}"${p.why ? ' disabled' : ''}>${esc((p.after ? `После ${p.after.n}: ${nameOf(p.after.portal)}` : 'В начало') + ' · ' + (p.why ? whyText(p.why) : `${signed(p.path)}, ${changeText(p.fields)}`))}</option>`).join('')}</select>`;
+      `<option value="${p.at}"${p.why ? ' disabled' : ''}>${esc((p.after ? `После ${p.after.n}: ${nameOf(p.after.portal)}` : 'В начало') + ' · ' + (p.why ? WHY[whyCode(p.why)] : `${signed(p.path)}, ${changeText(p.fields)}`))}</option>`).join('')}</select>`;
   }
 
   // an open row: the portal's role, what it takes, its links
@@ -435,7 +442,7 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
     const s = e.target, d = s.dataset, { value } = s;
     s.blur();
     if (d.raze != null) raze(hurdlesOf(it.now, d.raze), value);
-    else if (d.edge) edge(d.edge, value || null);
+    else if (d.edge) { if (edge(d.edge, value || null) === false) s.value = [...s.options].find((o) => o.defaultSelected)?.value ?? ''; } // nothing is drawn anew then
     else if (d.move) { const step = stepOf(d.move); if (step && value !== '') move(step, +value); }
     paint();
   }));
