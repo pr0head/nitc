@@ -7,7 +7,7 @@
 import { better as moreOf, openOnly, side } from './calc-base.js';
 import { spotIn } from './calc-common.js';
 import { dice, meshOf, pairsOf } from './calc-mesh.js';
-import { FIELD_M, onePass } from './calc-pass.js';
+import { fieldWorth, onePass } from './calc-pass.js';
 import { shorter } from './calc-walk.js';
 
 // from nothing and from the present drawing: how many moves and how bold they are
@@ -214,5 +214,5 @@ export const maker = {
   // less of one pass is no walk of its own
   parts: (recipe) => recipe.pass !== 'once', long: true,
   // the fields of one pass are weighed against the way
-  fieldM: (recipe) => (recipe.pass === 'once' ? FIELD_M : Infinity),
+  fieldM: (recipe, g) => (recipe.pass === 'once' ? fieldWorth(g) : Infinity),
 };

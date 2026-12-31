@@ -70,3 +70,26 @@ test('a portal of the other faction left out is not taken down in any type, nor 
   }
   assert.ok(stood > 3, `${stood}`);
 });
+
+test('portals far from each other: a field is worth its way there', () => {
+  const four = [[0, 0], [200, 0], [200, 200], [0, 200]].map(([x, y], i) => portalAt('s' + i, x, y));
+  assert.equal(onePass(groundOf({ ...district({ n: 4, seed: 1 }), portals: four, ring: square(-9, -9, 900, 900) }))?.fields.length, 2);
+  for (let seed = 1; seed <= 8; seed++) {
+    const d = district({ kind: KINDS[seed % 4], n: 12, side: 3000, seed, neutral: 0 }), a = once(d), b = build(d, 'max', {}, { effort: 0.2 });
+    assert.ok(a.made?.fields.length >= b.made.fields.length / 2, `seed ${seed}: ${a.made?.fields.length} of ${b.made.fields.length}`);
+  }
+});
+
+test('a portal left out gets no new links in one pass, whatever has been thrown to it', () => {
+  let seen = 0;
+  for (let seed = 1; seed <= 10; seed++) {
+    const d = district({ kind: KINDS[seed % 4], n: 20, side: 1000, seed, neutral: 0 }), b = once(d), half = b.made.throws.slice(0, Math.ceil(b.made.throws.length / 3));
+    const thrown = half.map((t) => t.map((i) => b.g.list[i])), out = thrown.at(-1)[1], links = thrown.map(([p, q], i) => ({ id: 'l' + i, a: p, b: q, faction: 'res' }));
+    const next = once({ ...d, links }, { out: [out] }, { thrown });
+    if (!next.made) continue;
+    seen++;
+    const key = (i) => next.g.list[i].key, was = new Set(thrown.map(([p, q]) => [p.key, q.key].sort().join()));
+    assert.deepEqual(next.made.throws.filter(([i, j]) => [key(i), key(j)].includes(out.key) && !was.has([key(i), key(j)].sort().join())), [], `seed ${seed}`);
+  }
+  assert.ok(seen > 5);
+});

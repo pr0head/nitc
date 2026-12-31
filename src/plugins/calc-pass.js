@@ -11,16 +11,29 @@
 import { side } from './calc-base.js';
 import { dice } from './calc-mesh.js';
 
-// what a field is worth, metres: a portal worth two of them is left out if it takes a longer way round
-export const FIELD_M = 125;
+// What a field is worth, metres: a portal worth two of them is left out if it takes a longer way round. Where the portals
+// are far from each other it is more, by how far the nearest one is, or none would be worth its way
+const FIELD_M = 125, APART = 0.6;
+export function fieldWorth(g) {
+  const on = Array.from({ length: g.n }, (_, i) => i).filter(g.use);
+  if (on.length < 2) return FIELD_M;
+  const near = on.map((i) => on.reduce((least, j) => (j === i ? least : Math.min(least, g.len(i, j))), Infinity)).sort((x, y) => x - y);
+  return Math.max(FIELD_M, APART * near[near.length >> 1]);
+}
 const NEAR = 14, MOST = 8;             // how many portals are looked at for the next one; links of one visit
 const LOST = [0, 120, 250, 500], LOOSE = [0, 0.25, 0.6]; // metres for a portal cut off; how much of chance there is in a choice
 const WALKS = 96, KEPT = 4, CHANGES = 2400, FULL = 60; // for as many portals as FULL; fewer for more
 export const PASS_MS = 15000;
 
-const worthOf = (it) => it.fields * FIELD_M - it.path;
-
-export function onePass(g, { progress = () => {}, effort = 1, guard = PASS_MS, now = () => performance.now() } = {}) {
+// Fields there are, but none worth its way: they are worth more then
+export function onePass(g, more) {
+  const field = fieldWorth(g);
+  for (let k = 1; k <= 16; k *= 2) { const got = passes(g, field * k, more); if (got !== 'none') return got; }
+  return null;
+}
+// → run() of it, null: there is no field, 'none': there are some, but not in the best walk
+function passes(g, field, { progress = () => {}, effort = 1, guard = PASS_MS, now = () => performance.now() } = {}) {
+  const worthOf = (it) => it.fields * field - it.path;
   const { n, xy, list } = g, N = list.length, began = now();
   let stopped = false;
   const late = () => (stopped ||= now() - began > guard);
@@ -31,7 +44,7 @@ export function onePass(g, { progress = () => {}, effort = 1, guard = PASS_MS, n
   const spots = (things) => things.map(({ ends }) => ends.map((k) => g.index.get(k) ?? -1));
   const lids = new Map(all.map((i) => [i, spots(g.over(i))])), way = new Uint8Array(N * N), first = new Map(); // way: 1 — may be thrown, 2 — once some things are down
   const before = [...new Set(g.thrown.flatMap(([i, j]) => [j, i]))].filter((i) => i < n);
-  for (const i of all) for (const j of new Set([...all, ...before])) if (g.can(i, j)) {
+  for (const i of all) for (const j of new Set([...all, ...before.filter(g.use)])) if (g.can(i, j)) { // no new links to one left out since
     const key = i < j ? i * N + j : j * N + i;
     if (!first.has(key)) first.set(key, spots(g.inWay(i, j)));
     way[i * N + j] = first.get(key).length ? 2 : 1;
@@ -147,9 +160,11 @@ export function onePass(g, { progress = () => {}, effort = 1, guard = PASS_MS, n
   const r = dice(7), int = (k) => Math.floor(r() * k);
   // it begins at the edge of the zone, or anywhere
   const edge = hullOf(all), tops = [];
+  let any = false; // whether a walk had fields
   for (let k = 0; k < walks && !late(); k++) {
     const start = g.thrown.length ? -1 : k % 3 ? edge[int(edge.length)] : all[int(all.length)];
     const got = grow(start, LOST[k % LOST.length], LOOSE[Math.floor(k / LOST.length) % LOOSE.length], r);
+    any ||= got.fields > base.early;
     tops.push(got); tops.sort((a, b) => worthOf(b) - worthOf(a)); tops.length = Math.min(tops.length, KEPT);
     progress(0.4 * (k + 1) / walks);
   }
@@ -193,5 +208,5 @@ export function onePass(g, { progress = () => {}, effort = 1, guard = PASS_MS, n
   let made = g.run(best.throws);
   const key = (i, j) => (i < j ? i * N + j : j * N + i), sides = new Set(made.fields.flatMap(([a, b, c]) => [key(a, b), key(b, c), key(c, a)])), useful = best.throws.filter((t) => sides.has(key(...t)));
   if (useful.length < best.throws.length) made = g.run(useful);
-  return made.fields.length > made.early ? { ...made, stopped } : null;
+  return made.fields.length > made.early ? { ...made, stopped } : any && !stopped ? 'none' : null;
 }
