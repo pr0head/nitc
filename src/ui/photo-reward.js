@@ -1,6 +1,6 @@
 import { esc } from './esc.js';
 
-const PHOTO_TIP = 'Портал без нового фото удалят 11 января 2027. За одобренное фото +500 AP.';
+export const PHOTO_TIP = 'Портал без нового фото удалят 11 января 2027. За одобренное фото +500 AP.';
 // the old photo lookup (reference-photo.js), as the button and the line under it show it
 const STATUS = {
   loading: 'Загрузка старого фото…',

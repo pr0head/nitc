@@ -108,7 +108,7 @@ export function createCrossCheck({ container, map, engine, names, ov, markerPane
     items: () => items(), askItems,
     onStep: () => look({ step: true }),
     onCheck: () => look({ hand: true }),
-    recount: () => compute({ here: true }), news: () => compute(), keep, trouble, price: (...what) => steps.price(...what), seen: () => parts.links(),
+    recount: () => compute({ here: true }), news: () => compute(), keep, trouble, price: (...what) => steps.price(...what), seen: () => parts.links(), wantsPhoto: (key) => sight.wantsPhoto(key),
   });
 
   // The watching: it works at every place, so with it on the marks and what is new are kept up at every one

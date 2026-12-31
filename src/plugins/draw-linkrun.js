@@ -31,6 +31,7 @@ import L from 'leaflet';
 import { bus } from '../state/bus.js';
 import { keys } from '../state/keys.js';
 import { me } from '../state/me.js';
+import { photoMarks } from '../state/photo-marks.js';
 import { MARK_KEYS, planMarks } from '../state/plan-marks.js';
 import { MAP } from '../config.js';
 import { plans } from './plans.js';
@@ -51,7 +52,7 @@ import { createKeeper } from './walk-keeper.js';
 import { createNext } from './run-next.js';
 import { createActs } from './run-acts.js';
 import { createPresses, findPressed, findStep, markOf } from './run-presses.js';
-import { askHtml, brokenHtml, btn, emptyHtml, sayHtml, waitHtml } from './run-html.js';
+import { askHtml, brokenHtml, btn, emptyHtml, photoHtml, sayHtml, waitHtml } from './run-html.js';
 import { mapPins } from './map-pins.js';
 import { createFail } from './run-fail.js';
 import { pauseUntil, tickPauses } from './pause-line.js';
@@ -78,8 +79,9 @@ export function resetDone() {
 // loader of the plan's area, around(points): of what lies around these; items(),
 // askItems(): the inventory by kinds; onStep(), onCheck(): the player is at another step,
 // asks for the check; recount(): the steps anew, now; news(): the same, but the player doesn't wait for it; keep(hurdles, alone): «Оставить» in «Не получается», see plan-raze.js; trouble(error): something couldn't be worked
-// out, broken() of what is returned comes of it; price(what, done(price)): see plan-prices.js; seen(): the map has shown all of the plan's place
-export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, around, items, askItems, onStep, onCheck, recount, news, keep, trouble, price, seen }) {
+// out, broken() of what is returned comes of it; price(what, done(price)): see plan-prices.js; seen(): the map has shown all of the plan's place;
+// wantsPhoto(key): the portal needs a new photo
+export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, around, items, askItems, onStep, onCheck, recount, news, keep, trouble, price, seen, wantsPhoto }) {
   const layer = L.layerGroup(), numbers = mapPins({ pane: markerPane });
   const el = document.createElement('div'), head = document.createElement('div');
   el.className = 'lr-body'; head.className = 'lr-head';
@@ -277,7 +279,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
         (finished ? `<div class="lr-fin"><span>Все линки кинуты: ${lp.links.length}, полей:&nbsp;${now.total.fields}</span>${btn('reset', 'Сбросить отметки')}</div>` : '<div class="lr-check pg-check"></div>') +
         metaHtml(st, cut, count) +
         (warn.length ? `<ul class="lr-warn">${warn.map((w) => `<li>${w}</li>`).join('')}</ul>` : '') + restHtml(st, finished) +
-        rowsBox(rows = rowsHtml(st)) +
+        `<div class="lr-list">${photoRow(p)}${rowsBox(rows = rowsHtml(st))}</div>` +
         (next ? `<p class="lr-note">${esc(nextText(p, next.portal))}</p>` : '') + '</div>' +
         `<div class="lr-nav"><button type="button" class="ui-btn" data-act="prev" title="Предыдущий шаг" aria-label="Предыдущий шаг"${idx ? '' : ' disabled'}>‹</button>` +
         `<button type="button" class="ui-btn lr-reload" data-act="refresh" title="Загрузить карту, COMM и ключи. Ключи — не чаще раза в полминуты"${reloading ? ' disabled' : ''}>${reloading ? 'Проверяю…' : '↻ Проверить ещё раз'}</button>` +
@@ -305,6 +307,13 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
     const facts = [cut && `<b>${esc(nameOf(p))}</b>`, todo.length > 1 && fields.length && `шаг даст +${fieldsText(fields.length)}`, away != null && `${pathText(away)} от вас`, gotHtml(got = count)].filter(Boolean);
     return `<div class="lr-meta"><span>${facts.join('<i> · </i>')}</span>` +
       `<a href="https://yandex.ru/maps/?rtext=~${p.lat.toFixed(6)},${p.lng.toFixed(6)}&rtt=${foot ? 'pd' : 'auto'}" target="_blank" rel="noopener">маршрут</a></div>`;
+  }
+  // A photo marked as sent stays in sight while its step is open, to be taken back; after that it isn't told of
+  let photoSent = null; // the portal of the step on screen, if it was marked here
+  function photoRow({ key }) {
+    if (photoSent !== key) photoSent = null;
+    const sent = photoMarks.has(key);
+    return wantsPhoto(key) && (!sent || photoSent) ? photoHtml(key, sent) : '';
   }
   // with those that wait for the steps
   function shownMark({ t, e }) {
@@ -495,6 +504,7 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
     yes: (d) => answer(d.e, true), no: (d) => answer(d.e, false),
     to: (d) => { const i = findStep(steps(), d); if (i >= 0) go(i); },
     prev: () => go(Math.max(0, idx - 1)), next: () => go(Math.min(steps().length - 1, idx + 1)),
+    photo({ p }) { photoSent = p; photoMarks.set(p, !photoMarks.has(p)); paint(); },
     round: recalculate, unorder, refresh, reset: resetDone,
   };
   // the name in the head: the map may have been taken far away
@@ -506,8 +516,8 @@ export function createRun({ map, engine, ov, markerPane, dock, goTo, zone, aroun
     const b = e.target.closest('[data-act]');
     if (!b || !now) return;
     const { act } = b.dataset, d = { ...b.dataset }, does = () => { if (!fail.press(act, d)) ACTS[act]?.(d); };
-    // the way about is by the list on screen, a mark waits by itself (press)
-    if (act === 'press' || (AT_ONCE.has(act) && !presses.size)) does(); else presses.add({ act: does });
+    // the way about is by the list on screen, a mark waits by itself (press), a photo is none of the steps' business
+    if (act === 'press' || act === 'photo' || (AT_ONCE.has(act) && !presses.size)) does(); else presses.add({ act: does });
   }));
   el.addEventListener('change', guard((e) => {
     const s = e.target, { value } = s;

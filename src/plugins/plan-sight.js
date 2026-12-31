@@ -71,7 +71,7 @@ export function createSight() {
       if (was && was.at > at) { was.before?.add(p.faction); if (p.name) was.it = { ...p, faction: was.it.faction, level: was.it.level, resoCount: was.it.resoCount }; continue; }
       if (outdated(p, p, at)) { if (p.name) was.it = { ...was.it, name: p.name }; continue; }
       const same = was?.it.faction === p.faction && p.resoCount == null;
-      portals.set(key, { it: same ? was.it : { ...(p.name == null && was && { name: was.it.name }), ...p }, at });
+      portals.set(key, { it: same ? was.it : { ...(p.name == null && was && { name: was.it.name, photoRewardAvailable: was.it.photoRewardAvailable }), ...p }, at });
     }
     for (const key of own) if (at > (wholes.get(key) ?? 0) && areaCovered([pointOf(key)], data)) wholes.set(key, at);
     const shown = new Set(), closed = new Set();
@@ -204,6 +204,8 @@ export function createSight() {
     },
     // when a portal of the plan was last heard of, 0: never
     seenAt: (key) => portals.get(key)?.at ?? 0,
+    // whether it needs a new photo, as the map said last; nothing of the plan goes by it
+    wantsPhoto: (key) => portals.get(key)?.it.photoRewardAvailable === true,
   };
   return sight;
 }

@@ -250,6 +250,12 @@ button.pg-far:hover { color: var(--accent); text-decoration: underline; }
 .lr-what > * { display: block; overflow-wrap: anywhere; }
 .lr-what > small { color: var(--muted); font-size: 11px; }
 .lr-what > .bad { color: var(--danger); }
+/* a new photo: one line; where the panel is low it is after the tasks, not to push them out of sight */
+.lr-list { display: flex; flex-direction: column; }
+.lr-do.lr-photo { flex: none; min-height: 36px; padding-top: 2px; padding-bottom: 2px; }
+.lr-photo .lr-what > span { color: var(--muted); }
+.lr-photo small { font-size: 11px; }
+@media (max-height: 500px) and (min-width: 561px) { .lr-photo { order: 1; } }
 .lr-body, .lr-nav { position: relative; }
 /* over the end of the list: the rows must not move under the finger */
 .lr-slow { position: absolute; left: 0; right: 0; bottom: 100%; margin: 0; padding: 6px 11px; background: var(--panel); border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; pointer-events: none; }
