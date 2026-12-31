@@ -30,7 +30,7 @@ const NEWS = ['mapData', 'mapFailed', 'commEvents', 'agentLoaded', 'keysChanged'
 export function mountPlanningDoor(app, engine, menu, { load = () => import('./planning.js'), reload } = {}) {
   const place = document.createComment('planning'), late = bus.keep(NEWS); // place: where it stands in the page
   app.append(place);
-  let open = null;   // opens «Планы», once it is there
+  let open = null, isOn = () => false; // «Планы» pressed, once it is there; whether a plan is on screen
   let coming = null, slow = false; // the fetch under way; slow: for LONG_MS
   let broken = false; // it came and did not start
   let asked = false, waiting = null, refused = null; // «Планы» is pressed; waiting, refused: close the window of the wait, of the failure
@@ -38,11 +38,11 @@ export function mountPlanningDoor(app, engine, menu, { load = () => import('./pl
 
   function mount({ mountPlanning }) {
     const last = app.lastChild;
-    let press;
+    let item;
     // under the layers that have opened meanwhile, and in the page where it always stood
-    late(() => backUnder(() => mountPlanning(app, engine, { add: (item) => { press = item.onClick; } })));
+    late(() => backUnder(() => mountPlanning(app, engine, { add: (it) => { item = it; } })));
     while (last.nextSibling) place.before(last.nextSibling);
-    open = press;
+    open = item.onClick; if (item.isOn) isOn = item.isOn;
     refused?.(); // it was said that it hasn't come
   }
   function bring() {
@@ -74,7 +74,8 @@ export function mountPlanningDoor(app, engine, menu, { load = () => import('./pl
     waiting?.('there');
     if (!asked) return; // the player has not waited
     asked = false;
-    if (open) open(); else refuse();
+    // a plan left open has come up by itself: the press was for it to come, not to go
+    if (!open) refuse(); else if (!isOn()) open();
   }
   async function refuse() {
     if (refused) return;
@@ -87,7 +88,7 @@ export function mountPlanningDoor(app, engine, menu, { load = () => import('./pl
     if (!open) asked = false; // the wait is given up
   }
 
-  menu.add({ icon: PLANS, label: 'Планы', onClick: enter });
+  menu.add({ icon: PLANS, label: 'Планы', isOn: () => isOn(), onClick: enter });
 
   // by itself, once
   let begun = false;

@@ -32,7 +32,7 @@ function page() {
   return { append: (it) => put(node(it)), get lastChild() { return kids.at(-1); }, names: () => kids.map((k) => k.text) };
 }
 const settle = async () => { for (let i = 0; i < 6; i++) await new Promise((ok) => { setImmediate(ok); }); };
-function rig(t, { answers }) {
+function rig(t, { answers, shown = false }) { // shown: a plan was left open
   t.mock.timers.enable({ apis: ['setTimeout'] });
   t.mock.method(console, 'error', () => {});
   box.open = [];
@@ -40,13 +40,13 @@ function rig(t, { answers }) {
   const part = { mountPlanning(to, engine, menu) {
     to.append({ text: 'plate' }); to.append({ text: 'dock' });
     for (const name of ['mapData', 'commEvents', 'agentLoaded']) bus.on(name, (x) => log.push([name, x]));
-    menu.add({ onClick: () => log.push('catalog') });
+    menu.add({ isOn: () => shown, onClick: () => log.push('catalog') });
   } };
   app.append({ text: 'map' });
   mountPlanningDoor(app, {}, { add: (it) => Object.assign(item, it) }, { reload: () => log.push('reload'),
     load: () => { loads.push(1); const how = answers[loads.length - 1] ?? 'ok'; return new Promise((ok, no) => { wait.push(() => (how === 'ok' ? ok(part) : how === 'bad' ? ok({ mountPlanning() { throw new Error('bad'); } }) : no(new Error('gone')))); }); } });
   app.append({ text: 'comm' });
-  return { app, log, loads, press: item.onClick, label: item.label, async come() { wait.shift()(); await settle(); } };
+  return { app, log, loads, press: item.onClick, label: item.label, lit: () => item.isOn(), async come() { wait.shift()(); await settle(); } };
 }
 
 test('it is asked for after the first answer of the map; what is told meanwhile it hears in order, once, and it stands where it always stood', async (t) => {
@@ -80,6 +80,15 @@ test('«Планы» pressed before it is there: the wait is told of, then the c
   assert.deepEqual(box.open.map((x) => x.text), ['Загружаю… На медленной связи это займёт до полминуты.']);
   await r.come();
   assert.deepEqual([box.open.length, r.log], [0, ['catalog']]);
+});
+
+test('«Планы» pressed before it is there with a plan left open: the plan comes up and isn\'t put away by that press; the next one does it', async (t) => {
+  const r = rig(t, { answers: ['ok'], shown: true });
+  assert.equal(r.lit(), false);
+  r.press(); await r.come();
+  assert.deepEqual([r.lit(), r.log], [true, []]);
+  r.press();
+  assert.deepEqual(r.log, ['catalog']);
 });
 
 test('the wait is left: it comes, and nothing opens', async (t) => {

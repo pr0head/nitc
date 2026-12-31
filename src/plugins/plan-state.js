@@ -33,13 +33,15 @@ const home = (state) => {
 // map to the plan if none of its portals is in sight, 'whole': in any case
 export function next(state, ev) {
   const only = (s) => ({ state: s });
-  // «Планы», another place or tool in the middle of the steps: they are given up first
-  if (state.make && ['plans', 'place', 'tool', 'params', 'hide', 'make'].includes(ev.type)) return next(leave(state), ev);
+  // «Планы» is lit, whatever is on screen: pressed, it puts it all away
+  if (ev.type === 'plans' && state.shown) return next(state, { type: 'hide' });
+  // another place or tool in the middle of the steps, ×: they are given up first
+  if (state.make && ['place', 'tool', 'params', 'hide', 'make'].includes(ev.type)) return next(leave(state), ev);
   switch (ev.type) {
     // the page: the plan stays as it was left
     case 'start': return only({ ...EMPTY, shown: ev.draw && !!ev.id, place: cleanPlace(ev.place), planId: ev.id });
-    // «Планы» in the menu
-    case 'plans': return !state.planId || state.shown ? { state, catalog: true } : { state: { ...state, shown: true, tool: null }, look: true };
+    // «Планы» in the menu: the plan comes back, with none open there is the list to pick from
+    case 'plans': return !state.planId ? { state, catalog: true } : { state: { ...state, shown: true, tool: null }, look: true };
     // picked in the catalog or received; same: it was open already; added: just received
     case 'open': return { state: { ...to(state, 'draw'), shown: true, planId: ev.id }, look: ev.added ? 'whole' : !!ev.same };
     case 'new': return only({ ...to(state, 'draw', 'line'), shown: true, planId: ev.id });

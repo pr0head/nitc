@@ -94,7 +94,7 @@ export function createPlanScreen({ container, menu, dock, getColor, onState, loo
   bus.on('planMake', ({ type }) => go({ type: 'make', plan: type }));
   bus.on('planForked', ({ to, moved }) => { if (moved) go({ type: 'forked', id: to }); });
 
-  menu.add({ onClick: () => go({ type: 'plans' }) });
+  menu.add({ isOn: () => state.shown, onClick: () => go({ type: 'plans' }) });
   cross.addEventListener('click', () => (state.make ? go({ type: 'cancel' }) : hide()));
 
   // ---- the menu of the plan ----

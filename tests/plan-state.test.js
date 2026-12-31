@@ -12,7 +12,7 @@ test('the places stand in the order of the work: drawn, planned, thrown, watched
 
 test('«Планы»: the list, or the hidden plan where it was left, without a tool', () => {
   assert.deepEqual(go(EMPTY, 'plans'), { state: EMPTY, catalog: true });
-  assert.equal(go(at('run'), 'plans').catalog, true);
+  for (const place of PLACES) assert.deepEqual(go(at(place), 'plans'), { state: hidden(place) }); // lit: pressed again it puts the plan away
   for (const place of PLACES) assert.deepEqual(go(hidden(place), 'plans'), { state: at(place), look: true });
 });
 
@@ -121,9 +121,9 @@ test('К: a new plan begins over whatever is open, or over nothing; the steps go
 
 test('К: «Планы», another tool of the map or another new plan: the steps are given up, then what was pressed', () => {
   const open = go(at('ground'), 'make', { plan: 'star' }).state, none = go(EMPTY, 'make', { plan: 'star' }).state, away = go(hidden('sky'), 'make', { plan: 'star' }).state;
-  assert.deepEqual(go(open, 'plans'), { state: at('ground'), catalog: true });
-  assert.deepEqual(go(none, 'plans'), { state: EMPTY, catalog: true });
-  assert.deepEqual(go(away, 'plans'), { state: at('sky'), look: true });
+  assert.deepEqual(go(open, 'plans'), { state: hidden('ground') });
+  assert.deepEqual(go(none, 'plans'), { state: EMPTY });
+  assert.deepEqual(go(away, 'plans'), { state: hidden('sky') });
   assert.deepEqual(go(open, 'hide').state, hidden('ground'));
   const again = go(open, 'make', { plan: 'max' }).state;
   assert.deepEqual([again.make.type, again.make.was.place], ['max', 'ground']);
