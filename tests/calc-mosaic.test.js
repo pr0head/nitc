@@ -60,7 +60,7 @@ test('with links and portals in the way: as much, and nothing of the player\'s o
     // beside a link of the player's own one of its sides may close a field more
     assert.ok(now.total.fields >= FIELDS[tall] && !now.total.bad.length, tell);
     assert.ok(!now.hurdles.some((h) => h.mine), tell);
-    assert.equal(walk(p.shapes, d, { said: tell, left: (_, it) => it.faction === 'res' }), FIELDS[tall], tell);
+    assert.ok(walk(p.shapes, d, { said: tell, left: (_, it) => it.faction === 'res' }) >= FIELDS[tall], tell);
   }
   assert.ok(four > 8, `${four}`);
 });
@@ -116,7 +116,7 @@ test('a portal of it left out: another mosaic, without it', () => {
     for (const key of [...spots(p)].filter((_, i) => i % 5 === 0)) {
       const got = change(d, p, { out: [pointsOf(key)] });
       assert.ok(!spots(got.next).has(key));
-      assert.deepEqual([got.stats.tall, got.stats.fields, got.stats.bad], [got.stats.tall, FIELDS[got.stats.tall], 0], kind);
+      assert.ok(got.stats.fields >= FIELDS[4] && got.stats.bad === 0 && got.stats.tall === 4, `${kind} ${key}`);
     }
   }
 });
@@ -149,7 +149,7 @@ test('begun, and a portal has fallen: it is made whole again, or it is said that
     const d = busy(80, seed, kind), p = planOf(make(d)), links = sideIds(p.shapes);
     for (const key of spots(p)) for (const k of [21, 42]) {
       const { thrown, data } = after(p, d, k, key), was = stepsOf(p, data, { thrown }), got = change(data, p, {}, { thrown, anew: true });
-      if (got.error) { assert.equal(got.error.code, 'begun'); assert.ok(was.total.bad.length); told.not++; continue; }
+      if (got.error) { assert.equal(got.error.code, 'begun'); assert.ok(was.total.bad.length, 'some of the links can\'t be thrown, as it is said'); told.not++; continue; }
       same(sideIds(got.next.shapes), links);
       assert.equal(got.stats.bad, 0);
       told.whole++; told.better += was.total.bad.length > 0;
@@ -180,6 +180,38 @@ test('thrown in an order of the player\'s own, with fields lost: the rest is sti
   }
 });
 
+test('beside links of the player\'s own: a side of the mosaic that stands, and one that closes a field more', () => {
+  const ps = [['a', 100, 100], ['b', 900, 100], ['c', 500, 800], ['m', 500, 350], ['ab', 470, 200], ['bc', 640, 430], ['ac', 360, 430], ['x', 500, 20]].map(([id, x, y]) => portalAt(id, x, y)), by = Object.fromEntries(ps.map((p) => [p.id, p]));
+  const seven = ps.slice(0, 7), ring = calm(12, 1).ring.map((p) => ({ lat: p.lat < 55.7501 ? 55.745 : 55.77, lng: p.lng < 37.6001 ? 37.595 : 37.63 }));
+  const map = (portals, ...own) => ({ portals, links: own.map(([p, q], i) => ({ id: 'own' + i, a: by[p], b: by[q], faction: 'res' })), fields: [], corners: [], truncated: {}, observedAt: 1, ring });
+  for (const own of [[], ['a', 'm'], ['b', 'm'], ['a', 'b'], ['m', 'bc']]) {
+    const d = map(seven, ...(own.length ? [own] : [])), got = make(d, 3), tell = own.join('–');
+    assert.ok(!got.error, tell);
+    assert.deepEqual([got.stats.tall, got.stats.fields, got.stats.bad], [3, 13, 0], tell);
+    assert.equal(walk(got.next.shapes, d, { said: tell }), 13, tell);
+  }
+  const d = map(ps, ['x', 'a'], ['x', 'b']), got = make(d, 3);
+  assert.ok(!got.error);
+  assert.deepEqual([got.stats.tall, got.stats.bad], [3, 0]);
+  assert.ok(got.stats.fields >= 13 && walk(got.next.shapes, d) >= 13);
+});
+test('among many links of the player\'s own four layers come out where they can', () => {
+  for (const [kind, n, own, seed] of [['clusters', 100, 25, 3], ['even', 100, 25, 5], ['even', 45, 6, 4]]) {
+    const d = district({ kind, n, side: 200 * Math.sqrt(n), seed, enemy: 0.2, links: 8, own, low: 0.2 }), got = make(d), tell = `${kind} ${n} ${seed}`;
+    assert.equal(got.stats.tall, 4, tell);
+    assert.ok(walk(got.next.shapes, d, { said: tell, left: (_, it) => it.faction === 'res' }) >= 40, tell);
+  }
+});
+test('links of the plan that stand unmarked are the linking begun, too', () => {
+  const d = calm(60, 1), p = planOf(make(d)), { data } = after(p, d, 5), now = stepsOf(p, data), { begun, tall } = mosaic.numbers({ all: now.plan.links, fields: now.plan.fieldList, thrown: now.marks, beside: now.beside });
+  assert.deepEqual([begun, tall], [true, 4]);
+  same(sideIds(change(data, p, { levels: 3 }).next.shapes), sideIds(p.shapes));
+});
+test('begun and changed by hand: it is said so', () => {
+  const d = calm(60, 1), p = planOf(make(d)), { thrown, data } = after(p, d, 5), at = p.shapes.findLastIndex((s) => s.type === 'polygon');
+  const less = { ...p, shapes: [...p.shapes.filter((s, i) => i !== at && !s.latLngs.some((q) => coordKey(q) === [...spots(p)].find((k) => !thrown.some((id) => id.includes(k)))))] }, got = change(data, less, {}, { thrown, anew: true });
+  assert.equal(got.error?.code, 'edited');
+});
 test('what a drawing is: told by its links in any order, with those that stood before it, and not of one changed by hand', () => {
   for (const levels of [3, 4]) {
     const d = calm(60, 6), p = planOf(make(d, levels)), links = [...sideIds(p.shapes)].map((id) => id.split('|').map(pointsOf)), it = treeOf(links);

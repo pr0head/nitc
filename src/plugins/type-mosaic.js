@@ -23,12 +23,13 @@ export const mosaic = {
       hint: ({ begun, told }) => (!begun && told?.other ? `${told.other.levels} слоя встанут ${told.other.moves ? 'в другом месте' : 'здесь же'}, путь около ${way(told.other.path)}` : ''),
     } }],
   ground: {}, razes: true,
-  // tall: the layers there are, 0: the drawing is no mosaic
-  numbers: ({ all, fields = [], beside = [] }) => ({ tall: treeOf(linksIn(all, fields, beside))?.levels ?? 0 }),
+  // tall: the layers there are, 0: the drawing is no mosaic; begun: a link of it stands, marked by the player or not
+  numbers: ({ all, fields = [], thrown = [], beside = [] }) => ({ begun: thrown.length > 0, tall: treeOf(linksIn(all, fields, beside))?.levels ?? 0 }),
   short: (n, keys) => `С каждого портала нужно до 4 ключей, почти все соберёте по пути. Сейчас не хватает у ${n}, всего ${keys}`,
   refusals: {
     fields: () => 'Мозаику здесь не построить: мало порталов или мешают линки. Обведите зону больше',
-    begun: () => 'Линковка начата, и целой мозаики с этими линками уже не выйдет. Верните исключённый портал или прежнюю зону. Если их не меняли, оставшиеся линки можно кинуть по «Шагам»',
+    begun: () => 'Линковка начата, и целой мозаики уже не выйдет: часть линков не кинуть. Если вы исключили портал или изменили зону, верните как было. Если нет, «Шаги» покажут, какие линки не кинуть',
+    edited: () => 'Линковка начата, а рисунок уже не мозаика: его правили. Верните прежний рисунок или докидывайте этот по «Шагам»',
   },
 };
 

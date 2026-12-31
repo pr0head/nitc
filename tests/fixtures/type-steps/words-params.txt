@@ -542,7 +542,7 @@
 расчёт: есть
 имя: «»
 хранится: ring,mode,capture,start,levels,made,seen,held r4kggp04p7
-числа: {"fields":13,"links":15,"path":1394.7342447698263,"ap":20945,"portals":7,"bad":0,"skipped":0,"tall":3,"used":7}
+числа: {"fields":13,"links":15,"path":1394.7342447698263,"ap":20945,"portals":7,"bad":0,"skipped":0,"begun":false,"tall":3,"used":7}
   <p class="pp-main">Полей: 13 · линков: 15 · путь 1,4 км</p>
   <p class="pp-more">Порталов в зоне: 30, в плане: 7, ≈ 20 945 AP</p>
   <p class="pp-note">4 слоя в этой зоне не выходят, построено 3. Обведите зону больше</p>
@@ -582,7 +582,7 @@
 расчёт: есть
 имя: «»
 хранится: ring,mode,capture,start,levels,made,seen,held 11g7788svka
-числа: {"fields":13,"links":15,"path":1394.7342447698263,"ap":20945,"portals":7,"bad":0,"skipped":0,"tall":3,"used":7}
+числа: {"fields":13,"links":15,"path":1394.7342447698263,"ap":20945,"portals":7,"bad":0,"skipped":0,"begun":false,"tall":3,"used":7}
   <p class="pp-main">Полей: 13 · линков: 15 · путь 1,4 км</p>
   <p class="pp-more">Порталов в зоне: 30, в плане: 7, ≈ 20 945 AP</p>
   <div class="pg-row">

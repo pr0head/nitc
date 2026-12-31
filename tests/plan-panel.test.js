@@ -166,6 +166,9 @@ test('one of a few numbers, above the zone: the one drawn is on, one that can\'t
   assert.deepEqual(buttons(show(p, { last: null })), ['3', '4+'], 'after the page is loaded again');
   assert.deepEqual(buttons(show(p, { last, begun: true })), ['3-', '4+']);
   assert.doesNotMatch(show(p, { last, begun: true }).body.innerHTML, /встанут/);
+  // nothing came of «Пересчитать»: the drawing is the one there was; of another number asked for that number is on
+  assert.deepEqual(buttons(show(p, { last: null, error: { code: 'load' } })), ['3', '4+']);
+  assert.deepEqual(buttons(show(p, { last: null, error: { code: 'load' }, changed: true, recipe: { levels: 3 } })), ['3+', '4']);
   // three asked for and not worked out yet
   assert.deepEqual(buttons(show(p, { last: null, busy: { phase: 'count' }, recipe: { levels: 3 } })), ['3+', '4']);
   // four were asked for and three have come out: it is seen without the last calculation, too

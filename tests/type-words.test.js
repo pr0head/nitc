@@ -55,7 +55,7 @@ function making(type, change = null) {
 }
 
 // each type has what can stand in its own way, and all of them have the rest
-const OWN = { star: ['outside', 'under', 'rays'], nest: ['pick', 'enemy', 'under', 'base', 'layers'], web: ['fields'], mosaic: ['fields', 'begun'], max: ['fields'] };
+const OWN = { star: ['outside', 'under', 'rays'], nest: ['pick', 'enemy', 'under', 'base', 'layers'], web: ['fields'], mosaic: ['fields', 'begun', 'edited'], max: ['fields'] };
 const CODES = ['zone', 'size', 'many', 'few', 'taken', 'covered', 'gone', 'faction', 'cut', 'load', 'changed', 'silent', 'worker'];
 const refusals = (type) => [...CODES, ...OWN[type]].flatMap((code) => [{}, { helps: true }, { raze: true, none: true }].map((more) => `${code} ${JSON.stringify(more)}: ${JSON.stringify(errorText({ code, n: 7, max: 5, km: 40, theirs: 2, under: 1, name: 'Кафе', ...more }, type))}`));
 

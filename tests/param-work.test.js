@@ -223,7 +223,7 @@ test('the words: numbers, the comparison, every refusal has a text of its own', 
   assert.equal(compareText({ better: true, was: { fields: 5, links: 1, path: 9 }, stats: { fields: 5, links: 1, path: 8 }, lost: { ...lost, order: null } }).title, 'Пересчитать план?', 'a shorter way is better too');
   assert.equal(compareText({ better: false, was: { fields: 5, links: 1, path: 0 }, stats: { fields: 5, links: 1, path: 0 }, lost: { ...lost, order: null } }).title, 'Расчёт не лучше вашего плана');
   assert.equal(doneText('Зона изменена', { was: { fields: 382 }, stats: { fields: 382, bad: 0 }, lost: null }), 'Зона изменена. Полей по-прежнему 382');
-  const codes = ['zone', 'size', 'many', 'pick', 'few', 'taken', 'covered', 'gone', 'outside', 'enemy', 'under', 'base', 'layers', 'rays', 'fields', 'begun', 'faction', 'cut', 'load', 'changed', 'silent', 'worker'];
+  const codes = ['zone', 'size', 'many', 'pick', 'few', 'taken', 'covered', 'gone', 'outside', 'enemy', 'under', 'base', 'layers', 'rays', 'fields', 'begun', 'edited', 'faction', 'cut', 'load', 'changed', 'silent', 'worker'];
   const texts = codes.map((code) => errorText({ code, n: 301, max: 300, km: 6.2, theirs: 4, under: 3, name: 'Кафе', wait: 0 }, typeOf(code)).text);
   assert.equal(new Set(texts).size, codes.length);
   for (const text of texts) assert.doesNotMatch(text, /undefined|NaN|null/);

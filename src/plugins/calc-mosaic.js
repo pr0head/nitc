@@ -13,11 +13,11 @@ import { calcOf } from './plan-route.js';
 import { linksIn } from './plan-text.js';
 import { LEVELS, partsOf, treeOf } from './type-mosaic.js';
 
-// portals inside a triangle of so many layers; keys of a portal at most; the links it can throw are g.room
-const HOLDS = [0, 0, 1, 4, 13], KEYS = 4, TOP = LEVELS.at(-1);
-// Triangles looked at, the smallest first, so many at a time till one will do, and ways to divide each. A short search of
-// the order for all of them, a long one for the best, and the real steps of the last few (docs/planner-performance.md)
-const PLACES = 120, MOST = 240, WAYS = 3, SHORT = 1200, LONG = 12000, GOOD = 16, LAST = 8;
+// keys of a portal at most; the links it can throw are g.room
+const KEYS = 4, TOP = LEVELS.at(-1);
+// Triangles looked at, the smallest first, so many at a time till one will do, and ways to divide each, more of them where the triangles are few. A short search of
+// the order for all of them, a long one for the best, and the real steps of the last few; so many long ones at most for a mosaic begun (docs/planner-performance.md)
+const PLACES = 120, MOST = 240, WAYS = 3, MANY = 12, SHORT = 1200, LONG = 12000, GOOD = 16, LAST = 8, HARD = 10;
 const CLOSER = 0.97; // the mosaic there is goes elsewhere for a way shorter by this much
 
 // the same numbers each time
@@ -57,7 +57,7 @@ function groundOf(g, tell) {
     if (!ties[a * n + c] || !ties[b * n + c] || (!isLeft(a, b, c) && !isLeft(a, c, b))) continue;
     const k = (a * n + b) * n + c;
     level[k] = 1;
-    if (inside(a, b, c, found) >= HOLDS[2]) add(k);
+    if (inside(a, b, c, found)) add(k);
   }
   for (let L = 2; ; L++) {
     at[L] = list.slice(0, count);
@@ -67,7 +67,6 @@ function groundOf(g, tell) {
     count = 0;
     for (const k of at[L]) {
       const c = k % n, b = Math.floor(k / n) % n, a = Math.floor(k / n / n), m = inside(a, b, c, found);
-      if (m < HOLDS[L + 1]) continue;
       for (let i = 0; i < m; i++) if (level[place(a, b, found[i])] >= L && level[place(b, c, found[i])] >= L && level[place(a, c, found[i])] >= L) { add(k); break; }
     }
   }
@@ -124,7 +123,8 @@ function placed(g, drawing) {
 
 // ---- in what order ----
 // The links of a mosaic that are not there yet and what is asked of their order, or null: one of them can't be thrown at all.
-// → {search(steps, from): {seq, cost, bad}, throws(seq)}. seq: its portals as they are visited; cost: metres, more for what can't be; bad: how many of that
+// → {search(steps, from): {seq, cost, bad}, throws(seq)}. seq: its portals as they are visited; cost: metres, more for what can't be; bad: how many of that.
+// A field lost or a key too many can't be in a new plan; one begun may have lost some already, and then as few as can be
 function orderOf(g, { spots, tris }, random) {
   const P = spots.length, links = new Map(), key = (a, b) => Math.min(a, b) * P + Math.max(a, b), sides = [[0, 1, 2], [1, 2, 0], [0, 2, 1]];
   for (const { v, deep } of tris) for (const [x, y] of sides) {
@@ -148,9 +148,9 @@ function orderOf(g, { spots, tris }, random) {
   const from = new Int32Array(E), to = new Int32Array(E), time = new Int32Array(E), closes = new Uint8Array(E * 2), pos = new Int32Array(P), shut = new Int32Array(P), out = new Int32Array(P), inc = new Int32Array(P);
   const degree = new Int32Array(P);
   for (const { a, b } of todo) { degree[a]++; degree[b]++; }
-  const room = spots.map((p) => g.room[p]), LATE = 1 << 30, metre = Math.max(1, ...len) * 1.5;
+  const room = spots.map((p) => g.room[p]), begun = g.thrown.length > 0, LATE = 1 << 30, metre = Math.max(1, ...len) * 1.5;
   function look(seq) {
-    let way = 0, bad = 0;
+    let way = 0, bad = 0, loss = 0;
     for (let i = 0; i < N; i++) { pos[seq[i]] = i; if (i) way += len[seq[i - 1] * P + seq[i]]; }
     out.fill(0); inc.fill(0); closes.fill(0); shut.fill(LATE);
     // the last one can't throw to all: one of the other two corners throws to it. Its key is taken before all the rest then
@@ -171,13 +171,13 @@ function orderOf(g, { spots, tris }, random) {
     for (const { sides: list, inside } of open) {
       let last = list[0];
       for (let i = 1; i < list.length; i++) if (time[list[i] >> 1] > time[last >> 1]) last = list[i];
-      if (closes[last]++) bad++;
+      if (closes[last]++) loss++;
       const at = time[last >> 1];
       for (let i = 0; i < inside.length; i++) if (at < shut[inside[i]]) shut[inside[i]] = at;
     }
     for (let i = 0; i < E; i++) if (time[i] > shut[from[i]]) bad++;
-    for (let p = 0; p < P; p++) bad += Math.max(0, out[p] - room[p]) + Math.max(0, inc[p] - KEYS);
-    return { cost: way + metre * bad, bad };
+    for (let p = 0; p < P; p++) { bad += Math.max(0, out[p] - room[p]); loss += Math.max(0, inc[p] - KEYS); }
+    return { cost: way + metre * (bad + loss), bad: begun ? bad : bad + loss };
   }
   return {
     size: N,
@@ -209,9 +209,14 @@ function orderOf(g, { spots, tris }, random) {
 // The steps of an agent with no key in hand: each has to be taken on the way, and the order is made for that
 const walked = (g, made) => stepsFor(g, made, { stock: () => 0 });
 const COUNT = (tree) => 3 * tree.spots.length - 8;
+// the throws as they come out; a field more, on a link of the player's own beside the mosaic, is none of its
+function thrown(g, tree, throws) {
+  const made = g.run(throws);
+  return { ...made, fields: made.fields.filter((v) => v.every((i) => tree.spots.includes(i))) };
+}
 // a new drawing is good if it gives every field as it is thrown and as «Шаги» have it → with the way of the steps, or null
 function checked(g, tree, order, seq) {
-  const made = g.run(order.throws(seq));
+  const made = thrown(g, tree, order.throws(seq));
   if (made.gone.length || made.turned || made.fields.length !== COUNT(tree)) return null;
   const { total } = walked(g, made);
   return total.bad.length || total.fields < made.fields.length ? null : { made, tree, way: total.path };
@@ -222,10 +227,10 @@ function inZone(it, L, tell) {
   const { g } = it, random = dice(L * 7919 + it.n), corners = smallest(it, L);
   let best = null;
   for (let from = 0; from < corners.length && !best; from += PLACES) {
-    const some = corners.slice(from, from + PLACES), tries = [];
+    const some = corners.slice(from, from + PLACES), tries = [], ways = Math.min(MANY, Math.max(WAYS, Math.ceil(PLACES / some.length)));
     some.forEach((v, k) => {
       const seen = new Set();
-      for (let way = 0; way < WAYS; way++) {
+      for (let way = 0; way < ways; way++) {
         const tree = anyWay(it, v, L, random), id = tree?.spots.join();
         if (!tree || seen.has(id)) continue;
         seen.add(id);
@@ -254,17 +259,19 @@ function again(g, tree, shapes) {
   const order = orderOf(g, tree, dice(tree.spots.length));
   if (!order) return null;
   const known = spotIn(g), before = [...calcOf(shapes) ?? []].map(([id, { from }]) => [from, id.split('|').find((k) => k !== from)].map(known)).filter((t) => !t.includes(-1) && !g.up(...t));
-  const lists = [before], tries = order.size ? [order.search(LONG), order.search(LONG)] : [];
+  const lists = [before], tries = [];
+  // an order is rare when much was thrown in another one than the steps had
+  for (let k = 0; order.size && (k < 2 || (k < HARD && tries.every((t) => t.bad))); k++) tries.push(order.search(LONG));
   for (const { bad, seq } of tries) if (!bad) lists.push(order.throws(seq));
   let best = null;
   for (const throws of lists) {
-    const made = g.run(throws);
+    const made = thrown(g, tree, throws);
     if (tree.tris.some((t) => [[0, 1], [1, 2], [0, 2]].some(([x, y]) => !joined(g, made, tree.spots[t.v[x]], tree.spots[t.v[y]])))) continue;
     if (!g.thrown.length && made.fields.length !== COUNT(tree)) continue;
-    const { total } = walked(g, made), got = { made, tree, way: total.path, bad: total.bad.length };
-    if (!best || got.bad < best.bad || (got.bad === best.bad && (made.fields.length > best.made.fields.length || (made.fields.length === best.made.fields.length && got.way < best.way)))) best = got;
+    const { total } = walked(g, made), got = { made, tree, way: total.path }, more = made.fields.length - (best?.made.fields.length ?? 0);
+    if (!total.bad.length && (!best || more > 0 || (!more && got.way < best.way))) best = got;
   }
-  return best && (g.thrown.length || !best.bad) ? best : null;
+  return best;
 }
 const joined = (g, made, i, j) => g.up(i, j) || made.throws.some(([a, b]) => (a === i && b === j) || (a === j && b === i));
 
@@ -275,7 +282,7 @@ export const maker = {
   // way is the shortest, and fewer layers if so many don't come out
   make({ g, recipe, shapes, progress }) {
     const drawing = shapes.length ? treeOf(sidesOf(shapes)) : null, tree = drawing && placed(g, drawing);
-    if (g.thrown.length) { const got = tree && again(g, tree, shapes); return { g, recipe, made: got?.made ?? null, none: 'begun' }; }
+    if (g.thrown.length) { const got = tree && again(g, tree, shapes); return { g, recipe, made: got?.made ?? null, none: drawing ? 'begun' : 'edited' }; }
     const it = groundOf(g, progress);
     for (const L of LEVELS.filter((n) => n <= recipe.levels).reverse()) {
       const got = inZone(it, L, progress), here = tree?.levels === L ? again(g, tree, shapes) : null, best = here && (!got || got.way > here.way * CLOSER) ? here : got;

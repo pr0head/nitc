@@ -193,8 +193,8 @@ export function createParams({ map, dock, ov, pane, nameAt, idAt, card, plan, re
   function choices(r) {
     const list = KINDS[r.type].own.filter(({ control }) => control?.first);
     if (!list.length) return [];
-    const got = numbers(), known = !(work.busy || work.ask || work.error) && got?.fresh;
-    return list.map(({ key, control }) => [control, { asked: r[key], now: known ? got.now.tall : 0, begun: begun(), told: (known && work.still && work.last?.stats.choice) || null }, key]);
+    const got = numbers(), known = !(work.busy || work.ask || (work.error && work.changed)) && got?.fresh;
+    return list.map(({ key, control }) => [control, { asked: r[key], now: known ? got.now.tall : 0, begun: begun() || !!got?.now.begun, told: (known && work.still && work.last?.stats.choice) || null }, key]);
   }
   function choiceHtml(key, { title, list, off, hint }, state) {
     const now = state.now || state.asked, said = hint(state);
