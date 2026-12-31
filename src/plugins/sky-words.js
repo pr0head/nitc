@@ -195,7 +195,9 @@ export function feedText(x) {
     default: return `Пока вас не было (${spanText(x.ms)}). ${cap([x.hurdles && `новых помех: ${x.hurdles}`, x.fell && `упало линков: ${x.fell}`].filter(Boolean).join(', '))}`;
   }
 }
-export const feedEmpty = (on) => (on ? 'Пока тихо. Здесь появятся противник рядом и построенные шаги.' : 'Включите слежение, и здесь появятся события вокруг плана.');
+// what the watching is for
+export const WATCH_ABOUT = 'Нажмите «Следить», и NITC сообщит, если линк противника пересечёт план, упадёт линк плана или захватят ваш портал.';
+export const feedEmpty = (on) => (on ? 'Пока тихо. Здесь появятся противник рядом и построенные шаги.' : WATCH_ABOUT);
 
 // ---- for the chat ----
 // Plain text of a new thing or of a line of the feed; plan: its name; at: when it was, 0: not known; link(p) → the address of a portal's card, ''.

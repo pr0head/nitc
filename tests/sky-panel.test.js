@@ -122,6 +122,14 @@ test('what has come since the first look is on top; «Понятно» takes the
   assert.deepEqual([p.routes, p.said], [[], []]);
 });
 
+test('what «Следить» does is told once: on top till it was pressed for the first time, else among what is worth knowing', () => {
+  const told = (live, before = input([[X, Y]])) => { const html = sky(input([[X, Y]]), { before, live: { ...OFF, ...live } }).html(); return [html.match(/Нажмите «Следить», и NITC сообщит/g)?.length ?? 0, html.indexOf('Нажмите «Следить»') < html.indexOf('План пересекает')]; };
+  assert.deepEqual(told({ tried: false }), [1, true]);
+  assert.deepEqual(told({ tried: true }), [1, false]);
+  assert.deepEqual(told({ tried: false }, input([])), [1, false]); // what is new goes first
+  assert.equal(told({ tried: true, on: true })[0], 0);
+});
+
 test('several new ones by one portal are one block; «Отметить все понятными» is of them all; the ones thrown anew stand first', () => {
   const before = input([[S, T, 'res']]), store = createSkyMarks({ storage: createStorage().openTab().storage, bus: createBus() }), ask = createAsk({ store });
   ask.hear([{ kind: 'link_create', time: 5, portals: [S, T] }]);

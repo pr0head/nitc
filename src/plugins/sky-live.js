@@ -10,6 +10,7 @@ import { preflightCooldown } from '../api/retry-after.js';
 import { adaptEvent } from '../adapter/model.js';
 import { bus } from '../state/bus.js';
 import { me } from '../state/me.js';
+import { prefs } from '../state/prefs.js';
 import { forgetWatch, NEWS, readTab as read, WATCH, writeTab as write } from '../state/watch-memory.js';
 import { coordKey, fieldTest, pointSetKey } from '../game/link-rules.js';
 import { mapLinks } from './plan-steps.js';
@@ -208,6 +209,7 @@ export function createLive({ parts, sight, ask, askNames = () => {}, load, check
       note = null; chime.wake();
       news.begin(idNow());
       watch.start();
+      if (!prefs.skyTried) prefs.set({ skyTried: true });
       remember('here');
       compute(); // what stands now is what may fall
       return true;
@@ -249,6 +251,8 @@ export function createLive({ parts, sight, ask, askNames = () => {}, load, check
     // as of when the map is known, see knownAt() of sky-watch.js
     knownAt: watch.knownAt,
     get on() { return watch.on; },
+    // whether it was ever switched on here
+    get tried() { return prefs.skyTried; },
     // a stretch of COMM isn't known; what the map alone may show, and in how long: {blind: COMM doesn't tell of the other faction's links, missed, ms}, null
     get missed() { return watch.on && watch.status().missed; },
     get slow() { const { trusted, missed } = watch.status(); return watch.on && (!trusted || missed) ? { blind: !trusted, missed, ms: watch.roundMs } : null; },

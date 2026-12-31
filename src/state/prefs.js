@@ -40,6 +40,7 @@ function defaults() {
     planPlace: 'draw', // the place of it last open: draw | sky | ground | run
     drawLengths: false, // link lengths on the plan («Длины»)
     skySound: true, // the sound of the watching over the plan («Небо»)
+    skyTried: false, // the player has switched the watching on before: what it does needs no telling on top
     newYear: true, // the New Year dress-up, while it is in season (plate menu)
   };
 }
@@ -64,6 +65,7 @@ function load() {
     d.planPlace = cleanPlace(localStorage.getItem(PLACE) ?? s.planPlace);
     if (typeof s.drawLengths === 'boolean') d.drawLengths = s.drawLengths;
     if (typeof s.skySound === 'boolean') d.skySound = s.skySound;
+    if (typeof s.skyTried === 'boolean') d.skyTried = s.skyTried;
     if (typeof s.newYear === 'boolean') d.newYear = s.newYear;
   } catch { /* defaults */ }
   return d;
@@ -122,6 +124,7 @@ export const prefs = {
   get planPlace() { return state.planPlace; },
   get newYear() { return state.newYear; },
   get skySound() { return state.skySound; },
+  get skyTried() { return state.skyTried; },
   get drawLengths() { return state.drawLengths; },
   set(patch) {
     state = { ...state, ...patch };

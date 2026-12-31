@@ -22,7 +22,7 @@ import { inOrder } from './plan-steps.js';
 import { traceLine } from './plan-trace.js';
 import { againText, checkedText, fallsText, groupsOf, inWayText, lostText, nameIn, newsAdvice, stateText, sumOf, sureText, thingIn, titleText, toDoText } from './sky-words.js';
 import { checkText, clock } from './plan-check.js';
-import { anewText, blindText, chatFeed, chatLoss, chatLosses, chatQuestion, feedEmpty, feedText, FLOOD, lossAdvice, lossesTitle, lossTitle, missedText } from './sky-words.js';
+import { anewText, blindText, chatFeed, chatLoss, chatLosses, chatQuestion, feedEmpty, feedText, FLOOD, lossAdvice, lossesTitle, lossTitle, missedText, WATCH_ABOUT } from './sky-words.js';
 import { copyText } from './draw-share.js';
 import { portalHash } from '../ui/deep-link.js';
 import { COPY, SOUND } from '../ui/icons.js';
@@ -41,12 +41,13 @@ export function createSky({ dock, plans, ov, marks, ask, goTo, bringIn, cardBesi
   const block = (cls, into) => { const b = document.createElement('div'); b.className = cls; into.append(b); return { el: b, html: null }; };
   // the words of the state change every few seconds, its buttons stay under the finger
   const state = block('sky-state', el).el, body = block('pg-body sky-body', el).el;
-  const blocks = { say: block('sky-say', state), acts: block('sky-acts', state), ask: block('sky-ask', body), sum: block('sky-sum', body), self: block('sky-self', body), lists: block('sky-lists', body), feed: block('sky-feed', body), rest: block('sky-rest', body) };
+  const blocks = { say: block('sky-say', state), acts: block('sky-acts', state), about: block('sky-about', body), ask: block('sky-ask', body), sum: block('sky-sum', body), self: block('sky-self', body), lists: block('sky-lists', body), feed: block('sky-feed', body), rest: block('sky-rest', body) };
 
   // {input, now, status, load: {busy, refused}, items: kind → how many or null, itemsState, points: the crossings {x, q}, self: [[lat, lng]],
   // seen, some, asOf: see sureText(), known: see watchText(), draw()}
   let it = null, focus = null, late = false, shut = false; // focus: {ids: of hurdles}, {loss: its key} or {self: [lat, lng]}; shut: the panel is folded by «Показать»
   const folds = new Set();
+  let about = false; // what the watching is for is told on top
   let all = false, allFeed = false; // every block of what is new, every line of the feed
   let held = false, newer, sought = null; // held: a finger is on the panel; newer: the timer of the mark of what is new; sought: the thing to open at
   const guard = (fn) => (...args) => { try { fn(...args); } catch (error) { trouble(error); } };
@@ -109,6 +110,9 @@ export function createSky({ dock, plans, ov, marks, ask, goTo, bringIn, cardBesi
     late = false;
     const wait = waiting(), sum = sumOf(it.now, ask.isKept);
     paintState();
+    // what «Следить» does, right under it till it is pressed for the first time. What is new goes first: then it is told below, see feedHtml()
+    about = !live.on && !live.tried && !wait.length;
+    setBlock('about', about ? line(WATCH_ABOUT, 'sky-calm') : '');
     setBlock('ask', askHtml(wait));
     setBlock('sum', sumHtml(sum));
     setBlock('self', selfHtml());
@@ -125,7 +129,7 @@ export function createSky({ dock, plans, ov, marks, ask, goTo, bringIn, cardBesi
     setBlock('say', `<span role="status"${said && live.on ? ' aria-live="off"' : ''} title="${esc(all)}"${text === all ? '' : ` aria-label="${esc(`${text}. ${all}`)}"`}>${esc(text)}</span>`);
     setBlock('acts', `<button type="button" class="ui-icon" data-act="refresh" title="Проверить ещё раз" aria-label="Проверить ещё раз"${load.busy || (s.wait && s.state !== 'busy') ? ' disabled' : ''}>↻</button>` +
       (live.on && live.sound != null ? `<button type="button" class="ui-icon" data-act="sound" title="${live.sound ? 'Выключить звук' : 'Включить звук'}" aria-label="${live.sound ? 'Выключить звук' : 'Включить звук'}">${SOUND(live.sound)}</button>` : '') +
-      `<button type="button" class="ui-btn" data-act="watch" title="${live.on ? 'Остановить слежение' : 'Следить за планом'}">${live.on ? 'Остановить' : 'Следить'}</button>`);
+      `<button type="button" class="ui-btn" data-act="watch" title="${live.on ? 'Остановить слежение' : 'Следить за планом и сообщать, что изменилось'}">${live.on ? 'Остановить' : 'Следить'}</button>`);
   }
   function paintRest() {
     const checked = checkedText(it.status, it), slow = live.on && live.slow, nameless = it.now.hurdles.some((h) => h.ends.some((p) => !p.name));
@@ -150,7 +154,7 @@ export function createSky({ dock, plans, ov, marks, ask, goTo, bringIn, cardBesi
   }
   function feedHtml() {
     const { feed } = live.news, shown = allFeed ? feed : feed.slice(0, FEED_ROWS);
-    return '<h4>К сведению</h4>' + (feed.length ? '' : line(feedEmpty(live.on))) + shown.map((r) => `<div class="sky-event"><p>${esc(`${clock(r.at)} ${feedText(r)}`)}</p>` +
+    return '<h4>К сведению</h4>' + (feed.length ? '' : line(about ? 'Здесь появятся события вокруг плана.' : feedEmpty(live.on))) + shown.map((r) => `<div class="sky-event"><p>${esc(`${clock(r.at)} ${feedText(r)}`)}</p>` +
       `<button type="button" class="ui-icon" data-act="copy" data-kind="feed" data-k="${esc(r.key)}" title="Скопировать" aria-label="Скопировать">${COPY}</button></div>`).join('') + row(feed.length > shown.length && btn('feed', `Ещё ${feed.length - shown.length}`));
   }
   function askHtml(wait) {
