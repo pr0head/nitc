@@ -112,7 +112,7 @@ function work({ recipe, plan, data, faction, thrown = [], hold, tasks = new Map(
   const unchanged = plan.area?.made?.[1] === recipeHash(recipe); // the drawing was made by these parameters
   // made in another way of the same type («Один проход», say): that drawing is nothing to begin with
   const otherWay = KINDS[type].own.some(({ key, control }) => control?.list?.some(([v]) => v !== recipe[key] && plan.area?.made?.[1] === recipeHash({ ...recipe, [key]: v })));
-  const drawn = (r, tell, more, of = shapes) => draw({ recipe: r, ground, links: otherWay ? [] : [...links.values()], search: { fresh: anew || unchanged, ...more }, was: mine, shapes: of, rebased: (x) => rebased(plan.area, x), progress: tell });
+  const drawn = (r, tell, more, of = shapes) => draw({ recipe: r, ground, links: otherWay ? [] : [...links.values()], search: { fresh: anew || unchanged, again: anew && unchanged, ...more }, was: mine, shapes: of, rebased: (x) => rebased(plan.area, x), progress: tell });
   // what comes of the same parameters with the links in the way taken down, or null
   const razed = (r, tell) => { try { const got = drawn({ ...r, capture: true }, tell, { fresh: true }); return got.made && got; } catch (error) { if (error instanceof Refusal) return null; throw error; } };
 
@@ -219,7 +219,7 @@ function work({ recipe, plan, data, faction, thrown = [], hold, tasks = new Map(
   // what the parameters allow of it, and whether that is all
   const left = back ? parted(todoOf(had.now)) : parts && present && !edits ? fine(todoOf(had.now)) : null, plain = !!present && !edits && !back && (parts ? fine(todoOf(present)).length === todoOf(present).length : unchanged);
   let same = plain && !better;
-  if (plain ? had.bars.size : left?.length) {
+  if (!maker.whole && (plain ? had.bars.size : left?.length)) {
     const tries = [rest(left ?? todoOf(had.now), true)];
     // a throw the order alone is in the way of may be made from the other end or in another order
     const every = free(whole(unsaid(plan, calculated))), late = new Set(every.total.bad.filter(({ by }) => by.cover).map(({ e }) => e.id));

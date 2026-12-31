@@ -19,7 +19,7 @@ import { drawingInk } from './draw-color.js';
 import { traceLine } from './plan-trace.js';
 import { nameInRow } from './name-row.js';
 import { linksOf } from './draw-links.js';
-import { beyondText, compareText, errorText, moreText, nestMore, nestText, notesText, roundText, staleText, standText, sumText } from './param-words.js';
+import { beyondText, compareText, errorText, moreText, nestMore, nestText, notesText, roundText, scaleText, staleText, standText, sumText } from './param-words.js';
 import { heldHtml, pauseHtml, pauseUntil, tickPauses, waitAttr } from './pause-line.js';
 import { heldIn, OUT_MAX, rebased, ZONE_NAME_MAX, zoneNames, zonePoints, zonesOf } from './plan-recipe.js';
 import { KINDS } from './plan-types.js';
@@ -135,6 +135,7 @@ export function createParams({ map, dock, ov, pane, nameAt, idAt, card, plan, re
     const { anchors, anchor, zones: said, own, razes } = KINDS[r.type], zones = zonesOf(r), names = zoneNames(r), auto = r.base.some((p) => p.auto), out = [];
     // of the whole plan, so above all that it is made of
     if (zones.length) out.push(`<div class="pg-row">${btn('fit', 'Показать план')}</div>`);
+    for (const { key, control } of own) if (control?.scale) out.push(`<h4>${control.title}</h4>`, scaleHtml(r, key, control));
     if (!said.first) baseHtml();
     zoneHtml();
     if (said.first) baseHtml();
@@ -169,7 +170,7 @@ export function createParams({ map, dock, ov, pane, nameAt, idAt, card, plan, re
       }
     }
     for (const { key, control } of own) {
-      if (!control) continue;
+      if (!control || control.scale) continue; // the second is above the zone
       const { title, list, text } = control;
       out.push(list ? `<h4>${title}</h4><div class="seg pp-ways" role="group" aria-label="${title}">${seg(key, r[key], list)}</div>` : check(key, r[key], text));
     }
@@ -186,6 +187,16 @@ export function createParams({ map, dock, ov, pane, nameAt, idAt, card, plan, re
     if (!r.out.length) out.push(`<p class="pp-hint">Нет. ${map.getZoom() >= MAP.minPortalZoom ? 'Нажмите портал на карте, чтобы исключить его' : 'Чтобы исключить портал, приблизьте карту и нажмите его'}${r.capture ? '. Исключённый портал противника план не сносит' : ''}</p>`);
     else r.out.forEach((p, k) => out.push(row(p, '', `<button type="button" class="ui-icon" data-act="back" data-v="${k}" title="Вернуть в план" aria-label="Вернуть в план ${esc(nameOf(p))}">×</button>`, idAt(p) && `data-act="card" data-v="${k}"`)));
     return out.join('');
+  }
+  let counted = 0; // the number shown: a press of + or − goes from it
+  // The number there is in the drawing, or the one asked for while it is worked out or waits for the answer
+  function scaleHtml(r, key, { title, scale }) {
+    const got = numbers(), told = work.last?.stats.scale, pending = work.busy || work.ask || work.error || !got?.fresh || !got.now.tall, n = pending ? r[key] : got.now.tall;
+    counted = n;
+    const { price, notes } = scaleText(pending ? null : told, scale, n), least = Math.max(scale.least, (!pending && told?.least) || 0);
+    const step = (by, sign, label, off) => `<button type="button" class="ui-btn pp-step" data-act="${key}" data-v="${by}" aria-label="${title}: ${label}"${off ? ' disabled' : ''}>${sign}</button>`;
+    return `<div class="pp-scale">${step(-1, '−', 'меньше', n <= least)}<b aria-live="polite">${n}</b>${step(1, '+', 'больше', n >= scale.most || (!pending && told && told.more == null))}${price ? `<span>${price}</span>` : ''}</div>` +
+      notes.map((t) => `<p class="pp-hint">${t}</p>`).join('');
   }
   function paint() {
     if (!on) return;
@@ -307,6 +318,7 @@ export function createParams({ map, dock, ov, pane, nameAt, idAt, card, plan, re
   // a parameter of the type's own
   function own(value, key) {
     const r = recipe(), it = KINDS[r.type].own.find((o) => o.key === key);
+    if (it?.control.scale) value = counted + +value;
     if (it && value !== r[key]) change(it.control.undo, { [key]: value });
   }
   el.addEventListener('change', (e) => own(e.target.checked, e.target.dataset.act));

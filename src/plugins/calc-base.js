@@ -30,7 +30,7 @@ import { inRing, linkInRing } from './ring.js';
 
 const R = 6371000, rad = Math.PI / 180;
 const ON_LINE = 0.01;    // m: a portal this near a link is on it
-const INSIDE = 0.0064;   // m: how far within a field's sides is under it, as fieldTest() has it
+export const INSIDE = 0.0064;   // m: how far within a field's sides is under it, as fieldTest() has it
 export const CROSS = 1e-6;      // m²
 const MARGIN = 0.25;     // of the zones' box: how far out a second anchor is looked for
 

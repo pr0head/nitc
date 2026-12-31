@@ -467,6 +467,77 @@
   <h4>Исключённые порталы</h4>
   <p class="pp-hint">Нет. Нажмите портал на карте, чтобы исключить его</p>
 
+# паутина
+расчёт: есть
+имя: «»
+хранится: ring,mode,capture,start,layers,made,seen,held 2fad0pj44by
+числа: {"fields":22,"links":24,"path":5854.575997618695,"ap":35012,"portals":10,"bad":0,"skipped":0,"tall":8,"used":10}
+  <p class="pp-main">Полей: 22 · линков: 24 · путь 5,9 км</p>
+  <p class="pp-more">Порталов в зоне: 30, в плане: 10, ≈ 35 012 AP</p>
+  <div class="pg-row">
+  <button type="button" class="ui-btn" data-act="fit">Показать план</button>
+  </div>
+  <h4>Слоёв в центре</h4>
+  <div class="pp-scale">
+  <button type="button" class="ui-btn pp-step" data-act="layers" data-v="-1" aria-label="Слоёв в центре: меньше">−</button>
+  <b aria-live="polite">8</b>
+  <button type="button" class="ui-btn pp-step" data-act="layers" data-v="1" aria-label="Слоёв в центре: больше" disabled>+</button>
+  </div>
+  <p class="pp-hint">Больше слоёв в этой зоне не выйдет</p>
+  <h4>Зона</h4>
+  <div class="pp-row">
+  <span class="pp-name">
+  <button type="button" class="pp-to" data-act="see" data-v="0" title="Показать на карте">Зона плана</button>
+  </span>
+  <button type="button" class="ui-icon" data-act="name" data-v="0" title="Переименовать зону" aria-label="Переименовать зону: Зона плана">
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M12 20h9"/>
+  <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>
+  </svg>
+  </button>
+  </div>
+  <p class="pp-hint">Точки на карте можно двигать. Кружок на стороне добавит точку, нажатие на точку предложит её удалить</p>
+  <p class="pp-hint">Порталы и линки противника, которые мешают, план снесёт. Что и когда, показывают <button type="button" class="pp-to" data-act="ground">«Шаги»</button>
+  </p>
+  <h4>Исключённые порталы</h4>
+  <p class="pp-hint">Нет. Нажмите портал на карте, чтобы исключить его. Исключённый портал противника план не сносит</p>
+
+# паутина, пять слоёв
+расчёт: есть
+имя: «»
+хранится: ring,mode,capture,start,layers,made,seen,held 1fukfdpfrap
+числа: {"fields":13,"links":15,"path":2008.27001497655,"ap":20945,"portals":7,"bad":0,"skipped":0,"tall":5,"used":7}
+  <p class="pp-main">Полей: 13 · линков: 15 · путь 2,0 км</p>
+  <p class="pp-more">Порталов в зоне: 30, в плане: 7, ≈ 20 945 AP</p>
+  <div class="pg-row">
+  <button type="button" class="ui-btn" data-act="fit">Показать план</button>
+  </div>
+  <h4>Слоёв в центре</h4>
+  <div class="pp-scale">
+  <button type="button" class="ui-btn pp-step" data-act="layers" data-v="-1" aria-label="Слоёв в центре: меньше">−</button>
+  <b aria-live="polite">5</b>
+  <button type="button" class="ui-btn pp-step" data-act="layers" data-v="1" aria-label="Слоёв в центре: больше">+</button>
+  <span>ещё слой: путь около +1,1 км</span>
+  </div>
+  <p class="pp-hint">На этом месте выйдет до 8 слоёв</p>
+  <h4>Зона</h4>
+  <div class="pp-row">
+  <span class="pp-name">
+  <button type="button" class="pp-to" data-act="see" data-v="0" title="Показать на карте">Зона плана</button>
+  </span>
+  <button type="button" class="ui-icon" data-act="name" data-v="0" title="Переименовать зону" aria-label="Переименовать зону: Зона плана">
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M12 20h9"/>
+  <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>
+  </svg>
+  </button>
+  </div>
+  <p class="pp-hint">Точки на карте можно двигать. Кружок на стороне добавит точку, нажатие на точку предложит её удалить</p>
+  <p class="pp-hint">Порталы и линки противника, которые мешают, план снесёт. Что и когда, показывают <button type="button" class="pp-to" data-act="ground">«Шаги»</button>
+  </p>
+  <h4>Исключённые порталы</h4>
+  <p class="pp-hint">Нет. Нажмите портал на карте, чтобы исключить его. Исключённый портал противника план не сносит</p>
+
 # максимум
 расчёт: есть
 имя: «»

@@ -8,7 +8,7 @@ import { KINDS, NONE, TYPE_OF } from '../src/plugins/plan-types.js';
 
 const DIR = new URL('../src/plugins/', import.meta.url), types = Object.keys(KINDS).filter((type) => KINDS[type].mode);
 // what is a type's own
-const OWN = /^(type-|plan-types|calc-(types|star|wheel|nest|max|mesh|pass|walk)\.js)/;
+const OWN = /^(type-|plan-types|calc-(types|star|wheel|nest|web|max|mesh|pass|walk)\.js)/;
 
 test('no code that all types share asks which type it is', () => {
   const asks = new RegExp(`(\\b(type|mode)|\\]) *[!=]==? *'(${[...types, ...types.map((t) => KINDS[t].mode)].join('|')})'|KINDS\\.(?!own\\b)\\w+`);
@@ -17,7 +17,7 @@ test('no code that all types share asks which type it is', () => {
   }
 });
 test('one type doesn\'t take from another: what two of them need is in calc-common.js or calc-base.js', () => {
-  const of = { star: ['type-star.js', 'calc-star.js', 'calc-wheel.js'], nest: ['type-nest.js', 'calc-nest.js'], max: ['type-max.js', 'calc-max.js', 'calc-mesh.js', 'calc-pass.js', 'calc-walk.js'] };
+  const of = { star: ['type-star.js', 'calc-star.js', 'calc-wheel.js'], nest: ['type-nest.js', 'calc-nest.js'], web: ['type-web.js', 'calc-web.js'], max: ['type-max.js', 'calc-max.js', 'calc-mesh.js', 'calc-pass.js', 'calc-walk.js'] };
   assert.deepEqual(Object.keys(of).sort(), [...types].sort(), 'a new type is listed here too');
   for (const [type, files] of Object.entries(of)) for (const file of files) for (const [, to] of readFileSync(new URL(file, DIR), 'utf8').matchAll(/from '\.\/([^']+)'/g)) {
     assert.ok(!Object.entries(of).some(([other, list]) => other !== type && list.includes(to)), `${file} takes from ${to}`);
@@ -33,6 +33,6 @@ test('every type is described in full and has a generator', () => {
     if (kind.picks) assert.ok(kind.zones.first, `${type}: how many portals there are to look through is known before the anchors`);
     if (kind.anchors) assert.deepEqual([kind.anchor.each.length, !!kind.baseOf, !!kind.anchor.let], [kind.anchors, true, kind.picks > 0], type);
     if (kind.zones.most > 1) assert.ok(kind.zones.titles && kind.zones.full && kind.zones.bare, type);
-    for (const { key, control } of kind.own) assert.ok(key in NONE && (!control || control.undo && (control.list ? control.title : control.text)), `${type}: ${key}`);
+    for (const { key, control } of kind.own) assert.ok(key in NONE && (!control || control.undo && (control.list || control.scale ? control.title : control.text)), `${type}: ${key}`);
   }
 });

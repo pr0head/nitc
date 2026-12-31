@@ -25,6 +25,7 @@ import { mapPins } from './map-pins.js';
 import { roundText } from './run-words.js';
 import { createRows } from './rows.js';
 import { isAsked, option, razePick } from './plan-raze.js';
+import { KINDS } from './plan-types.js';
 import { traceLine } from './plan-trace.js';
 import { linksText, plural } from './plan-format.js';
 import { endPlace, whyCode } from './plan-prices.js';
@@ -228,7 +229,7 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
     else if (!wrong.length) parts.push(`<p class="pg-clear">${built() ? 'План построен' : esc(clearText(it.status))}</p>`);
     // the anchors have a place of their own, whatever they lack; others that lack keys alone are one line
     const anchors = anchorsOf(), keys = new Set(anchors.map((p) => p.key)), own = (p) => p.code === 'portal' && keys.has(p.portal.key);
-    const few = anchors.length ? wrong.filter((p) => p.code === 'portal' && !own(p) && !p.out && !p.range) : [], rest = fine.filter((p) => !own(p));
+    const { short } = KINDS[plans.active()?.type] ?? {}, few = anchors.length || short ? wrong.filter((p) => p.code === 'portal' && !own(p) && !p.out && !p.range) : [], rest = fine.filter((p) => !own(p));
     if (wrong.length && wrong.every(own) && !roundLine()) parts.length = 0;
     for (const p of wrong) if (!own(p) && !few.includes(p)) { if (!kinds.has(p.code)) kinds.set(p.code, []); kinds.get(p.code).push(p); }
     for (const [kind, rows] of kinds) {
@@ -237,7 +238,8 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
       if (rows.length > shown.length) parts.push(btn('more', `Ещё ${rows.length - shown.length}`, ` data-kind="${kind}"`));
       if (!anchors.length && rows.some((p) => p.keys?.miss)) parts.push(line(SHARE));
     }
-    if (few.length) parts.push(fold('few', `Не хватает ключей у вершин: ${few.length}, всего ${keysText(few.reduce((s, p) => s + p.keys.miss, 0))}`, few.length,
+    const lack = keysText(few.reduce((s, p) => s + p.keys.miss, 0));
+    if (few.length) parts.push(fold('few', short ? short(few.length, lack) : `Не хватает ключей у вершин: ${few.length}, всего ${lack}`, few.length,
       () => few.map((p) => `<div class="pg-item">${portalHtml(p)}</div>`).join('')));
     if (anchors.length) {
       parts.push(`<h4>${anchors.length > 1 ? 'Опорные порталы' : 'Опорный портал'}</h4>`, ...anchors.map((portal) => `<div class="pg-item">${portalHtml(it.problems.find((p) => own(p) && p.portal.key === portal.key) ?? { portal, alone: true })}</div>`));

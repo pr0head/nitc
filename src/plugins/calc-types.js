@@ -4,10 +4,11 @@
 //
 //   make({g, recipe, ground, was, links, shapes, search, progress}) → {g, recipe, made}. g: the ground (calc-base.js),
 //            ground(recipe): another one; made: run() of it; recipe: with the anchors picked; was, links, shapes: the portals, the links and the shapes of the drawing there is; search: {fresh: from
-//            nothing too}. Nothing comes of it: refuse(), without() of
+//            nothing too, again: it was made by these very parameters and a better one is asked for}. Nothing comes of it: refuse(), without() of
 //            calc-common.js, or made: null and none: the code, if the drawing there is may still do
 //   nothing(g)  the code, and what goes with it, if nothing new is thrown in what was made
 //   parts(recipe)    whatever can be built of its drawing is a drawing of the type too; not so where all of it stands on an anchor
+//   whole    what is left of a drawing without some of its throws is no drawing of the type: the search itself goes on from it
 //   long     the search takes most of the time
 //   fieldM(recipe, g)   how many metres of the way a field is worth when two drawings are compared; Infinity, as where it isn't said: any
 //   told(g, now, ground)   what else is said of a drawing chosen, now: planSteps() of it, ground(recipe, map): on another map → for stats (plan-recalc.js)
@@ -15,5 +16,6 @@
 import { maker as max } from './calc-max.js';
 import { maker as nest } from './calc-nest.js';
 import { maker as star } from './calc-star.js';
+import { maker as web } from './calc-web.js';
 
-export const MAKERS = { star, nest, max };
+export const MAKERS = { star, nest, web, max };

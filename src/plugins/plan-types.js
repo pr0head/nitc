@@ -1,6 +1,6 @@
-// The types a plan can have, each in a file of its own: type-star.js, type-nest.js, type-max.js. What is
+// The types a plan can have, each in a file of its own: type-star.js, type-nest.js, type-web.js, type-max.js. What is
 // different from type to type is said there and nowhere else, and the rest of the app reads it by the fields
-// below. How the drawing is worked out is beside its search (calc-star.js, calc-nest.js, calc-max.js), listed
+// below. How the drawing is worked out is beside its search (calc-star.js, calc-nest.js, calc-web.js, calc-max.js), listed
 // in calc-types.js: that part is for the worker alone.
 //
 // A new type: its description here, its generator there, and its plans in tests/type-steps.test.js.
@@ -20,7 +20,10 @@
 //   down                how many portals out of the zones the player may have taken down for their links to go (calc-stands.js); none if it isn't said
 //   own                 the parameters no other type has: [{key, none: its value in the other types, fresh: in a new plan,
 //                       open(area): as the app has it, keep(area, base): whether it is worth storing, control: none, if the player
-//                       has no say in it}]
+//                       has no say in it: {title, list: [[value, text]]} to choose from, {text} of a box, {title, scale: {least, most}}
+//                       a number, above all the rest; with undo, what is said of it taken back. What a calculation tells of the
+//                       number is in stats.scale (calc-web.js), the one drawn is `tall` of numbers()}]
+//   short(n, keys)      the portals that lack nothing but keys are one line of «Шаги», this one: how many there are, and how many keys
 //   ground              what the calculation takes of the map (calc-base.js): beyond: portals and links out of the zones too, over: what
 //                       lies across the base may be taken down
 //   baseOf(plan)        the anchors of a plan that doesn't say them, by its drawing. None: such a plan has no zone either
@@ -31,10 +34,11 @@
 import { max } from './type-max.js';
 import { nest } from './type-nest.js';
 import { star } from './type-star.js';
+import { web } from './type-web.js';
 
 // one's own drawing: nothing to work it out from
 const own = { name: 'Свой рисунок', about: 'Рисуете линки сами', icon: '<path d="M4 32L16 8 30 24 42 6"/>' };
-export const KINDS = { own, star, nest, max };
+export const KINDS = { own, star, nest, web, max };
 
 const calculated = Object.entries(KINDS).filter(([, kind]) => kind.mode), of = (list, value) => Object.fromEntries(list.map(([type, kind]) => [type, value(kind)]));
 export const TYPES = of(Object.entries(KINDS), (kind) => kind.name);

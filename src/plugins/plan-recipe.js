@@ -3,7 +3,7 @@
 //
 //   ring     the zone, 3 to 40 points: portals inside it are taken. Absent in a plan known
 //            by its lines or its base alone: it goes round the portals of the drawing then
-//   mode     'layers' a nest, 'star' a star, 'fields' as many fields as possible
+//   mode     'layers' a nest, 'star' a star, 'web' a web, 'fields' as many fields as possible
 //   anchor   a star's: the id of its anchor
 //   capture  links in the way: false — go round them, true — plan to take them down. A type that always does (razes,
 //            plan-types.js) goes by true whatever a plan of before has here
@@ -15,7 +15,7 @@
 //   names    of the zones, in their order, '' for one without; no parameter and not part of the revision, like the plan's own
 //   base     [{lat, lng, id, name, auto}]: a star's anchor, a nest's two; auto: picked by the app
 //   tie, way, pass, …  a type's own, said in its file (plan-types.js): tie: a nest's, true — it has no base yet; way: a star's,
-//            'fan', absent — 'wheel'; pass: 'once' — «Максимум полей» in one pass
+//            'fan', absent — 'wheel'; pass: 'once' — «Максимум полей» in one pass; layers: a web's, how many
 //   out      [{lat, lng, id, name}]: portals left out
 //   down     [{lat, lng, id, name}]: portals out of the zones to be taken down with «Планировать снос», for their links
 //            are in the way: the player has said so

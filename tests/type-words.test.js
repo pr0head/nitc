@@ -21,6 +21,7 @@ const PLANS = {
   'звезда, веер': ['star', { base: [hub], way: 'fan' }], 'звезда, колесо': ['star', { base: [hub], way: 'wheel' }], 'звезда без опоры': ['star', {}],
   'матрёшка': ['nest', { base: [a, b] }], 'матрёшка, опорники подобраны': ['nest', { base: [auto(a), auto(b)], capture: true }], 'матрёшка, один опорник': ['nest', { base: [a] }],
   'матрёшка, две зоны': ['nest', { base: [a, b], rings: [north], names: ['', 'Север'] }], 'матрёшка, пять зон': ['nest', { rings: [1, 2, 3, 4].map((k) => north.map((p) => ({ ...p, lat: p.lat + k / 50 }))) }],
+  'паутина': ['web', {}], 'паутина, пять слоёв': ['web', { layers: 5 }],
   'максимум': ['max', {}], 'один проход': ['max', { pass: 'once', out: [hub] }],
 };
 const plain = (html) => html.replace(/></g, '>\n<').split('\n').map((t) => '  ' + t).join('\n');
@@ -42,7 +43,7 @@ function shown([type, said]) {
 
 // what the strip says at each step: of a new plan, and of a portal or a zone changed
 function making(type, change = null) {
-  const out = [], of = () => emptyRecipe(type, { ring: D.ring, base: type === 'max' ? [] : type === 'star' ? [hub] : [a, b] });
+  const out = [], of = () => emptyRecipe(type, { ring: D.ring, base: ['max', 'web'].includes(type) ? [] : type === 'star' ? [hub] : [a, b] });
   for (let i = 0; i < stepsOf({ type, change }).length; i++) for (const far of [false, true]) {
     const steps = createSteps({ map, ov: {}, pane: 'p', portalAt: () => ({}), seesPortals: () => !far, enemy: () => false, reach: () => Infinity, tooBig: () => 'big', count: () => 30, look: async () => null, hint() {}, flash() {}, done() {}, go() {} });
     steps.at({ id: 1, type, path: [i], change }, of);
@@ -53,9 +54,9 @@ function making(type, change = null) {
 }
 
 // each type has what can stand in its own way, and all of them have the rest
-const OWN = { star: ['outside', 'under', 'rays'], nest: ['pick', 'enemy', 'under', 'base', 'layers'], max: ['fields'] };
+const OWN = { star: ['outside', 'under', 'rays'], nest: ['pick', 'enemy', 'under', 'base', 'layers'], web: ['fields'], max: ['fields'] };
 const CODES = ['zone', 'size', 'many', 'few', 'taken', 'covered', 'gone', 'faction', 'cut', 'load', 'changed', 'silent', 'worker'];
 const refusals = (type) => [...CODES, ...OWN[type]].flatMap((code) => [{}, { helps: true }, { raze: true, none: true }].map((more) => `${code} ${JSON.stringify(more)}: ${JSON.stringify(errorText({ code, n: 7, max: 5, km: 40, theirs: 2, under: 1, name: 'Кафе', ...more }, type))}`));
 
 test('«Параметры» of every type, its name, numbers and what is kept of it', () => same('words-params', Object.entries(PLANS).map(([name, p]) => `# ${name}\n${shown(p)}`).join('\n\n')));
-test('the steps every type is made by, and why it can\'t be', () => same('words-make', ['star', 'nest', 'max'].map((type) => [`# ${type}`, ...making(type), ...(type === 'max' ? [] : making(type, { what: 'base', k: 0 })), ...making(type, { what: 'zone', k: 0 }), ...refusals(type)].join('\n')).join('\n\n')));
+test('the steps every type is made by, and why it can\'t be', () => same('words-make', ['star', 'nest', 'web', 'max'].map((type) => [`# ${type}`, ...making(type), ...(['max', 'web'].includes(type) ? [] : making(type, { what: 'base', k: 0 })), ...making(type, { what: 'zone', k: 0 }), ...refusals(type)].join('\n')).join('\n\n')));

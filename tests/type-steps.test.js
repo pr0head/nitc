@@ -52,6 +52,12 @@ const PLANS = {
     ['спокойный район', 'star', calm, { base: hub(calm), way: 'wheel' }],
     ['помехи', 'star', busy, { base: hub(busy), way: 'wheel' }],
   ],
+  web: [
+    ['спокойный район', 'web', calm, {}],
+    ['восемь слоёв', 'web', calm, { layers: 8 }],
+    ['помехи', 'web', busy, {}],
+    ['улицы, ключи на руках', 'web', streets, { layers: 6 }, keysOf(streets)],
+  ],
   max: [
     ['спокойный район', 'max', calm, {}],
     ['помехи', 'max', busy, {}],
