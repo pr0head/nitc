@@ -54,7 +54,8 @@ export function fitting(g, made) {
 // The portals that are the other faction's no more by the steps of the drawing: taken over or taken down for it. → whether a thing in
 // the way (inWay, over of the ground) goes with them, so nothing has to be taken down for it alone
 export const goesWith = (now) => ({ ends }) => ends.some((key) => now.facts.going.has(key));
-export const stepsFor = (g, made) => planSteps({ shapes: calcShapes(g, made), faction: g.faction, data: g.map, thrown: g.thrown.map(([i, j]) => linkKey(g.list[i], g.list[j])), spare: g.recipe.out.map(coordKey), usual: true });
+// more: what else planSteps() is told
+export const stepsFor = (g, made, more) => planSteps({ shapes: calcShapes(g, made), faction: g.faction, data: g.map, thrown: g.thrown.map(([i, j]) => linkKey(g.list[i], g.list[j])), spare: g.recipe.out.map(coordKey), usual: true, ...more });
 
 // The throws of a drawing the parameters allow, whatever the map has in their way: within a zone, none
 // of a portal left out. throws: [{from, to}], portals

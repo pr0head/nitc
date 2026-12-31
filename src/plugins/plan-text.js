@@ -1,5 +1,5 @@
 // What the plan and its recipe are both checked and told apart by: a text cleaned, a
-// text's hash, a coordinate as it is sent, a number with its word. No imports: both of them need it.
+// text's hash, a coordinate as it is sent, a number with its word, the links of a drawing. No imports: both of them need it.
 
 // lines: line breaks may stay (a note)
 export function cleanText(value, max, lines = false) {
@@ -29,3 +29,9 @@ export const plural = (n, one, few, many) => {
   const d = n % 10, h = n % 100;
   return n + ' ' + (isOne(n) ? one : d >= 2 && d <= 4 && (h < 12 || h > 14) ? few : many);
 };
+
+// Every link there is between the portals of a plan, as pairs of points: some types tell by them what the drawing is. links: of the plan;
+// fields: as they are drawn, a side that stood before the plan may be of a field alone; beside: ids of those that stand
+// between its portals, and may be of none
+const pointsOf = (id) => id.split('|').map((key) => { const [lat, lng] = key.split(',').map(Number); return { lat, lng }; });
+export const linksIn = (links, fields, beside = []) => [...links.map((e) => [e.a, e.b]), ...beside.map(pointsOf), ...fields.flatMap(({ ps }) => ps.map((p, i) => [p, ps[(i + 1) % 3]]))];

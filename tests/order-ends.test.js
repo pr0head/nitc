@@ -13,7 +13,7 @@ import { randomPlan, rng } from './fixtures/random-plans.js';
 
 const TYPES = {
   nest: (d) => ['nest', { base: [middle(d, 0.1, 0.2), middle(d, 0.9, 0.2)] }], fan: (d) => ['star', { base: [middle(d)], way: 'fan' }],
-  wheel: (d) => ['star', { base: [middle(d)], way: 'wheel' }], max: () => ['max', {}], once: () => ['max', { pass: 'once' }],
+  wheel: (d) => ['star', { base: [middle(d)], way: 'wheel' }], max: () => ['max', {}], mosaic: () => ['mosaic', { levels: 3 }], once: () => ['max', { pass: 'once' }],
 };
 function inputs(what) {
   if (what === 'own') return Array.from({ length: 10 }, (_, i) => {

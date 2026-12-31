@@ -15,8 +15,9 @@
 //   told(g, now, ground, way, progress)   what else is said of a drawing chosen, now: planSteps() of it, ground(recipe, map): on another map, way(made): metres of another drawing, way(): of this one → for stats (plan-recalc.js)
 //   follows(recipe)        the drawing follows the one there is: of less of it another may come
 import { maker as max } from './calc-max.js';
+import { maker as mosaic } from './calc-mosaic.js';
 import { maker as nest } from './calc-nest.js';
 import { maker as star } from './calc-star.js';
 import { maker as web } from './calc-web.js';
 
-export const MAKERS = { star, nest, web, max };
+export const MAKERS = { star, nest, web, mosaic, max };

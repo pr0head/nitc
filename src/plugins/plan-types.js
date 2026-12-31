@@ -1,6 +1,6 @@
-// The types a plan can have, each in a file of its own: type-star.js, type-nest.js, type-web.js, type-max.js. What is
+// The types a plan can have, each in a file of its own: type-star.js, type-nest.js, type-web.js, type-mosaic.js, type-max.js. What is
 // different from type to type is said there and nowhere else, and the rest of the app reads it by the fields
-// below. How the drawing is worked out is beside its search (calc-star.js, calc-nest.js, calc-web.js, calc-max.js), listed
+// below. How the drawing is worked out is beside its search (calc-star.js, calc-nest.js, calc-web.js, calc-mosaic.js, calc-max.js), listed
 // in calc-types.js: that part is for the worker alone.
 //
 // A new type: its description here, its generator there, and its plans in tests/type-steps.test.js.
@@ -22,7 +22,10 @@
 //                       open(area): as the app has it, keep(area, base): whether it is worth storing, control: none, if the player
 //                       has no say in it: {title, list: [[value, text]]} to choose from, {text} of a box, {title, scale: {least, most}}
 //                       a number, above all the rest; with undo, what is said of it taken back. What a calculation tells of the
-//                       number is in stats.scale (calc-web.js), the one drawn and the least there may be are `tall` and `least` of numbers()}]
+//                       number is in stats.scale (calc-web.js), the one drawn and the least there may be are `tall` and `least` of numbers().
+//                       A list with `first` is above all the rest too, one of a few numbers: the one drawn (`tall`) is on. off(value, state): why a value
+//                       can't be had, '': it can; warn(state), hint(state): what is said under the numbers of the plan and under the list, '': nothing.
+//                       state: {asked: the parameter, now: `tall`, 0: not known, begun: something is thrown, told: stats.choice of the last calculation or null}}]
 //   short(n, keys)      the portals that lack nothing but keys are one line of «Шаги», this one: how many there are, and how many keys
 //   ground              what the calculation takes of the map (calc-base.js): beyond: portals and links out of the zones too, over: what
 //                       lies across the base may be taken down
@@ -32,13 +35,14 @@
 //   byHub               the plan is called by its portal of the most links
 //   refusals            why it can't be worked out: code → text(error, {or, num, quoted}) (param-words.js)
 import { max } from './type-max.js';
+import { mosaic } from './type-mosaic.js';
 import { nest } from './type-nest.js';
 import { star } from './type-star.js';
 import { web } from './type-web.js';
 
 // one's own drawing: nothing to work it out from
 const own = { name: 'Свой рисунок', about: 'Рисуете линки сами', icon: '<path d="M4 32L16 8 30 24 42 6"/>' };
-export const KINDS = { own, star, nest, web, max };
+export const KINDS = { own, star, nest, web, mosaic, max };
 
 const calculated = Object.entries(KINDS).filter(([, kind]) => kind.mode), of = (list, value) => Object.fromEntries(list.map(([type, kind]) => [type, value(kind)]));
 export const TYPES = of(Object.entries(KINDS), (kind) => kind.name);

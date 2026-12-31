@@ -144,12 +144,35 @@ test('what stands in the way: said with its reason, «Снести» only for wh
 });
 
 test('«Показать план» stands right under the numbers, above what the plan is made of, in every type', () => {
-  for (const type of ['star', 'nest', 'max']) {
-    const s = panel({ type, shapes: [], route: null, area: cleanRecipe(emptyRecipe(type, { ring: D.ring, base: type === 'max' ? [] : D.portals.slice(0, KINDS[type].anchors) })) }); s.it.hide();
+  for (const type of Object.keys(KINDS).filter((t) => KINDS[t].mode)) {
+    const s = panel({ type, shapes: [], route: null, area: cleanRecipe(emptyRecipe(type, { ring: D.ring, base: D.portals.slice(0, KINDS[type].anchors) })) }); s.it.hide();
     const html = s.body.innerHTML;
     assert.ok(html.indexOf('data-act="fit"') >= 0 && html.indexOf('data-act="fit"') < html.indexOf('<h4>'), type);
     assert.equal(html.split('data-act="fit"').length, 2, type);
   }
+});
+
+test('one of a few numbers, above the zone: the one drawn is on, one that can\'t be had is off, and a press gives the number', () => {
+  const d = district({ n: 45, side: 1400, seed: 2 }), made = (levels) => { const recipe = emptyRecipe('mosaic', { ring: d.ring, levels }), got = recalc({ recipe, plan: { shapes: [], route: null, area: null }, data: d, faction: 'res' }); return [{ type: 'mosaic', ...got.next }, got]; };
+  const [p, last] = made(4), changes = [], change = (message, next) => changes.push([message, next.levels]);
+  const show = (plan, more) => { const s = panel(plan, { change, still: true, ...more }); s.it.hide(); return s; };
+  const buttons = (s) => [...s.body.innerHTML.matchAll(/data-act="levels" data-v="(\d)" class="(\w*)"[^>]*?( disabled)?>/g)].map(([, v, on, off]) => v + (on && '+') + (off ? '-' : ''));
+  const s = show(p, { last });
+  assert.deepEqual(buttons(s), ['3', '4+']);
+  assert.ok(s.body.innerHTML.indexOf('data-act="levels"') < s.body.innerHTML.indexOf('<h4>Зона</h4>'));
+  assert.match(s.body.innerHTML, /3 слоя встанут [^<]*, путь около/);
+  s.press('levels', '3'); s.press('levels', '4');
+  assert.deepEqual(changes, [['Слоёв как было', 3]]);
+  assert.deepEqual(buttons(show(p, { last: null })), ['3', '4+'], 'after the page is loaded again');
+  assert.deepEqual(buttons(show(p, { last, begun: true })), ['3-', '4+']);
+  assert.doesNotMatch(show(p, { last, begun: true }).body.innerHTML, /встанут/);
+  // three asked for and not worked out yet
+  assert.deepEqual(buttons(show(p, { last: null, busy: { phase: 'count' }, recipe: { levels: 3 } })), ['3+', '4']);
+  // four were asked for and three have come out: it is seen without the last calculation, too
+  const [q] = made(3), few = show(q, { last: null, recipe: { levels: 4 } });
+  assert.deepEqual(buttons(few), ['3+', '4-']);
+  assert.match(few.sum.innerHTML, /4 слоя в этой зоне не выходят, построено 3/);
+  assert.doesNotMatch(show(q, { last: null, recipe: { levels: 4 }, begun: true }).sum.innerHTML, /не выходят/);
 });
 
 test('where the map shows no portals the panel asks to come closer, not to press them', () => {

@@ -7,7 +7,8 @@
 import { coordKey } from '../game/link-rules.js';
 import { INSIDE } from './calc-base.js';
 import { spotIn } from './calc-common.js';
-import { chainsOf, heldIn, LAYERS, linksIn } from './type-web.js';
+import { linksIn } from './plan-text.js';
+import { chainsOf, heldIn, LAYERS } from './type-web.js';
 
 // Of the webs that end with the same two portals so many are kept, those of the shortest way. All of them would take
 // N⁴; with these the way is the shortest or nearly so (docs/planner-performance.md)

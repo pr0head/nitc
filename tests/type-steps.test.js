@@ -58,6 +58,12 @@ const PLANS = {
     ['помехи', 'web', busy, {}],
     ['улицы, ключи на руках', 'web', streets, { layers: 6 }, keysOf(streets)],
   ],
+  mosaic: [
+    ['спокойный район', 'mosaic', calm, {}],
+    ['три слоя', 'mosaic', calm, { levels: 3 }],
+    ['помехи', 'mosaic', busy, {}],
+    ['улицы, ключи на руках', 'mosaic', streets, {}, keysOf(streets)],
+  ],
   max: [
     ['спокойный район', 'max', calm, {}],
     ['помехи', 'max', busy, {}],

@@ -128,7 +128,7 @@ export function createParams({ map, dock, ov, pane, nameAt, idAt, card, plan, re
     // of the anchors as they are now the drawing of before says nothing
     const nest = now.layers > 0 && !rebased(plan().area, r), more = nest ? nestMore(now) : moreText(now, zoneOf(r, now));
     return `<p class="pp-main">${nest ? nestText(now) : sumText(now)}</p><p class="pp-more">${more}</p>` +
-      notesText(last ?? {}, zoneNames(r), r.type).map((t) => `<p class="pp-note">${esc(t)}</p>`).join('');
+      [...choices(r).map(([control, state]) => control.warn(state)).filter(Boolean), ...notesText(last ?? {}, zoneNames(r), r.type)].map((t) => `<p class="pp-note">${esc(t)}</p>`).join('');
   }
   const row = (p, more, acts, card = '') => `<div class="pp-row"><span class="pp-name">${card ? `<button type="button" class="pp-to" ${card} title="Показать портал">${esc(nameOf(p))}</button>` : `<b title="${esc(nameOf(p))}">${esc(nameOf(p))}</b>`}${more ? `<small>${more}</small>` : ''}</span>${acts}</div>`;
   function bodyHtml(r) {
@@ -136,6 +136,7 @@ export function createParams({ map, dock, ov, pane, nameAt, idAt, card, plan, re
     // of the whole plan, so above all that it is made of
     if (zones.length) out.push(`<div class="pg-row">${btn('fit', 'Показать план')}</div>`);
     for (const { key, control } of own) if (control?.scale) out.push(`<h4>${control.title}</h4>`, scaleHtml(r, key, control));
+    for (const [control, state, key] of choices(r)) out.push(choiceHtml(key, control, state));
     if (!said.first) baseHtml();
     zoneHtml();
     if (said.first) baseHtml();
@@ -170,7 +171,7 @@ export function createParams({ map, dock, ov, pane, nameAt, idAt, card, plan, re
       }
     }
     for (const { key, control } of own) {
-      if (!control || control.scale) continue; // the second is above the zone
+      if (!control || control.scale || control.first) continue; // the last two are above the zone
       const { title, list, text } = control;
       out.push(list ? `<h4>${title}</h4><div class="seg pp-ways" role="group" aria-label="${title}">${seg(key, r[key], list)}</div>` : check(key, r[key], text));
     }
@@ -187,6 +188,18 @@ export function createParams({ map, dock, ov, pane, nameAt, idAt, card, plan, re
     if (!r.out.length) out.push(`<p class="pp-hint">Нет. ${map.getZoom() >= MAP.minPortalZoom ? 'Нажмите портал на карте, чтобы исключить его' : 'Чтобы исключить портал, приблизьте карту и нажмите его'}${r.capture ? '. Исключённый портал противника план не сносит' : ''}</p>`);
     else r.out.forEach((p, k) => out.push(row(p, '', `<button type="button" class="ui-icon" data-act="back" data-v="${k}" title="Вернуть в план" aria-label="Вернуть в план ${esc(nameOf(p))}">×</button>`, idAt(p) && `data-act="card" data-v="${k}"`)));
     return out.join('');
+  }
+  // The numbers to choose from that stand above the zone, each with what is known of it (`first` of plan-types.js)
+  function choices(r) {
+    const list = KINDS[r.type].own.filter(({ control }) => control?.first);
+    if (!list.length) return [];
+    const got = numbers(), known = !(work.busy || work.ask || work.error) && got?.fresh;
+    return list.map(({ key, control }) => [control, { asked: r[key], now: known ? got.now.tall : 0, begun: begun(), told: (known && work.still && work.last?.stats.choice) || null }, key]);
+  }
+  function choiceHtml(key, { title, list, off, hint }, state) {
+    const now = state.now || state.asked, said = hint(state);
+    const buttons = list.map(([v, text]) => { const why = off(v, state); return `<button type="button" data-act="${key}" data-v="${v}" class="${v === now ? 'on' : ''}" aria-pressed="${v === now}"${why ? ' disabled' : ''}>${why ? text.replace(/<span>.*<\/span>/, `<span>${why}</span>`) : text}</button>`; });
+    return `<h4>${title}</h4><div class="seg pp-ways" role="group" aria-label="${title}">${buttons.join('')}</div>${said ? `<p class="pp-hint">${said}</p>` : ''}`;
   }
   let counted = 0; // the number shown: a press of + or − goes from it
   // The number there is in the drawing, or the one asked for while it is worked out or waits for the answer
@@ -318,7 +331,7 @@ export function createParams({ map, dock, ov, pane, nameAt, idAt, card, plan, re
   // a parameter of the type's own
   function own(value, key) {
     const r = recipe(), it = KINDS[r.type].own.find((o) => o.key === key);
-    if (it?.control.scale) value = counted + +value;
+    if (it?.control.scale) value = counted + +value; else if (it?.control.first) value = +value;
     // fewer have come out than were asked for
     if (it?.control.scale && value === r[key]) work.look();
     else if (it && value !== r[key]) change(it.control.undo, { [key]: value });

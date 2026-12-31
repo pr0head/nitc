@@ -1,6 +1,7 @@
 // «Паутина»: fields one in another round their middle, each portal linked to the three before it. What the fields
 // mean: plan-types.js; how it is worked out: calc-web.js. No DOM and no map here.
 import { coordKey } from '../game/link-rules.js';
+import { linksIn } from './plan-text.js';
 
 export const LAYERS = { least: 3, most: 24, usual: 12 };
 const fits = (n) => Number.isInteger(n) && n >= LAYERS.least && n <= LAYERS.most;
@@ -25,10 +26,6 @@ export const web = {
   },
 };
 
-// links: of a plan; fields: as they are drawn, a side that stood before the plan may be of a field alone; beside: ids of those
-// that stand between its portals, and may be of none. → pairs of points
-const pointsOf = (id) => id.split('|').map((key) => { const [lat, lng] = key.split(',').map(Number); return { lat, lng }; });
-export const linksIn = (links, fields, beside = []) => [...links.map((e) => [e.a, e.b]), ...beside.map(pointsOf), ...fields.flatMap(({ ps }) => ps.map((p, i) => [p, ps[(i + 1) % 3]]))];
 const side = (a, b, p) => (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
 const CHAINS = 12; // so many of equal ones are enough
 // The largest webs there are in a drawing, told by its links alone, those that stood before it too. links: [[a, b]], points → chains of keys, inside first,

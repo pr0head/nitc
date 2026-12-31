@@ -538,6 +538,85 @@
   <h4>Исключённые порталы</h4>
   <p class="pp-hint">Нет. Нажмите портал на карте, чтобы исключить его. Исключённый портал противника план не сносит</p>
 
+# мозаика
+расчёт: есть
+имя: «»
+хранится: ring,mode,capture,start,levels,made,seen,held r4kggp04p7
+числа: {"fields":13,"links":15,"path":1394.7342447698263,"ap":20945,"portals":7,"bad":0,"skipped":0,"tall":3,"used":7}
+  <p class="pp-main">Полей: 13 · линков: 15 · путь 1,4 км</p>
+  <p class="pp-more">Порталов в зоне: 30, в плане: 7, ≈ 20 945 AP</p>
+  <p class="pp-note">4 слоя в этой зоне не выходят, построено 3. Обведите зону больше</p>
+  <div class="pg-row">
+  <button type="button" class="ui-btn" data-act="fit">Показать план</button>
+  </div>
+  <h4>Слоёв</h4>
+  <div class="seg pp-ways" role="group" aria-label="Слоёв">
+  <button type="button" data-act="levels" data-v="3" class="on" aria-pressed="true">
+  <b>3 слоя</b>
+  <span>7 порталов, 13 полей</span>
+  </button>
+  <button type="button" data-act="levels" data-v="4" class="" aria-pressed="false" disabled>
+  <b>4 слоя</b>
+  <span>в этой зоне не выходят</span>
+  </button>
+  </div>
+  <h4>Зона</h4>
+  <div class="pp-row">
+  <span class="pp-name">
+  <button type="button" class="pp-to" data-act="see" data-v="0" title="Показать на карте">Зона плана</button>
+  </span>
+  <button type="button" class="ui-icon" data-act="name" data-v="0" title="Переименовать зону" aria-label="Переименовать зону: Зона плана">
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M12 20h9"/>
+  <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>
+  </svg>
+  </button>
+  </div>
+  <p class="pp-hint">Точки на карте можно двигать. Кружок на стороне добавит точку, нажатие на точку предложит её удалить</p>
+  <p class="pp-hint">Порталы и линки противника, которые мешают, план снесёт. Что и когда, показывают <button type="button" class="pp-to" data-act="ground">«Шаги»</button>
+  </p>
+  <h4>Исключённые порталы</h4>
+  <p class="pp-hint">Нет. Нажмите портал на карте, чтобы исключить его. Исключённый портал противника план не сносит</p>
+
+# мозаика, три слоя
+расчёт: есть
+имя: «»
+хранится: ring,mode,capture,start,levels,made,seen,held 11g7788svka
+числа: {"fields":13,"links":15,"path":1394.7342447698263,"ap":20945,"portals":7,"bad":0,"skipped":0,"tall":3,"used":7}
+  <p class="pp-main">Полей: 13 · линков: 15 · путь 1,4 км</p>
+  <p class="pp-more">Порталов в зоне: 30, в плане: 7, ≈ 20 945 AP</p>
+  <div class="pg-row">
+  <button type="button" class="ui-btn" data-act="fit">Показать план</button>
+  </div>
+  <h4>Слоёв</h4>
+  <div class="seg pp-ways" role="group" aria-label="Слоёв">
+  <button type="button" data-act="levels" data-v="3" class="on" aria-pressed="true">
+  <b>3 слоя</b>
+  <span>7 порталов, 13 полей</span>
+  </button>
+  <button type="button" data-act="levels" data-v="4" class="" aria-pressed="false" disabled>
+  <b>4 слоя</b>
+  <span>в этой зоне не выходят</span>
+  </button>
+  </div>
+  <h4>Зона</h4>
+  <div class="pp-row">
+  <span class="pp-name">
+  <button type="button" class="pp-to" data-act="see" data-v="0" title="Показать на карте">Зона плана</button>
+  </span>
+  <button type="button" class="ui-icon" data-act="name" data-v="0" title="Переименовать зону" aria-label="Переименовать зону: Зона плана">
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M12 20h9"/>
+  <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>
+  </svg>
+  </button>
+  </div>
+  <p class="pp-hint">Точки на карте можно двигать. Кружок на стороне добавит точку, нажатие на точку предложит её удалить</p>
+  <p class="pp-hint">Порталы и линки противника, которые мешают, план снесёт. Что и когда, показывают <button type="button" class="pp-to" data-act="ground">«Шаги»</button>
+  </p>
+  <h4>Исключённые порталы</h4>
+  <p class="pp-hint">Нет. Нажмите портал на карте, чтобы исключить его. Исключённый портал противника план не сносит</p>
+
 # максимум
 расчёт: есть
 имя: «»
