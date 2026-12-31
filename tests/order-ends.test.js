@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { coordKey } from '../src/game/link-rules.js';
-import { keepOrder } from '../src/plugins/plan-edits.js';
+import { keepOrder, sayEdge } from '../src/plugins/plan-edits.js';
 import { endPlace, priceFor, whyCode } from '../src/plugins/plan-prices.js';
 import { recalc } from '../src/plugins/plan-recalc.js';
 import { emptyRecipe } from '../src/plugins/plan-recipe.js';
@@ -46,4 +46,15 @@ for (const what of ['own', ...Object.keys(TYPES)]) test(`${what}: an end that wo
 });
 test('the reason is one of those there are words for', () => {
   assert.deepEqual([null, { cover: {} }, { cover: null }, { self: true }, { id: 'x' }].map(whyCode), [null, 'covers', 'covered', 'self', 'link']);
+});
+for (const what of Object.keys(TYPES)) test(`${what}: with the app's own order a place to begin or to finish at tells how many throws can't be made for it, whatever is chosen now`, () => {
+  const some = { start: 0, end: 0 };
+  for (const it of inputs(what)) for (const edge of ['start', 'end']) {
+    const now = planSteps(it), told = (from, steps) => now.plan.portals.map((p) => priceFor(from, steps, { edge, portal: p }).bad), all = told(it, now);
+    now.plan.portals.forEach((p, i) => assert.equal(all[i], planSteps({ ...it, ...sayEdge(it, edge, p) }).total.bad.length - now.total.bad.length, `${what} ${edge} ${p.id}`));
+    some[edge] += all.filter(Boolean).length;
+    const worst = now.plan.portals[all.indexOf(Math.max(...all))], chosen = { ...it, ...sayEdge(it, edge, worst) };
+    assert.deepEqual(told(chosen, planSteps(chosen)), all);
+  }
+  if (what !== 'wheel') assert.ok(some.start > 0 && some.end > 0);
 });

@@ -34,7 +34,7 @@ import { recipeOf } from './plan-recipe.js';
 const RING = '#ff8c1a';
 const ROWS = 5; // of one kind shown at once
 const SHARE = 'Если вас несколько, ключи можно поделить';
-const ENDS_MS = 1500; // so much for the prices of the ends
+const ENDS_MS = 1500, BARRED_MS = 5000; // so much for the prices of the ends, and for the throws that can't be made for them. Those to finish at are the first: they cost more
 const ROLE = { in: 'Принимает', out: 'Кидает', auto: 'Авто' };
 // why a step can't go there: whyCode() of plan-prices.js
 const WHY = { covers: 'портал накроет поле', covered: 'портал под полем', self: 'линк пересечёт брошенный', link: 'мешает линк на карте' };
@@ -107,7 +107,8 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
     const { now } = it;
     if (!now.own) {
       const p = key ? portalOf(key) : null, change = sayEdge(input(), which, p), kept = edgesOf(change.route);
-      edit(change, (after) => rebuilt(after) + (key && kept[which] !== key ? '. Начало и конец на одном портале: конец выбирает приложение' : ''));
+      const { bad } = now.total;
+      edit(change, (after) => rebuilt(after) + (after.total.bad.length > bad.length ? `, не кинуть ${linksText(after.total.bad.length - bad.length)}` : '') + (key && kept[which] !== key ? '. Начало и конец на одном портале: конец выбирает приложение' : ''));
       return;
     }
     const to = endPlace(now, which, key);
@@ -324,8 +325,9 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
       .sort((a, b) => nameOf(a).localeCompare(nameOf(b), 'ru'));
     const why = (which, p) => WHY[prices.get(which + ' ' + p.key)?.why];
     const cost = (which, p) => { const c = spent <= ENDS_MS && prices.get(which + ' ' + p.key); return why(which, p) ? ` · ${why(which, p)}` : c ? ` · ${costText(c)}` : ''; };
+    const barred = (which, p) => { const n = prices.get(which + ' ' + p.key)?.bad; return n ? ` · не кинуть ${linksText(n)}` : ''; };
     const edges = (which, text, value, off) => `<label><span>${text}</span><select class="ui-select" data-edge="${which}"${off ? ' disabled title="Линковка уже начата"' : ''}>` +
-      (now.own ? '' : option('', 'Авто', !value)) + (lean ? of.filter((p) => p.key === value) : of).map((p) => option(p.key, nameOf(p) + (p.key === value ? '' : cost(which, p)), p.key === value, p.key !== value && !!why(which, p))).join('') + '</select></label>';
+      (now.own ? '' : option('', 'Авто', !value)) + (lean ? of.filter((p) => p.key === value) : of).map((p) => option(p.key, nameOf(p) + (p.key === value ? '' : barred(which, p) + cost(which, p)), p.key === value, p.key !== value && !!why(which, p))).join('') + '</select></label>';
     if (throwing.length) parts.push(`<div class="pg-edges">${edges('start', 'Начать с', start, begun && !now.own)}${edges('end', 'Закончить на', end)}</div>`);
     const first = throwing[0];
     if (!now.own && start && !begun && first && first.portal.key !== start) parts.push(line(esc(`На первом портале пока нечего делать: ${quoted(portalOf(start) ?? {})} готов. Сначала ${quoted(first.portal)}`)));
@@ -402,9 +404,11 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
     if (prices.busy) return;
     if (it.now.own && !built() && !prices.has('order')) { prices.count('order', { order: true }, () => { paintPrices(); }); return; }
     if (prices.skips(it.problems.filter((p) => p.hurdles).flatMap((p) => p.hurdles.filter((h) => p.hurdles.length === 1 || folds.has(h.id))), paintPrices)) return;
-    const end = spent <= ENDS_MS && [...el.querySelectorAll('[data-edge]:not(:disabled)')].filter((s) => it.now.own || it.now.tried[s.dataset.edge]).flatMap((s) => [...s.options].filter((o) => o.value && !o.selected).map((o) => [s.dataset.edge, o.value]))
-      .find((x) => !prices.has(x.join(' ')));
-    if (end) prices.count(end.join(' '), { edge: end[0], portal: portalOf(end[1]) }, (ms) => { spent += ms; if (spent <= ENDS_MS) ask(); if (!prices.busy) paintPrices(); });
+    const { own, tried } = it.now;
+    const end = [...el.querySelectorAll('[data-edge]:not(:disabled)')].map((s) => [s.dataset.edge, s]).sort(([x], [y]) => (y === 'end') - (x === 'end'))
+      .filter(([which]) => (own || tried[which]) && spent <= (own ? ENDS_MS : BARRED_MS))
+      .flatMap(([which, s]) => [...s.options].filter((o) => o.value && !o.selected).map((o) => [which, o.value])).find((x) => !prices.has(x.join(' ')));
+    if (end) prices.count(end.join(' '), { edge: end[0], portal: portalOf(end[1]) }, (ms) => { spent += ms; ask(); if (!prices.busy) paintPrices(); });
   }
 
   // ---- what is pressed ----
