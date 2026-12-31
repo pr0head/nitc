@@ -42,7 +42,8 @@
 .planning .menu-item.menu-narrow { display: flex !important; }
 .planning .menu-sep.menu-narrow { display: block !important; }
 .planning .comm--open { top: var(--plan-top); }
-@media (min-width: 900px) { .planning .comm--open { left: 416px; } } /* beside the plan's panel, not over it */
+/* beside the plan's panel or tools and under the hint, not over them (plan-dock.js); a phone on its side has it as a window */
+@media (min-width: 900px) and (min-height: 501px) { .planning .comm--open { left: var(--feed-left, 10px); top: max(var(--plan-top), var(--feed-top, 0px)); } }
 /* ☰ alone */
 .plan-short .who { padding-right: 5px; }
 .plan-short .who__brand, .plan-short .who__me { display: none; }

@@ -2,7 +2,8 @@
 // the one panel of the open place (or of «Параметры»), under one head. On a wide
 // screen the dock is a column on the left; on an upright phone a sheet at the
 // bottom, with the tools in it. --dock-h and --strip-h are what they take from the
-// bottom, and the rest of the page keeps clear of it. Styles: plan-dock.css.
+// bottom, and the rest of the page keeps clear of it; --feed-left and --feed-top are where the open COMM
+// begins on a wide one, beside and under all of this. Styles: plan-dock.css.
 //
 // A portal card takes the room first: the dock hides while the card leaves no
 // place for the whole of it, the strip gets narrower (plan-state.js, roomBy).
@@ -17,7 +18,7 @@ import { MAP } from '../config.js';
 import { portalZoom } from '../map/portal-zoom.js';
 import { bus } from '../state/bus.js';
 import { narrow } from '../ui/phone.js';
-import { cardFits, roomBy } from './plan-state.js';
+import { cardFits, feedBy, roomBy } from './plan-state.js';
 
 const low = matchMedia('(max-height: 500px) and (min-width: 561px)'); // a phone on its side
 const touch = matchMedia('(pointer: coarse)');
@@ -207,6 +208,9 @@ export function createPlanDock({ container, map }) {
     vars.setProperty('--dock-h', (narrow.matches && dock.offsetHeight ? dock.offsetHeight + covered() : 0) + 'px');
     const under = narrow.matches || (low.matches && !tall());
     vars.setProperty('--strip-h', (under && strip.offsetHeight ? strip.offsetHeight + GAP + covered() : 0) + 'px');
+    const box = (el) => ({ right: right(el), bottom: el.offsetTop + el.offsetHeight }), seen = (list) => list.filter((el) => el && !el.hidden && el.offsetWidth > 0).map(box);
+    const feed = feedBy({ columns: seen([tools, dock, tall() && strip]), lines: seen([!tall() && strip, note, !word.classList.contains('over') && word]) });
+    vars.setProperty('--feed-left', feed.left + 'px'); vars.setProperty('--feed-top', feed.top + 'px');
   }
   // whether a portal card would stand beside the dock as it is now
   const fitsCard = () => cardFits({ narrow: narrow.matches, width: container.clientWidth, dock: EDGE + dockWidth() });
@@ -216,7 +220,7 @@ export function createPlanDock({ container, map }) {
   visualViewport?.addEventListener('resize', () => { if (!typing) return; place(); if (dock.contains(document.activeElement)) document.activeElement.scrollIntoView({ block: 'nearest' }); });
   bus.on('portalCardBox', place);
   const sized = new ResizeObserver(measure);
-  sized.observe(dock); sized.observe(strip);
+  for (const el of [tools, dock, strip, note, word]) sized.observe(el);
   requestAnimationFrame(() => { // the rest of the page is there by now
     const seen = new MutationObserver(place);
     for (const el of document.querySelectorAll('.pd, .trk-lm, .trk-chip, .sky-hour')) seen.observe(el, { attributes: true, attributeFilter: ['hidden'] });

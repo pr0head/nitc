@@ -108,5 +108,11 @@ export function roomBy({ narrow, card, width, dock, strip, most = STRIP }) {
   const right = card ?? width, room = Math.min(most, right - GAP - strip);
   return { dock: card == null || dock + GAP <= right, strip: card != null && room < STRIP_MIN ? 0 : room };
 }
+// Where the open COMM begins: beside the columns on the left (the tools, the panel, a strip with a list), under the lines
+// that stand there (the strip, what is said). Boxes: {left, right, bottom}, only of those in sight. → {left, top}, top 0: at the top, as all of it
+export function feedBy({ columns, lines, edge = GAP + 2 }) {
+  const left = Math.max(edge, ...columns.map((b) => b.right + GAP));
+  return { left, top: Math.max(0, ...lines.filter((b) => b.right > left).map((b) => b.bottom + GAP)) };
+}
 // a card opened now would leave the panel in sight, and between the two the portal it is of
 export const cardFits = ({ narrow, width, dock }) => !narrow && dock + GAP + SEEN + CARD + LEFT <= width;

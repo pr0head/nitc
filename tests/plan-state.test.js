@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cardFits, cleanPlace, deep, EMPTY, escapes, next, PLACES, roomBy, rowStep } from '../src/plugins/plan-state.js';
+import { cardFits, cleanPlace, deep, EMPTY, escapes, feedBy, next, PLACES, roomBy, rowStep } from '../src/plugins/plan-state.js';
 
 const at = (place, extra) => ({ ...EMPTY, shown: true, planId: 'a', place, ...extra });
 const hidden = (place) => at(place, { shown: false });
@@ -156,4 +156,15 @@ test('К: a portal or a contour of the open plan: back to the parameters, done o
   assert.deepEqual(go(step, 'loaded', { id: 'a' }).state, at('draw'));
   assert.deepEqual(bare(go(hidden('draw'), 'make', { plan: 'nest', change }).state), bare(hidden('draw')));
   assert.equal(go(hidden('draw'), 'make', { plan: 'nest', change }).state.make, null);
+});
+
+test('the open COMM: beside what stands on the left, under what is said there', () => {
+  const tools = { right: 58, bottom: 336 }, params = { right: 426, bottom: 603 }, steps = { right: 370, bottom: 775 }, hint = { right: 235, bottom: 96 };
+  const by = (columns, lines = []) => Object.values(feedBy({ columns, lines }));
+  assert.deepEqual(by([]), [10, 0], 'nothing there: at the edge');
+  assert.deepEqual(by([tools]), [66, 0]);
+  assert.deepEqual(by([tools], [hint]), [66, 104], 'the hint is over it');
+  assert.deepEqual(by([tools, params]), [434, 0]);
+  assert.deepEqual(by([steps]), [378, 0]);
+  assert.deepEqual(by([tools, params], [hint]), [434, 0], 'a line beside is not in the way');
 });
