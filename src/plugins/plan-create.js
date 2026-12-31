@@ -75,7 +75,8 @@ export function createSteps({ map, ov, pane, portalAt, seesPortals, enemy, reach
   // the anchors are these: links are to be taken down if one of them has to be. → whether they are
   function picked(base) {
     const capture = draft.raze || base.some((p) => p && draft.held.has(coordKey(p)));
-    draft.recipe = { ...draft.recipe, base, capture };
+    const on = base.filter(Boolean).map(coordKey);
+    draft.recipe = { ...draft.recipe, base, capture, out: (draft.recipe.out ?? []).filter((p) => !on.includes(coordKey(p))) };
     return capture;
   }
   // the app is to find it, and the second one if it is the first

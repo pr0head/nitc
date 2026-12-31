@@ -30,10 +30,13 @@ export const nest = {
   baseOf: ({ shapes, tie }) => (tie === undefined ? sideOf(shapes) : []),
   byLines: nested,
   // layers: vertices joined to both anchors, sizes: of the smallest and the largest layer, km²
-  numbers({ all, spots, base, recipe }) {
+  numbers({ all, spots, base, recipe, fields = [] }) {
     if (base.length !== 2) return {};
     const to = (key) => new Set(all.flatMap((e) => (e.a.key === key ? [e.b.key] : e.b.key === key ? [e.a.key] : [])));
-    const other = to(base[1]), tops = [...to(base[0])].filter((k) => k !== base[1] && other.has(k)), sizes = tops.map((k) => fieldSize([...recipe.base, spots.get(k)]) * KM2);
+    const other = to(base[1]), at = new Map([...to(base[0])].filter((k) => k !== base[1] && other.has(k)).map((k) => [k, spots.get(k)]));
+    // a side that stood before the plan is no link of it, but it is drawn
+    for (const { ps } of fields) if (base.every((k) => ps.some((p) => p.key === k))) { const top = ps.find((p) => !base.includes(p.key)); at.set(top.key, top); }
+    const tops = [...at.keys()], sizes = tops.map((k) => fieldSize([...recipe.base, at.get(k)]) * KM2);
     return { layers: tops.length, sizes: tops.length ? [Math.min(...sizes), Math.max(...sizes)] : null };
   },
   refusals: {

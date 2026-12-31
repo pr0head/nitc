@@ -95,7 +95,7 @@ export function recalc(input, progress) {
 
 function work({ recipe, plan, data, faction, thrown = [], hold, tasks = new Map(), keys = null, color = DEF_COLOR, anew = false, at: when = 0 }, progress) {
   const { type } = recipe, maker = MAKERS[type], { long } = maker, parts = !!maker.parts?.(recipe), { shapes, route = null } = plan;
-  const stock = keys ? (id) => keys.get(id) ?? 0 : undefined, spare = recipe.out.map(coordKey), isBetter = (x, y) => compareWorth(x, y, maker.fieldM?.(recipe)) < 0;
+  const stock = keys ? (id) => keys.get(id) ?? 0 : undefined, spare = recipe.out.map(coordKey);
   recipe = whichStand(type, recipe, data);
   const count = (it) => planSteps({ shapes: it.shapes, route: it.route, thrown, hold, tasks, faction, data, stock, spare });
   const free = (it) => planSteps({ shapes: it.shapes, route: it.route, thrown, tasks, faction, data, stock, spare });
@@ -126,6 +126,7 @@ function work({ recipe, plan, data, faction, thrown = [], hold, tasks = new Map(
   }
   const { g } = fresh, raze = g.raze;
   recipe = fresh.recipe;
+  const fieldM = maker.fieldM?.(recipe, g), isBetter = (x, y) => compareWorth(x, y, fieldM) < 0;
   progress?.(long ? main + 0.03 : 0.7);
 
   // ---- the plan of a drawing ----
@@ -211,14 +212,18 @@ function work({ recipe, plan, data, faction, thrown = [], hold, tasks = new Map(
   // ---- against the one there is ----
   const edits = handEdits(plan), had = present && alone(plan), old = present && worth(plan, open.skip.size ? undefined : present);
   const better = !!best && (!had || isBetter(best.value, had));
+  // A portal left out may have links of the plan that were thrown before. Once they have fallen they are to be thrown again, and
+  // not to it: the drawing there is won't do
+  const parted = (list) => list.filter(({ from, to }) => !spare.includes(from.key) && !spare.includes(to.key));
+  const back = !!present && !edits && !parts && parted(todoOf(present)).length < todoOf(present).length;
   // what the parameters allow of it, and whether that is all
-  const left = parts && present && !edits ? fine(todoOf(had.now)) : null, plain = !!present && !edits && (parts ? fine(todoOf(present)).length === todoOf(present).length : unchanged);
+  const left = back ? parted(todoOf(had.now)) : parts && present && !edits ? fine(todoOf(had.now)) : null, plain = !!present && !edits && !back && (parts ? fine(todoOf(present)).length === todoOf(present).length : unchanged);
   let same = plain && !better;
   if (plain ? had.bars.size : left?.length) {
     const tries = [rest(left ?? todoOf(had.now), true)];
     // a throw the order alone is in the way of may be made from the other end or in another order
     const every = free(whole(unsaid(plan, calculated))), late = new Set(every.total.bad.filter(({ by }) => by.cover).map(({ e }) => e.id));
-    if (late.size) tries.push(rest((parts ? fine : (list) => list)(todoOf(every).filter((e) => late.has(e.id) || !had.bars.has(e.id))), false));
+    if (late.size) tries.push(rest((parts ? fine : parted)(todoOf(every).filter((e) => late.has(e.id) || !had.bars.has(e.id))), false));
     for (const less of tries) if (less && (!best || isBetter(less.value, best.value)) && (!plain || isBetter(less.value, had))) { best = less; same = false; }
     if (best && tries.includes(best) && maker.follows?.(recipe)) {
       const got = drawn(recipe, undefined, undefined, best.next.shapes).made, more = got && dress(got);
@@ -227,7 +232,7 @@ function work({ recipe, plan, data, faction, thrown = [], hold, tasks = new Map(
   }
   // No drawing comes of it, but the one there is can be thrown to the end: over a link that only passes, say
   if (!best) {
-    same = !!present && (!edits || edits === 'order') && !had.bars.size && fine(todoOf(present)).length === todoOf(present).length;
+    same = !!present && !back && (!edits || edits === 'order') && !had.bars.size && fine(todoOf(present)).length === todoOf(present).length;
     if (!same) refuse(fresh.none, helped(fresh.none));
   }
   const { next, ids, pins, portals, lost: gone } = best ?? {};

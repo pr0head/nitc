@@ -234,12 +234,12 @@ export function createLive({ parts, sight, ask, askNames = () => {}, load, check
       near = [...new Set([key, ...s.map((x) => x.portal.key ?? coordKey(x.portal))].filter(Boolean))].slice(0, 3);
       hear(news.update(what));
     },
-    // the plan is shown or hidden
+    // the plan is shown or hidden; a deleted one has nothing to be told of
     turn(on) {
       if (on && !begun) resume();
       const works = watch.on && !['rest', 'stopped'].includes(watch.status().state);
       tick();
-      if (!on && works) say('Слежение на паузе, пока план скрыт', 5000);
+      if (!on && works && plans.active()) say('Слежение на паузе, пока план скрыт', 5000);
     },
     // «Небо» has opened: what a message tells stands there, and it opens at the last of it
     entered() {

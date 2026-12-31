@@ -554,3 +554,30 @@ test('an anchor that throws, by its role: when its eight are gone it takes links
   assert.deepEqual(bare.stats.bare, [3]);
   assert.match(notesText(bare, ['Зона 1', 'Зона 2', 'Зона 3', 'Парк'], 'nest')[0], /^Нет вершин в зонах: Парк\./);
 });
+
+test('a portal left out doesn\'t come back once its links have fallen', () => {
+  let seen = 0;
+  for (const [type, more] of [['star', { way: 'fan' }], ['star', { way: 'wheel' }], ['max', { pass: 'once' }]]) for (let seed = 1; seed <= 6; seed++) {
+    const d = district({ kind: KINDS[seed % 4], n: 20, side: 1000, seed, neutral: 0 }), hub = middle(d), at = (k) => d.portals.find((p) => coordKey(p) === k);
+    const one = recalc({ recipe: emptyRecipe(type, { ring: d.ring, ...(type === 'star' && { base: [hub] }), ...more }), plan: { shapes: [], route: null, area: null }, data: d, faction: 'res' }).next;
+    const todo = steps(one, [], d).steps.flatMap((s) => s.links), half = todo.slice(0, Math.ceil(todo.length / 2)), stand = half.map((e) => ({ id: e.id, a: at(e.from.key), b: at(e.to.key), faction: 'res' }));
+    const out = at(half.flatMap((e) => [e.from.key, e.to.key]).find((k) => type !== 'star' || k !== coordKey(hub))), key = coordKey(out);
+    const recipe = { ...recipeOf({ type, area: one.area, shapes: one.shapes }, d.portals), out: [out] };
+    const two = recalc({ recipe, plan: { ...one, area: cleanRecipe(recipe) }, data: { ...d, links: stand }, faction: 'res', thrown: half.map((e) => e.id) }).next;
+    if (!two) continue;
+    // the other faction takes it
+    const links = stand.filter((l) => coordKey(l.a) !== key && coordKey(l.b) !== key), data = { ...d, links, portals: d.portals.map((p) => (p === out ? { ...p, faction: 'enl' } : p)) };
+    const three = recalc({ recipe: recipeOf({ type, area: two.area, shapes: two.shapes }, d.portals), plan: two, data, faction: 'res', thrown: links.map((l) => l.id).filter((id) => idsOf(two).has(id)), anew: true });
+    if (!three.next) continue;
+    seen++;
+    assert.deepEqual([...idsOf(three.next)].filter((id) => id.includes(key)), [], `${type} ${JSON.stringify(more)} ${seed}`);
+  }
+  assert.ok(seen > 9);
+});
+
+test('a layer with a side that stood before the plan is counted', () => {
+  const [a, b] = [portalAt('a', 0, 0), portalAt('b', 1000, 0)], tops = [300, 600, 900].map((y, i) => portalAt('t' + i, 500, y));
+  const d = { portals: [a, b, ...tops], links: [{ id: 'own', a: tops[1], b: a, faction: 'res' }], fields: [], ring: square(-50, 100, 1050, 1000) };
+  const got = recalc({ recipe: emptyRecipe('nest', { ring: d.ring, base: [a, b] }), plan: { shapes: [], route: null, area: null }, data: d, faction: 'res' });
+  assert.equal(got.stats.layers, 3);
+});
