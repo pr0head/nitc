@@ -9,10 +9,11 @@
 //
 // Medals: the profile lists them; while the medals tab is in view a second
 // request (/agents/{id}/medals, cached with the profile) adds the server's
-// pictures, tier dates and progress. Two blocks: one-off awards (one tier or
-// no metric — Alpha Tester, events) and the tiered medals, each in the
-// server's order (the same place on every card), grey when not earned. The
-// earned tier is the server's; thresholds only show the way to the next one.
+// pictures, tier dates and progress. Two blocks: special awards (one tier or
+// no metric — Alpha Tester, events; or tiers the level does not count —
+// Меценат) and the tiered medals, each in the server's order (the same place
+// on every card), grey when not earned. The earned tier is the server's;
+// thresholds only show the way to the next one.
 // Our own vector set (medal-art.js) stands in until the pictures come, and
 // for a picture that fails to load. Details in the tooltip, and under the
 // grid on a tap (no hover on a phone).
@@ -149,8 +150,9 @@ function medalsHtml({ agent: a, medals }) {
       (share == null ? '' : `<i class="ag-prog"><b style="width:${(share * 100).toFixed(1)}%"></b></i>`) + '</div>';
   };
   const grid = (ms) => `<div class="ag-medals">${ms.map(badge).join('')}</div>`;
-  const special = list.filter((m) => m.special);
-  const tiered = list.filter((m) => !m.special);
+  const isSpecial = (m) => m.special || m.levelEligible === false;
+  const special = list.filter(isSpecial);
+  const tiered = list.filter((m) => !isSpecial(m));
   const earned = tiered.filter((m) => m.tier > 0).length;
   // the credit is for our own pictures: hidden while none is on the card
   const credit = list.every((m) => m.img) ? CREDIT.replace('<div ', '<div hidden ') : CREDIT;

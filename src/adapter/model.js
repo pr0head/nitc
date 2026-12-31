@@ -152,6 +152,11 @@ function cornerPortals(portals, links, fields) {
   return [...out.values()];
 }
 
+// Medals the player's level does not count, tiered or not (Меценат has tiers).
+// The profile does not say which ones they are: the ids known so far keep a
+// medal in its block until the medals themselves come.
+const NOT_FOR_LEVEL = new Set(['patron']);
+
 // Agent profile (/me, /agents): the public card. AP may be int64; JS Number is
 // exact up to 2^53, far above any real AP. next is null at the level cap.
 export function adaptAgent(j) {
@@ -176,6 +181,7 @@ export function adaptAgent(j) {
       metric: m.metric_code || null, tier: m.earned_tier | 0,
       thresholds: (m.thresholds || []).map(num),
       special: (m.thresholds || []).length <= 1 || !m.metric_code,
+      levelEligible: !NOT_FOR_LEVEL.has(m.id),
     })),
   };
 }
