@@ -254,7 +254,7 @@ function work({ recipe, plan, data, faction, thrown = [], hold, tasks = new Map(
   const more = !raze && zone.theirs + zone.links > 0 && inPlan < zone.portals ? razed(recipe, () => progress?.(0.9)) : null;
   // the way of another drawing by the app's own order, of the one chosen without that
   const way = (made) => (made ? free({ shapes: calcShapes(g, made), route: null }) : (same ? had : best.value).now).total.path;
-  const stats = { ...now, zone: { ...zone, used: inPlan }, bare: bare(used), stopped: !!fresh.made?.stopped, ...maker.told?.(g, then, ground, way), barred: same ? old.bars.size : best.told.bars.size,
+  const stats = { ...now, zone: { ...zone, used: inPlan }, bare: bare(used), stopped: !!fresh.made?.stopped, ...maker.told?.(g, then, ground, way, (x) => progress?.(0.9 + x / 10)), barred: same ? old.bars.size : best.told.bars.size,
     more: !!more && more.made.fields.length > now.fields };
   if (same) return { same, better, next: { shapes, route, area: area(shapes, then, route) }, stats, was, lost: null, ask: false };
   const marks = up.filter(([a, b]) => !ids.has(linkKey(a, b))).length;

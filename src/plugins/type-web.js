@@ -8,7 +8,7 @@ const fits = (n) => Number.isInteger(n) && n >= LAYERS.least && n <= LAYERS.most
 export const web = {
   name: 'Паутина', about: 'Поля по кругу, до 3 ключей с портала, но идти далеко', mode: 'web',
   icon: '<path d="M4 33H40L22 3zM22 3L24 13 40 33M4 33L24 13 13 28 40 33M4 33L13 28 27 25 40 33M24 13L27 25"/>',
-  limits: { portals: 150, km: 10 }, around: 0.2,
+  limits: { portals: 300, km: 10 }, around: 0.2,
   anchors: 0, picks: 0,
   zones: { most: 1, title: 'Зона', name: 'Зона плана', step: 'Зона плана' },
   own: [{ key: 'layers', none: 0, fresh: LAYERS.usual, open: (r) => (fits(r.layers) ? r.layers : LAYERS.usual), keep: (r) => fits(r.layers),

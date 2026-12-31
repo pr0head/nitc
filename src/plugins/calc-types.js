@@ -12,7 +12,7 @@
 //   whole    what is left of a drawing without some of its throws is no drawing of the type: the search itself goes on from it
 //   long     the search takes most of the time
 //   fieldM(recipe, g)   how many metres of the way a field is worth when two drawings are compared; Infinity, as where it isn't said: any
-//   told(g, now, ground, way)   what else is said of a drawing chosen, now: planSteps() of it, ground(recipe, map): on another map, way(made): metres of another drawing, way(): of this one → for stats (plan-recalc.js)
+//   told(g, now, ground, way, progress)   what else is said of a drawing chosen, now: planSteps() of it, ground(recipe, map): on another map, way(made): metres of another drawing, way(): of this one → for stats (plan-recalc.js)
 //   follows(recipe)        the drawing follows the one there is: of less of it another may come
 import { maker as max } from './calc-max.js';
 import { maker as nest } from './calc-nest.js';

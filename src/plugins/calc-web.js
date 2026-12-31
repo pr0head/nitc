@@ -28,8 +28,10 @@ function groundOf(g) {
 }
 // how far inside the triangle of p, a and b portal c is, less what it takes to count as inside
 function holds({ x, y, len, n }, p, a, b, c) {
-  const s = (i, j, k) => (x[j] - x[i]) * (y[k] - y[i]) - (y[j] - y[i]) * (x[k] - x[i]), way = s(p, a, b) > 0 ? 1 : -1;
-  return way * s(p, a, c) > INSIDE * len[p * n + a] && way * s(a, b, c) > INSIDE * len[a * n + b] && way * s(b, p, c) > INSIDE * len[b * n + p];
+  const px = x[p], py = y[p], ax = x[a] - px, ay = y[a] - py, bx = x[b] - px, by = y[b] - py, cx = x[c] - px, cy = y[c] - py;
+  const way = ax * by - ay * bx > 0 ? 1 : -1;
+  return way * (ax * cy - ay * cx) > INSIDE * len[p * n + a] && way * (cx * by - cy * bx) > INSIDE * len[b * n + p]
+    && way * ((bx - ax) * (cy - ay) - (by - ay) * (cx - ax)) > INSIDE * len[a * n + b];
 }
 // links the portal has to throw to be the next one after these
 const news = ({ ties, n }, p, list) => list.reduce((sum, q) => sum + (ties[p * n + q] === 1), 0);
@@ -40,7 +42,7 @@ const fresh = ({ ties, n }, p, list) => list.some((q) => ties[p * n + q] !== 2);
 // more; keep: see KEEP. → {ways: metres by how many portals are added (of any three, [0] is the triangle), chain(k): the best
 // one with k more}
 function grow(it, from, most, keep, tell) {
-  const { g, n, ties, len } = it, size = n * n * keep;
+  const { g, n, ties, len, x, y } = it, size = n * n * keep;
   const level = () => ({ c: new Int16Array(size).fill(-1), w: new Float64Array(size).fill(Infinity), of: new Int32Array(size) });
   // among the best of its pair, in the order of the way
   const put = (to, a, b, c, w, of) => {
@@ -56,7 +58,7 @@ function grow(it, from, most, keep, tell) {
   const levels = [level()], ends = [];
   if (from) from.forEach((chain, k) => { const [c, b, a] = chain.slice(-3); put(levels[0], a, b, c, 0, k); });
   else for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) if (ties[a * n + b]) for (let c = 0; c < n; c++) {
-    if (ties[a * n + c] && ties[b * n + c] && g.room[a] >= news(it, a, [b, c]) && g.room[b] >= news(it, b, [c])) put(levels[0], a, b, c, len[c * n + b] + len[b * n + a], 0);
+    if (ties[a * n + c] && ties[b * n + c] && len[c * n + b] + len[b * n + a] < levels[0].w[(a * n + b + 1) * keep - 1] && g.room[a] >= news(it, a, [b, c]) && g.room[b] >= news(it, b, [c])) put(levels[0], a, b, c, len[c * n + b] + len[b * n + a], 0);
   }
   for (;;) {
     const now = levels.at(-1), top = bestOf(now, levels.length === 1 && !from);
@@ -65,16 +67,23 @@ function grow(it, from, most, keep, tell) {
     if (levels.length > most) break;
     tell?.(levels.length / (most + 1));
     const next = level();
-    for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) {
-      const first = (a * n + b) * keep;
-      if (now.c[first] < 0) continue;
+    // Those that end with a, the shortest first: what p adds to each of them is the same, so the first few it can go on from
+    // are the best there are
+    for (let a = 0; a < n; a++) {
+      const ending = [], ax = x[a], ay = y[a];
+      for (let k = a * n * keep; k < (a + 1) * n * keep; k++) if (now.c[k] >= 0) ending.push(k);
+      ending.sort((i, j) => now.w[i] - now.w[j] || i - j);
+      const bs = Int16Array.from(ending, (k) => Math.floor(k / keep) - a * n), cs = Int16Array.from(ending, (k) => now.c[k]);
       for (let p = 0; p < n; p++) {
-        if (!ties[p * n + a] || !ties[p * n + b]) continue;
-        const step = len[p * n + a], worst = (p * n + a) * keep + keep - 1;
-        for (let k = first; k < first + keep && now.c[k] >= 0; k++) {
-          if (now.w[k] + step >= next.w[worst]) break;
-          const c = now.c[k];
-          if (ties[p * n + c] && holds(it, p, a, b, c) && fresh(it, p, [a, b, c]) && g.room[p] >= news(it, p, [a, b, c])) put(next, p, a, b, now.w[k] + step, k);
+        if (!ties[p * n + a]) continue;
+        const px = x[p], py = y[p], dx = ax - px, dy = ay - py;
+        for (let i = 0, found = 0; i < bs.length && found < keep; i++) {
+          const b = bs[i], c = cs[i], k = ending[i];
+          // on both sides of the line of p and a, as most are, is soon seen
+          if ((dx * (y[b] - py) - dy * (x[b] - px)) * (dx * (y[c] - py) - dy * (x[c] - px)) <= 0) continue;
+          if (!ties[p * n + b] || !ties[p * n + c] || !holds(it, p, a, b, c) || !fresh(it, p, [a, b, c]) || g.room[p] < news(it, p, [a, b, c])) continue;
+          put(next, p, a, b, now.w[k] + len[p * n + a], k);
+          found++;
         }
       }
     }
@@ -91,7 +100,12 @@ function grow(it, from, most, keep, tell) {
     },
   };
 }
-const inZone = (it, tell) => it.whole ??= grow(it, null, LAYERS.most - 1, KEEP.find(([n]) => it.n <= n)[1], tell);
+// the webs of the zone of so many layers and fewer
+function inZone(it, layers, tell) {
+  const { whole } = it;
+  if (!whole || (whole.layers < layers && whole.ways.length === whole.layers)) it.whole = { layers, ...grow(it, null, layers - 1, KEEP.find(([n]) => it.n <= n)[1], tell) };
+  return it.whole;
+}
 const from = (it, chains, most) => grow(it, chains, most, HERE);
 
 // The chains of a drawing as places on the ground, -1 for a portal that isn't there. links: [[a, b]], points
@@ -154,7 +168,7 @@ export const maker = {
     // It goes elsewhere only where the player was told so: there is no room for one layer more here. Or it has lost some
     // of them with a portal left out
     if (!chain || (!thrown.length && chain.length < want && (chain.length < was || (step && chain.length === was)))) {
-      const zone = inZone(it, progress), most = zone.ways.length + 2;
+      const zone = inZone(it, Math.min(recipe.layers + 1, LAYERS.most), progress), most = zone.ways.length + 2;
       if (most > (chain?.length ?? 2)) chain = zone.chain(Math.min(want, most) - 3);
     }
     let made = null;
@@ -165,11 +179,11 @@ export const maker = {
   whole: true,
   // now, most: layers, of the drawing and here at most; more: metres for one more, null: there is none; moves: it would be in
   // another place; held: the player's own links are gone round and there are fewer layers than asked for
-  told(g, { plan, beside }, ground, way) {
+  told(g, { plan, beside }, ground, way, tell) {
     const it = groundOf(g), chains = chainsOn(g, linksIn([...plan.links, ...plan.skipped], plan.fieldList, beside));
     if (!chains.length || chains[0].includes(-1)) return {};
     const now = chains[0].length - 2, here = from(it, chains, LAYERS.most - now), scale = { now, most: now + here.ways.length - 1, more: null, moves: false, held: now < g.recipe.layers && g.standing.length > 0 };
-    const moves = here.ways.length < 2, one = !moves ? here.chain(1) : now < LAYERS.most && !g.thrown.length && inZone(it).ways.length > now ? inZone(it).chain(now) : null;
+    const moves = here.ways.length < 2, one = !moves ? here.chain(1) : now < LAYERS.most && !g.thrown.length && inZone(it, now + 1, tell).ways.length > now ? inZone(it, now + 1).chain(now) : null;
     const made = one && thrownBy(g, one);
     return { scale: made ? { ...scale, moves, more: way(made) - way() } : { ...scale, most: now } };
   },

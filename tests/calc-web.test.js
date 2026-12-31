@@ -182,6 +182,16 @@ test('a portal with hardly a link left isn\'t given more than it can throw', () 
   assert.equal(now.total.bad.length, 0);
   assert.equal(now.total.fields, 3 * spots(got.next).size - 8);
 });
+test('a large zone is worked out too, up to what is said to be the most', () => {
+  const d = calm(300, 1), got = make(d), more = calm(301, 1);
+  assert.equal(got.stats.scale.now, LAYERS.usual);
+  assert.equal(got.stats.bad, 0);
+  // a page that hears nothing for long takes the worker for lost: there is a word of the search after the drawing as well
+  const p = planOf(got), told = [];
+  recalc({ recipe: { ...recipeOf(p), layers: 24 }, plan: p, data: calm(60, 1), faction: 'res' }, (x) => told.push(x));
+  assert.ok(told.length > 3 && told.every((x) => x >= 0 && x <= 1));
+  assert.deepEqual([make(more).error.code, make(more).error.max], ['many', 300]);
+});
 test('too few portals, or none that can be joined: it is said', () => {
   const three = [portalAt('a', 0, 0), portalAt('b', 900, 0), portalAt('c', 400, 700)], d = (portals) => ({ portals, links: [], fields: [], corners: [], truncated: {}, observedAt: 1, ring: square(-50, -50, 1000, 1000) });
   assert.equal(make(d(three.slice(0, 2))).error.code, 'few');
