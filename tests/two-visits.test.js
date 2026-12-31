@@ -215,3 +215,31 @@ test('the label of a portal with many steps: the first three, or those from the 
   assert.deepEqual([1, 7, 10, 19, 22, 5].map((here) => of(8, here)), ['1, 3, 7…', '1, 3, 7…', '…10, 13, 16…', '…16, 19, 22', '…16, 19, 22', '1, 3, 7…']);
   assert.equal(of(3, 7), '1, 3, 7');
 });
+
+test('the portal to finish at is never the first step instead, and the list stays as it is to the end', () => {
+  // two fields over one side
+  const at = (id, y, x) => ({ id, name: id, lat: 55.7 + y / 1000, lng: 37.6 + x / 1000, faction: 'res', level: 8, resoCount: 8 });
+  const [A, B, C, D] = [at('A', 0, 0), at('B', 0, 10), at('C', 6, 5), at('D', 12, 4)], tri = (...v) => ({ type: 'polygon', color: '#a24ac3', latLngs: v.map(({ lat, lng }) => ({ lat, lng })) });
+  const two = { shapes: [tri(A, B, C), tri(A, B, D)], route: null, thrown: [], faction: 'res', data: { portals: [A, B, C, D], links: [], fields: [], observedAt: 1 } };
+  for (const p of [A, B, C, D]) {
+    const got = planSteps({ ...two, ...sayEdge(two, 'end', p) }), of = got.steps.filter((s) => s.portal.key === coordKey(p) && s.todo.length);
+    if (of.length) assert.equal(got.steps.filter((s) => s.todo.length).at(-1), of.at(-1), p.id);
+  }
+  // one pass: throw after throw
+  let asked = 0;
+  for (let seed = 1; seed <= 12; seed++) {
+    const data = zone(seed, true), one = recalc({ recipe: emptyRecipe('max', { ring, pass: 'once' }), plan: { shapes: [], route: null, area: null }, data, faction: 'res', anew: true }).next;
+    const input = { shapes: one.shapes, route: one.route, thrown: [], faction: 'res', data }, free = planSteps(input), first = free.steps.find((s) => s.todo.length).portal.key;
+    for (const s of free.steps.filter((x) => x.todo.length && x.portal.key !== first).slice(0, 4)) {
+      const said = { ...input, ...sayEdge(input, 'end', s.portal) }, got = planSteps(said), order = (x) => x.steps.flatMap((q) => q.todo.map((e) => e.id)), all = order(got);
+      asked++;
+      // the one with the link most fields share stays where it was: put off, it would lose them
+      const list = got.steps.filter((q) => q.todo.length), i = list.findIndex((q) => q.portal.key === s.portal.key);
+      assert.ok(i === list.length - 1 || i === free.steps.indexOf(s), `${seed} ${s.portal.id}: ${i}`);
+      if (got.total.bad.length) continue;
+      const hold = new Map([[GOES, got.ends]]);
+      for (const n of [1, Math.ceil(all.length / 2)]) assert.deepEqual(order(planSteps({ ...said, thrown: all.slice(0, n), hold })), all.slice(n), `${seed} ${s.portal.id} after ${n}`);
+    }
+  }
+  assert.ok(asked > 20);
+});

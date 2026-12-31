@@ -577,7 +577,9 @@ export function planSteps(input) {
     const tries = [];
     const worth = quick();
     for (const start of first) for (const end of last) {
-      if (end && ((free[1] && (end === start || (begun && end === here))) || (!both && start))) continue; // nor is the player sent from the step begun to come back to it
+      // It doesn't begin where it is to finish, but where the player says both. Nor is the player sent from the step begun to
+      // come back to it, but where it was to finish there already
+      if (end && ((end === start && !begun && (free[0] || free[1])) || (free[1] && begun && (end === start || (end === here && end !== goes?.[1]))) || (!both && start))) continue;
       const steps = orders.walk(start, end);
       tries.push({ steps, start, end, ...worth(steps) });
     }

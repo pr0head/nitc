@@ -314,8 +314,9 @@ export function createOrder(r, data, thrown = [], { calc = false, out = new Set(
       const from = steps.findIndex((s) => (marked.length ? s === here : true) && s.portal.key === start && (!late.includes(s) || s === here)), first = steps.findIndex((s) => !over(s));
       if (from > first) steps.splice(first, 0, ...steps.splice(from, 1));
       const to = end === start ? -1 : steps.map((s) => s.portal.key === end && !over(s)).lastIndexOf(true);
-      // but the base of a nest: put off, it would close all the fields over it at once, and only one on each side would be made
-      if (to >= 0 && !steps[to].links.some((e) => e.id === base && !initial.has(e.id))) steps.push(...steps.splice(to, 1));
+      // but the base of a nest: put off, it would close all the fields over it at once, and only one on each side would be made.
+      // Thrown already, its step goes on where it is
+      if (to >= 0 && !steps[to].links.some((e) => e.id === base && (!initial.has(e.id) || steps[to] === here))) steps.push(...steps.splice(to, 1));
     }
     return steps;
   }
