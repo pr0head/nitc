@@ -29,7 +29,7 @@ const plain = (html) => html.replace(/></g, '>\n<').split('\n').map((t) => '  ' 
 function shown([type, said]) {
   const recipe = emptyRecipe(type, { ring: D.ring, ...said }), got = recalc({ recipe, plan: { shapes: [], route: null, area: null }, data: D, faction: 'res', keys: new Map(D.portals.map((p) => [p.id, 2])) });
   const plan = { type, shapes: [], route: null, area: cleanRecipe(recipe), ...got.next }, now = planSteps({ shapes: plan.shapes, route: plan.route, faction: 'res', data: D });
-  const work = { busy: null, ask: null, error: null, last: got.error ? null : got, edits: null, changed: false, close() {} };
+  const work = { busy: null, ask: null, error: null, still: true, last: got.error ? null : got, edits: null, changed: false, close() {} };
   const numbers = plan.shapes.length ? numbersOf(now, recipeOf(plan)) : null;
   let box = null;
   const it = createParams({ map, dock: { add: (_, o) => { box = o.el; }, fit() {}, toPortal() {}, setFold() {} }, ov: {}, pane: 'p', nameAt: () => '', idAt: (p) => p.id, card() {}, plan: () => plan, recipe: () => recipeOf(plan), work,

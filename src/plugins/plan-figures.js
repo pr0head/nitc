@@ -38,7 +38,7 @@ export function figures(now, recipe) {
   const spots = new Map(all.flatMap((e) => [[e.a.key, e.a], [e.b.key, e.b]]));
   return {
     fields: total.fields, links: plan.links.length, path: total.path, ap: total.ap, portals: plan.portals.length, bad: total.bad.length, skipped: plan.skipped.length,
-    ...KINDS[recipe.type].numbers({ links: plan.links, all, spots, base, recipe, fields: plan.fieldList }), // all: the links left out too; fields: as they are drawn
+    ...KINDS[recipe.type].numbers({ links: plan.links, all, spots, base, recipe, fields: plan.fieldList, thrown: now.marks, beside: now.beside }), // all: the links left out too; fields: as they are drawn
   };
 }
 // What the panel shows of the plan as it is: the figures, and used: how many of its portals are in the zones.

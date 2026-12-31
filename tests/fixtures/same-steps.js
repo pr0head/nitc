@@ -1,6 +1,7 @@
 // The steps of a plan as text, for two of them to be compared: every object of the result once, with what
-// refers to it, and what its functions answer. The arcs worked out on the way are not of it.
-const ASIDE = new Set(['arc', 'sides', 'banks']);
+// refers to it, and what its functions answer. The arcs worked out on the way are not of it,
+// nor what the map has beside the plan.
+const ASIDE = new Set(['beside', 'arc', 'sides', 'banks']);
 export function graphText(root) {
   const ids = new Map(), out = [];
   const say = (v) => {

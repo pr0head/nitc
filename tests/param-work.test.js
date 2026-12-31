@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createDrawBook } from '../src/plugins/draw-book.js';
 import { createParamWork } from '../src/plugins/param-work.js';
-import { compareText, doneText, errorText, lostText, moreText, nestMore, nestText, notesText, sameText, staleText, sumText } from '../src/plugins/param-words.js';
+import { compareText, doneText, errorText, lostText, moreText, nestMore, nestText, notesText, sameText, scaleText, staleText, sumText } from '../src/plugins/param-words.js';
 import { removeLinks } from '../src/plugins/draw-links.js';
 import { figures } from '../src/plugins/plan-figures.js';
 import { recalc } from '../src/plugins/plan-recalc.js';
@@ -388,4 +388,37 @@ test('a zone called anew before the answer: «Оставить как есть»
   assert.deepEqual([u.plan.area.names, u.plan.area.out], [['Юг'], undefined]);
   u.work.change('Портал возвращён', { ...u.recipe(), ...{ out: [D.portals.find((p) => u.plan.shapes[0].latLngs.some((q) => coordKey(q) === coordKey(p)) && !u.plan.area.base.some((q) => coordKey(q) === coordKey(p)))] } }); await u.land(); u.work.rename(0, 'Центр'); u.work.apply();
   assert.deepEqual([u.plan.area.names, u.plan.area.out.length], [['Центр'], 1]);
+});
+
+test('a number of the plan: what one more comes to, and why there are no more or no fewer', () => {
+  const ends = { least: 3, most: 24 }, told = { now: 8, most: 12, more: 709.4, moves: false, held: false };
+  assert.deepEqual(scaleText(told, ends, 8, 0), { price: 'ещё слой: путь около +709 м', notes: ['На этом месте выйдет до 12 слоёв'] });
+  assert.deepEqual(scaleText({ ...told, most: 9 }, ends, 8, 0).notes, []);
+  assert.deepEqual(scaleText({ ...told, most: 8, moves: true, more: -300 }, ends, 8, 0), { price: 'ещё слой: в другом месте зоны, путь около −300 м', notes: [] });
+  assert.deepEqual(scaleText({ ...told, most: 8, more: null, held: true }, ends, 8, 0), { price: '', notes: ['Больше слоёв в этой зоне не выйдет', 'Свои линки план обходит, из-за них слоёв может быть меньше'] });
+  assert.deepEqual(scaleText({ ...told, most: 8, more: null }, ends, 8, 8).notes, ['Больше слоёв на этом месте не выйдет', 'Меньше нельзя: линки этих слоёв уже кинуты']);
+  assert.deepEqual(scaleText(told, ends, 24, 0), { price: '', notes: ['Больше 24 слоёв план не строит'] });
+  // nothing is known but what is thrown
+  assert.deepEqual(scaleText(null, ends, 8, 8), { price: '', notes: ['Меньше нельзя: линки этих слоёв уже кинуты'] });
+  assert.deepEqual(scaleText(null, ends, 8, 0), { price: '', notes: [] });
+});
+test('fewer layers have come out than asked for: the same number can be asked for again, and nothing is lost by it', async () => {
+  const u = await open({ type: 'web', said: { layers: 24 } }), was = u.all(), runs = u.runs;
+  assert.ok(u.work.last.stats.tall < 24);
+  assert.equal(u.recipe().layers, 24);
+  u.work.look();
+  await u.land();
+  assert.equal(u.runs, runs + 1);
+  assert.equal(u.work.busy, null);
+  assert.deepEqual(u.all().shapes, was.shapes);
+  assert.equal(u.work.last.stats.scale.more, null);
+});
+test('what a calculation has told is known to be of before the throws', async () => {
+  const u = await open({ type: 'web', said: { layers: 5 } });
+  assert.equal(u.work.still, true);
+  u.thrown = [...sideIds(u.plan.shapes)].slice(0, 3);
+  assert.equal(u.work.still, false);
+  u.work.look();
+  await u.land();
+  assert.equal(u.work.still, true);
 });

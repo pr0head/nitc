@@ -680,11 +680,13 @@ export function planSteps(input) {
   let most = null;
   const clean = !sum.bad.length && !sum.lost && !plan.skipped.length;
   const failed = new Set(sum.bad.map(({ e }) => e.id)), made = plan.links.length - failed.size;
+  const drawnIds = new Set([...plan.links, ...plan.skipped].map((e) => e.id)), drawnAt = new Set([...plan.links, ...plan.skipped].flatMap((e) => [e.a.key, e.b.key]));
   return wrapSteps({
     plan, steps, hurdles, standing,
     throws,                       // the links still to throw
     own: list.own,                // is the order the player's
     marks: up,                    // the marked links that stand
+    beside: faction ? seenLinks.filter((q) => q.faction === faction && !drawnIds.has(q.key) && isUp(q.key) && q.key.split('|').every((k) => drawnAt.has(k))).map((q) => q.key) : [], // the faction's that stand between two portals of the plan and are not of it
     // fields: that close, drawn as triangles or not; of: with nothing in the way, worked out
     // when it is asked for
     total: { fields: sum.fields, get of() { return most ??= clean && !went.length ? sum.fields : Math.max(sum.fields, fieldsOf(shapes, route)); }, clean, path: sum.path, bad: sum.bad, ap: made * GAME.apMake.link + sum.fields * GAME.apMake.field },

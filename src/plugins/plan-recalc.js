@@ -112,7 +112,9 @@ function work({ recipe, plan, data, faction, thrown = [], hold, tasks = new Map(
   const unchanged = plan.area?.made?.[1] === recipeHash(recipe); // the drawing was made by these parameters
   // made in another way of the same type («Один проход», say): that drawing is nothing to begin with
   const otherWay = KINDS[type].own.some(({ key, control }) => control?.list?.some(([v]) => v !== recipe[key] && plan.area?.made?.[1] === recipeHash({ ...recipe, [key]: v })));
-  const drawn = (r, tell, more, of = shapes) => draw({ recipe: r, ground, links: otherWay ? [] : [...links.values()], search: { fresh: anew || unchanged, again: anew && unchanged, ...more }, was: mine, shapes: of, rebased: (x) => rebased(plan.area, x), progress: tell });
+  // nothing but a parameter that is a number was changed
+  const stepped = unchanged || KINDS[type].own.some(({ key, control }) => control?.scale && Array.from({ length: control.scale.most - control.scale.least + 1 }, (_, i) => control.scale.least + i).some((v) => plan.area?.made?.[1] === recipeHash({ ...recipe, [key]: v })));
+  const drawn = (r, tell, more, of = shapes) => draw({ recipe: r, ground, links: otherWay ? [] : [...links.values()], search: { fresh: anew || unchanged, again: anew && unchanged, step: stepped, ...more }, was: mine, shapes: of, rebased: (x) => rebased(plan.area, x), progress: tell });
   // what comes of the same parameters with the links in the way taken down, or null
   const razed = (r, tell) => { try { const got = drawn({ ...r, capture: true }, tell, { fresh: true }); return got.made && got; } catch (error) { if (error instanceof Refusal) return null; throw error; } };
 
@@ -250,7 +252,9 @@ function work({ recipe, plan, data, faction, thrown = [], hold, tasks = new Map(
   const then = same ? present : counted(next, best.told), now = same ? was : told(next, then, () => count(whole(next)));
   // would there be more with the links in the way taken down
   const more = !raze && zone.theirs + zone.links > 0 && inPlan < zone.portals ? razed(recipe, () => progress?.(0.9)) : null;
-  const stats = { ...now, zone: { ...zone, used: inPlan }, bare: bare(used), stopped: !!fresh.made?.stopped, ...maker.told?.(g, then, ground), barred: same ? old.bars.size : best.told.bars.size,
+  // the way of another drawing by the app's own order, of the one chosen without that
+  const way = (made) => (made ? free({ shapes: calcShapes(g, made), route: null }) : (same ? had : best.value).now).total.path;
+  const stats = { ...now, zone: { ...zone, used: inPlan }, bare: bare(used), stopped: !!fresh.made?.stopped, ...maker.told?.(g, then, ground, way), barred: same ? old.bars.size : best.told.bars.size,
     more: !!more && more.made.fields.length > now.fields };
   if (same) return { same, better, next: { shapes, route, area: area(shapes, then, route) }, stats, was, lost: null, ask: false };
   const marks = up.filter(([a, b]) => !ids.has(linkKey(a, b))).length;

@@ -22,7 +22,7 @@
 //                       open(area): as the app has it, keep(area, base): whether it is worth storing, control: none, if the player
 //                       has no say in it: {title, list: [[value, text]]} to choose from, {text} of a box, {title, scale: {least, most}}
 //                       a number, above all the rest; with undo, what is said of it taken back. What a calculation tells of the
-//                       number is in stats.scale (calc-web.js), the one drawn is `tall` of numbers()}]
+//                       number is in stats.scale (calc-web.js), the one drawn and the least there may be are `tall` and `least` of numbers()}]
 //   short(n, keys)      the portals that lack nothing but keys are one line of «Шаги», this one: how many there are, and how many keys
 //   ground              what the calculation takes of the map (calc-base.js): beyond: portals and links out of the zones too, over: what
 //                       lies across the base may be taken down

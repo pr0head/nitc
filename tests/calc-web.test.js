@@ -1,7 +1,7 @@
 // «Паутина» (calc-web.js): what is worked out is a web, is as large as asked for if it can be, and stays where it is
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { coordKey, fieldTest, linkKey } from '../src/game/link-rules.js';
+import { coordKey, fieldTest } from '../src/game/link-rules.js';
 import { calcGround } from '../src/plugins/calc-base.js';
 import { maker } from '../src/plugins/calc-web.js';
 import { calcShapes } from '../src/plugins/calc-shapes.js';
@@ -23,7 +23,8 @@ const planOf = (got) => ({ type: 'web', ...got.next });
 const change = (d, p, said, more = {}) => recalc({ recipe: { ...recipeOf(p), ...said }, plan: p, data: d, faction: 'res', ...more });
 const pointsOf = (key) => { const [lat, lng] = key.split(',').map(Number); return { lat, lng }; };
 const linksOf = (shapes) => [...sideIds(shapes)].map((id) => id.split('|').map(pointsOf));
-const chainOf = (p, d) => { const up = new Set(d.links.filter((l) => l.faction === 'res').map((l) => linkKey(l.a, l.b))); return chainsOf(linksOf(p.shapes), (a, b) => up.has([a, b].sort().join('|')))[0]; };
+// d: with the player's own links of the map too
+const chainOf = (p, d = { links: [], fields: [] }) => { const mine = [...d.links.map((l) => [l.faction, l.a, l.b]), ...d.fields.flatMap((f) => f.v.map((q, i) => [f.faction, q, f.v[(i + 1) % 3]]))], at = spots(p); return chainsOf([...linksOf(p.shapes), ...mine.filter(([f, ...ends]) => f === 'res' && ends.every((q) => at.has(coordKey(q)))).map(([, ...ends]) => ends)])[0]; };
 const spots = (p) => new Set([...sideIds(p.shapes)].flatMap((id) => id.split('|')));
 const stepsOf = (p, d, more = {}) => planSteps({ shapes: p.shapes, route: p.route, faction: 'res', data: d, ...more });
 
@@ -34,7 +35,7 @@ test('a web without ready sides: three links and three fields a portal, three ke
     const p = planOf(got), n = spots(p).size, now = stepsOf(p, d), { scale } = got.stats;
     assert.equal(chainOf(p, d)?.length, n, tell);
     assert.deepEqual([now.plan.links.length, now.total.fields, now.total.bad.length], [3 * n - 6, 3 * n - 8, 0], tell);
-    assert.ok(now.plan.portals.every((q) => q.inc <= 5 && q.out <= 8), tell);
+    assert.ok(now.plan.portals.every((q) => q.inc <= 3 && q.out <= 3), tell);
     assert.equal(walk(p.shapes, d, { said: tell }), 3 * n - 8);
     assert.deepEqual([scale.now, got.stats.tall], [n - 2, n - 2], tell);
     assert.ok(n - 2 === layers || (n - 2 < layers && scale.more == null), `${tell}: ${n - 2}`);
@@ -143,9 +144,8 @@ test('what is thrown stays, in whatever order, and no layer of it can be taken o
       assert.ok(!got.error, `${tell} ${JSON.stringify(got.error)}`);
       const next = planOf(got), sides = sideIds(next.shapes), { scale } = got.stats;
       assert.ok(thrown.every((id) => sides.has(id)), tell);
-      if (!scale) continue;
-      assert.ok(scale.now >= scale.least && !scale.moves, tell);
-      if (said.layers === 3 && scale.now === scale.least) held++;
+      assert.ok(scale.now >= got.stats.least && !scale.moves, tell);
+      if (said.layers === 3 && scale.now === got.stats.least) held++;
     }
   }
   assert.ok(held > 20);
@@ -157,10 +157,10 @@ test('«Пересчитать»: the web moves only for a better one', () => {
     assert.equal(change(d, planOf(got), {}, { anew: true }).same, true, 'and stays there');
   }
 });
-test('a drawing edited by hand is no web any more: it is worked out from nothing, and asked about', () => {
-  const d = calm(40, 1), p = planOf(make(d, 8)), [gone] = sideIds(p.shapes), cut = { ...p, shapes: p.shapes.filter((s) => !sideIds([s]).has(gone)) }, got = change(d, cut, { layers: 7 });
+test('a drawing edited by hand: what is left of the web stays where it is, and it is asked about', () => {
+  const d = calm(40, 1), p = planOf(make(d, 8)), [gone] = sideIds(p.shapes), cut = { ...p, shapes: p.shapes.filter((s) => !sideIds([s]).has(gone)) }, was = chainOf(cut), got = change(d, cut, { layers: 7 });
   assert.equal(got.ask, true);
-  assert.ok(chainOf(got.next, d));
+  assert.ok(was.length > 3 && was.filter((k) => spots(got.next).has(k)).length >= was.length - 1);
 });
 
 test('the player\'s own links: gone round, and it is said if there are fewer layers than asked for', () => {
@@ -169,8 +169,9 @@ test('the player\'s own links: gone round, and it is said if there are fewer lay
     const d = busy(50, seed, 'even', 20), got = make(d);
     if (got.error) continue;
     const { scale } = got.stats;
-    assert.equal(scale.held, scale.now < LAYERS.usual);
-    if (scale.held) said++;
+    const all = make({ ...d, links: d.links.filter((l) => l.faction !== 'res'), fields: d.fields.filter((f) => f.faction !== 'res') }).stats.scale;
+    assert.ok(!all.held && all.now >= scale.now);
+    if (all.now > scale.now) { assert.equal(scale.held, true); said++; }
   }
   assert.ok(said > 0);
   assert.equal(make(calm(20, 1)).stats.scale.held, false);
@@ -198,4 +199,77 @@ test('an order of the player\'s own and a layer more: nothing of the plan is los
   const d = calm(40, 3), p = planOf(make(d, 7)), input = { ...p, thrown: [], faction: 'res', data: d }, own = { ...p, ...keepOrder(input, stepsOf(p, d).steps) }, got = change(d, own, { layers: 8 });
   assert.equal(stepsOf(got.next, d).total.bad.length, 0);
   assert.equal(got.stats.scale.now, 8);
+});
+
+// the map once the plan is built: its links and its fields are the player's own
+function built(d, p) {
+  const by = new Map(d.portals.map((q) => [coordKey(q), q])), mine = (q) => ({ ...by.get(q), faction: 'res', level: 8, resoCount: 8 }), sides = [...sideIds(p.shapes)].map((id) => id.split('|')), used = spots(p);
+  return { ...d, portals: d.portals.map((q) => (used.has(coordKey(q)) ? mine(coordKey(q)) : q)), links: sides.map(([a, b], i) => ({ id: 'w' + i, a: mine(a), b: mine(b), faction: 'res' })),
+    fields: p.shapes.filter((s) => s.type === 'polygon').map((s, i) => ({ id: 'f' + i, faction: 'res', v: s.latLngs.map((q) => mine(coordKey(q))) })) };
+}
+test('a web of the player\'s own stands there: another one is drawn beside it or round it, never the same again', () => {
+  let made = 0;
+  for (const kind of PLACES) for (const seed of [1, 2]) {
+    const d = calm(50, seed, kind), p = planOf(make(d, 5)), there = built(d, p), got = make(there, 6), tell = `${kind} ${seed}`;
+    if (got.error) continue;
+    made++;
+    const next = planOf(got), now = stepsOf(next, there), stood = sideIds(p.shapes), { scale, tall } = got.stats;
+    assert.equal(now.total.bad.length, 0, tell);
+    assert.equal(tall, scale.now, tell);
+    // every layer but the first has a link of its own
+    const chain = chainOf(next, there);
+    chain.forEach((k, i) => { if (i > 2) assert.ok([1, 2, 3].some((j) => !stood.has([k, chain[i - j]].sort().join('|'))), tell); });
+    assert.ok(now.total.fields >= tall - 1, tell);
+  }
+  assert.ok(made >= 6, `${made}`);
+});
+test('several layers more at once: the web stays where it is all the same, and grows as far as it was told', () => {
+  let short = 0;
+  for (const kind of PLACES) for (const seed of [1, 5, 9]) {
+    const d = calm(40, seed, kind), got = make(d, 6), p = planOf(got), { scale } = got.stats;
+    if (scale.moves || scale.more == null) continue;
+    for (const by of [2, 4]) {
+      const next = change(d, p, { layers: scale.now + by }), tell = `${kind} ${seed} ${by}`;
+      assert.ok([...spots(p)].every((k) => spots(next.next).has(k)), tell);
+      assert.equal(next.stats.scale.now, Math.min(scale.most, scale.now + by), tell);
+      if (scale.most < scale.now + by) short++;
+    }
+  }
+  assert.ok(short > 0);
+});
+test('the price of a layer is what the way comes to with it, here or in another place', () => {
+  const met = { here: 0, there: 0 };
+  for (const kind of PLACES) for (const seed of [1, 2, 3]) {
+    const d = calm(40, seed, kind), got = make(d, 7), { scale } = got.stats;
+    if (scale.more == null) continue;
+    const next = change(d, planOf(got), { layers: scale.now + 1 });
+    assert.ok(Math.abs(next.stats.path - got.stats.path - scale.more) < 1, `${kind} ${seed}: ${scale.more}, ${next.stats.path - got.stats.path}`);
+    met[scale.moves ? 'there' : 'here']++;
+  }
+  assert.ok(met.here > 3 && met.there > 0, JSON.stringify(met));
+});
+test('one link is thrown and a portal is left out: the larger part of the web goes on', () => {
+  let n = 0, few = 0;
+  for (const kind of PLACES) for (const seed of [1, 3]) {
+    const d = calm(32, seed, kind), got = make(d, 8), p = planOf(got), [first] = stepsOf(p, d).steps.flatMap((s) => s.links.map((e) => e.id));
+    for (const key of chainOf(p).filter((_, i) => i % 3 === seed % 3)) {
+      const next = change(d, p, { out: [pointsOf(key)] }, { thrown: [first] });
+      assert.ok(sideIds(next.next.shapes).has(first));
+      n++;
+      if (next.stats.fields <= got.stats.fields / 2) few++;
+    }
+  }
+  assert.ok(n > 20 && few <= n / 8, `${few} of ${n}`);
+});
+test('the web goes nowhere once something is thrown', () => {
+  let shut = 0;
+  for (const kind of PLACES) for (const seed of [1, 2, 3]) {
+    const d = calm(40, seed, kind), got = make(d, 9), p = planOf(got), thrown = stepsOf(p, d).steps.flatMap((s) => s.links.map((e) => e.id)).slice(0, 4);
+    if (!got.stats.scale.moves) continue;
+    const next = change(d, p, { layers: got.stats.scale.now + 1 }, { thrown });
+    assert.ok([...spots(p)].every((k) => spots(next.next).has(k)));
+    assert.deepEqual([next.stats.scale.moves, next.stats.scale.more], [false, null]);
+    shut++;
+  }
+  assert.ok(shut > 0);
 });

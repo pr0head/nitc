@@ -471,7 +471,7 @@
 расчёт: есть
 имя: «»
 хранится: ring,mode,capture,start,layers,made,seen,held 2fad0pj44by
-числа: {"fields":22,"links":24,"path":5854.575997618695,"ap":35012,"portals":10,"bad":0,"skipped":0,"tall":8,"used":10}
+числа: {"fields":22,"links":24,"path":5854.575997618695,"ap":35012,"portals":10,"bad":0,"skipped":0,"tall":8,"least":0,"used":10}
   <p class="pp-main">Полей: 22 · линков: 24 · путь 5,9 км</p>
   <p class="pp-more">Порталов в зоне: 30, в плане: 10, ≈ 35 012 AP</p>
   <div class="pg-row">
@@ -506,7 +506,7 @@
 расчёт: есть
 имя: «»
 хранится: ring,mode,capture,start,layers,made,seen,held 1fukfdpfrap
-числа: {"fields":13,"links":15,"path":2008.27001497655,"ap":20945,"portals":7,"bad":0,"skipped":0,"tall":5,"used":7}
+числа: {"fields":13,"links":15,"path":2008.27001497655,"ap":20945,"portals":7,"bad":0,"skipped":0,"tall":5,"least":0,"used":7}
   <p class="pp-main">Полей: 13 · линков: 15 · путь 2,0 км</p>
   <p class="pp-more">Порталов в зоне: 30, в плане: 7, ≈ 20 945 AP</p>
   <div class="pg-row">
@@ -517,7 +517,7 @@
   <button type="button" class="ui-btn pp-step" data-act="layers" data-v="-1" aria-label="Слоёв в центре: меньше">−</button>
   <b aria-live="polite">5</b>
   <button type="button" class="ui-btn pp-step" data-act="layers" data-v="1" aria-label="Слоёв в центре: больше">+</button>
-  <span>ещё слой: путь около +1,1 км</span>
+  <span>ещё слой: путь около +1,4 км</span>
   </div>
   <p class="pp-hint">На этом месте выйдет до 8 слоёв</p>
   <h4>Зона</h4>

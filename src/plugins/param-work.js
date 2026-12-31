@@ -19,7 +19,7 @@ const nothing = () => ({ error: null, ask: null, note: null, stale: false });
 export function createParamWork({ plan, recipe, book, calc, facts, say, onChange, seen = () => {}, later = setTimeout, never = clearTimeout }) {
   let state = nothing(), timer = null, own = false; // own: the calculation is of «Пересчитать», not of a change
   const pending = new Set(); // the entries of the undo whose parameters have no drawing yet
-  const last = new Map(); // plan → {made, result}: what its last calculation left to be said
+  const last = new Map(); // plan → {made, thrown, result}: what its last calculation left to be said
 
   const print = () => { const p = plan(); return JSON.stringify([p?.id, p?.shapes, p?.route ?? null, nameless(p?.area) ?? null, [...facts().thrown]]); };
   function halt() { never(timer); timer = null; calc.stop(); }
@@ -43,6 +43,7 @@ export function createParamWork({ plan, recipe, book, calc, facts, say, onChange
     else take(result, what);
     onChange();
   }
+  const marks = () => JSON.stringify([...facts().thrown]);
   const noted = (area) => JSON.stringify([area?.seen ?? null, area?.held ?? null]);
   // told: the player has just read what would be lost
   function take(result, what, { told = false } = {}) {
@@ -51,7 +52,7 @@ export function createParamWork({ plan, recipe, book, calc, facts, say, onChange
     // the same drawing, but the anchors were to be picked anew, and those picked are to be kept
     if (!same || !sameRecipe(next.area, plan().area)) book.work(next, own ? 'План возвращён' : undefined);
     else if (noted(next.area) !== noted(plan().area)) seen({ seen: next.area?.seen ?? null, held: next.area?.held ?? null });
-    last.set(plan().id, { made: JSON.stringify(plan().area?.made), result });
+    last.set(plan().id, { made: JSON.stringify(plan().area?.made), thrown: marks(), result });
     if (!same) { const text = doneText(what, told ? { ...result, lost: null } : result, { asked: own, raze: recipe().capture }); if (text) say(text, { undo: !!result.was }); }
     else if (own) say(sameText(result));
     else if (what) say(`${what}. ${changeOf(result.was.fields, result.was.fields)}`, { undo: true });
@@ -63,6 +64,8 @@ export function createParamWork({ plan, recipe, book, calc, facts, say, onChange
     get ask() { return state.ask; },
     get busy() { return calc.state || (timer ? { phase: 'load', since: null, progress: 0 } : null); },
     get last() { const it = last.get(plan()?.id); return it && it.made === JSON.stringify(plan().area?.made) && !outdated(plan(), recipe()) ? it.result : null; },
+    // nothing was thrown since
+    get still() { return last.get(plan()?.id)?.thrown === marks(); },
     get edits() { const p = plan(); return p ? handEdits(p) : null; },
     get changed() { const p = plan(); return !!p && outdated(p, recipe()); },
 
@@ -77,6 +80,8 @@ export function createParamWork({ plan, recipe, book, calc, facts, say, onChange
       timer = later(() => { timer = null; count({ what }); }, TOGETHER_MS);
       onChange();
     },
+    // the same parameters once more: what can be done with them isn't known, or has changed
+    look() { return count({}); },
     // zone k is called so, '': by its number. A calculation goes on
     rename(k, name) {
       const r = recipe(), names = zonesOf(r).map((_, i) => (i === k ? name : r.names[i] ?? ''));

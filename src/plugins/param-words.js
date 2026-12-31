@@ -128,15 +128,13 @@ function untiedText(untied) {
   return [...untied.slice(0, PAIRS).map((x) => `Не связаны вершины ${x.ends.map(named).join(' и ')}${WHY[x.why] ? `: ${WHY[x.why](x)}` : ''}`), more > 0 && `Не связано ещё пар вершин: ${num(more)}`];
 }
 // A parameter that is a number (`scale` of plan-types.js): what one more comes to, and why there are no more or no fewer.
-// told: stats.scale of the last calculation; ends: {least, most} of the parameter; now: the number shown
-const LAYERS_OF = (n) => plural(n, 'слой', 'слоя', 'слоёв');
-export function scaleText(told, { most }, now) {
-  if (!told) return { price: '', notes: [] };
-  const { more, moves, held, least } = told, way = more == null ? '' : `${more < 0 ? '−' : '+'}${pathText(Math.abs(more))}`;
+// told: stats.scale of the last calculation, null: not known; least: of what is thrown; ends: {least, most} of the parameter; now: the number shown
+export function scaleText(told, { most }, now, least) {
+  const { more, moves, held } = told ?? {}, way = more == null ? '' : `${more < 0 ? '−' : '+'}${pathText(Math.abs(more))}`;
   return {
     price: !way || now >= most ? '' : moves ? `ещё слой: в другом месте зоны, путь около ${way}` : `ещё слой: путь около ${way}`,
     notes: [
-      now >= most ? `Больше ${LAYERS_OF(most)} план не строит` : more == null ? (least > 0 ? 'Больше слоёв на этом месте не выйдет' : 'Больше слоёв в этой зоне не выйдет') : !moves && told.most > now + 1 && `На этом месте выйдет до ${told.most} слоёв`,
+      now >= most ? `Больше ${most} слоёв план не строит` : told && more == null ? (least > 0 ? 'Больше слоёв на этом месте не выйдет' : 'Больше слоёв в этой зоне не выйдет') : told && !moves && told.most > now + 1 && `На этом месте выйдет до ${told.most} ${told.most % 10 === 1 && told.most > 11 ? 'слоя' : 'слоёв'}`,
       held && 'Свои линки план обходит, из-за них слоёв может быть меньше',
       least > 0 && now <= least && 'Меньше нельзя: линки этих слоёв уже кинуты',
     ].filter(Boolean),

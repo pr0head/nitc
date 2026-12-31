@@ -191,9 +191,9 @@ export function createParams({ map, dock, ov, pane, nameAt, idAt, card, plan, re
   let counted = 0; // the number shown: a press of + or − goes from it
   // The number there is in the drawing, or the one asked for while it is worked out or waits for the answer
   function scaleHtml(r, key, { title, scale }) {
-    const got = numbers(), told = work.last?.stats.scale, pending = work.busy || work.ask || work.error || !got?.fresh || !got.now.tall, n = pending ? r[key] : got.now.tall;
+    const got = numbers(), told = work.still ? work.last?.stats.scale : null, pending = work.busy || work.ask || work.error || !got?.fresh || !got.now.tall, n = pending ? r[key] : got.now.tall;
     counted = n;
-    const { price, notes } = scaleText(pending ? null : told, scale, n), least = Math.max(scale.least, (!pending && told?.least) || 0);
+    const { price, notes } = scaleText(pending ? null : told, scale, n, pending ? 0 : got.now.least), least = Math.max(scale.least, pending ? 0 : got.now.least);
     const step = (by, sign, label, off) => `<button type="button" class="ui-btn pp-step" data-act="${key}" data-v="${by}" aria-label="${title}: ${label}"${off ? ' disabled' : ''}>${sign}</button>`;
     return `<div class="pp-scale">${step(-1, '−', 'меньше', n <= least)}<b aria-live="polite">${n}</b>${step(1, '+', 'больше', n >= scale.most || (!pending && told && told.more == null))}${price ? `<span>${price}</span>` : ''}</div>` +
       notes.map((t) => `<p class="pp-hint">${t}</p>`).join('');
@@ -319,7 +319,9 @@ export function createParams({ map, dock, ov, pane, nameAt, idAt, card, plan, re
   function own(value, key) {
     const r = recipe(), it = KINDS[r.type].own.find((o) => o.key === key);
     if (it?.control.scale) value = counted + +value;
-    if (it && value !== r[key]) change(it.control.undo, { [key]: value });
+    // fewer have come out than were asked for
+    if (it?.control.scale && value === r[key]) work.look();
+    else if (it && value !== r[key]) change(it.control.undo, { [key]: value });
   }
   el.addEventListener('change', (e) => own(e.target.checked, e.target.dataset.act));
 
