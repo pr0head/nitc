@@ -114,7 +114,7 @@ function work({ recipe, plan, data, faction, thrown = [], hold, tasks = new Map(
   const otherWay = KINDS[type].own.some(({ key, control }) => control?.list?.some(([v]) => v !== recipe[key] && plan.area?.made?.[1] === recipeHash({ ...recipe, [key]: v })));
   // nothing but a parameter that is a number was changed
   const stepped = unchanged || KINDS[type].own.some(({ key, control }) => control?.scale && Array.from({ length: control.scale.most - control.scale.least + 1 }, (_, i) => control.scale.least + i).some((v) => plan.area?.made?.[1] === recipeHash({ ...recipe, [key]: v })));
-  const drawn = (r, tell, more, of = shapes) => draw({ recipe: r, ground, links: otherWay ? [] : [...links.values()], search: { fresh: anew || unchanged, again: anew && unchanged, step: stepped, ...more }, was: mine, shapes: of, rebased: (x) => rebased(plan.area, x), progress: tell });
+  const drawn = (r, tell, more, of = shapes) => draw({ recipe: r, ground, stock, links: otherWay ? [] : [...links.values()], search: { fresh: anew || unchanged, again: anew && unchanged, step: stepped, ...more }, was: mine, shapes: of, rebased: (x) => rebased(plan.area, x), progress: tell });
   // what comes of the same parameters with the links in the way taken down, or null
   const razed = (r, tell) => { try { const got = drawn({ ...r, capture: true }, tell, { fresh: true }); return got.made && got; } catch (error) { if (error instanceof Refusal) return null; throw error; } };
 

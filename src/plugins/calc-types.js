@@ -2,8 +2,8 @@
 // them: checks the zones, keeps what is the player's, compares the drawing with the one there is. In the worker
 // alone. What else a type is made of: plan-types.js.
 //
-//   make({g, recipe, ground, was, links, shapes, search, progress}) → {g, recipe, made}. g: the ground (calc-base.js),
-//            ground(recipe): another one; made: run() of it; recipe: with the anchors picked; was, links, shapes: the portals, the links and the shapes of the drawing there is; search: {fresh: from
+//   make({g, recipe, ground, was, links, shapes, search, stock, progress}) → {g, recipe, made}. g: the ground (calc-base.js),
+//            ground(recipe): another one; made: run() of it; recipe: with the anchors picked; was, links, shapes: the portals, the links and the shapes of the drawing there is; stock(id): the keys of a portal in hand, none: not known; search: {fresh: from
 //            nothing too, again: it was made by these very parameters and a better one is asked for,
 //            step: nothing but a number (`scale` of plan-types.js) was changed, if anything}. Nothing comes of it: refuse(), without() of
 //            calc-common.js, or made: null and none: the code, if the drawing there is may still do

@@ -3,7 +3,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { coordKey, fieldTest } from '../src/game/link-rules.js';
 import { calcGround } from '../src/plugins/calc-base.js';
+import { stepsFor } from '../src/plugins/calc-common.js';
 import { maker } from '../src/plugins/calc-web.js';
+import { STOP } from '../src/plugins/calc-web-way.js';
 import { calcShapes } from '../src/plugins/calc-shapes.js';
 import { keepOrder, sayEdge } from '../src/plugins/plan-edits.js';
 import { sideIds } from '../src/plugins/plan-format.js';
@@ -76,6 +78,33 @@ test('as large as any there is, and the way no longer: against all of them on sm
     assert.equal(chain.length - 2, most, `${seed}`);
     const ways = chainsOf(linksOf(p.shapes)).map((c) => c.slice(1).reduce((s, k, i) => s + g.len(at.get(c[i]), at.get(k)), 0));
     assert.ok(Math.min(...ways) <= best[most] + 0.5, `${seed}: ${ways} ${best[most]}`);
+  }
+});
+test('the order of the visits: much shorter than from the inside out, and nothing of the web is lost by it', () => {
+  let met = 0;
+  for (const kind of PLACES) for (const seed of [1, 2]) for (const d of [calm(40, seed, kind), busy(40, seed, kind)]) for (const have of [0, 9]) {
+    const recipe = emptyRecipe('web', { ring: d.ring, layers: 12 }), g = calcGround({ type: 'web', recipe, data: d, faction: 'res' }), stock = () => have, { made } = maker.make({ g, recipe, shapes: [], search: {}, stock });
+    if (!made) continue;
+    // with the player's own links, ready sides; of those beside the web another chain may come, and that one is no order of these links
+    const sides = (m) => m.throws.map((t) => [...t].sort((a, b) => a - b).join()).sort().join(' '), chains = chainsOf([...made.throws, ...g.standing].map((t) => t.map((i) => g.list[i]))).map((c) => c.map((k) => g.index.get(k)));
+    const plain = chains.map((c) => g.run(c.flatMap((p, k) => [1, 2, 3].filter((j) => k >= j).map((j) => [p, c[k - j]])))).find((m) => sides(m) === sides(made)), tell = `${kind} ${seed} ${have} ${d.links.length}`;
+    if (!plain) continue;
+    met++;
+    const [was, now] = [plain, made].map((m) => stepsFor(g, m, { stock }));
+    assert.equal(now.total.bad.length, 0, tell);
+    // with a ready side a field more may close
+    assert.ok(d.links.length ? now.total.fields >= was.total.fields : now.total.fields === was.total.fields, tell);
+    assert.ok(now.plan.portals.every((q) => q.inc <= 3 && q.out <= 3), tell);
+    assert.ok(now.total.path < was.total.path * (d.links.length ? 1.001 : 0.95), `${tell}: ${was.total.path} ${now.total.path}`);
+    assert.ok((now.steps.length - was.steps.length) * STOP < was.total.path - now.total.path + 1, `${tell}: a stop more is worth it`);
+  }
+  assert.ok(met > 20, `${met}`);
+});
+test('a plan from before in the order of its chain: «Пересчитать» makes its way shorter', () => {
+  for (const seed of [1, 2, 3]) {
+    const d = calm(40, seed), recipe = emptyRecipe('web', { ring: d.ring, layers: 8 }), g = calcGround({ type: 'web', recipe, data: d, faction: 'res' }), p = planOf(make(d, 8)), chain = chainOf(p).map((k) => g.index.get(k));
+    const old = { ...p, shapes: calcShapes(g, g.run(chain.flatMap((q, k) => [1, 2, 3].filter((j) => k >= j).map((j) => [q, chain[k - j]])))) }, was = stepsOf(old, d).total, got = change(d, old, {}, { anew: true }), now = stepsOf(got.next, d).total;
+    assert.ok(now.fields >= was.fields && now.path < was.path * 0.95, `${seed}: ${was.path} ${now.path}`);
   }
 });
 test('the order the map has its portals in changes nothing', () => {

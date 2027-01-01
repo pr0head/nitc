@@ -6,7 +6,8 @@
 // player's own is not to be drawn over again. No DOM and no map here.
 import { coordKey } from '../game/link-rules.js';
 import { INSIDE } from './calc-base.js';
-import { spotIn } from './calc-common.js';
+import { spotIn, stepsFor } from './calc-common.js';
+import { STOP, waysOf } from './calc-web-way.js';
 import { linksIn } from './plan-text.js';
 import { chainsOf, heldIn, LAYERS } from './type-web.js';
 
@@ -140,6 +141,24 @@ function thrownBy(g, chain) {
   return throws.every(([i, j]) => g.up(i, j) || has.has(i + ' ' + j)) ? made : null;
 }
 
+// The same web in the order of the shortest way there is found: the best few by the search are looked at as «Шаги» has them, beside
+// the chain itself. keys: portal's id → how many in hand, none said: none
+const TRIED = 6;
+function wayOf(g, chain, keys = () => 0) {
+  const first = thrownBy(g, chain);
+  if (!first) return null;
+  const ways = waysOf(g, chain, { stock: (i) => keys(g.list[i].id), from: g.thrown.at(-1)?.[0] });
+  const worth = (made) => { const { total, steps } = stepsFor(g, made, { stock: keys }); return { made, bad: total.bad.length, fields: total.fields, cost: total.path + STOP * steps.length }; };
+  let best = worth(first);
+  for (const { throws } of ways.slice(0, TRIED)) {
+    const made = g.run(throws);
+    if (made.gone.length || made.turned || made.fields.length < first.fields.length) continue;
+    const got = worth(made);
+    if (got.bad < best.bad || (got.bad === best.bad && (got.fields > best.fields || (got.fields === best.fields && got.cost < best.cost - 0.5)))) best = got;
+  }
+  return best.made;
+}
+
 // The web as large as asked for where it stands, or the largest there can be there; null: it doesn't stand anywhere. Of what is
 // left of it on both sides of a portal that is out, that goes on from which it comes out the largest. again: a better one is
 // looked for, the thrown links stay
@@ -163,7 +182,8 @@ function inPlace(it, chains, want, again) {
 export const maker = {
   // search.again: the parameters are those of the drawing there is, and it is to be a better one; search.step: nothing but
   // the number of layers was changed, if anything
-  make({ g, recipe, shapes, search, progress }) {
+  // stock: the keys in hand
+  make({ g, recipe, shapes, search, progress, stock }) {
     const want = recipe.layers + 2, { again, step } = search, { thrown } = g, it = groundOf(g), chains = !again || thrown.length ? drawn(g, shapes) : [], was = chains[0]?.length ?? 0;
     let chain = inPlace(it, chains, want, again);
     // It goes elsewhere only where the player was told so: there is no room for one layer more here. Or it has lost some
@@ -173,7 +193,8 @@ export const maker = {
       if (most > (chain?.length ?? 2)) chain = zone.chain(Math.min(want, most) - 3);
     }
     let made = null;
-    for (; chain?.length > 2 && !made; chain = chain.slice(0, -1)) made = thrownBy(g, chain);
+    for (; chain?.length > 2 && !made; chain = chain.slice(0, -1)) made = wayOf(g, chain, stock);
+    it.stock = stock;
     return made?.fields.length ? { g, recipe, made } : { g, recipe, made: null, none: 'fields' };
   },
   nothing: () => ['fields'],
@@ -185,7 +206,7 @@ export const maker = {
     if (!chains.length || chains[0].includes(-1)) return {};
     const now = chains[0].length - 2, here = from(it, chains, LAYERS.most - now), scale = { now, most: now + here.ways.length - 1, more: null, moves: false, held: now < g.recipe.layers && g.standing.length > 0 };
     const moves = here.ways.length < 2, one = !moves ? here.chain(1) : now < LAYERS.most && !g.thrown.length && inZone(it, now + 1, tell).ways.length > now ? inZone(it, now + 1).chain(now) : null;
-    const made = one && thrownBy(g, one);
+    const made = one && wayOf(g, one, it.stock);
     return { scale: made ? { ...scale, moves, more: way(made) - way() } : { ...scale, most: now } };
   },
 };

@@ -20,7 +20,7 @@ export const web = {
     const chains = chainsOf(linksIn(all, fields, beside)), pairs = thrown.map((id) => id.split('|'));
     return { tall: chains.length ? chains[0].length - 2 : 0, least: chains.length ? Math.max(0, Math.min(...chains.map((c) => heldIn(c, pairs))) - 2) : 0 };
   },
-  short: (n, keys) => `С каждого портала нужно до 3 ключей, почти все соберёте по пути. Сейчас не хватает у ${n}, всего ${keys}`,
+  short: (n, keys) => `С каждого портала нужно до 3 ключей, на часть порталов план заведёт за ними заранее. Сейчас не хватает у ${n}, всего ${keys}`,
   refusals: {
     fields: () => 'Паутину здесь не построить: мало порталов или мешают линки. Обведите зону больше',
   },
