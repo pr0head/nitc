@@ -109,6 +109,7 @@ export function coverOf(things, cost) {
 const TOGETHER = 24, ALONE = 80, SAME_WAY = 0.5; // see choose(): steps, steps, metres
 // where the list begins and ends, chosen by the app, as the linking keeps it among its directions (link-walk.js)
 export const GOES = '>';
+const LATE = 'late';
 // shapes, route: the plan (plan-route.js); thrown: the marked links in the order of
 // the marks; hold: directions the linking goes by; faction: the agent's, null: not
 // known, then no tasks; data: the map (plan-sight.js); stock(id): the keys of a portal in
@@ -559,31 +560,39 @@ export function planSteps(input) {
   // a large plan the two aren't tried together (TOGETHER), of a larger one not at all (ALONE); there the prices of
   // the other places aren't told either. Once something is done the linking stays with what was chosen (GOES)
   // while no other way makes more of the plan: a mark is not to turn the list about for a hundred metres.
+  // The portal the player begins at needn't throw all it has at once: that may close a field over portals still to
+  // throw. Where it costs fields only what is to do there is done first, or the throws that cost nothing, and it is come back to for the rest (putOff)
   // → {steps, start, tried: {start, end}: whether they can be, goes: two portals, '' for the usual walk, '?' while
-  // the player says it}
+  // the player says it, and LATE if the throws of the first portal are put off}
   function choose() {
     const was = hold?.get(GOES)?.split(' '), free = [!open.start && !begun, !open.end], got = pick(free, begun || tasks.size ? was : null);
-    return { ...got, goes: [got.start, got.end].map((key, i) => (free[i] ? key ?? '' : was?.[i] ?? '?')).join(' ') };
+    const late = got.late || (begun && was?.[2] === LATE);
+    return { ...got, goes: [...[got.start, got.end].map((key, i) => (free[i] ? key ?? '' : was?.[i] ?? '?')), ...(late ? [LATE] : [])].join(' ') };
   }
   function pick(free, goes) {
     const plain = { steps: orders.walk(open.start, open.end), start: open.start, end: open.end }, n = new Set(plain.steps.map((s) => s.portal)).size;
     const both = n <= TOGETHER || begun, tried = { start: true, end: true };
     if (list.own || !throws.length || input.usual) return { ...plain, tried };
-    if (n > ALONE) return { ...plain, tried: { start: false, end: false } };
-    if (!both && !(free[0] && free[1])) return { ...plain, tried: { start: !free[0], end: !free[1] } };
+    const { here } = orders, off = !!open.start && (begun ? here === open.start && list.calc : true), few = n > ALONE || (!both && !(free[0] && free[1]));
+    if (n > ALONE) tried.start = tried.end = false; else if (few) Object.assign(tried, { start: !free[0], end: !free[1] });
+    // what was thrown in the first visit to a portal come back to later stays a step of its own
+    const led = begun && goes?.[2] === LATE && open.start && list.calc ? leading() : new Set(), walk = (from, to) => split(orders.walk(from, to), led);
+    if (few && !off) return { ...plain, steps: split(plain.steps, led), tried };
     // the step begun goes on, if it was to be the first
-    const { here } = orders, first = begun ? (here && here !== open.end ? (here === (open.start ?? goes?.[0]) ? [here] : [null, here]) : [null]) : free[0] ? [null, ...[...portals.keys()].sort()] : [open.start];
-    const last = free[1] ? [null, ...[...new Set(throws.map((e) => e.from.key))].sort()] : [open.end];
+    const first = few ? [open.start] : begun ? (here && here !== open.end ? (here === (open.start ?? goes?.[0]) ? [here] : [null, here]) : [null]) : free[0] ? [null, ...[...portals.keys()].sort()] : [open.start];
+    const last = few ? [open.end] : free[1] ? [null, ...[...new Set(throws.map((e) => e.from.key))].sort()] : [open.end];
     const tries = [];
     const worth = quick();
     for (const start of first) for (const end of last) {
       // It doesn't begin where it is to finish, but where the player says both. Nor is the player sent from the step begun to
       // come back to it, but where it was to finish there already
-      if (end && ((end === start && !begun && (free[0] || free[1])) || (free[1] && begun && (end === start || (end === here && end !== goes?.[1]))) || (!both && start))) continue;
-      const steps = orders.walk(start, end);
+      if (!few && end && ((end === start && !begun && (free[0] || free[1])) || (free[1] && begun && (end === start || (end === here && end !== goes?.[1]))) || (!both && start))) continue;
+      const steps = walk(start, end);
       tries.push({ steps, start, end, ...worth(steps) });
     }
-    const kept = goes && tries.find((x) => (begun || (x.start ?? '') === (open.start ?? goes[0])) && (x.end ?? '') === (open.end ?? goes[1])), [usual] = tries, onto = new Map();
+    if (off) tries.push(...putOff(tries, walk, worth, led));
+    const fits = (x) => (begun || (x.start ?? '') === (open.start ?? goes[0])) && (x.end ?? '') === (open.end ?? goes[1]), was = goes ? tries.filter(fits) : [];
+    const kept = was.find((x) => !!x.late === (goes[2] === LATE)) ?? was[0], [usual] = tries, onto = new Map();
     for (const e of throws) onto.set(e.to.key, (onto.get(e.to.key) ?? 0) + 1);
     tries.sort((x, y) => x.bad - y.bad || y.fields - x.fields || x.path - y.path);
     const good = tries.filter((x) => x.bad === tries[0].bad && x.fields === tries[0].fields);
@@ -598,6 +607,39 @@ export function planSteps(input) {
     }
     const least = Math.min(...good.map((x) => x.path)), same = (x) => x.path <= least + SAME_WAY;
     return { ...(good.includes(usual) && same(usual) ? usual : good.find(same)), tried };
+  }
+  // the throws the linking began with, one after another from the portal the player begins at
+  function leading() {
+    const from = new Map(plan.links.map((e) => [e.id, e.from.key])), n = up.findIndex((id) => from.get(id) !== open.start);
+    return new Set(n < 0 ? up : up.slice(0, n));
+  }
+  // the steps with these throws, all of one portal, in a step before all the rest
+  function split(steps, ids) {
+    if (!ids.size) return steps;
+    const all = steps.flatMap((s) => s.links), set = [...ids].map((id) => all.find((e) => e.id === id)).filter(Boolean);
+    if (!set.length) return steps;
+    return [{ portal: set[0].from, links: set }, ...steps.map((s) => (s.links.some((e) => ids.has(e.id)) ? { ...s, links: s.links.filter((e) => !ids.has(e.id)) } : s)).filter((s) => s.links.length)];
+  }
+  // The same lists with the throws of the first portal where they would be if it weren't the first, as far as that is
+  // no worse for the plan. It is still the first step: for what is to do there, else for the throws from it that cost
+  // nothing, or the one that costs the least. If there is neither, it isn't the first with its throws in front either
+  function putOff(tries, walk, worth, led) {
+    const less = (x, y) => x.bad > y.bad || (x.bad === y.bad && x.fields < y.fields), best = tries.reduce((x, y) => (less(x, y) ? y : x));
+    const leads = (steps) => arrange(steps.map(({ portal, links }) => ({ portal, links, bad: null, lost: [] })), [])[0]?.portal.key === open.start;
+    const all = [...new Set(tries.map((x) => x.end))].map((end) => { const steps = walk(null, end); return { steps, start: open.start, end, late: true, ...worth(steps) }; }).filter((x) => !less(x, best));
+    if (!all.length) return [];
+    if (!begun) { const first = all.filter((x) => leads(x.steps)); if (first.length) return first; }
+    const fore = leads(best.steps), top = all.reduce((x, y) => (less(x, y) ? y : x)), ready = (p) => side(p) === 'mine' && (p.resos ?? 8) === 8 && stock(p.id) !== 0;
+    const fine = all.filter((x) => !less(x, top)), got = (list.calc ? fine : []).map((whole) => {
+      const its = whole.steps.flatMap((s) => s.links).filter((e) => e.from.key === open.start && todo.has(e.id) && ready(e.to)), now = new Set(led);
+      const first = (e) => { const steps = split(whole.steps, new Set([...now, e.id])); return { ...whole, steps, ...worth(steps) }; };
+      // one that can be the first is to throw something there
+      const least = led.size || !its.length || !fore ? whole : its.map(first).reduce((x, y) => (less(x, y) ? y : x));
+      let to = led.size ? whole : null; // something has been thrown already
+      for (const e of its) { const x = first(e); if (!less(x, least)) { now.add(e.id); to = x; } }
+      return to;
+    }).filter((x) => x && !less(x, best));
+    return got.length ? got : begun || !fore ? fine : [];
   }
   // What tally() below comes to for the throws alone, for many lists of the same steps
   function quick() {

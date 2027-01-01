@@ -56,5 +56,22 @@ for (const what of Object.keys(TYPES)) test(`${what}: with the app's own order a
     const worst = now.plan.portals[all.indexOf(Math.max(...all))], chosen = { ...it, ...sayEdge(it, edge, worst) };
     assert.deepEqual(told(chosen, planSteps(chosen)), all);
   }
-  if (what !== 'wheel') assert.ok(some.start > 0 && some.end > 0);
+  // the throws from the first portal are put off where they would cost any
+  assert.equal(some.start, 0);
+  if (what !== 'wheel') assert.ok(some.end > 0);
+});
+for (const what of Object.keys(TYPES)) test(`${what}: wherever the player begins, no field is lost for it, and what there is to do there is done first`, () => {
+  let n = 0, less = 0, twice = 0;
+  for (const given of inputs(what)) for (const have of [null, 0, 2]) {
+    const it = { ...given, stock: have === null ? undefined : () => have }, now = planSteps(it);
+    for (const p of now.plan.portals) {
+      const next = planSteps({ ...it, ...sayEdge(it, 'start', p) }), key = coordKey(p), tell = `${what} ${have} ${p.id}`, mine = next.steps.filter((s) => s.portal.key === key);
+      assert.equal(next.total.bad.length, 0, tell);
+      assert.ok(next.total.fields >= now.total.fields - 2, tell);
+      if (mine.some((s) => s.tasks.length)) assert.equal(next.steps[0], mine[0], tell);
+      n++; less += next.total.fields < now.total.fields; twice += mine.length > 1;
+    }
+  }
+  assert.ok(less <= n / 50, `${less} of ${n}`);
+  if (what !== 'wheel') assert.ok(twice > 0, 'some are come back to');
 });
