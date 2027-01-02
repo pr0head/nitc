@@ -16,7 +16,7 @@ import { LEVELS, partsOf, treeOf } from './type-mosaic.js';
 // keys of a portal at most; the links it can throw are g.room
 const KEYS = 4, TOP = LEVELS.at(-1);
 // Triangles looked at, the smallest first, so many at a time till one will do, and ways to divide each, more of them where the triangles are few. A short search of
-// the order for all of them, a long one for the best, and the real steps of the last few; so many long ones at most for a mosaic begun (docs/planner-performance.md)
+// the order for all of them, a long one for the best, and the real steps of the last few; so many long ones at most for a mosaic begun (docs/architecture.md)
 const PLACES = 120, MOST = 240, WAYS = 3, MANY = 12, SHORT = 1200, LONG = 12000, GOOD = 16, LAST = 8, HARD = 10;
 const CLOSER = 0.97; // the mosaic there is goes elsewhere for a way shorter by this much
 

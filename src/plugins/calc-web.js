@@ -12,7 +12,7 @@ import { linksIn } from './plan-text.js';
 import { chainsOf, heldIn, LAYERS } from './type-web.js';
 
 // Of the webs that end with the same two portals so many are kept, those of the shortest way. All of them would take
-// N⁴; with these the way is the shortest or nearly so (docs/planner-performance.md)
+// N⁴; with these the way is the shortest or nearly so (docs/architecture.md)
 const KEEP = [[60, 24], [100, 8], [150, 4], [Infinity, 2]], HERE = 4;
 
 // What the search asks of the ground, for portals 0…n−1. ties: whether the first, thrown from last, can be linked to the second (1), was before the plan (2) or is by it (3)

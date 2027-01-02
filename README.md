@@ -153,7 +153,6 @@
 - [Netgress Map API](https://netgress.ru/api-docs) — официальный контракт API (с OpenAPI-спецификацией
   и подробностями о рейтингах, медалях, территориях и расстоянии до резонаторов).
 - [Планирование полей](docs/planning.md) — контур, расчёт и проход по шагам.
-- [Замеры планировщика](docs/planner-performance.md) — стенд и результаты.
 - [docs/architecture.md](docs/architecture.md) — архитектура клиента.
 - [docs/future-ideas.md](docs/future-ideas.md) — отложенные идеи фич, в т.ч. ожидающие расширения API.
 
