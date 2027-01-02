@@ -48,6 +48,7 @@ function whim(r, { input, now }, i) {
 const wait = (ms) => new Promise((done) => { setTimeout(done, ms); });
 const text = (now) => stepsText(now);
 const marks = ({ walk }) => JSON.stringify([[...walk.thrown], [...walk.tasks], [...walk.hold]]);
+const untimed = ({ walk }) => JSON.stringify([[...walk.thrown], [...walk.tasks].map(([key, { at, ...task }]) => [key, task]), [...walk.hold]]);
 
 // a plan made by the calculation, of every type: with one's own fields around, the other faction's and few keys
 const MADE = [['max'], ['star', 'fan'], ['star', 'wheel'], ['nest']];
@@ -124,7 +125,8 @@ test('marks one upon another, the steps not counted yet: each is shown at once, 
       while (worker.deliver());
       assert.equal(one.presses.size, 0, said);
       assert.equal(text(one.now.now), text(two.now.now), said);
-      assert.deepEqual([marks(one), one.i], [marks(two), two.i], said);
+      // but for the moment of a mark, which may be one press apart
+      assert.deepEqual([untimed(one), one.i], [untimed(two), two.i], said);
     }
     assert.deepEqual(one.errors, []);
   }

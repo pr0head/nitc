@@ -7,6 +7,7 @@
 import { openOnly, side } from './calc-base.js';
 import { full, goesWith, spotIn, stepsFor, without } from './calc-common.js';
 import { standsOf } from './calc-stands.js';
+import { shortest } from './calc-way.js';
 import { coordKey } from '../game/link-rules.js';
 import { KINDS } from './plan-types.js';
 
@@ -146,7 +147,7 @@ function nestOf(g, { was = new Set() } = {}) {
 
 // see calc-types.js
 export const maker = {
-  make({ g, recipe, ground, was, progress }) {
+  make({ g, recipe, ground, was, stock, progress }) {
     if (recipe.base.length < 2) {
       const got = pickAnchors(g, progress);
       if (!got) without(g, 'layers');
@@ -158,7 +159,7 @@ export const maker = {
     const [kept, any] = [new Set(was.map(at)), undefined].map((old) => { const it = nest(g, { was: old }); return it && full(g, it); });
     const made = any?.fields.length > kept?.fields.length ? any : kept;
     if (!made) without(g, g.base.length === 2 && !g.up(...g.base) && !g.can(...g.base) && !g.can(...[...g.base].reverse()) ? 'base' : 'layers');
-    return { g, recipe, made };
+    return { g, recipe, made: shortest(g, made, { keys: stock }) };
   },
   nothing: () => ['layers'],
   told: (g, now, ground) => ({ untied: untied(g, now), stands: standsOf(g, depthAt, ground) }),

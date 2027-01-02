@@ -4,6 +4,7 @@
 import { ENOUGH, starFields } from './calc-wheel.js';
 import { better, openOnly } from './calc-base.js';
 import { full, spotIn, without } from './calc-common.js';
+import { shortest } from './calc-way.js';
 import { calcOf } from './plan-route.js';
 import { GAME } from '../config.js';
 
@@ -160,13 +161,15 @@ function turnOf(g, p, q) {
 
 // see calc-types.js
 export const maker = {
-  make({ g, recipe, shapes }) {
+  make({ g, recipe, shapes, stock }) {
     const rays = raysOf(g).length, at = spotIn(g);
     if (rays < 2) without(g, 'rays', { n: rays });
     const now = recipe.way === 'fan' && roundOf(shapes, g.list[g.base[0]].key)?.map(at);
     const made = recipe.way === 'fan' ? fan(g, { now: now && now.every((i) => i >= 0) ? [now[0], turnOf(g, ...now)] : null }) : wheel(g);
     if (!made?.fields.length) without(g, 'rays', { n: rays });
-    return { g, recipe, made: full(g, made) };
+    // a fan is thrown round its anchor, a wheel in any order
+    const whole = full(g, made);
+    return { g, recipe, made: recipe.way === 'fan' ? whole : shortest(g, whole, { keys: stock, turn: true }) };
   },
   nothing: (g) => ['rays', { n: raysOf(g).length }],
   // a fan goes round as the one there is: what is left of it may go another way, and more may come of that

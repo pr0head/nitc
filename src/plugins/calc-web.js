@@ -6,8 +6,8 @@
 // player's own is not to be drawn over again. No DOM and no map here.
 import { coordKey } from '../game/link-rules.js';
 import { INSIDE } from './calc-base.js';
-import { spotIn, stepsFor } from './calc-common.js';
-import { STOP, waysOf } from './calc-web-way.js';
+import { spotIn } from './calc-common.js';
+import { shortest } from './calc-way.js';
 import { linksIn } from './plan-text.js';
 import { chainsOf, heldIn, LAYERS } from './type-web.js';
 
@@ -141,23 +141,8 @@ function thrownBy(g, chain) {
   return throws.every(([i, j]) => g.up(i, j) || has.has(i + ' ' + j)) ? made : null;
 }
 
-// The same web in the order of the shortest way there is found: the best few by the search are looked at as «Шаги» has them, beside
-// the chain itself. keys: portal's id → how many in hand, none said: none
-const TRIED = 6;
-function wayOf(g, chain, keys = () => 0) {
-  const first = thrownBy(g, chain);
-  if (!first) return null;
-  const ways = waysOf(g, chain, { stock: (i) => keys(g.list[i].id), from: g.thrown.at(-1)?.[0] });
-  const worth = (made) => { const { total, steps } = stepsFor(g, made, { stock: keys }); return { made, bad: total.bad.length, fields: total.fields, cost: total.path + STOP * steps.length }; };
-  let best = worth(first);
-  for (const { throws } of ways.slice(0, TRIED)) {
-    const made = g.run(throws);
-    if (made.gone.length || made.turned || made.fields.length < first.fields.length) continue;
-    const got = worth(made);
-    if (got.bad < best.bad || (got.bad === best.bad && (got.fields > best.fields || (got.fields === best.fields && got.cost < best.cost - 0.5)))) best = got;
-  }
-  return best.made;
-}
+// The same web in the order of the shortest way there is found. keys: as shortest() takes them
+const wayOf = (g, chain, keys) => { const made = thrownBy(g, chain); return made && shortest(g, made, { keys }); };
 
 // The web as large as asked for where it stands, or the largest there can be there; null: it doesn't stand anywhere. Of what is
 // left of it on both sides of a portal that is out, that goes on from which it comes out the largest. again: a better one is

@@ -5,7 +5,7 @@ import { coordKey, fieldTest } from '../src/game/link-rules.js';
 import { calcGround } from '../src/plugins/calc-base.js';
 import { stepsFor } from '../src/plugins/calc-common.js';
 import { maker } from '../src/plugins/calc-web.js';
-import { STOP } from '../src/plugins/calc-web-way.js';
+import { STOP } from '../src/plugins/calc-way.js';
 import { calcShapes } from '../src/plugins/calc-shapes.js';
 import { keepOrder, sayEdge } from '../src/plugins/plan-edits.js';
 import { sideIds } from '../src/plugins/plan-format.js';

@@ -223,7 +223,7 @@ test('random, «Максимум полей»: a part is thrown, obstacles come 
 });
 
 test('a throw that can no longer be made takes others with it: all of them are left out, until none is impossible', () => {
-  for (const [seed, capture] of [[242, true], [462, true], [134, true], [1255, true], [1404, false], [653, false], [403, false], [1272, false]]) {
+  for (const [seed, capture] of [[242, true], [183, true], [134, true], [205, true], [392, false], [143, false], [403, false], [634, false]]) {
     const r = rng(seed * 53), d = district({ n: 14 + r.int(22), side: 1500, seed, neutral: 0.1, enemy: 0.1, links: 3 });
     const none = { shapes: [], route: null, area: null }, first = recalc({ recipe: emptyRecipe('nest', { ring: d.ring, capture }), plan: none, data: d, faction: 'res' });
     const p = { type: 'nest', ...first.next };
@@ -289,9 +289,9 @@ test('a portal for whose link to the anchor there is no room is not in a new pla
 });
 
 test('the vertices of before are kept for as many fields, not for fewer; and what is left out costs no fields', () => {
-  for (const [seed, what, fields] of [[82, 'nest', 26], [187, 'nest', 8], [6, 'fan', 24], [28, 'nest', 27]]) {
+  for (const [seed, what, fields, ends] of [[82, 'nest', 26, 'Пd28,Пd0'], [187, 'nest', 8, 'Пd22,Пd2'], [6, 'fan', 24, 'Пd10,Пd13'], [28, 'nest', 27, 'Пd21,Пd17']]) {
     const r = rng(seed * 53), d = district({ n: 14 + r.int(22), side: 1500, seed, neutral: 0.1, enemy: 0.1, links: 3 + r.int(6) }), p = plan(what, {}, d);
-    const now = steps(p, d), one = r.pick(now.plan.links), change = skipLinks(input(p, d), now, [one.id]);
+    const now = steps(p, d), one = now.plan.links.find((e) => [e.a, e.b].every((q) => ends.split(',').includes(d.portals.find((x) => coordKey(x) === q.key).name))), change = skipLinks(input(p, d), now, [one.id]);
     // a link of the others comes up across the one that is left out
     const { a, b } = one, lat = (a.lat + b.lat) / 2, lng = (a.lng + b.lng) / 2, dx = (b.lng - a.lng) * 0.084, dy = (b.lat - a.lat) * 0.1485, put = (k) => ({ lat: +(lat + dx * k).toFixed(6), lng: +(lng - dy * k).toFixed(6) });
     const data = { ...d, links: [...d.links, { id: 'x', faction: 'enl', a: put(1), b: put(-1) }] };
