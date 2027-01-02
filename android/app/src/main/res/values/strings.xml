@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">NITC</string>
+    <!-- over the page until the map runs (MainActivity) -->
+    <string name="boot_loading">Загрузка…</string>
+    <string name="boot_failed">NITC не загрузился. Проверьте интернет и попробуйте ещё раз.</string>
+    <string name="boot_retry">Повторить</string>
     <!-- track recording (TrackService): the notification channel and its texts -->
     <string name="track_channel">Запись трека</string>
     <string name="track_recording">Идёт запись трека · %1$s</string>

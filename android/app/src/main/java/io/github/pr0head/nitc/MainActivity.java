@@ -21,20 +21,27 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.telephony.TelephonyManager;
+import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
 import android.webkit.GeolocationPermissions;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
+import android.webkit.WebHistoryItem;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 import java.io.IOException;
 import android.window.OnBackInvokedDispatcher;
 import java.util.ArrayList;
@@ -53,6 +60,7 @@ import org.json.JSONObject;
 // WebView: the app lends both (NitcShell.shareFile, the file chooser).
 // The map is published on two mirrors; some networks reach only one of them,
 // so the app starts on the likelier one and moves on if the map doesn't boot.
+// Until it does, the app's own screen is over the page.
 // Track recording (NitcTrack, TrackService): the page checks the conditions
 // and asks for each one from its tracking section — the app itself asks
 // nothing new at launch.
@@ -64,22 +72,28 @@ public class MainActivity extends Activity {
     private static final int REQ_LOCATION = 1, REQ_FILE = 2, REQ_TRACK = 3;
     // tells the page to check the recording conditions again
     private static final String TRACK_EVENT_JS = "window.dispatchEvent(new Event('nitc-track'))";
-    // the map's boot screen (#boot) is gone once its code runs
+    // the map's boot screen (#boot) is gone once its code runs: then the mirror it is from, else ''
     private static final String BOOTED_JS =
-        "!!document.getElementById('app') && !document.getElementById('boot')";
-    private static final long BOOT_WAIT_MS = 15000, BOOT_POLL_MS = 1000;
+        "document.getElementById('app') && !document.getElementById('boot') ? location.hostname : ''";
+    private static final long BOOT_WAIT_MS = 15000, BOOT_POLL_MS = 250, BOOT_POLL_SLOW_MS = 1000;
+    private static final int BG = 0xFF0B0D0D;
 
     private WebView web;
+    private View cover;           // over the page until the map runs
+    private TextView coverText;
+    private Button coverRetry;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private SharedPreferences prefs;
     private String country;
     private List<String> tries;   // mirrors in the order to try them
     private int attempt = -1;     // index into tries; -1 once the map booted
-    private long deadline;
+    private long deadline;        // elapsedRealtime, as is stoppedAt
+    private long stoppedAt;       // when the app left the screen, 0: it is there
     private String geoOrigin;
     private GeolocationPermissions.Callback geoCallback;
     private String pendingFragment;
-    private boolean mirrorFailed;
+    private boolean mirrorFailed; // every mirror was tried, the last one is still waited for
+    private boolean mirrorMissed; // one of them at least didn't open
     private ValueCallback<Uri[]> fileCallback;
     // the page shown, for the bridge (its thread may not ask the WebView)
     private volatile String pageUrl;
@@ -90,9 +104,10 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         web = new WebView(this);
-        web.setBackgroundColor(0xFF0B0D0D);
+        web.setBackgroundColor(BG);
         FrameLayout root = new FrameLayout(this);
         root.addView(web);
+        root.addView(cover = makeCover());
         setContentView(root);
         keepClearOfSystemBars(root);
 
@@ -117,8 +132,19 @@ public class MainActivity extends Activity {
             public void onReceivedError(WebView view, WebResourceRequest req, WebResourceError err) {
                 // the mirror is unreachable (DNS, refused, reset): don't wait it out.
                 // A mirror left behind may report its aborted load: not ours to act on.
-                if (req.isForMainFrame() && attempt >= 0
-                    && tries.get(attempt).equals(req.getUrl().getHost())) nextMirror();
+                if (req.isForMainFrame() && isTried(req.getUrl())) nextMirror();
+            }
+
+            @Override
+            public void onReceivedHttpError(WebView view, WebResourceRequest req, WebResourceResponse res) {
+                // it answers, but not with the map: GitVerse blocks some addresses (403)
+                if (!isTried(req.getUrl())) return;
+                if (req.isForMainFrame()) { nextMirror(); return; }
+                // no code or styles of the map: unless it runs by now, it won't
+                if (String.valueOf(req.getUrl().getPath()).startsWith(PATH + "assets/")) {
+                    deadline = 0;
+                    checkBootIn(0);
+                }
             }
 
             @Override
@@ -181,11 +207,12 @@ public class MainActivity extends Activity {
 
         prefs = getSharedPreferences("mirrors", MODE_PRIVATE);
         pendingFragment = state == null ? null : state.getString("pendingFragment");
-        mirrorFailed = state != null && state.getBoolean("mirrorFailed");
         if (pendingFragment == null && Intent.ACTION_VIEW.equals(getIntent().getAction())) {
             pendingFragment = MapLink.fragment(getIntent().getDataString());
         }
-        if (state == null || web.restoreState(state) == null) startOnMirror();
+        // a page that wasn't the map yet is not worth bringing back
+        boolean shown = state != null && state.getBoolean("shown");
+        if (!shown || web.restoreState(state) == null || !watchRestored()) startOnMirror();
     }
 
     private Intent externalIntent(Uri url, boolean fromTap) {
@@ -238,11 +265,13 @@ public class MainActivity extends Activity {
         String fragment = MapLink.fragment(value);
         if (fragment == null) return;
         pendingFragment = fragment;
-        if (attempt >= 0) {
+        if (mirrorFailed) {
+            startOnMirror();
+        } else if (attempt >= 0) {
             openMirror(attempt);
         } else {
             Uri current = web.getUrl() == null ? null : Uri.parse(web.getUrl());
-            if (!mirrorFailed && current != null && isOurs(current)) {
+            if (current != null && isOurs(current)) {
                 web.loadUrl(current.buildUpon().encodedFragment(fragment).build().toString());
                 pendingFragment = null;
             } else {
@@ -255,26 +284,53 @@ public class MainActivity extends Activity {
     // the Russian mirror on Russian networks and GitHub elsewhere; then the rest.
     private void startOnMirror() {
         country = networkCountry();
-        String first = prefs.getString("good_" + country, "ru".equals(country) ? MIRRORS.get(0) : MIRRORS.get(1));
-        tries = new ArrayList<>(MIRRORS);
-        if (tries.remove(first)) tries.add(0, first);
+        orderMirrors(prefs.getString("good_" + country, "ru".equals(country) ? MIRRORS.get(0) : MIRRORS.get(1)));
         openMirror(0);
     }
 
-    private void openMirror(int i) {
-        attempt = i;
-        mirrorFailed = false;
-        deadline = System.currentTimeMillis() + BOOT_WAIT_MS;
-        ui.removeCallbacks(bootCheck);
-        web.loadUrl("https://" + tries.get(i) + PATH + (pendingFragment == null ? "" : "#" + pendingFragment));
-        ui.postDelayed(bootCheck, BOOT_POLL_MS);
+    private void orderMirrors(String first) {
+        tries = new ArrayList<>(MIRRORS);
+        if (tries.remove(first)) tries.add(0, first);
     }
 
-    // every mirror tried: stay on the last one, its page says what went wrong
+    private void openMirror(int i) {
+        watchBoot(i);
+        web.loadUrl("https://" + tries.get(i) + PATH + (pendingFragment == null ? "" : "#" + pendingFragment));
+    }
+
+    // The page Android brought back with the app is loaded from the network
+    // again and may not open this time: it is watched like a new one. false: no such page
+    private boolean watchRestored() {
+        WebHistoryItem item = web.copyBackForwardList().getCurrentItem();
+        Uri page = item == null || item.getUrl() == null ? null : Uri.parse(item.getUrl());
+        if (page == null || !isOurs(page)) return false;
+        country = networkCountry();
+        orderMirrors(page.getHost());
+        pendingFragment = page.getEncodedFragment(); // for the other mirror
+        watchBoot(0);
+        return true;
+    }
+
+    private void watchBoot(int i) {
+        attempt = i;
+        mirrorFailed = false;
+        deadline = SystemClock.elapsedRealtime() + BOOT_WAIT_MS;
+        showCover(R.string.boot_loading, false);
+        checkBootIn(BOOT_POLL_MS);
+    }
+
+    // every mirror tried: say so, but stay on the last one — it may just be slow
     private void nextMirror() {
+        if (mirrorFailed) return;
+        mirrorMissed = true;
+        if (attempt + 1 < tries.size()) { openMirror(attempt + 1); return; }
+        mirrorFailed = true;
+        showCover(R.string.boot_failed, true);
+    }
+
+    private void checkBootIn(long ms) {
         ui.removeCallbacks(bootCheck);
-        if (attempt + 1 < tries.size()) openMirror(attempt + 1);
-        else { attempt = -1; mirrorFailed = true; }
+        if (stoppedAt == 0) ui.postDelayed(bootCheck, ms);
     }
 
     private final Runnable bootCheck = new Runnable() {
@@ -284,18 +340,53 @@ public class MainActivity extends Activity {
             final int checking = attempt;
             web.evaluateJavascript(BOOTED_JS, v -> {
                 if (checking != attempt) return; // a switch happened meanwhile
-                if ("true".equals(v)) booted();
-                else if (System.currentTimeMillis() >= deadline) nextMirror();
-                else ui.postDelayed(bootCheck, BOOT_POLL_MS);
+                // the page of the mirror before it may still be there
+                if (("\"" + tries.get(attempt) + "\"").equals(v)) { booted(); return; }
+                if (stoppedAt == 0 && SystemClock.elapsedRealtime() >= deadline) nextMirror();
+                if (checking == attempt) checkBootIn(mirrorFailed ? BOOT_POLL_SLOW_MS : BOOT_POLL_MS);
             });
         }
     };
 
     private void booted() {
         prefs.edit().putString("good_" + country, tries.get(attempt)).apply();
-        if (attempt > 0) web.clearHistory(); // "back" must not return to the dead mirror
+        if (mirrorMissed) web.clearHistory(); // "back" must not return to the dead mirror
         attempt = -1;
+        mirrorFailed = mirrorMissed = false;
         pendingFragment = null;
+        cover.setVisibility(View.GONE);
+    }
+
+    // Over the WebView until the map runs: a page that isn't the map (a block
+    // page, say) is black on black there.
+    private View makeCover() {
+        int pad = Math.round(24 * getResources().getDisplayMetrics().density);
+        coverText = new TextView(this);
+        coverText.setTextColor(0xFF8B9A98);
+        coverText.setTextSize(15);
+        coverText.setGravity(Gravity.CENTER);
+        coverRetry = new Button(this, null, android.R.attr.borderlessButtonStyle);
+        coverRetry.setText(R.string.boot_retry);
+        coverRetry.setTextColor(0xFF5FE3C4);
+        coverRetry.setTextSize(15);
+        coverRetry.setAllCaps(false);
+        coverRetry.setOnClickListener(v -> startOnMirror());
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER);
+        box.setPadding(pad, pad, pad, pad);
+        box.setBackgroundColor(BG);
+        box.setClickable(true); // no taps for the page under it
+        int wrap = LinearLayout.LayoutParams.WRAP_CONTENT;
+        box.addView(coverText, new LinearLayout.LayoutParams(wrap, wrap));
+        box.addView(coverRetry, new LinearLayout.LayoutParams(wrap, wrap));
+        return box;
+    }
+
+    private void showCover(int text, boolean retry) {
+        coverText.setText(text);
+        coverRetry.setVisibility(retry ? View.VISIBLE : View.GONE);
+        cover.setVisibility(View.VISIBLE);
     }
 
     // ISO country of the mobile network (roaming shows where we are), else of
@@ -306,6 +397,11 @@ public class MainActivity extends Activity {
         if ((c == null || c.isEmpty()) && tm != null) c = tm.getSimCountryIso();
         if (c == null || c.isEmpty()) c = Locale.getDefault().getCountry();
         return c == null ? "" : c.toLowerCase(Locale.ROOT);
+    }
+
+    // of the mirror the map is being opened from
+    private boolean isTried(Uri u) {
+        return attempt >= 0 && tries.get(attempt).equals(u.getHost());
     }
 
     private static boolean isOurs(Uri u) {
@@ -604,7 +700,7 @@ public class MainActivity extends Activity {
     }
 
     private void back() {
-        if (web.canGoBack()) web.goBack();
+        if (attempt < 0 && web.canGoBack()) web.goBack();
         else finish();
     }
 
@@ -619,8 +715,25 @@ public class MainActivity extends Activity {
     protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         out.putString("pendingFragment", pendingFragment);
-        out.putBoolean("mirrorFailed", mirrorFailed);
+        out.putBoolean("shown", attempt < 0);
         web.saveState(out);
+    }
+
+    // the time off the screen, where the network may be held back, is not the mirror's
+    @Override
+    protected void onStart() {
+        super.onStart();
+        if (stoppedAt == 0) return;
+        deadline += SystemClock.elapsedRealtime() - stoppedAt;
+        stoppedAt = 0;
+        if (attempt >= 0) checkBootIn(BOOT_POLL_MS);
+    }
+
+    @Override
+    protected void onStop() {
+        stoppedAt = SystemClock.elapsedRealtime();
+        ui.removeCallbacks(bootCheck);
+        super.onStop();
     }
 
     @Override
