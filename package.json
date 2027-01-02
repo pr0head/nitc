@@ -1,6 +1,6 @@
 {
   "name": "nitc",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "private": true,
   "description": "Modern read-only intel map for Netgress.",
   "license": "GPL-3.0-or-later",
