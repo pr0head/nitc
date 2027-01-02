@@ -98,10 +98,14 @@ export function sayRole(input, portal, role) {
   return { ...(role ? setRole(next, portal, role) : next), arrows: free.arrows };
 }
 
-// how many times one comes to the portal by the calculation
-const visitsOf = (shapes, key) => new Set([...(calcOf(shapes) ?? new Map()).values()].filter((c) => c.from === key).map((c) => c.step)).size;
+// how many times one comes to each portal by the calculation (calcOf()): its key → visits
+function visitsOf(calc) {
+  const visits = new Map(), seen = new Set();
+  for (const { from, step } of calc?.values() ?? []) if (!seen.has(step)) { seen.add(step); visits.set(from, (visits.get(from) ?? 0) + 1); }
+  return visits;
+}
 // the portals nothing is said of that one comes to more than twice by it
-const strayed = ({ shapes, route }) => { const { roles } = openRoute(route); return [...new Set([...(calcOf(shapes) ?? new Map()).values()].map((c) => c.from))].filter((key) => !roles.has(key) && visitsOf(shapes, key) > 2); };
+export const strayed = ({ shapes, route }) => { const { roles } = openRoute(route); return [...visitsOf(calcOf(shapes))].filter(([key, n]) => n > 2 && !roles.has(key)).map(([key]) => key); };
 // A plan worked out while a portal was said to throw has its throws one by one between those of others. With nothing
 // said of it any more one would go there and back each time (a calculation without roles never comes to an anchor
 // more than twice): the throws go from their other ends then, where the way is shorter for it and it costs nothing.
@@ -110,7 +114,7 @@ function settled(input, keys) {
   let { shapes, route = null } = input;
   for (const key of openRoute(route).steps ? [] : keys) {
     const calc = calcOf(shapes);
-    if (visitsOf(shapes, key) < 2) continue;
+    if (!(visitsOf(calc).get(key) > 1)) continue;
     const count = (it) => planSteps({ ...input, shapes, route, ...it, usual: true }), was = count({});
     // as if it only took them, so the limits of the others and what is thrown already are looked at
     const portal = was.plan.portals.find((p) => p.key === key), there = portal && count(setRole({ shapes, route }, portal, 'in'));

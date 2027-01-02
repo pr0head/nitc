@@ -232,10 +232,12 @@ export function planSteps(input) {
   const todo = new Set(throws.map((e) => e.id));
   // what stands without a mark gets one as soon as the linking opens: the order is the same before that
   const up = [...new Set([...marked, ...seenLinks.map((q) => q.key)])].filter((id) => ids.has(id) && !todo.has(id));
-  const world = linkWorld(plan, after), orders = createOrder(plan, after, up, {
-    calc: list.calc, world, out: new Set([...open.roles].filter(([, role]) => role === 'out').map(([key]) => key)), begin: open.start, finish: open.end, fresh: !up.length && !tasks.size,
+  const world = linkWorld(plan, after), throwers = new Set([...open.roles].filter(([, role]) => role === 'out').map(([key]) => key));
+  const ordered = () => createOrder(plan, after, up, {
+    calc: list.calc, world, out: throwers, begin: open.start, finish: open.end, fresh: !up.length && !tasks.size,
     ready: (p) => side(p) === 'mine' && p.resos === 8 && stock(p.id) > 0,
   });
+  let orders = ordered();
   const standing = new Set(plan.links.filter((e) => !todo.has(e.id)).map((e) => e.id));
 
   // ---- who needs what ----
@@ -557,8 +559,8 @@ export function planSteps(input) {
   // ---- where to begin and to finish ----
   // Where the player hasn't said, the app tries every portal, so that nothing the player can pick there is
   // better: fewer throws that can't be made, then more fields, then a shorter way with its stops. Of
-  // a large plan the two aren't tried together (TOGETHER), of a larger one not at all (ALONE); there the prices of
-  // the other places aren't told either. Once something is done the linking stays with what was chosen (GOES)
+  // a large plan the two aren't tried together (TOGETHER), of a larger one not at all (ALONE); there only what
+  // the other places lose is told (atEdge()), not the way. Once something is done the linking stays with what was chosen (GOES)
   // while no other way makes more of the plan: a mark is not to turn the list about for a hundred metres.
   // The portal the player begins at needn't throw all it has at once: that may close a field over portals still to
   // throw. Where it costs fields only what is to do there is done first, or the throws that cost nothing, and it is come back to for the rest (putOff)
@@ -569,6 +571,7 @@ export function planSteps(input) {
     const late = got.late || (begun && was?.[2] === LATE);
     return { ...got, goes: [...[got.start, got.end].map((key, i) => (free[i] ? key ?? '' : was?.[i] ?? '?')), ...(late ? [LATE] : [])].join(' ') };
   }
+  let weigh = null; // quick(), one for all the lists
   function pick(free, goes) {
     const plain = { steps: orders.walk(open.start, open.end), start: open.start, end: open.end }, n = new Set(plain.steps.map((s) => s.portal)).size;
     const both = n <= TOGETHER || begun, tried = { start: true, end: true };
@@ -582,7 +585,7 @@ export function planSteps(input) {
     const first = few ? [open.start] : begun ? (here && here !== open.end ? (here === (open.start ?? goes?.[0]) ? [here] : [null, here]) : [null]) : free[0] ? [null, ...[...portals.keys()].sort()] : [open.start];
     const last = few ? [open.end] : free[1] ? [null, ...[...new Set(throws.map((e) => e.from.key))].sort()] : [open.end];
     const tries = [];
-    const worth = quick();
+    const worth = weigh ??= quick();
     for (const start of first) for (const end of last) {
       // It doesn't begin where it is to finish, but where the player says both. Nor is the player sent from the step begun to
       // come back to it, but where it was to finish there already
@@ -607,6 +610,18 @@ export function planSteps(input) {
     }
     const least = Math.min(...good.map((x) => x.path)), same = (x) => x.path <= least + SAME_WAY;
     return { ...(good.includes(usual) && same(usual) ? usual : good.find(same)), tried };
+  }
+  // What the plan comes to with this portal to begin (which: 'start') or to finish at ('end'; null: as the app chooses), by the
+  // throws alone → {bad: how many can't be made, fields}. Far cheaper than the steps counted anew
+  function atEdge(which, key) {
+    const was = { start: open.start, end: open.end }, kept = orders;
+    open[which] = key;
+    if (open.start === open.end) open.end = null; // as setEdge() has it
+    try {
+      if (list.calc && throwers.size) orders = ordered(); // their visits depend on the two
+      const { steps } = choose(), { bad, fields } = (weigh ??= quick())(steps);
+      return { bad, fields };
+    } finally { Object.assign(open, was); orders = kept; }
   }
   // the throws the linking began with, one after another from the portal the player begins at
   function leading() {
@@ -649,8 +664,8 @@ export function planSteps(input) {
     const fields = world.fields, at = new Map(fields.map((f, i) => [f, i])), of = throws.map((e) => (byLink.get(e.id) ?? []).map((f) => at.get(f)));
     const left0 = fields.map((f) => f.edges.filter((id) => !stood.has(id)).length), over = fields.map((f) => f.over.map((p) => spot.get(p.key)));
     const under0 = plan.portals.map((p) => +covered.has(p.key));
-    const its = new Map(), stepOf = (s) => { if (!its.has(s)) its.set(s, { i: its.size, of: s.links.map((e) => num.get(e.id)).filter((i) => i != null) }); return its.get(s); };
-    const roads = new Map(), road = (x, y, a, b) => { const k = x * 4096 + y; let d = roads.get(k); if (d === undefined) roads.set(k, d = far(a, b)); return d; };
+    const its = new WeakMap(), stepOf = (s) => { if (!its.has(s)) its.set(s, { i: spot.get(s.portal.key), of: s.links.map((e) => num.get(e.id)).filter((i) => i != null) }); return its.get(s); };
+    const roads = new Map(), road = (x, y, a, b) => { const k = x * spot.size + y; let d = roads.get(k); if (d === undefined) roads.set(k, d = far(a, b)); return d; };
     return (steps) => {
       const left = left0.slice(), under = under0.slice(), done = new Uint8Array(throws.length);
       let bad = 0, made = upFields.size, path = 0, was = null, prev = null;
@@ -737,7 +752,7 @@ export function planSteps(input) {
     ends: chosen.goes,            // of them as the linking is to keep them
     tried: chosen.tried,          // whether what beginning and finishing elsewhere comes to is worth telling
     facts: { flipped, going: new Set([...leaving, ...razed, ...virus, ...down.keys()]), targets: new Map([...targets].reverse().map((t) => [t.portal.key, t.side])), gains: sum.gains, wanting },
-  }, input, { places, reorder });
+  }, input, { places, reorder, atEdge });
 }
 // The portal to flip for each hurdle of the player's own faction that nothing is said about yet, the fewest
 // for all of them, in h.advice. It is advice alone: the hurdle stays till the player picks. None for what the player
@@ -767,7 +782,7 @@ const sideOf = (p, flipped, faction) => (flipped.has(p.key) ? 'enemy' : holdOf(p
 
 // The steps as every place has them: what is counted, and the functions that answer from it. data: of
 // planSteps() or its copy that has come from the worker; input: what it was counted from. moves:
-// where a step can go, for a copy worked out here when it is first asked for
+// where a step can go and what an end comes to, for a copy worked out here when it is first asked for
 export function wrapSteps(data, input, moves = null) {
   const { plan, steps, facts: { flipped, going, targets, gains, wanting }, faction } = data;
   let ids = null, up = null, closed = null, portals = null, here = null;
@@ -784,6 +799,7 @@ export function wrapSteps(data, input, moves = null) {
     ...data, side,
     places: moves?.places ?? ((s) => { const now = counted(); return now.places(now.steps[steps.indexOf(s)]).map((to) => ({ ...to, after: to.after && steps[now.steps.indexOf(to.after)] })); }),
     reorder: moves?.reorder ?? ((all) => counted().reorder(all)),
+    atEdge: moves?.atEdge ?? ((which, key) => counted().atEdge(which, key)),
     // whether a portal goes: taken down, taken over or flipped
     goes: (key) => going.has(key),
     // the portals whose tasks step s waits for in other steps: [{step, tasks}]

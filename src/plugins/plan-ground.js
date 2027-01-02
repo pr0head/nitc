@@ -35,6 +35,7 @@ const RING = '#ff8c1a';
 const ROWS = 5; // of one kind shown at once
 const SHARE = 'Если вас несколько, ключи можно поделить';
 const ENDS_MS = 1500, BARRED_MS = 5000; // so much for the prices of the ends, and for the throws that can't be made for them. Those to finish at are the first: they cost more
+const LOST_MS = 5000; // and for what is lost at the ends the app doesn't try
 const ROLE = { in: 'Принимает', out: 'Кидает', auto: 'Авто' };
 // why a step can't go there: whyCode() of plan-prices.js
 const WHY = { covers: 'портал накроет поле', covered: 'портал под полем', self: 'линк пересечёт брошенный', link: 'мешает линк на карте' };
@@ -60,7 +61,7 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
   // lean: the panel has just opened, the long lists of «Начать с» come a frame later; it: {input, now, problems, status, items: kind → how many or null, keysState, progress: [marked, all], seen: the map has shown all of the plan's place}
   let it = null, lean = 0, open = null, moving = null, trace = null, late = false, unseenAt = 0;
   const more = new Set(), folds = new Set(); // what is unfolded: kinds of problems, lists
-  let spent = 0; // ms on the prices of the ends
+  let spent = 0, sought = 0; // ms on the prices of the ends, and on what those not tried lose
 
   const input = () => it.input;
   const guard = (fn) => (...args) => { try { fn(...args); } catch (error) { trouble(error); } };
@@ -324,10 +325,13 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
     const of = [...new Map((now.own ? throwing.map((s) => s.portal) : plan.portals.filter((p) => p.inc || p.out)).map((p) => [p.key, p])).values()]
       .sort((a, b) => nameOf(a).localeCompare(nameOf(b), 'ru'));
     const why = (which, p) => WHY[prices.get(which + ' ' + p.key)?.why];
-    const cost = (which, p) => { const c = spent <= ENDS_MS && prices.get(which + ' ' + p.key); return why(which, p) ? ` · ${why(which, p)}` : c ? ` · ${costText(c)}` : ''; };
+    // of ends not tried only what is lost, and when all of them are there: one without a word is as good as «Авто»
+    const whole = (which, value) => now.own || now.tried[which] || of.every((p) => p.key === value || prices.has(which + ' ' + p.key));
+    const cost = (which, p) => { if (!now.own && !now.tried[which]) { const n = prices.get(which + ' ' + p.key)?.fields; return n ? ` · ${changeText(n)}` : ''; } const c = spent <= ENDS_MS && prices.get(which + ' ' + p.key); return why(which, p) ? ` · ${why(which, p)}` : c ? ` · ${costText(c)}` : ''; };
     const barred = (which, p) => { const n = prices.get(which + ' ' + p.key)?.bad; return n ? ` · не кинуть ${linksText(n)}` : ''; };
     const edges = (which, text, value, off) => `<label><span>${text}</span><select class="ui-select" data-edge="${which}"${off ? ' disabled title="Линковка уже начата"' : ''}>` +
-      (now.own ? '' : option('', 'Авто', !value)) + (lean ? of.filter((p) => p.key === value) : of).map((p) => option(p.key, nameOf(p) + (p.key === value ? '' : barred(which, p) + cost(which, p)), p.key === value, p.key !== value && !!why(which, p))).join('') + '</select></label>';
+      (now.own ? '' : option('', 'Авто', !value)) + (lean ? of.filter((p) => p.key === value) : of).map((p) => option(p.key, nameOf(p) + (p.key === value || !told[which] ? '' : barred(which, p) + cost(which, p)), p.key === value, p.key !== value && !!why(which, p))).join('') + '</select></label>';
+    const told = { start: whole('start', start), end: whole('end', end) };
     if (throwing.length) parts.push(`<div class="pg-edges">${edges('start', 'Начать с', start, begun && !now.own)}${edges('end', 'Закончить на', end)}</div>`);
     const first = throwing[0];
     if (!now.own && start && !begun && first && first.portal.key !== start) parts.push(line(esc(`На первом портале пока нечего делать: ${quoted(portalOf(start) ?? {})} готов. Сначала ${quoted(first.portal)}`)));
@@ -405,7 +409,15 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
     if (it.now.own && !built() && !prices.has('order')) { prices.count('order', { order: true }, () => { paintPrices(); }); return; }
     if (prices.skips(it.problems.filter((p) => p.hurdles).flatMap((p) => p.hurdles.filter((h) => p.hurdles.length === 1 || folds.has(h.id))), paintPrices)) return;
     const { own, tried } = it.now;
-    const end = [...el.querySelectorAll('[data-edge]:not(:disabled)')].map((s) => [s.dataset.edge, s]).sort(([x], [y]) => (y === 'end') - (x === 'end'))
+    const ends = [...el.querySelectorAll('[data-edge]:not(:disabled)')].map((s) => [s.dataset.edge, s]).sort(([x], [y]) => (y === 'end') - (x === 'end'));
+    for (const [which, s] of ends) {
+      if (own || tried[which] || sought > LOST_MS) continue;
+      const left = [...s.options].filter((o) => o.value && !o.selected && !prices.has(`${which} ${o.value}`)).map((o) => o.value);
+      if (!left.length) continue;
+      prices.some(left.map((key) => `${which} ${key}`), { edge: which, portals: left.map(portalOf) }, (ms) => { sought += ms; ask(); if (!prices.busy) paintPrices(); });
+      return;
+    }
+    const end = ends
       .filter(([which]) => (own || tried[which]) && spent <= (own ? ENDS_MS : BARRED_MS))
       .flatMap(([which, s]) => [...s.options].filter((o) => o.value && !o.selected).map((o) => [which, o.value])).find((x) => !prices.has(x.join(' ')));
     if (end) prices.count(end.join(' '), { edge: end[0], portal: portalOf(end[1]) }, (ms) => { spent += ms; ask(); if (!prices.busy) paintPrices(); });
@@ -459,7 +471,7 @@ export function createGround({ map, dock, plans, ov, pane, goTo, card, cardBesid
     el, sign, signature, draw, drawn,
     // a recount: what there is to show, see `it`
     update(next) {
-      if (it?.now !== next.now) { prices.clear(); spent = 0; }
+      if (it?.now !== next.now) { prices.clear(); spent = sought = 0; }
       if (!it) lean = null;
       it = next;
       paint();

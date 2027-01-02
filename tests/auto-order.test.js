@@ -1,8 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { setEdge } from '../src/plugins/plan-edits.js';
+import { sayEdge, sayRole, setEdge, strayed } from '../src/plugins/plan-edits.js';
+import { coordKey } from '../src/game/link-rules.js';
 import { priceFor } from '../src/plugins/plan-prices.js';
-import { GOES, planSteps } from '../src/plugins/plan-steps.js';
+import { createPrices } from '../src/plugins/plan-hurdles.js';
+import { bareSteps } from '../src/plugins/plan-aside.js';
+import { GOES, planSteps, wrapSteps } from '../src/plugins/plan-steps.js';
 import { build, middle } from './fixtures/calc-run.js';
 import { district } from './fixtures/districts.js';
 import { emptyMap, randomPlan, rng } from './fixtures/random-plans.js';
@@ -71,7 +74,7 @@ for (const from of ['the app', 'the player']) test(`А2 a linking begun, its fir
   });
 });
 
-test('А3 a larger plan: the two ends are chosen each alone, and what isn’t tried isn’t priced; a plan larger still goes the usual way', () => {
+test('А3 a larger plan: the two ends are chosen each alone, and the way isn’t told of what isn’t tried; a plan larger still goes the usual way', () => {
   const big = (n) => { const d = district({ n, side: 2500, seed: 5, neutral: 0 }), got = build(d, 'wheel', { base: [middle(d)] }); return { shapes: got.shapes, route: null, faction: 'res', data: d }; };
   const middling = big(50), now = planSteps(middling), one = now.plan.portals[7];
   assert.deepEqual(now.tried, { start: true, end: true });
@@ -79,4 +82,54 @@ test('А3 a larger plan: the two ends are chosen each alone, and what isn’t tr
   const large = big(120), many = planSteps(large), usual = planSteps({ ...large, usual: true });
   assert.deepEqual(many.tried, { start: false, end: false });
   assert.deepEqual(many.steps.map((s) => s.portal.key), usual.steps.map((s) => s.portal.key));
+});
+
+// what is lost at each of these ends, asked again for what there was no time for
+function losses(input, now, edge, portals) {
+  const got = [];
+  while (got.length < portals.length) { const some = priceFor(input, now, { edge, portals: portals.slice(got.length) }); assert.ok(some.length); got.push(...some); }
+  return got;
+}
+for (const what of ['fan', 'wheel', 'max', 'nest']) test(`А4 what is lost at an end that isn’t tried is what the steps with it lose: ${what}`, () => {
+  let told = 0, lost = 0, turned = 0;
+  for (const seed of [3, 4]) {
+    const d = district({ n: what === 'nest' ? 300 : 95, side: 2500, seed, neutral: .1, enemy: seed === 4 ? .2 : 0, links: seed === 4 ? 9 : 0 }), r = rng(seed);
+    const made = build(d, what, what === 'fan' || what === 'wheel' ? { base: [middle(d)] } : {});
+    assert.ok(made.made);
+    const plain = { shapes: made.shapes, route: null, faction: 'res', data: d }, { plan, steps } = planSteps(plain), throws = steps.flatMap((s) => s.todo.map((e) => e.id)), hub = [...plan.portals].sort((x, y) => y.inc - x.inc)[0];
+    const from = { ...plain, ...setEdge(plain, 'start', r.pick(plan.portals)) }, out = { ...plain, ...sayRole(plain, hub, 'out') };
+    // the throws of one portal scattered among those of others, as of a plan worked out with it throwing: the edit may turn them
+    const one = { ...plain, shapes: made.shapes.map((s) => ({ ...s, nitc: { ...s.nitc, calc: s.nitc?.calc?.map((c, i) => { const [a, b] = [i, (i + 1) % s.latLngs.length].map((k) => coordKey(s.latLngs[k])); return c && (a === hub.key || b === hub.key) ? Math.abs(c) * (a === hub.key ? 1 : -1) : c; }) } })) };
+    turned += strayed(one).length;
+    const inputs = [plain, from, { ...plain, ...setEdge(plain, 'end', r.pick(plan.portals)) }, { ...plain, thrown: throws.slice(0, throws.length >> 1) }, { ...out, ...setEdge(out, 'start', r.pick(plan.portals)) },
+      one, { ...from, stock: (id) => (id.charCodeAt(id.length - 1) % 3) }];
+    for (const input of inputs) {
+      // as the page has them, without the functions of the worker
+      const now = planSteps(input), page = wrapSteps(bareSteps(planSteps(input)), input);
+      for (const edge of ['start', 'end']) {
+        if (now.tried[edge] || (edge === 'start' && input.thrown)) continue;
+        const portals = now.plan.portals.filter((p) => p.inc || p.out).filter(() => r.next() < .07), got = losses(input, now, edge, portals);
+        assert.deepEqual(losses(input, page, edge, portals), got);
+        // both beside what «Авто» comes to there
+        const free = planSteps({ ...input, ...sayEdge(input, edge, null) }).total;
+        portals.forEach((portal, i) => { const { total } = planSteps({ ...input, ...sayEdge(input, edge, portal) }); assert.deepEqual(got[i], { bad: Math.max(0, total.bad.length - free.bad.length), fields: total.fields - free.fields }, `${seed}: ${edge} ${portal.name}`); });
+        told += got.length; lost += got.filter((x) => x.bad || x.fields < 0).length;
+      }
+    }
+  }
+  assert.ok(told > 20 && turned && (what === 'wheel' || lost), `${lost} of ${told}, ${turned}`);
+});
+
+test('А5 of the losses that come in parts nothing is asked twice, and those of other steps are dropped', () => {
+  const asked = [], answers = [], prices = createPrices({ price: (what, done) => { asked.push(what.portals); answers.push(done); }, guard: (fn) => fn });
+  const all = ['a', 'b', 'c'], ask = () => { const left = all.filter((key) => !prices.has(key)); if (left.length) prices.some(left, { edge: 'end', portals: left }, ask); };
+  ask();
+  assert.ok(prices.busy);
+  answers.shift()([{ bad: 1, fields: 0 }, { bad: 0, fields: -2 }], 1);
+  assert.deepEqual(asked, [['a', 'b', 'c'], ['c']]);
+  answers.shift()(null, 1); // it couldn't be worked out: not asked for again
+  assert.ok(!prices.busy && prices.has('c') && prices.get('b').fields === -2 && prices.get('c') === null && asked.length === 2);
+  prices.clear(); ask(); prices.clear();
+  answers.shift()([{ bad: 0, fields: 0 }], 1);
+  assert.ok(!prices.has('a'));
 });

@@ -41,6 +41,11 @@ export function createPrices({ price, guard }) {
       const mine = busy = {}, of = got;
       price(what, guard((cost, ms) => { if (of === got) of.set(key, cost); if (busy !== mine) return; busy = null; then(ms); }));
     },
+    // the same of several at once: as many of the first keys as have come, for the rest to be asked for again
+    some(keys, what, then) {
+      const mine = busy = {}, of = got;
+      price(what, guard((costs, ms) => { if (of === got) keys.slice(0, costs?.length ?? keys.length).forEach((key, i) => of.set(key, costs?.[i] ?? null)); if (busy !== mine) return; busy = null; then(ms); }));
+    },
     // of the first of these hurdles that has none → whether there is one
     skips(hurdles, then) {
       const h = hurdles.find((x) => !x.field && !got.has(skipKey(x)));
