@@ -9,6 +9,7 @@ import { spotIn } from './calc-common.js';
 import { dice, meshOf, pairsOf } from './calc-mesh.js';
 import { fieldWorth, onePass } from './calc-pass.js';
 import { shorter } from './calc-walk.js';
+import { shortest } from './calc-way.js';
 
 // from nothing and from the present drawing: how many moves and how bold they are
 const FRESH = { moves: 400000, heat: 1.2 }, PRESENT = { moves: 20000, heat: 0.01 };
@@ -205,10 +206,12 @@ function search(g, { from = null, fresh = !from, progress, now = () => performan
 // see calc-types.js
 export const maker = {
   // search: {fresh}, as maximum() has it; links: of the drawing there is
-  make({ g, recipe, links, search, progress }) {
+  make({ g, recipe, links, search, stock, progress }) {
     const at = spotIn(g), from = links.map((e) => [at(e.a.key), at(e.b.key)]).filter((t) => t.every((i) => i >= 0));
     const made = recipe.pass === 'once' ? onePass(g, { progress }) : maximum(g, { ...search, from: from.length ? from : null, fresh: search.fresh || !from.length, progress });
-    return made ? { g, recipe, made } : { g, recipe, made, none: 'fields' };
+    if (!made) return { g, recipe, made, none: 'fields' };
+    // one pass comes to each portal once as it is
+    return { g, recipe, made: recipe.pass === 'once' ? made : { ...shortest(g, made, { keys: stock, turn: true }), stopped: made.stopped } };
   },
   nothing: () => ['fields'],
   // less of one pass is no walk of its own

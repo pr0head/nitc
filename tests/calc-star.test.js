@@ -4,6 +4,7 @@ import { calcGround } from '../src/plugins/calc-base.js';
 import { fan, wheel } from '../src/plugins/calc-star.js';
 import { emptyRecipe } from '../src/plugins/plan-recipe.js';
 import { fieldsOf, planSteps } from '../src/plugins/plan-steps.js';
+import { sideIds } from '../src/plugins/plan-format.js';
 import { calcOf } from '../src/plugins/plan-route.js';
 import { hashOf } from '../src/plugins/plan-text.js';
 import { linkInRing } from '../src/plugins/ring.js';
@@ -78,13 +79,17 @@ test('the fan is closed all around: not one more link between its portals would 
 });
 
 test('the way round the plan has stays until another one gives more fields', () => {
-  const d = district({ n: 40, side: 1500, seed: 5 }), b = build(d, 'fan', { base: [middle(d)] });
-  for (const way of [1, -1]) for (const now of [[3, way], [20, way]]) {
-    const other = build(d, 'fan', { base: [middle(d)] }, { now });
-    assert.ok(other.made.fields.length >= b.made.fields.length || other.made.throws[0][0] === now[0]);
-    const again = build(d, 'fan', { base: [middle(d)] }, { now: [other.made.throws[0][0], way] });
-    assert.ok(again.made.fields.length >= other.made.fields.length);
+  let two = 0;
+  for (let seed = 1; seed <= 60; seed++) {
+    const d = district({ kind: KINDS[seed % 4], n: 8 + (seed % 5) * 4, side: 1500, seed }), go = (now) => build(d, 'fan', { base: [middle(d)] }, { now }), b = go(new Set());
+    if (!b.made) continue;
+    // as if the plan had none of these links: of as many fields the other way round is taken
+    const mine = sideIds(b.shapes), other = go({ has: (id) => !mine.has(id) }), its = sideIds(other.shapes);
+    assert.equal(other.made.fields.length, b.made.fields.length, `seed ${seed}`);
+    for (const ids of [mine, its]) assert.deepEqual([...sideIds(go(ids).shapes)].sort(), [...ids].sort(), `seed ${seed}`);
+    two += [...its].some((id) => !mine.has(id));
   }
+  assert.ok(two > 5, `${two}`);
 });
 
 // the fields of the wheel before its search came here, with all that is in the way taken down, of seeds 1 to 24: how many, and a hash of them all
@@ -166,7 +171,7 @@ test('half thrown and nothing changed: as many fields as before', () => {
   for (let seed = 1; seed <= 40; seed++) for (const what of WAYS) for (const share of [0.1, 0.3, 0.6]) {
     const d = district({ kind: KINDS[seed % 4], n: 40, side: 1800, seed, enemy: 0.1, links: 4 }), b = build(d, what, { base: [middle(d)] });
     if (!b.made) continue;
-    const thrown = points(b).slice(0, Math.round(b.made.throws.length * share)), now = [b.made.throws[0][0], 1];
+    const thrown = points(b).slice(0, Math.round(b.made.throws.length * share)), now = sideIds(b.shapes);
     const q = build(d, what, { base: [middle(d)] }, { thrown, now });
     assert.ok(q.made.fields.length >= b.made.fields.length, `${what} ${seed} ${share}: ${b.made.fields.length} → ${q.made.fields.length}`);
   }

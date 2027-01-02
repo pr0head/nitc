@@ -1,11 +1,12 @@
-// The way round a drawing (calc-way.js), for a nest and a wheel: the same links and fields, every throw possible, and less to walk. The web: calc-web.test.js
+// The way round a drawing (calc-way.js), for a nest, a star and the most fields: the same links and fields, every throw possible, and less to walk. The web: calc-web.test.js
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { calcGround } from '../src/plugins/calc-base.js';
 import { stepsFor } from '../src/plugins/calc-common.js';
+import { maximum } from '../src/plugins/calc-max.js';
 import { nest } from '../src/plugins/calc-nest.js';
 import { calcShapes } from '../src/plugins/calc-shapes.js';
-import { wheel } from '../src/plugins/calc-star.js';
+import { fan, wheel } from '../src/plugins/calc-star.js';
 import { shortest, STOP } from '../src/plugins/calc-way.js';
 import { recalc } from '../src/plugins/plan-recalc.js';
 import { emptyRecipe, recipeOf } from '../src/plugins/plan-recipe.js';
@@ -16,6 +17,8 @@ import { district, KINDS as PLACES } from './fixtures/districts.js';
 const TYPES = {
   nest: { type: 'nest', turn: false, draw: nest, say: (d) => ({ base: [middle(d, 0.1, 0.2), middle(d, 0.9, 0.2)] }) },
   wheel: { type: 'star', turn: true, draw: wheel, say: (d) => ({ base: [middle(d)], way: 'wheel' }) },
+  fan: { type: 'star', turn: true, draw: fan, say: (d) => ({ base: [middle(d)], way: 'fan' }) },
+  max: { type: 'max', turn: true, draw: (g) => maximum(g), say: () => ({}) },
 };
 const calm = (n, seed, kind) => district({ kind, n, side: 200 * Math.sqrt(n), seed });
 const busy = (n, seed, kind) => district({ kind, n, side: 200 * Math.sqrt(n), seed, enemy: 0.2, links: 6, own: 4, low: 0.2 });

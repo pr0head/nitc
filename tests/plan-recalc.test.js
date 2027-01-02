@@ -267,11 +267,12 @@ test('a thrown link against an arrow or a role: the way it was thrown', () => {
     const p = plan(what), now = steps(p), first = now.steps[0].todo[0], thrown = [first.id];
     const data = { ...D, links: [{ id: 'x', a: first.from, b: first.to, faction: 'res' }] };
     const turned = { ...p, ...turnLink(input(p), first) };
-    for (const q of [turned, { ...p, ...setRole(input(p), first.from, 'in') }, { ...p, ...setRole(input(p), first.to, 'out') }]) {
+    for (const [q, of] of [[turned], [{ ...p, ...setRole(input(p), first.from, 'in') }, first.from], [{ ...p, ...setRole(input(p), first.to, 'out') }, first.to]]) {
       const got = again(q, { out: [D.portals.find((x) => coordKey(x) === now.steps.at(-1).portal.key)] }, { thrown, data });
       if (got.error) continue;
       assert.equal(steps(got.next, thrown, data).plan.links.find((e) => e.id === first.id).from.key, first.from.key, what);
-      assert.equal(steps(got.next, thrown, data).total.bad.length, 0);
+      // what the player has said of a portal may be too much for its own throws, and for no others
+      assert.ok(steps(got.next, thrown, data).total.bad.every(({ e }) => of && [e.from.key, e.to.key].includes(of.key)), what);
     }
   }
 });

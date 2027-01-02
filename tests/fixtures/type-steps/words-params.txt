@@ -2,9 +2,9 @@
 расчёт: есть
 имя: «Пd24»
 хранится: ring,mode,anchor,capture,start,base,way,made,seen,held 1v2010q8cgn
-числа: {"fields":64,"links":78,"path":9244.954902899064,"ap":104414,"portals":30,"bad":0,"skipped":0,"used":30}
-  <p class="pp-main">Полей: 64 · линков: 78 · путь 9,2 км</p>
-  <p class="pp-more">Порталов в зоне: 30, в плане: 30, ≈ 104 414 AP</p>
+числа: {"fields":69,"links":78,"path":7517.159421227969,"ap":110664,"portals":30,"bad":0,"skipped":0,"used":30}
+  <p class="pp-main">Полей: 69 · линков: 78 · путь 7,5 км</p>
+  <p class="pp-more">Порталов в зоне: 30, в плане: 30, ≈ 110 664 AP</p>
   <div class="pg-row">
   <button type="button" class="ui-btn" data-act="fit">Показать план</button>
   </div>
@@ -48,8 +48,8 @@
 расчёт: есть
 имя: «Пd24»
 хранится: ring,mode,anchor,capture,start,base,made,seen,held 288fmp2ewpk
-числа: {"fields":29,"links":58,"path":7642.156809724622,"ap":54404,"portals":30,"bad":0,"skipped":0,"used":30}
-  <p class="pp-main">Полей: 29 · линков: 58 · путь 7,6 км</p>
+числа: {"fields":29,"links":58,"path":7202.57571578579,"ap":54404,"portals":30,"bad":0,"skipped":0,"used":30}
+  <p class="pp-main">Полей: 29 · линков: 58 · путь 7,2 км</p>
   <p class="pp-more">Порталов в зоне: 30, в плане: 30, ≈ 54 404 AP</p>
   <div class="pg-row">
   <button type="button" class="ui-btn" data-act="fit">Показать план</button>
@@ -621,8 +621,8 @@
 расчёт: есть
 имя: «»
 хранится: ring,mode,capture,start,made,seen,held 29bf83fwr46
-числа: {"fields":70,"links":78,"path":9786.66007165922,"ap":111914,"portals":30,"bad":0,"skipped":0,"used":30}
-  <p class="pp-main">Полей: 70 · линков: 78 · путь 9,8 км</p>
+числа: {"fields":70,"links":78,"path":7921.97103956288,"ap":111914,"portals":30,"bad":0,"skipped":0,"used":30}
+  <p class="pp-main">Полей: 70 · линков: 78 · путь 7,9 км</p>
   <p class="pp-more">Порталов в зоне: 30, в плане: 30, ≈ 111 914 AP</p>
   <div class="pg-row">
   <button type="button" class="ui-btn" data-act="fit">Показать план</button>

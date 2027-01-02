@@ -1,9 +1,8 @@
-// The way round a drawing (calc-web.js, calc-nest.js, the wheel of calc-star.js): the links stay, the order of the
+// The way round a drawing (calc-web.js, calc-nest.js, calc-star.js, the most of calc-max.js): the links stay, the order of the
 // visits is looked for. A field closes with the last of its three links, so a portal far out may throw early, as long as
 // no field is closed over one that is still to throw. Each portal throws all it has in one visit.
 //
-// turn: a link may go from its other end, too: then it goes from the one visited later, where the key of the other is in
-// hand already. Without it every link goes the way it went.
+// turn: a link may go from its other end, too: that is another search, calc-turn.js. Without it every link goes the way it went.
 //
 // A key has to be in hand before the throw: where a portal is thrown to before its own visit, it is come to once
 // more, for the key. That is counted as «Шаги» will have it, and such a stop is to save more than STOP metres.
@@ -11,6 +10,7 @@
 import { side } from './calc-base.js';
 import { stepsFor } from './calc-common.js';
 import { dice } from './calc-mesh.js';
+import { turnsOf } from './calc-turn.js';
 
 // metres; at 100 the way of a web is 3 % shorter, and there are half as many more of such stops
 export const STOP = 300;
@@ -19,13 +19,14 @@ const RUNS = 6, STEPS = 6000, WORK = 6e7;
 // so many of the best are looked at as «Шаги» has them
 const TRIED = 6;
 
-// made: run() of the ground → the same drawing in the order of the shortest way there is found, or as it is. keys: portal's id → how
+// made: run() of the ground → the same drawing in the order of the shortest way there is found, or as it is. Where it has lost
+// fields to their order more of them may come of it. keys: portal's id → how
 // many in hand, none said: the way is looked for as if there were none
 export function shortest(g, made, { keys, turn = false } = {}) {
   const todo = made.throws.slice(g.thrown.length), need = made.fields.length - made.early;
   const worth = (it) => { const { total, steps } = stepsFor(g, it, { stock: keys }); return { it, bad: total.bad.length, fields: total.fields, cost: total.path + STOP * steps.length }; };
   let best = null;
-  for (const { throws } of waysOf(g, todo, { need, turn, stock: (i) => keys?.(g.list[i].id) ?? 0, from: g.thrown.at(-1)?.[0] }).slice(0, TRIED)) {
+  for (const throws of (turn ? turnsOf : waysOf)(g, todo, { need, stop: STOP, stock: (i) => keys?.(g.list[i].id) ?? 0, from: g.thrown.at(-1)?.[0] })) {
     const it = g.run(throws);
     if (it.gone.length || it.turned || it.fields.length < made.fields.length) continue;
     best ??= worth(made);
@@ -36,16 +37,16 @@ export function shortest(g, made, { keys, turn = false } = {}) {
 }
 
 // list: [[from, to]], places of portals on the ground; need: so many fields at least; stock: place → keys in hand; from: where the
-// player is, -1: anywhere → [{throws: [[from, to]], cost}], the best first, each of another order; [] if none was found
-export function waysOf(g, list, { need = 0, turn = false, stock = () => 0, from = -1, runs = RUNS, steps = STEPS } = {}) {
+// player is, none: anywhere → [[[from, to], …], …], the best first, each of another order; [] if none was found
+function waysOf(g, list, { need, stock, from = -1 }) {
   if (list.length < 2) return [];
   const spots = [...new Set([...list.map(([i]) => i), ...list.map(([, j]) => j)])], places = new Map(spots.map((i, k) => [i, k])), at = new Map(), id = (i, j) => (i < j ? i + ' ' + j : j + ' ' + i);
-  const todo = list.map(([i, j], k) => { at.set(id(i, j), k); return { from: places.get(i), to: places.get(j), either: turn && g.can(i, j) && g.can(j, i) }; });
+  const todo = list.map(([i, j], k) => { at.set(id(i, j), k); return [places.get(i), places.get(j)]; });
   const near = new Map(), tie = (i, j) => { if (!near.has(i)) near.set(i, new Set()); near.get(i).add(j); };
   for (const [i, j] of [...list, ...g.standing, ...g.thrown]) { tie(i, j); tie(j, i); }
   const P = spots.length, L = todo.length, xy = g.xy;
   // the fields: of each its links still to throw with the side it is on, its size and who of those to throw is inside
-  const tris = [], seen = new Set(), thrower = spots.map((i) => list.some(([a]) => a === i) || turn);
+  const tris = [], seen = new Set(), thrower = spots.map((i) => list.some(([a]) => a === i));
   for (const [i, j] of list) for (const k of near.get(i)) {
     if (!near.get(j).has(k)) continue;
     const v = [i, j, k], name = [...v].sort((a, b) => a - b).join(' '), size = Math.abs(side(xy[i], xy[j], xy[k]));
@@ -68,8 +69,7 @@ export function waysOf(g, list, { need = 0, turn = false, stock = () => 0, from 
     inc.fill(0); out.fill(0); largest.fill(-1); shut.fill(LATE); due.fill(LATE); got.fill(0);
     let bad = 0, way = 0, lost = 0;
     for (let k = 0; k < L; k++) {
-      let { from: f, to: t, either } = todo[k];
-      if (either && pos[t] > pos[f]) [f, t] = [t, f];
+      const [f, t] = todo[k];
       ends[k] = f * P + t;
       time[k] = pos[f] * 512 + out[f]++; // the links of a portal in the turn they are listed
       inc[t]++;
@@ -124,15 +124,9 @@ export function waysOf(g, list, { need = 0, turn = false, stock = () => 0, from 
     const throws = Array.from(line, (k) => [spots[Math.floor(ends[k] / P)], spots[ends[k] % P]]);
     found.set(throws.join(' '), { throws, cost: now.cost });
   };
-  const work = N + L * 3 + tris.reduce((sum, t) => sum + 4 + t.inside.length, 0), most = Math.min(steps, Math.ceil(WORK / runs / work));
-  // where the links give way a short road through the portals is nearly the answer. One with more links than it can throw,
-  // an anchor, goes before it
-  const begin = [Int32Array.from(busy)], links = new Int32Array(P);
-  for (const { from: f, to: t } of todo) { links[f]++; links[t]++; }
-  const heavy = busy.filter((p) => links[p] > room[p]), others = busy.filter((p) => links[p] <= room[p]), start = heavy.length ? others.reduce((to, p) => { to[p] = len[heavy.at(-1) * P + p]; return to; }, new Float64Array(P)) : home;
-  for (let k = 0; turn && others.length && k < runs - 1; k++) begin.push(Int32Array.from([...heavy, ...roadOf(others, len, P, start, k)]));
-  for (let run = 0; run < runs; run++) {
-    const seq = begin[run % begin.length].slice(), next = seq.slice(), kept = seq.slice(), heat = metre * (turn ? 0.02 : 0.2);
+  const work = N + L * 3 + tris.reduce((sum, t) => sum + 4 + t.inside.length, 0), most = Math.min(STEPS, Math.ceil(WORK / RUNS / work));
+  for (let run = 0; run < RUNS; run++) {
+    const seq = Int32Array.from(busy), next = seq.slice(), kept = seq.slice(), heat = metre * 0.2;
     let now = look(seq), best = now;
     for (let k = 0; k < most; k++) {
       const i = Math.floor(random() * N), what = random();
@@ -153,37 +147,5 @@ export function waysOf(g, list, { need = 0, turn = false, stock = () => 0, from 
     }
     keep(best, kept);
   }
-  return [...found.values()].sort((a, b) => a.cost - b.cost);
-}
-
-// A short road through them all, whatever is thrown: the nearest next, then pieces turned round and moved while it gets shorter.
-// home: metres to each from where it begins, null: it begins at any; which: the first is the which-th nearest to that
-function roadOf(list, len, P, home, which) {
-  const n = list.length, d = (a, b) => (a < 0 ? (home ? home[b] : 0) : b < 0 ? 0 : len[a * P + b]);
-  const left = new Set(list), road = [];
-  let p = home ? [...list].sort((a, b) => home[a] - home[b] || a - b)[which % n] : list[Math.floor(which * n / RUNS) % n];
-  for (;;) { road.push(p); left.delete(p); if (!left.size) break; let q = -1; for (const o of left) if (q < 0 || len[p * P + o] < len[p * P + q]) q = o; p = q; }
-  for (let better = true; better;) {
-    better = false;
-    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
-      const a = i ? road[i - 1] : -1, b = j < n - 1 ? road[j + 1] : -1;
-      if (d(a, road[j]) + d(road[i], b) >= d(a, road[i]) + d(road[j], b) - 1e-6) continue;
-      for (let x = i, y = j; x < y; x++, y--) [road[x], road[y]] = [road[y], road[x]];
-      better = true;
-    }
-    for (let i = 0; i < n; i++) for (let size = 1; size <= 3 && i + size < n; size++) {
-      const a = i ? road[i - 1] : -1, b = i + size < n ? road[i + size] : -1, save = d(a, road[i]) + d(road[i + size - 1], b) - (b < 0 ? 0 : d(a, b));
-      let to = -1, gain = 1e-6;
-      for (let k = 0; save > gain && k <= n; k++) {
-        if (k >= i && k <= i + size) continue;
-        const x = k ? road[k - 1] : -1, y = k < n ? road[k] : -1, less = save - d(x, road[i]) - d(road[i + size - 1], y) + (y < 0 ? 0 : d(x, y));
-        if (less > gain) { gain = less; to = k; }
-      }
-      if (to < 0) continue;
-      const piece = road.splice(i, size);
-      road.splice(to > i ? to - size : to, 0, ...piece);
-      better = true;
-    }
-  }
-  return road;
+  return [...found.values()].sort((a, b) => a.cost - b.cost).slice(0, TRIED).map((x) => x.throws);
 }
